@@ -1,0 +1,20 @@
+# 依赖
+node_modules/
+# 测试产物：截图、日志、结果目录
+*.png
+*.jpg
+!tests/fixtures/*.png
+*.log
+test-results/
+tests/out/
+out/
+# 备份与临时
+*.bak*
+*~
+.DS_Store
+__pycache__/
+# 本地环境（可能含令牌）
+.env
+.env.*
+tests/env.sh
+.wrangler/

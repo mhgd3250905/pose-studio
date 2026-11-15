@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>姿势摆放 · Pose Studio</title>
+<link rel="stylesheet" href="./style.css">
+<script src="./vendor/libs/lz-string.min.js"></script>
+<script type="importmap">
+{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}
+</script>
+</head>
+<body>
+<div id="app">
+  <header id="top">
+    <div class="brand">姿势摆放 <span>Pose Studio</span></div>
+    <div class="tools">
+      <button id="undo" title="撤销 (Ctrl+Z)">↶ 撤销</button>
+      <button id="redo" title="重做 (Ctrl+Shift+Z)">↷ 重做</button>
+      <span class="sep"></span>
+      <button id="resetAll" title="全部关节复位">全部复位</button>
+      <span class="sep"></span>
+      <button id="shareBtn" class="primary">生成分享码</button>
+      <button id="importBtn">导入分享码</button>
+      <button id="pngBtn">下载截图</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="stageCol">
+    <div id="stage">
+      <div id="viewbar">
+        <button data-view="front">正</button>
+        <button data-view="side">侧</button>
+        <button data-view="back">背</button>
+        <button data-view="top">俯</button>
+        <button data-view="video" title="和渲染视频同一机位">视频机位</button>
+        <span class="sep"></span>
+        <button id="modeRot" class="on" title="旋转关节">旋转</button>
+        <button id="modeMove" title="平移骨盆（整体位移）">平移</button>
+        <button id="noteMode" title="在模型上点一下加备注">＋备注</button>
+      </div>
+      <div id="hint">点关节圆点或身体部位选中关节；拖动彩色圆环旋转；拖空白处转视角</div>
+      <div id="loading">正在加载人体模型…</div>
+    </div>
+
+    <div id="timeline">
+        <div id="phaseRow"><span class="lab">托马斯全旋 · 关键阶段：</span></div>
+        <div class="tl-row">
+          <button id="tlPrev" title="上一帧 (←)">◀</button>
+          <button id="tlPlay" title="播放/暂停 (空格)">▶</button>
+          <button id="tlNext" title="下一帧 (→)">▶|</button>
+          <input id="tlSlider" type="range" min="0" max="161" step="1" value="0">
+          <span id="tlFrame">T 姿</span>
+          <select id="tlSpeed" title="播放速度"><option value="0.25">0.25×</option><option value="0.5" selected>0.5×</option><option value="1">1×</option></select>
+          <button id="tlExit" title="回到 T 字站姿，自由摆">T 姿</button>
+        </div>
+        <div id="tlInfo" class="small"></div>
+      </div>
+    </div>
+
+    <aside id="panel">
+      <div class="handle" id="panelHandle"></div>
+      <section>
+        <h3>关节</h3>
+        <div id="jointList"></div>
+      </section>
+
+      <section id="jointEdit">
+        <div class="row between">
+          <h3 id="selName">未选中</h3>
+          <button id="resetOne" class="small">复位此关节</button>
+        </div>
+        <div id="axisHint" class="muted"></div>
+        <div id="sliders"></div>
+        <div id="moveBox" hidden>
+          <div class="muted">骨盆位置（厘米，相对初始站姿）</div>
+          <div id="moveSliders"></div>
+        </div>
+      </section>
+
+      <section>
+        <h3>选项</h3>
+        <label class="switch"><input type="checkbox" id="limitToggle" checked> <span>解剖学限位</span></label>
+        <div class="muted small" id="limitHint">开：限制在大致正常活动范围内，避免反关节。关：可自由摆，用来标示错误姿势。</div>
+        <label class="switch"><input type="checkbox" id="markerToggle" checked> <span>显示关节圆点</span></label>
+        <div class="row wrap gap">
+          <button id="mirrorLR" class="small">镜像 左→右</button>
+          <button id="mirrorRL" class="small">镜像 右→左</button>
+          <button id="mirrorAll" class="small">左右互换</button>
+        </div>
+      </section>
+
+      <section>
+        <h3>备注 <span class="muted small">（点「＋备注」后在模型上点位置）</span></h3>
+        <ol id="noteList"></ol>
+      </section>
+    </aside>
+  </main>
+</div>
+
+<div id="modal" hidden>
+  <div class="box">
+    <h3 id="modalTitle"></h3>
+    <p id="modalDesc" class="muted small"></p>
+    <textarea id="modalText" rows="5" spellcheck="false"></textarea>
+    <div class="row between">
+      <span id="modalMsg" class="muted small"></span>
+      <div class="row gap">
+        <button id="modalCancel">取消</button>
+        <button id="modalOk" class="primary">确定</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>
