@@ -1,0 +1,44 @@
+# Pose Studio 版本总索引
+
+唯一的版本索引。时间为中国时间（CST）。部署 id = Cloudflare Pages 部署号前 8 位（取自 Pages API 部署列表，2026-11-16 00:2x 查询）；「—」= 没有部署过。
+台账（每轮做了什么）见 `docs/CHANGELOG.md`；当前生产版说明见 `docs/v3r7/RELEASE.md`；v4 预览说明见 `docs/v4/RELEASE.md`（v4r3 界面见第九节与 `docs/v4/UI-REDESIGN.md`；v4r4 手机操作见第十节；v4r5 滑块修复见第十一节；v4r6 关节快捷选择与滑条紧凑化见第十二节）。
+
+状态：**线上** = 当前生产；**冻结** = 定版资源、不在 Pose Studio 线上；**回滚点** = 上一个生产版，回滚首选；**存档** = 曾经上线或定版、保留可回滚；**过程版** = 迭代中间稿，已被后续版本取代，只留作记录，不再部署。
+
+| 版本 | 日期 | 内容 | 状态 | 路径（站点目录） | 校验 | 部署 id |
+|---|---|---|---|---|---|---|
+| **v4r6-jointfab** | 2026-12-03 20:06 | v4r5-fix + 手机「关节快捷选择」（画面右下角悬浮按钮，点开骨骼节点图，点节点即选中并自动收起；与抽屉小人图同一组件/同一选中逻辑；「细」上移到它上方）+ 抽屉 X/Y/Z 滑条紧凑化（去掉 ±1/±5；一行色标+名称+可输入数值，滑条紧随，第一屏三条全可见；相对拖动、离开滑条越远越细 ×1/4 ×1/10、拖动时手指上方放大显示数值、步进 0.1°）；改 mobile.js、style.css，app.js 只加内部接口；电脑端不变 | **预览**（分支 v4，未上生产） | `versions/v4r6-jointfab-2026-12-03/site/` | `versions/v4r6-jointfab-2026-12-03/MD5SUMS`（49 个文件） | 预览 v4 **7d995509** |
+| v4r5-fix | 2026-12-03 15:50 | v4r4-mobile + X/Y/Z 滑块修复（拖 Y 过 90° 被拦住、X/Z 跳 180°：关节欧拉值缓存 + 两组等价解里挑不越限位、离上次最近的；按有效范围夹紧；手机 ±1/±5 改读当前行）；只改 app.js、mobile.js；电脑端画面不变，只有 \|Y\|>90° 关节的读数写法不同 | 过程版（已被 v4r6-jointfab 取代；分支 v4 现指 7d995509） | `versions/v4r5-fix-2026-12-03/site/` | `versions/v4r5-fix-2026-12-03/MD5SUMS`（49 个文件） | 预览 v4 **422d0307** |
+| v4r4-mobile | 2026-12-03 11:38 | v4r3-ui + 手机/触屏模式（新增 mobile.js：点选加粗命中、选中后单指拖转/双指拧自转/按住「细」1/4、拖手脚拖点上移约 2 cm + 放大镜、底部抽屉滑块 ±1/±5、横屏两栏、全屏副页、分享码复制粘贴；`pointer:coarse` 或宽 <820 自动开，`?mobile=1/0`）；电脑端逐像素不变 | 过程版（已被 v4r5-fix 取代；分支 v4 现指 422d0307） | `versions/v4r4-mobile-2026-12-03/site/` | `versions/v4r4-mobile-2026-12-03/MD5SUMS`（49 个文件） | 预览 v4 **19e5d07a** |
+| v4r3-ui | 2026-12-03 08:33 | v4r2 + 界面整体重设计（规范 docs/v4/UI-REDESIGN.md：中性外框+单一橙色强调、8px 栅格、内联 SVG 图标、画面浮层统一、人体图选关节、两行式滑块、深色主题、P/\ 收起面板、空状态/弹窗/吐司重做）；改 index.html/style.css/app.js/lib.js，新增 ui.js；3D 行为与数据格式不变 | 过程版（已被 v4r4-mobile 取代；分支 v4 现指 19e5d07a） | `versions/v4r3-ui-2026-12-03/site/` | `versions/v4r3-ui-2026-12-03/MD5SUMS`（48 个文件，含 _headers） | 预览 v4 **4b4c91cc** |
+| v4r2 | 2026-12-03 07:1x | v4-tool + 固定哪一侧「转上身/转下身」（躯干链、骨盆、颈头、四肢均可反向；Tab / 按住 Alt；会动一侧黄色高亮）；只改 app.js/index.html/style.css | 过程版（已被 v4r3-ui 取代；分支 v4 现指 4b4c91cc） | `versions/v4r2-2026-12-03/site/` | `versions/v4r2-2026-12-03/MD5SUMS`（47 个文件） | 预览 v4 **92e5c6b2** |
+| v4-tool | 2026-12-03 00:1x | v3r8-bboy + 完善工具：姿势库（IndexedDB，名称/标签/备注/缩略图/历史版本/回收站/草稿自动恢复/库文件导出导入/自动备份文件）、标注（标签/箭头/关节备注）、参考照片、拖手脚 IK、固定支撑点、贴地、重心与支撑面、角度读数、相机预设/正交、吸附、悬停高亮、肢体复制粘贴、底版对照、导出（透明 PNG/多视图拼图/2D 关键点/V5 JSON/发给 Hark PSA1）；新增 lib.js/store.js/seed-assets.json；decode.mjs 兼容扩展 | 过程版（已被 v4r2 取代；分支 v4 现指 92e5c6b2） | `versions/v4-tool-2026-12-02/site/` | `versions/v4-tool-2026-12-02/MD5SUMS`（47 个文件，含 _headers） | 预览 v4 **58292ba4**（b075ebf0 → cca17322 → 9d3140d7 → 58292ba4） |
+| **v3r8-bboy** | 2026-12-02 22:4x | v3r7-final + Breaking 定格 6 个静态底版（air chair A/三角撑/air chair B/双手倒立/单手倒立/站姿，V5 第 0 帧 1:1 拷贝）+ 换底版栏 + decode.mjs 读 PSK1 | **预览**（分支 bboy，未上生产） | `versions/v3r8-bboy-2026-12-02/site/` | `versions/v3r8-bboy-2026-12-02/MD5SUMS` | 预览 bboy 5539574c（首发 09150f2e） |
+| **v5** | 2026-11-18 11:xx | **V5 建模** = v3r7 画法（toon 两阶平涂+粗色线描边、fx 特效、刺猬头、托马斯 flare-arm8legs）+ v3r8b 腕部修复（coach-v3r3-wristfix.glb 每侧 6 扭转骨+2 腕辅助骨、wristfix-r2.js 运行时驱动、toon-r6.js）；新增托马斯腕辅助骨逐帧烘焙 JSON。对应 3D-Pose-Hub codex/v5-toon-render @659cc7a（PR #44，2026-11-18 14:2x 合入 main 94ff057，tag body-v5-accepted-20261118）；线上 pack r2-v18 三渠道（dev/beta/stable）已切，开哥 Hip 真机验收通过；托马斯成片在渲染机 runs/2026-11-17_v5r2_40105eb；Flare 交付包 handoff/flare-v5-2026-11-18/ | **已验收上线**（Hub 渲染与 Flare 用；Pose Studio 线上仍 v3r7，未部署）；回滚点 v3r7-final | `versions/v5-2026-11-18/`（demo.html 可直接跑，非站点） | `versions/v5-2026-11-18/MD5SUMS`（16 个文件） | — |
+| **v3r7-final** | 2026-11-16 00:15 | v3r6b + 日漫特效 fx.js（荧光火焰拖尾/星点/撑地圈/硬边投影）+ toon-r5.js r4 画法（粗色线描边、两阶平涂、无 rim）。= v3r7-fx-r4 逐字节相同 | **线上**（2026-11-16 起） | `versions/v3r7-final-2026-11-16/site/` | `versions/v3r7-final-2026-11-16/MD5SUMS`（38 个文件，含 vendor） | 生产 dda405b3；预览 v3r7 6bb33044 |
+| v3r7-fx-r4 | 2026-11-15 23:58 | r3 + toon-r5 去 rim/第三阶深影，两阶平涂 + 平滑明暗法线 | 过程版 → 定稿为 v3r7-final | `v3r7-fx-r4/site/` | 与 v3r7-final MD5SUMS 相同 | — |
+| v3r7-fx-r3 | 2026-11-15 23:5x | r2 + 刀光改淡荧光火焰（预乘+加色），星点/接触圈柔光化 | 过程版，已被 v3r7 取代 | `v3r7-fx-r3/site/` | 无（fx.js d0ccc9f1） | — |
+| v3r7-fx-r2 | 2026-11-15 23:18 | 拖尾按旧 3D-Body fx.js 逻辑移植 + 三阶硬边；toon 粗色线描边 + 三阶明暗 + 逆光边 | 过程版，已被 v3r7 取代 | `v3r7-fx-r2/site/` | 无（fx.js 6aa77316） | — |
+| v3r7-fx（r1） | 2026-11-15 22:2x | 第一版 fx.js：刀光+速度线、四角星、冲击波、两阶投影（含 fxlines 等参数，后续已删） | 过程版，已被 v3r7 取代 | `v3r7-fx/site/` | 无（fx.js 3b90ab9c） | — |
+| v3r6b | 2026-11-15 20:18 | v3r6-default + 「复制链接」保留 URL 参数 | **回滚点**（v3r7 上线前的生产） | `versions/v3r6b-2026-11-15/` | `versions/v3r6b-MD5SUMS` | 生产 dfc56ba8 |
+| v3r6-default | 2026-11-15 20:03 | v3r5-final + 默认入口切新形象（v3r3+toon+flare-arm8legs+spiky） | 存档（被 v3r6b 取代） | `versions/v3r6-default-2026-11-15/` | `versions/v3r6-default-MD5SUMS` | 生产 126f246f；预览 v3r6 73f1dd1e |
+| v3r5-final | 2026-11-15 19:46 | v3r3 模型、双腿伸直、toon-r3/r4/r5、hair-v3r5 并入线上；默认入口仍 r17 | 存档 | `versions/v3r5-final-2026-11-15/` | `versions/v3r5-final-MD5SUMS` | 生产 65caa40e |
+| v3r5-hair | 2026-11-15 19:35 | 发型 360° 精修（hair-v3r5.glb、toon-r5.js） | 过程版，已并入 v3r5-final | `v3r5-hair/site/` | 无 | 预览 v3r5-hair eb8d3f41 |
+| v3r4-style | 2026-11-15 18:03 | 发型/配色初版（hair-v3r4.glb、toon-r4.js） | 废弃（侧后露馅，被 v3r5-hair 取代） | `v3r4-style/site/` | 无 | 预览 v3r4-style b2b90ad9 |
+| v3r4 | 2026-11-15 14:40 | v3r3 + 无名指/小指伸直 + flare-arm8legs 双腿伸直 | 存档（开哥「先保存版本」） | `versions/v3r4-2026-11-15/site/` | `versions/v3r4-2026-11-15/MD5SUMS` | 预览 v3r4 8a71120e |
+| prod-r17-before-v3r5 | 2026-11-15 01:58 | r17 定版：r17-real2 模型 + flare-arm8 手臂优化 | 存档（回滚到 r17 用） | `versions/prod-r17-before-v3r5/` | 无 MD5SUMS；app.js a98818de… | 生产 09d06f8f |
+| pose-studio/site（工作副本） | 2026-11-15 11:4x 后未再更新 | r17 + v3 预览分支早期改动（app.js b5dd1a05，与任何生产版都不同） | 废弃，仅工具链历史引用；不要部署 | `pose-studio/site/` | — | （v3 预览分支早期部署的来源，部署 id 不逐一对应） |
+
+路径均相对 `<原开发沙箱>/`。
+
+## 回滚
+回滚属于生产部署，须先经开哥同意。步骤：先 `md5sum -c` 核对目标目录，再
+`python3 tools/pages_upload.py <站点目录> pose-studio main --i-mean-production`，部署后回读线上 app.js md5。
+
+| 回到 | 站点目录 | app.js md5 |
+|---|---|---|
+| v3r6b（无特效、v3r6b 描边） | `versions/v3r6b-2026-11-15` | e866afabcef07faaa6c9e6a6419c4b3f |
+| v3r5-final（默认 r17） | `versions/v3r5-final-2026-11-15` | 9756ee0304a0c4721b42ac9f823ce5d3 |
+| r17 | `versions/prod-r17-before-v3r5` | a98818defb5cc80dc53ff515372ba602 |
+
+不回滚也能临时看旧画法：`?fx=0&ol=0` 与 v3r6b 默认画面逐像素相同；`?model=r17` 与 r17 相同。

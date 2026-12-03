@@ -1,0 +1,18 @@
+{
+  "name": "pose-studio",
+  "private": true,
+  "version": "4.6.0",
+  "description": "Pose Studio 姿势摆放：浏览器里给 3D 人体模型摆姿势的静态网页工具",
+  "type": "module",
+  "scripts": {
+    "start": "npx --yes serve site -l 8000",
+    "test:smoke": "node tests/smoke.mjs site tests/out/smoke",
+    "test": "bash tests/run-local.sh site tests/out",
+    "test:quick": "SKIP_SLIDER=1 bash tests/run-local.sh site tests/out",
+    "decode": "node tools/decode.mjs"
+  },
+  "devDependencies": {
+    "lz-string": "^1.5.0",
+    "playwright": "1.48.2"
+  }
+}

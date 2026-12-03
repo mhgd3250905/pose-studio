@@ -1,10 +1,145 @@
 # Pose Studio 姿势摆放
 
-浏览器里给 3D 人体模型摆姿势、对照托马斯全旋等底版动画、生成分享码的纯静态网页工具（three.js r170，本地 vendor，无后端）。
+在浏览器里给 3D 人体模型摆姿势、对照 Breaking 定格与托马斯全旋底版、把姿势存成长期资产并导出给渲染/动画流程用的**纯静态网页工具**。three.js r170（本地 vendor），无后端、无构建步骤；数据存在浏览器本地（IndexedDB）。
 
-本提交 = **v3r7 生产版**（2026-11-16 定版，https://pose.uuugk.win ，Cloudflare Pages 部署 dda405b3）：v3r3 模型 + 日漫 toon（粗色线描边、两阶平涂）+ 荧光火焰拖尾特效 fx.js + 托马斯全旋 flare-arm8legs + 刺猬头。
+| | 版本 | 地址 | Cloudflare 部署 | 本仓库 |
+|---|---|---|---|---|
+| **生产** | v3r7（2026-11-16 定版） | https://pose.uuugk.win | dda405b3 | tag `v3r7-production` |
+| **预览** | v4r6-jointfab（2026-12-03） | https://v4.pose-studio.pages.dev | 7d995509 | `main` = tag `v4r6-preview` |
 
-- `site/`：应用源码，可直接静态托管。本地运行：`python3 -m http.server 8000 -d site`
-- `docs/v3r7/`：版本说明、资产、验收、清理记录；`docs/v3r5/`：上一定版
-- `tools/decode.mjs`：分享码解码 `node tools/decode.mjs 'PS1.…'`
-- `tools/pages_upload.py`：部署到 Cloudflare Pages（令牌与账号 ID 只走环境变量 CLOUDFLARE_API_TOKEN、CF_ACCOUNT_ID，不入库）
+`main` 上的 `site/` 与预览部署 7d995509 逐文件一致（49 个文件 md5 核对过）；tag `v3r7-production` 的 `site/` 与生产 dda405b3 的定版目录逐文件一致（38 个文件）。
+
+## 功能概览（v4r6）
+
+- **摆姿势**：点身体任意部位选关节（GPU 拾取 + 悬停高亮），拖彩色圆环旋转；X/Y/Z 滑条与数值框精确输入；角度吸附 1/5/15°（Shift 临时 15°）；解剖学限位开关；撤销/重做。
+- **拖手脚（IK）**、**固定支撑点**（单手撑时撑地手不动、身体绕它转）、**贴地**、**固定哪一侧**（转上身/转下身，Tab 或按住 Alt）。
+- **镜像**左右、单关节复制到另一侧、整条肢体复制/粘贴（跨姿势，异侧自动镜像）。
+- **读数**：肘/膝/髋/肩角度、躯干倾斜、重心（de Leva 分段质量估算）、支撑面与是否在内、触地部位。
+- **底版**：Breaking 定格 6 个（air chair A/B、三角撑、双手倒立、单手倒立、站姿）+ 托马斯全旋时间轴与关键帧；底版对照。
+- **姿势库**：保存名称/标签/备注/缩略图/参考照片，搜索、筛选、排序，历史版本（最多 30），回收站，草稿自动恢复；库文件导出/导入，可绑定自动备份文件（Chrome/Edge）。
+- **标注**：画面标签、箭头（两端钉在身体上）、关节备注；进截图、分享码与导出。
+- **参考照片**：拖入/粘贴/选文件，透明度、缩放、位移、翻转、前后图层。
+- **导出**：透明 PNG、六视角 PNG、多视图拼图、2D 关键点 JSON、V5 姿势 JSON、分享码/链接（`PS1.`）、资产码（`PSA1.`，「发给 Hark」）。
+- **界面**：v4r3 重设计（中性外框 + 单一橙色强调、深色主题、P/\\ 收起面板，规范见 `docs/v4/UI-REDESIGN.md`）。
+- **手机/触屏模式**（`pointer:coarse` 或宽 < 820 自动开，`?mobile=1/0` 强制）：单指拖转、双指拧自转、按住「细」1/4 精度、拖手脚放大镜、底部抽屉紧凑滑条（相对拖动、远离滑条越细）、右下角**关节快捷选择**悬浮按钮、横屏两栏。
+- **兼容**：旧 PS1 / PSK1 码、`#p=` 链接、`?anim=`、`?model=r17`（r17 模型）、`?fx=0&ol=0`（v3r6b 画法）照旧可用。
+
+完整使用说明、数据格式与已知限制见 `docs/v4/RELEASE.md`。
+
+## 目录
+
+```
+site/            应用源码，直接静态托管（上传目录）
+  index.html  app.js（主逻辑） lib.js（姿势库/草稿/备份） store.js（IndexedDB） ui.js（界面组件） mobile.js（触屏模式）
+  toon*.js（日漫描边平涂着色） fx.js（特效） style.css  seed-assets.json（种子姿势）
+  anim/          底版动画 JSON（托马斯全旋各版本、Breaking 定格）
+  model/         人体模型 GLB（coach-v3r3 为默认，coach.glb = r17）与发型 hair-v3r5.glb
+  vendor/        three.js r170 + addons、lz-string
+  _headers robots.txt   noindex
+docs/            CHANGELOG.md（唯一台账）、VERSIONS.md（版本索引）、v4/（PLAN、RELEASE、QA、UI-REDESIGN）、v3r7/、v3r5/
+tests/           Playwright 无头回归脚本 + fixtures/
+tools/           decode.mjs（分享码/资产码/库文件解码）、rest-v3.json（解码用静止骨盆位置）、pages_upload.py（部署）
+package.json     playwright、lz-string 开发依赖与脚本
+```
+
+## 本地运行
+
+无需构建，任选其一，然后打开 http://localhost:8000 ：
+
+```bash
+npx serve site -l 8000          # 或 npm start
+python3 -m http.server 8000 -d site
+```
+
+注意：必须用 http 服务打开（ES 模块与 GLB 不能 file:// 直接打开）。姿势库存在**当前浏览器 + 当前网址**下，换端口/域名就是另一个库，需要「导出库文件 → 导入库文件」搬过去。
+
+常用 URL 参数：`?mobile=1|0`（强制手机/电脑模式）、`?clean=1`（干净启动：不弹说明、不读写本地托马斯关键帧，测试常用）、`?anim=flare-arm8legs`/`?anim=bboy-handstand`（指定底版）、`?model=r17`、`?fx=0&ol=0`、`?welcome=1`（再看一次新版说明）。
+
+## 测试
+
+需要 Node 18+、Playwright（锁 1.48.2）与它的 Chromium：
+
+```bash
+npm install
+npx playwright install chromium      # Linux 缺系统库时：npx playwright install --with-deps chromium
+npm run test:smoke                   # 冒烟：打开首页、截图、确认无页面报错（几十秒）
+npm run test:quick                   # 全套但跳过滑条全扫（约 10–20 分钟）
+npm test                             # 全套回归 = bash tests/run-local.sh site tests/out
+```
+
+- 测试用 SwiftShader 软件 WebGL，无 GPU 的机器也能跑；一次只开一个浏览器，按顺序跑，2 核 8 GB 也够。
+- 每个脚本自己起 127.0.0.1 静态服务，端口 8960–8969（各脚本固定一个，见脚本头），跑之前别占用这些端口。
+- 结果写在 `tests/out/*.log`，逐条 `PASS`/`FAIL`，截图在对应子目录（`tests/out/` 已 gitignore）。
+- 可选环境变量见 `tests/env.example.sh`：`CHROMIUM_PATH`（用指定 Chromium）、`LD_LIBRARY_PATH`、`FONTCONFIG_FILE`（截图里中文变方块时指向含 Noto Sans SC 的字体配置）。
+
+| 脚本 | 测什么 |
+|---|---|
+| `smoke.mjs <site> <out>` | 首页加载、`analyze()`、姿势库卡片数、报错 |
+| `full.mjs <site\|URL> <out>` | v4 全功能：姿势库、标注、导出、分享码往返 + `tools/decode.mjs`、库文件等 |
+| `side.mjs <site\|URL> <out> [1\|2]` | 固定哪一侧（转上身/转下身） |
+| `compat.mjs <out> [site]` | 旧入口：`?model=r17`、`?fx=0&ol=0`、bboy 底版 |
+| `scen.mjs <out> [site]` | 场景走查：新建三角撑 → 参考照片 → 固定右手 → 拖手脚 → 保存 → 翻库 |
+| `t2.mjs <URL> [ms]` | 悬停高亮与提示时序 |
+| `mobile.mjs <site\|URL> <out> [a\|b]` | 手机/触屏手势、抽屉、横屏 |
+| `jointfab.mjs <site\|URL> <out>` | v4r6 关节快捷选择：20 个关节逐个点选、收起、横屏、电脑端不出现 |
+| `slider.mjs …`（`run-slider.sh`） | X/Y/Z 滑块：全关节 × 三轴 × 限位开/关，单调、到头、另两轴不漂移、不回跳 |
+| `slquick.mjs <site> <out.json>` | 滑块快速摸底（直接派 input 事件） |
+| `msmoke.mjs` / `jfsmoke.mjs` / `uishots.mjs`（`run-shots.sh`） | 手机与 UI 截图集，人工看图用 |
+
+传 URL 而不是目录时，脚本会用 `curl` 取线上字节再喂给页面（原开发环境里浏览器直连外网会超时的变通做法），本地机器一样能用。
+
+分享码解码：`node tools/decode.mjs 'PS1.…'`（也接受 `PSA1.` 资产码、`PSK1.` 工程码、带 `#p=` 的链接、库文件 `.json`）。stdout 为 JSON，stderr 为一行中文摘要。
+
+## 部署（Cloudflare Pages）
+
+项目 `pose-studio`，生产分支 `main` → https://pose.uuugk.win （备用 pose-studio.pages.dev）。**分支约定**：
+
+| Pages 分支 | 地址 | 当前内容 |
+|---|---|---|
+| `main`（生产） | pose.uuugk.win | v3r7（dda405b3）。**上生产须开哥同意** |
+| `v4`（预览） | v4.pose-studio.pages.dev | v4r6（7d995509），新功能都先发这里 |
+| `bboy`（预览） | bboy.pose-studio.pages.dev | v3r8-bboy（5539574c），已被 v4 取代 |
+| `v3r7` 等（预览） | v3r7.pose-studio.pages.dev | 各定版固定预览 |
+
+注意 Pages 分支名与本 git 仓库分支无关：git `main` 现在放的是 v4 预览版源码，部署时由命令行参数决定发到哪个 Pages 分支。
+
+两种部署方式（都只上传 `site/` 目录）：
+
+```bash
+# A. wrangler（官方 CLI）
+export CLOUDFLARE_API_TOKEN=<你的-Cloudflare-API-令牌>
+export CLOUDFLARE_ACCOUNT_ID=<你的-Cloudflare-账号-ID>
+npx wrangler pages deploy site --project-name pose-studio --branch v4
+
+# B. 本仓库脚本（Direct Upload API，只依赖 requests、blake3）
+pip install requests blake3
+export CLOUDFLARE_API_TOKEN=<你的-Cloudflare-API-令牌>
+export CF_ACCOUNT_ID=<你的-Cloudflare-账号-ID>
+python3 tools/pages_upload.py site pose-studio v4
+python3 tools/pages_upload.py site pose-studio main --i-mean-production   # 生产，须同意；不带这个参数会拒绝
+```
+
+令牌需要「Account → Cloudflare Pages → Edit」权限。**本仓库是公开仓库**：令牌、账号 ID 只放在本机环境变量或 CI Secrets 里，绝不提交（`.env`、`tests/env.sh` 已 gitignore）。部署后建议回读线上文件 md5 与本地对比。
+
+**回滚生产到 v3r7**：`git checkout v3r7-production -- site && python3 tools/pages_upload.py site pose-studio main --i-mean-production`（之后 `git checkout main -- site` 恢复工作区）。也可在 Cloudflare 后台对旧部署点 Rollback。
+
+## 版本历史摘要
+
+完整索引 `docs/VERSIONS.md`，逐轮台账 `docs/CHANGELOG.md`。文档里出现的 `<原开发沙箱>/versions/…` 是原开发环境里的冻结目录，不在本仓库；本仓库只保留两个 tag 对应的版本。
+
+| 版本 | 日期 | 要点 |
+|---|---|---|
+| r17 | 2026-11-15 | r17-real2 模型 + 托马斯全旋手臂优化（`?model=r17` 仍可看） |
+| v3r5 / v3r6b | 2026-11-15 | v3r3 模型、双腿伸直、日漫 toon、刺猬头；默认入口切新形象 |
+| **v3r7** | 2026-11-16 | 日漫特效 fx.js（荧光火焰拖尾/星点/撑地圈/硬边投影）+ 粗色线描边两阶平涂 — **当前生产** |
+| v3r8-bboy | 2026-12-02 | Breaking 定格 6 个静态底版 + 换底版栏 |
+| v4-tool | 2026-12-03 | 完善工具：姿势库、标注、参考照片、IK、支撑点、贴地、重心、导出 |
+| v4r2 | 2026-12-03 | 固定哪一侧（转上身/转下身） |
+| v4r3-ui | 2026-12-03 | 界面整体重设计 |
+| v4r4-mobile | 2026-12-03 | 手机/触屏模式 |
+| v4r5-fix | 2026-12-03 | X/Y/Z 滑块过 90° 被拦、另两轴跳 180° 修复 |
+| **v4r6-jointfab** | 2026-12-03 | 手机关节快捷选择悬浮按钮 + 抽屉滑条紧凑化 — **当前预览 / main** |
+
+## 坐标与分享码约定（摘要）
+
+模型面朝 +Z，+X 为模型左侧，Y 向上，单位米；静止姿势为 T 字站姿，所有骨骼局部旋转为单位四元数，所以分享码里的四元数就是「相对静止姿势的局部旋转」，欧拉顺序 XYZ。右侧骨骼与左侧镜像（同一动作右侧 Y、Z 分量符号相反）。`PS1.` = `PS1.` + `LZString.compressToEncodedURIComponent(JSON)`，字段见 `docs/v4/RELEASE.md` 第四节。
