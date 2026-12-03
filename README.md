@@ -6,6 +6,7 @@
 |---|---|---|---|---|
 | **生产** | v3r7（2026-11-16 定版） | https://pose.uuugk.win | dda405b3 | tag `v3r7-production` |
 | **预览** | v4r6-jointfab（2026-12-03） | https://v4.pose-studio.pages.dev | 7d995509 | `main` = tag `v4r6-preview` |
+| **预览（候选）** | 关节优化 r1 = v4r6 + 新人体模型 coach-v6j（2026-12-04） | https://joint.pose-studio.pages.dev | 3b54fcd5 | 分支 `model-joint-r1`（未合 main），说明见 `docs/joint-r1/README.md` |
 
 `main` 上的 `site/` 与预览部署 7d995509 逐文件一致（49 个文件 md5 核对过）；tag `v3r7-production` 的 `site/` 与生产 dda405b3 的定版目录逐文件一致（38 个文件）。
 
@@ -33,7 +34,8 @@ site/            应用源码，直接静态托管（上传目录）
   index.html  app.js（主逻辑） lib.js（姿势库/草稿/备份） store.js（IndexedDB） ui.js（界面组件） mobile.js（触屏模式）
   toon*.js（日漫描边平涂着色） fx.js（特效） style.css  seed-assets.json（种子姿势）
   anim/          底版动画 JSON（托马斯全旋各版本、Breaking 定格）
-  model/         人体模型 GLB（coach-v3r3 为默认，coach.glb = r17）与发型 hair-v3r5.glb
+  model/         人体模型 GLB（分支 model-joint-r1：coach-v6j 为默认 = 关节优化 r1，coach-v3r3-wristfix = V5，coach-v3r3 = v3r7 线上，coach.glb = r17）与发型 hair-v3r5.glb
+  jointfix.js wristfix-r2.js toon-r6.js   关节优化 r1 运行时（肩髋辅助骨 + 按顶点 DQS）、V5 腕修复驱动、腕辅助骨描边折算
   vendor/        three.js r170 + addons、lz-string
   _headers robots.txt   noindex
 docs/            CHANGELOG.md（唯一台账）、VERSIONS.md（版本索引）、v4/（PLAN、RELEASE、QA、UI-REDESIGN）、v3r7/、v3r5/
@@ -53,7 +55,7 @@ python3 -m http.server 8000 -d site
 
 注意：必须用 http 服务打开（ES 模块与 GLB 不能 file:// 直接打开）。姿势库存在**当前浏览器 + 当前网址**下，换端口/域名就是另一个库，需要「导出库文件 → 导入库文件」搬过去。
 
-常用 URL 参数：`?mobile=1|0`（强制手机/电脑模式）、`?clean=1`（干净启动：不弹说明、不读写本地托马斯关键帧，测试常用）、`?anim=flare-arm8legs`/`?anim=bboy-handstand`（指定底版）、`?model=r17`、`?fx=0&ol=0`、`?welcome=1`（再看一次新版说明）。
+常用 URL 参数：`?mobile=1|0`（强制手机/电脑模式）、`?clean=1`（干净启动：不弹说明、不读写本地托马斯关键帧，测试常用）、`?anim=flare-arm8legs`/`?anim=bboy-handstand`（指定底版）、`?model=r17`、`?fx=0&ol=0`、`?welcome=1`（再看一次新版说明）、`?body=v6j|v5|v3r3`（人体模型，分支 model-joint-r1）。
 
 ## 测试
 

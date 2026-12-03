@@ -98,6 +98,7 @@ function buildDom() {
       </div>
       <div class="m-lh">界面</div>
       <div class="m-list">
+        <button data-mm2="body" id="mBodyItem" hidden>${ICO('person')}<span><b id="mBodyName">人体模型</b><small>点一下切换「关节优化 r1」/「V5」对比，姿势保留</small></span></button>
         <button data-mm2="theme">${ICO('moon')}<span><b>深色 / 浅色</b></span></button>
         <button data-mm2="help">${ICO('help')}<span><b>手势说明</b></span></button>
         <button data-mm2="desktop">${ICO('panel-left')}<span><b>切到电脑版界面</b><small>平板接了鼠标时用；可在帮助里切回</small></span></button>
@@ -524,6 +525,7 @@ let lastTouchEnd = 0; document.addEventListener('touchend', e => { if (!MOB.on) 
 (function wait() {
   const S = window.__poseStudio; if (!S?.ready || !S.mob) { setTimeout(wait, 80); return; }
   M = S.mob; PS = S.PS; buildDom(); wire(); MOB.ready = true;
+  { const bb = $('bodyBtn'), it = $('mBodyItem'); if (bb && it && !bb.hidden) { it.hidden = false; $('mBodyName').textContent = '人体' + $('bodyName').textContent; } }   // model-joint-r1：人体模型切换（同电脑端按钮）
   M.helpers.add(selMesh); M.MOBH.frame = frame;
   const on = want(); MOB.on = !on; apply(on);
   // 手机上第一次打开：电脑版「新版说明」（讲快捷键）换成手机手势说明
@@ -601,6 +603,7 @@ function wire() {
     if (['lib', 'anno', 'asset', 'share'].includes(k)) openSheet(k);
     else if (k === 'png' || k === 'pngbg' || k === 'hark') { closeSheets(); M.doExport(k); }
     else if (k === 'theme') { $('themeBtn').click(); }
+    else if (k === 'body') { closeSheets(); $('bodyBtn').click(); }
     else if (k === 'help') { closeSheets(); mobileHelp(); }
     else if (k === 'desktop') { closeSheets(); window.__psMobile.set(false); }
   });

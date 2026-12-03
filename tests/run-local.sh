@@ -8,6 +8,7 @@ S="${1:-site}"; O="${2:-tests/out}"; mkdir -p "$O"
 run() { local name="$1"; shift; echo "== $name"; node "$@" > "$O/$name.log" 2>&1; echo "   exit $? → $O/$name.log"; }
 run smoke    tests/smoke.mjs   "$S" "$O/smoke"
 run jointfab tests/jointfab.mjs "$S" "$O/jointfab"
+run jointr1  tests/jointr1.mjs  "$S" "$O/jointr1"     # model-joint-r1：v6j 默认、切 V5、分享码互通
 run full     tests/full.mjs    "$S" "$O/full"
 run side1    tests/side.mjs    "$S" "$O/side" 1
 run side2    tests/side.mjs    "$S" "$O/side" 2

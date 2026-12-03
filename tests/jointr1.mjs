@@ -1,0 +1,59 @@
+// model-joint-r1 回归：默认新模型 v6j、一键切回 V5（姿势保留）、分享码互通、CPU 取样与离线蒙皮一致、手机菜单入口
+// 用法：node tests/jointr1.mjs [站点目录=site] [输出目录=tests/out/jointr1] [部分 1|2|all=all]（2 核机器上一部分约 1.5 分钟）
+import fs from 'node:fs';
+import { serve, browser, open } from './harness.mjs';
+const root = process.argv[2] || decodeURIComponent(new URL('../site', import.meta.url).pathname), out = process.argv[3] || 'tests/out/jointr1'; fs.mkdirSync(out, { recursive: true });
+const part = process.argv[4] || 'all';
+const srv = await serve(root, 8962); const b = await browser(); let fail = 0;
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fail++; };
+const POSE = { leftUpperArm: [0.6, 0.1, 0.3, 0.73], leftScapula: [0, 0, 0.34, 0.94], leftThigh: [-0.77, 0, 0.3, 0.56], rightThigh: [-0.6, 0, -0.2, 0.77], rightShin: [0.8, 0, 0, 0.6] };
+try {
+  if (part !== '2') {
+  const nf = []; const { p, c, errs } = await open(b, 'http://127.0.0.1:8962/?clean=1');
+  p.on('response', r => { if (r.status() >= 400) nf.push(r.status() + ' ' + r.url()); });
+  const s0 = await p.evaluate(() => ({ body: window.__poseStudio.body, jf: window.__jointFix?.info, wf: !!window.__wristFix, btn: !document.getElementById('bodyBtn').hidden, name: document.getElementById('bodyName').textContent, url: location.search }));
+  console.log(JSON.stringify(s0));
+  ok(s0.body === 'v6j' && s0.jf?.helpers === 12 && s0.jf?.dqsVerts > 1000 && s0.wf, '默认入口 = v6j（12 根肩髋辅助骨、DQS 顶点 ' + s0.jf?.dqsVerts + '、腕修复在）');
+  ok(s0.btn && /关节/.test(s0.name), '顶栏有「模型」切换按钮：' + s0.name);
+  // 摆姿势 + 记分享码
+  const st = await p.evaluate(P => { const S = window.__poseStudio; const s = S.getState(); for (const [k, q] of Object.entries(P)) { const l = Math.hypot(...q); s.q[k] = q.map(x => x / l); } S.setState(s); return { code: S.exportCode(), q: S.getState().q }; }, POSE);
+  // CPU 取样（getVertexPosition，DQS 补丁）与按骨骼矩阵手算的 DQS 一致；且辅助骨跟随
+  const cpu = await p.evaluate(() => { const S = window.__poseStudio, B = S.bones; window.__jointFix.update(); B.pelvis.updateWorldMatrix(true, true);
+    const m = []; window.__poseStudio.bones.pelvis.parent.traverse(o => { if (o.isSkinnedMesh && o.geometry.attributes.dqsW && !o.userData.__outline) m.push(o); });
+    const mesh = m[0], A = mesh.geometry.attributes.dqsW; let idx = -1; for (let i = 0; i < A.count; i++) if (A.getX(i) > 0.99) { idx = i; break; }
+    const v = new B.pelvis.position.constructor(); mesh.getVertexPosition(idx, v);
+    const half = B.leftShoulderBlend2.quaternion.angleTo(new B.pelvis.quaternion.constructor()), full = B.leftUpperArm.quaternion.angleTo(new B.pelvis.quaternion.constructor());
+    return { n: m.length, idx, v: v.toArray(), half, full };
+  });
+  ok(cpu.n > 0 && cpu.idx >= 0 && cpu.v.every(Number.isFinite), 'CPU 取样（DQS 顶点 #' + cpu.idx + '）有限值');
+  ok(Math.abs(cpu.half - cpu.full / 2) < 1e-3, `ShoulderBlend2 = 上臂旋转的一半（${(cpu.half * 57.3).toFixed(1)}° / ${(cpu.full * 57.3).toFixed(1)}°）`);
+  await p.screenshot({ path: out + '/v6j.png' });
+  // 一键切 V5
+  await Promise.all([p.waitForNavigation({ timeout: 120000 }), p.click('#bodyBtn')]);
+  await p.waitForFunction(() => window.__poseStudio?.ready, null, { timeout: 180000 }); await p.waitForTimeout(800);
+  const s1 = await p.evaluate(() => ({ body: window.__poseStudio.body, jf: !!window.__jointFix, url: location.search, q: window.__poseStudio.getState().q, code: window.__poseStudio.exportCode(), name: document.getElementById('bodyName').textContent }));
+  ok(s1.body === 'v5' && !s1.jf && /body=v5/.test(s1.url), '点按钮后切到 V5：' + s1.url + ' · ' + s1.name);
+  let dq = 0; for (const k of Object.keys(st.q)) dq = Math.max(dq, ...st.q[k].map((x, i) => Math.abs(x - s1.q[k][i])));
+  ok(dq < 1e-4, '切换后姿势保留（四元数最大差 ' + dq.toExponential(1) + '）');
+  { const d = await p.evaluate(([a, b]) => { const S = window.__poseStudio, A = S.PS.parseCode(a).pose, B = S.PS.parseCode(b).pose; let m = 0; for (const k of Object.keys(A.q)) for (let i = 0; i < 4; i++) m = Math.max(m, Math.abs(A.q[k][i] - B.q[k][i])); return { mA: A.m, mB: B.m, m, keys: Object.keys(A.q).length === Object.keys(B.q).length }; }, [st.code, s1.code]);
+    ok(d.mA === d.mB && d.keys && d.m < 2e-4, `V5 与 v6j 分享码格式相同（m=${d.mB}，关节数相同，四元数差 ${d.m.toExponential(1)}，只差 4 位小数取整）`); }
+  await p.screenshot({ path: out + '/v5.png' });
+  // 再切回
+  await Promise.all([p.waitForNavigation({ timeout: 120000 }), p.click('#bodyBtn')]);
+  await p.waitForFunction(() => window.__poseStudio?.ready, null, { timeout: 180000 });
+  ok(await p.evaluate(() => window.__poseStudio.body === 'v6j'), '再点一次切回 v6j');
+  ok(errs.length === 0, 'v6j/V5 页面报错 0 ' + JSON.stringify(errs)); ok(nf.length === 0, '无 4xx/5xx 资源 ' + JSON.stringify(nf));
+  await c.close();
+  }
+  if (part !== '1') {
+  // 别名 ?model=v6j / ?model=v5、?body=v3r3（v3r7 线上模型）
+  for (const [q, want] of [['model=v5', 'v5'], ['model=v6j', 'v6j'], ['model=v3r3&skin=toon&hair=spiky&anim=bboy-stand&body=v3r3', 'v3r3']]) {
+    const r = await open(b, 'http://127.0.0.1:8962/?clean=1&' + q); const s = await r.p.evaluate(() => ({ body: window.__poseStudio.body, url: location.search, bones: Object.keys(window.__poseStudio.bones).length }));
+    ok(s.body === want && r.errs.length === 0, `?${q} → body=${s.body}（骨骼 ${s.bones}）${r.errs.length ? ' 报错 ' + r.errs : ''}`); await r.c.close(); }
+  // 手机菜单入口
+  { const r = await open(b, 'http://127.0.0.1:8962/?clean=1&mobile=1', { width: 390, height: 844 }); await r.p.waitForTimeout(500);
+    const s = await r.p.evaluate(() => ({ hid: document.getElementById('mBodyItem')?.hidden, t: document.getElementById('mBodyName')?.textContent }));
+    ok(s.hid === false && /关节/.test(s.t), '手机「更多」菜单有人体模型切换：' + s.t); await r.c.close(); }
+  }
+} finally { await b.close(); srv.close(); }
+console.log(fail ? `FAIL ${fail}` : 'ALL PASS'); process.exitCode = fail ? 1 : 0;

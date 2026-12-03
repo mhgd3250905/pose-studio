@@ -4,6 +4,7 @@ node_modules/
 *.png
 *.jpg
 !tests/fixtures/*.png
+!docs/joint-r1/img/*.jpg
 *.log
 test-results/
 tests/out/
