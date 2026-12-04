@@ -81,11 +81,13 @@ function cpuPatch(mesh) {
 }
 export function installJointFix({ bones, renderer, skinned, json }) {
   const cfg = json?.extras?.jointFix; if (!cfg) return null;
-  const H = cfg.helpers.filter(h => bones[h.name] && bones[h.src] && bones[h.parent]);
+  const H = cfg.helpers.filter(h => bones[h.name] && bones[h.src] && bones[h.parent] && (!h.src2 || bones[h.src2]));
   for (const h of H) if (bones[h.name].parent !== bones[h.parent]) bones[h.parent].attach(bones[h.name]);
-  const I = new THREE.Quaternion(), q = new THREE.Quaternion();
+  const I = new THREE.Quaternion(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion();
   function update() {
-    for (const h of H) { q.copy(bones[h.src].quaternion).normalize(); if (q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w); bones[h.name].quaternion.copy(I).slerp(q, h.f); }
+    for (const h of H) { q.copy(bones[h.src].quaternion).normalize(); if (q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w);
+      if (h.src2) { q2.copy(bones[h.src2].quaternion).normalize(); if (q.dot(q2) < 0) q2.set(-q2.x, -q2.y, -q2.z, -q2.w); q.slerp(q2, 0.5); } // r3 裆部辅助骨：两腿平均
+      bones[h.name].quaternion.copy(I).slerp(q, h.f); }
     for (const h of H) bones[h.name].updateMatrixWorld(true);
   }
   let nDq = 0;

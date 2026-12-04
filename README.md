@@ -5,10 +5,10 @@
 ## 内容
 | 路径 | 内容 |
 |---|---|
-| `site/` | Pose Studio 站点快照（预览分支 joint 的 site/），页面渲染与线上同一代码。r3 出来后会整目录替换成 r3 站点（向下兼容 V5 / r1 模型） |
+| `site/` | Pose Studio r3 站点快照（jointfix 支持 r3 辅助骨；向下兼容 V5 / r1 模型） |
 | `models/v5.glb` | V5 模型（基线，= site/model/coach-v3r3-wristfix.glb） |
 | `models/r1.glb` | 关节优化 r1（coach-v6j，当前预览 joint 用的） |
-| `models/r3.glb` | r3（出来后放进来；没有就跳过） |
+| `models/r3.glb` | r3 候选 c1（2026-12-04 09:2x：修髋权重坡台阶 + 上缘渐退放宽 + 裆部改两腿链线性混合） |
 | `poses/sweep-poses.json` | 450 个扫描姿势：H1 单腿 99、H2 两腿对称 99、H3 两腿独立组合 144（屈髋 0–150° × 外展/内收 −30…90°），S1 单臂 54、S2 两臂 54 |
 | `poses/user-poses.json` | 开哥 12-04 撕裂分享码的姿势（含他的机位，图像扫描时多加一个机位）；原始分享码 `poses/kaige-tear-2026-12-04.txt` |
 | `tools/geoscan.mjs` | 几何扫描（CPU，与页面同一蒙皮算法，不需要浏览器） |

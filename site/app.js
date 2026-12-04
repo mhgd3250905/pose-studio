@@ -62,7 +62,7 @@ const PARENT = {
   rightThigh: 'pelvis', rightShin: 'rightThigh', rightPatella: 'rightShin', rightFoot: 'rightShin',
 };
 // V5 腕部辅助骨挂前臂；关节优化 r1 的肩/髋辅助骨（xxShoulderBlendK 挂 xxScapula，xxHipBlendK 挂 pelvis）。都不进关节列表、不进分享码，由 wristfix-r2.js / jointfix.js 在 render 前驱动。
-for (const sd of ['left', 'right']) for (let k = 1; k <= 8; k++) { PARENT[sd + 'ForearmTwist' + k] = sd + 'Forearm'; PARENT[sd + 'WristBend' + k] = sd + 'Forearm'; PARENT[sd + 'ShoulderBlend' + k] = sd + 'Scapula'; PARENT[sd + 'HipBlend' + k] = 'pelvis'; }
+for (const sd of ['left', 'right']) for (let k = 1; k <= 8; k++) { PARENT[sd + 'ForearmTwist' + k] = sd + 'Forearm'; PARENT[sd + 'WristBend' + k] = sd + 'Forearm'; PARENT[sd + 'ShoulderBlend' + k] = sd + 'Scapula'; PARENT[sd + 'HipBlend' + k] = 'pelvis'; PARENT['crotchBlend' + k] = 'pelvis'; }
 const jointOf = n => { while (n && !JIDX[n] && JIDX[n] !== 0) n = SKIN_ALIAS[n] || PARENT[n]; return n; };   // 辅助骨 → 所属关节（点选/取样用）
 const PIVOT_FIX = {
   spineLower: [0, 1.00, -0.01], spineUpper: [0, 1.14, -0.02], torso: [0, 1.28, -0.02],
