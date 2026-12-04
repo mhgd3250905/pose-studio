@@ -1,12 +1,18 @@
-/* jointfix.js r3a（2026-12-04：+ 裆部 src2 辅助骨、髋自适应过渡带 adapt）；r1（2026-12-03，model-joint-r1 候选）：coach-v6j.glb 的肩/髋关节优化运行时。
+/* jointfix.js r3c2（2026-12-04 C2：+ 髋修正形状 PSD，见下方 3)）；r3a（2026-12-04：+ 裆部 src2 辅助骨、髋自适应过渡带 adapt）；r1（2026-12-03，model-joint-r1 候选）：coach-v6j.glb 的肩/髋关节优化运行时。
  *  1) 半跟随辅助骨驱动：xxShoulderBlendK（挂 xxScapula）、xxHipBlendK（挂 pelvis），都在关节枢轴上；
  *     每次 render 前 Blend.quaternion = slerp(I, 被分摊关节的局部旋转, f)（f = k/N，模型 extras.jointFix 里写着）。
  *     关节本身（UpperArm / Thigh）不动 → 分享码、手脚世界位置、撑地落点都不变。
  *  2) 按顶点混合的双四元数蒙皮（DQS）：模型里每个顶点带 _DQS（0..1，只在肩/髋过渡带非 0）。
  *     改写 three 的 skinbase/skinnormal/skinning 三个 shader 片段：结果 = mix(线性蒙皮, DQS, dqsW)；dqsW=0 的顶点与原来逐位相同。
  *     CPU 侧（贴地、重心、支撑面取样用的 getVertexPosition）同样改写 applyBoneTransform，与 GPU 一致。
+ *  3) r3c2 修正形状（姿势空间修正形变 PSD）：模型 extras.jointFix.corr + 裤子图元的 morph targets（稀疏，绑定空间位移 + 法线增量）。
+ *     每次 render 前按两侧大腿的 (屈, 展) 连续计算各形状权重（jointcorr.js，与 CPU 扫描同一函数），写进 morphTargetInfluences；
+ *     屈 ≤ 60° 时权重全 0（常规站姿逐位不变）。自定义 ShaderMaterial（卡通、描边、屏幕空间描边 G 缓冲、拾取）没有 morph 片段 →
+ *     把 three 的 morphtarget_pars/morphtarget/morphnormal 片段加上 #ifndef 守卫，并附到 skinning_pars/skinning/skinnormal 片段前：任何带蒙皮的着色器都同样应用一次。
+ *     非裤子图元（glTF 规定同一 mesh 各图元 morph 数量相同，写的是全零 accessor）安装时去掉 morph 属性，不占显存。
  * 用法：installJointFix({ bones, renderer, skinned, json }) → null（模型没有 jointFix 时什么都不做）或 { update, info } */
 import * as THREE from 'three';
+import { corrWeights } from './jointcorr.js';
 
 const DQS_PARS = /* glsl */`
 #ifdef USE_SKINNING
@@ -46,6 +52,12 @@ const DQS_POS_TAIL = /* glsl */`
   if (jfK > 0.0) { vec3 p = skinVertex.xyz * jfS; vec3 pD = jfRot(jfR, p) + 2.0 * (jfR.w * jfD.xyz - jfD.w * jfR.xyz + cross(jfR.xyz, jfD.xyz)); transformed = mix(transformed, (bindMatrixInverse * vec4(pD, 1.0)).xyz, jfK); }
 #endif
 `;
+let mpatched = false;
+function patchMorphChunks() { // r3c2：守卫 + 附到蒙皮片段前（标准材质原位置先展开、定义守卫宏；自定义 ShaderMaterial 由蒙皮片段带入）——每个着色器只展开一次
+  if (mpatched) return; mpatched = true; const C = THREE.ShaderChunk; const g = (m, b) => `\n#ifndef ${m}\n#define ${m}\n${b}\n#endif\n`;
+  C.morphtarget_pars_vertex = g('JF_MORPH_PARS', C.morphtarget_pars_vertex); C.morphtarget_vertex = g('JF_MORPH_POS', C.morphtarget_vertex); C.morphnormal_vertex = g('JF_MORPH_NRM', C.morphnormal_vertex);
+  C.skinning_pars_vertex = C.morphtarget_pars_vertex + C.skinning_pars_vertex; C.skinnormal_vertex = C.morphnormal_vertex + C.skinnormal_vertex; C.skinning_vertex = C.morphtarget_vertex + C.skinning_vertex;
+}
 let patched = false;
 function patchChunks() {
   if (patched) return; patched = true; const C = THREE.ShaderChunk;
@@ -103,12 +115,24 @@ export function installJointFix({ bones, renderer, skinned, json }) {
       bones[h.name].quaternion.copy(I).slerp(q, h.f); }
     for (const h of H) bones[h.name].updateMatrixWorld(true);
   }
+  // r3c2 修正形状
+  let CORR = null;
+  if (cfg.corr) { const C = cfg.corr; const prim = json.meshes[0].primitives[C.prim]; const matName = json.materials[prim.material]?.name; let geom = null; const meshes = new Set();
+    for (const m of skinned) { const G = m.geometry; if (!G.morphAttributes?.position?.length) continue;
+      if (!geom && m.material?.name === matName && G.morphAttributes.position.length === C.targets.length) { geom = G; meshes.add(m); }
+      else { delete G.morphAttributes.position; delete G.morphAttributes.normal; G.morphTargetsRelative = false; m.morphTargetInfluences = undefined; m.morphTargetDictionary = undefined; } }
+    for (const m of skinned) if (m.geometry === geom) meshes.add(m);
+    if (geom) { patchMorphChunks(); CORR = { cfg: C, geom, meshes, w: new Array(C.targets.length).fill(0), Q: {} }; } }
+  function corrUpdate(scene) { if (!CORR) return; const C = CORR.cfg; for (const S of Object.values(C.sides)) { const b = bones[S.src]; if (b) { const q = b.quaternion; CORR.Q[S.src] = [q.x, q.y, q.z, q.w]; } }
+    CORR.w = corrWeights(C, CORR.Q); if (scene) scene.traverse(o => { if (o.geometry === CORR.geom && o.morphTargetInfluences) CORR.meshes.add(o); });
+    for (const m of CORR.meshes) { const inf = m.morphTargetInfluences; if (inf) for (let k = 0; k < CORR.w.length; k++) inf[k] = CORR.w[k]; } }
   let nDq = 0;
   if (cfg.dqsAttr) { patchChunks();
     for (const m of skinned) { const a = m.geometry.getAttribute(cfg.dqsAttr.toLowerCase()); if (!a) continue; m.geometry.setAttribute('dqsW', a); for (let i = 0; i < a.count; i++) if (a.getX(i) > 0) nDq++; cpuPatch(m); } }
   const render = renderer.render.bind(renderer);
-  renderer.render = function (scene, camera) { update(); return render(scene, camera); };
-  update();
-  const info = { version: cfg.version, helpers: H.length, dqsVerts: nDq, segments: cfg.segments };
-  return { update, info, cpuPatch };
+  renderer.render = function (scene, camera) { update(); corrUpdate(scene); return render(scene, camera); };
+  update(); corrUpdate(null);
+  const info = { version: cfg.version, helpers: H.length, dqsVerts: nDq, segments: cfg.segments, corr: CORR ? { targets: CORR.cfg.targets.length, meshes: CORR.meshes.size } : null };
+  const upd = () => { update(); corrUpdate(null); }; // preSkin（CPU 取样前）同样更新修正形状权重
+  return { update: upd, info, cpuPatch, corrWeights: () => CORR ? CORR.w.slice() : null };
 }

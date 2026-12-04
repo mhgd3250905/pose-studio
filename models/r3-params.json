@@ -1,1 +1,207 @@
-{"smooth": {"shoulder": 0.02, "hip": 0.02}, "delt": {"amp": 0.008, "d0": 0.035, "sd": 0.045, "upPow": 1, "cutUnder": -0.25, "latBoost": 0}, "dqs": {"shoulder": [0.15, 0.2], "hip": [0.22, 0.3], "famLo": 0, "famHi": 0.15, "medial": [0.2, 0.7, 0.9]}, "hip": {"N": 6, "phi1": 20, "phi2": 160, "round": 10, "hFade": [0.0, 0.2], "gx": [0.006, 0.045], "gy": 0.03, "bw": 0.03, "gy0": 0, "adapt": {"crease": true, "k": 0.9, "xc": 0.5}, "bwHi": [0.1, 0.0, 0.06], "fadeR": [0.12, 0.24, 0.04], "phi2R": [125, 0.12, 0.22]}}
+{
+ "smooth": {
+  "shoulder": 0.02,
+  "hip": 0.02
+ },
+ "delt": {
+  "amp": 0.008,
+  "d0": 0.035,
+  "sd": 0.045,
+  "upPow": 1,
+  "cutUnder": -0.25,
+  "latBoost": 0
+ },
+ "dqs": {
+  "shoulder": [
+   0.15,
+   0.2
+  ],
+  "hip": [
+   0.22,
+   0.3
+  ],
+  "famLo": 0,
+  "famHi": 0.15,
+  "medial": [
+   0.2,
+   0.7,
+   0.9
+  ]
+ },
+ "hip": {
+  "N": 6,
+  "phi1": 20,
+  "phi2": 160,
+  "round": 10,
+  "hFade": [
+   0,
+   0.2
+  ],
+  "gx": [
+   0.006,
+   0.045
+  ],
+  "gy": 0.03,
+  "bw": 0.03,
+  "gy0": 0,
+  "adapt": {
+   "crease": true,
+   "k": 0.9,
+   "xc": 0.5
+  },
+  "bwHi": [
+   0.1,
+   0,
+   0.06
+  ],
+  "fadeR": [
+   0.12,
+   0.24,
+   0.04
+  ],
+  "phi2R": [
+   125,
+   0.12,
+   0.22
+  ]
+ },
+ "corr": {
+  "note": "C2 修正形状（tools/c2-psd.mjs 构建参数 + 驱动配置；驱动公式 site/jointcorr.js）",
+  "build": {
+   "mode": "combo",
+   "flex": [
+    60,
+    105,
+    150,
+    240
+   ],
+   "abd": [
+    -30,
+    15,
+    60,
+    90
+   ],
+   "pole": true,
+   "nodes": [
+    [
+     1,
+     0
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     1,
+     2
+    ],
+    [
+     2,
+     0
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     2,
+     2
+    ]
+   ],
+   "bw": 0.03,
+   "R": {
+    "K": 40,
+    "lam": 0.5,
+    "r0": 0.4,
+    "r1": 0.85,
+    "dil": 3,
+    "rad": [
+     0.2,
+     0.28
+    ],
+    "ytop": [
+     0.95,
+     0.98
+    ]
+   },
+   "oppAdd": [
+    0.5,
+    0,
+    30
+   ],
+   "oppAbd": [
+    0.8,
+    15,
+    60
+   ]
+  },
+  "driver": {
+   "version": "c2",
+   "prim": 2,
+   "flex": [
+    60,
+    105,
+    150,
+    240
+   ],
+   "abd": [
+    -30,
+    15,
+    60,
+    90
+   ],
+   "pole": true,
+   "pairMode": "avg",
+   "sides": {
+    "left": {
+     "src": "leftThigh",
+     "d0": [
+      0.00103,
+      -1,
+      0.00296
+     ],
+     "side": 1
+    },
+    "right": {
+     "src": "rightThigh",
+     "d0": [
+      -0.00103,
+      -1,
+      0.00296
+     ],
+     "side": -1
+    }
+   },
+   "oppAdd": [
+    0.5,
+    0,
+    30
+   ],
+   "oppAbd": [
+    0.8,
+    15,
+    60
+   ]
+  },
+  "targets": [
+   "leftHip_f105_a-30",
+   "rightHip_f105_a-30",
+   "pairHip_f105_a-30",
+   "leftHip_f105_a15",
+   "rightHip_f105_a15",
+   "pairHip_f105_a15",
+   "leftHip_f105_a60",
+   "rightHip_f105_a60",
+   "pairHip_f105_a60",
+   "leftHip_f150_a-30",
+   "rightHip_f150_a-30",
+   "pairHip_f150_a-30",
+   "leftHip_f150_a15",
+   "rightHip_f150_a15",
+   "pairHip_f150_a15",
+   "leftHip_f150_a60",
+   "rightHip_f150_a60",
+   "pairHip_f150_a60"
+  ]
+ }
+}
