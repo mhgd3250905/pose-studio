@@ -1,4 +1,15 @@
-/* wristfix.js r3（2026-12-04，W-A：前臂旋前旋后改由扭转链分摊；只给 v6j/r3 模型用，V5/v3r3 仍走 wristfix-r2.js 原样）。
+/* wristfix.js r3b（2026-12-04，W-B：在 W-A 上改「轴分离」）：
+ *  W-A 把前臂扭转 φ（绕 ah）并进手再求绕骨轴 a 的扭转 θ，链 = T(ah,−φ)·T(a,θk/NT)：ah 与 a 差 3.1°，两个轴的旋转相乘后每节多出几度「摆动」
+ *  （纯旋前 90° 时腕弯骨相对扭转链末节约 4–5°，腕口两层互穿 0→7–11 对；也是前臂各节截面的轻微晃动）。
+ *  r3b：φ 只绕 ah 分摊、手自身扭转 θh 仍按 r2 绕 a：ForearmTwistK = T(ah, −φ·(1−k/NT))·T(a, θh·k/NT)，WristBendK = r2 原式（不含 φ）。
+ *  → 链末端（k=NT）与腕弯骨、手 = r2 逐值相同；纯旋前旋后时整条链只绕 ah 一个轴转，没有附加摆动；φ = 0 时与 r2 逐值相同；手的世界位姿不变。
+ *  r3b-2：φ 仍绕 ah 量取（纯屈肘 φ≡0、常规姿势不变），但绕骨轴 a 施加：代理骨 = T(a,−φ)、ForearmTwistK = T(a, −φ·(1−k/NT))·T(a, θh·k/NT)。
+ *  这样代理骨的轴向 = 真前臂轴向（绕 ah 施加时差约 4°），整条链只绕 a 一个轴转；几何上前臂截面比略好（纯旋前 90° 最小 0.973→0.978）。
+ *  （W-A 报告里「右侧旋前 +90° 前臂上段短弧线」经定位在肘下 0–2 cm、手背侧的肘部轮廓：静止姿势下把绑在前臂骨上的扫描机位绕前臂转同样角度也出现同一条线，
+ *   是机位随前臂转、而肘部皮肤不再随之转造成的视角变化，不是变形缺陷；见 wrist-wb/README.md。）
+ *  φ 也像 θ 一样沿上一帧连续展开（|φ|>270° 回落、一步 >90° 取主值），否则链中段在 ±180° 处会跳。
+ * 以下为 W-A 原说明。
+ * wristfix.js r3（2026-12-04，W-A：前臂旋前旋后改由扭转链分摊；只给 v6j/r3 模型用，V5/v3r3 仍走 wristfix-r2.js 原样）。
  * 在 r2 之上只加一件事（其余逐行同 r2：连续展开 ±270°、一步 >90° 取主值、hub wrist-twist 撤回都在原处）：
  *  W-A) 每次驱动时把前臂局部旋转 q_f 拆成 摆动·扭转（右乘：q_f = swing·T(ah,φ)，ah = 前臂静止轴 a 去掉肘铰链轴 y 分量后归一，纯屈肘时 φ≡0），φ 是 q_f 的连续函数。
  *       蒙皮里前臂骨只用摆动：在 xxForearm 下挂一根同名代理骨 xxForearm（局部 = T(ah,−φ)、位置 0），并在各 Skeleton 的骨骼表里用它替换前臂骨
@@ -31,7 +42,7 @@ export function installWristFix({ bones, renderer, wa = true }) {
     const fa = bones[s + 'Forearm'], h = bones[s + 'Hand'];
     const tw = [], bd = []; for (let k = 1; bones[s + 'ForearmTwist' + k]; k++) tw.push(bones[s + 'ForearmTwist' + k]); for (let k = 1; bones[s + 'WristBend' + k]; k++) bd.push(bones[s + 'WristBend' + k]);
     for (const b of [...tw, ...bd]) if (b.parent !== fa) fa.attach(b);
-    S[s] = { a: h.position.clone().normalize(), fa, hand: h, tw, bd, prev: null, snapF: new THREE.Quaternion(), snapH: new THREE.Quaternion(), px: null };
+    S[s] = { a: h.position.clone().normalize(), fa, hand: h, tw, bd, prev: null, prevPhi: null, snapF: new THREE.Quaternion(), snapH: new THREE.Quaternion(), px: null };
     // W-A 扭转轴 ah = 前臂静止轴去掉肘铰链轴（局部 y，界面「屈肘」轴）分量：纯屈肘（绕 y）的扭转恰为 0 → 只屈肘不旋前的姿势与 r2 逐值相同。
     //   （前臂静止轴与 y 不垂直（a_y ≈ −0.054），若直接绕 a 拆，屈肘 135° 会被当成 15° 扭转、150° 当成 23°。）
     { const a = S[s].a; S[s].ah = new THREE.Vector3(a.x, 0, a.z).normalize(); }
@@ -43,31 +54,28 @@ export function installWristFix({ bones, renderer, wa = true }) {
     }
   }
   const t = new THREE.Quaternion(), ti = new THREE.Quaternion(), sw = new THREE.Quaternion(), q = new THREE.Quaternion(), I = new THREE.Quaternion(), r = new THREE.Quaternion();
-  const stats = { theta: {}, swing: {}, phi: {}, wraps: 0, seeks: 0, hubUndone: 0, wa };
+  const stats = { theta: {}, swing: {}, phi: {}, wraps: 0, seeks: 0, hubUndone: 0, wa, rev: 'r3b' };
   const tf = new THREE.Quaternion(), tfi = new THREE.Quaternion(), qf = new THREE.Quaternion();
   const LIM = 1.5 * Math.PI, SEEK = Math.PI / 2;
+  const unwrap = (raw, prev, st) => { let v = raw; if (prev == null) return v;   // 沿上一帧分支展开（r2 同规则）
+    while (v - prev > Math.PI) v -= 2 * Math.PI; while (v - prev < -Math.PI) v += 2 * Math.PI;
+    if (Math.abs(v - prev) > SEEK) { v = raw; stats.seeks++; } else if (Math.abs(v) > LIM) { v = raw; stats.wraps++; } return v; };
   function drive() {
     for (const s of sides) {
       const st = S[s], a = st.a; let phi = 0;
-      if (st.px) {   // W-A：φ = 前臂局部旋转绕 ah 的扭转（右乘分解 q_f = swing·T(ah,φ)），并进手：q = T(ah,φ)·q_h
+      if (st.px) {   // r3b：φ = 前臂局部旋转绕 ah 的扭转（右乘分解 q_f = swing·T(ah,φ)），连续展开；代理骨 = T(ah,−φ)
         qf.copy(st.fa.quaternion).normalize(); if (qf.w < 0) qf.set(-qf.x, -qf.y, -qf.z, -qf.w);
-        const ah = st.ah; phi = 2 * Math.atan2(qf.x * ah.x + qf.y * ah.y + qf.z * ah.z, qf.w); tf.setFromAxisAngle(ah, phi); tfi.setFromAxisAngle(ah, -phi);
-        q.copy(tf).multiply(st.hand.quaternion).normalize(); st.px.quaternion.copy(tfi);
-      } else q.copy(st.hand.quaternion).normalize();
-      if (q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w);
-      const raw = 2 * Math.atan2(q.x * a.x + q.y * a.y + q.z * a.z, q.w); let th = raw;
-      if (st.prev != null) {   // 连续播放：沿上一帧的分支展开，避免 ±180° 处整段前臂甩一圈；超出 ±270° 才回落主值
-        while (th - st.prev > Math.PI) th -= 2 * Math.PI; while (th - st.prev < -Math.PI) th += 2 * Math.PI;
-        if (Math.abs(th - st.prev) > SEEK) { th = raw; stats.seeks++; }   // 一步跳 >90°：拖进度条/换动作，不再沿用旧分支，取主值
-        else if (Math.abs(th) > LIM) { th = raw; stats.wraps++; }
+        const ah = st.ah; phi = unwrap(2 * Math.atan2(qf.x * ah.x + qf.y * ah.y + qf.z * ah.z, qf.w), st.prevPhi, st); st.prevPhi = phi; tfi.setFromAxisAngle(a, -phi); st.px.quaternion.copy(tfi);   // φ 绕 ah 量取、绕骨轴 a 施加（见文件头 r3b-2）
       }
+      q.copy(st.hand.quaternion).normalize();
+      if (q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w);
+      const th = unwrap(2 * Math.atan2(q.x * a.x + q.y * a.y + q.z * a.z, q.w), st.prev, st);   // 手相对前臂的扭转（r2：连续播放沿上一帧分支，避免 ±180° 处甩一圈）
       st.prev = th;
       t.setFromAxisAngle(a, th); ti.copy(t).invert(); sw.copy(q).multiply(ti);
       const NT = st.tw.length, NB = st.bd.length + 1;
-      if (st.px) st.tw.forEach((b, k) => b.quaternion.copy(tfi).multiply(r.setFromAxisAngle(a, th * (k + 1) / NT)));
+      if (st.px) st.tw.forEach((b, k) => b.quaternion.setFromAxisAngle(a, -phi * (1 - (k + 1) / NT)).multiply(r.setFromAxisAngle(a, th * (k + 1) / NT)));
       else st.tw.forEach((b, k) => b.quaternion.setFromAxisAngle(a, th * (k + 1) / NT));
-      if (st.px) st.bd.forEach((b, k) => b.quaternion.copy(tfi).multiply(r.copy(I).slerp(sw, (k + 1) / NB)).multiply(t));
-      else st.bd.forEach((b, k) => b.quaternion.copy(I).slerp(sw, (k + 1) / NB).multiply(t));
+      st.bd.forEach((b, k) => b.quaternion.copy(I).slerp(sw, (k + 1) / NB).multiply(t));
       stats.phi[s] = +(phi * 180 / Math.PI).toFixed(1);
       stats.theta[s] = +(th * 180 / Math.PI).toFixed(1); stats.swing[s] = +(2 * Math.acos(Math.min(1, Math.abs(sw.w))) * 180 / Math.PI).toFixed(1);
     }
