@@ -26,8 +26,22 @@ try {
     const half = B.leftShoulderBlend2.quaternion.angleTo(new B.pelvis.quaternion.constructor()), full = B.leftUpperArm.quaternion.angleTo(new B.pelvis.quaternion.constructor());
     return { n: m.length, idx, v: v.toArray(), half, full };
   });
+  // ShoulderBlend2 期望值（CHANGELOG #35）：模型 extras.jointFix 给该辅助骨写了自适应过渡带（helper.ad → adapt：span/bmin/c…，s1a）时，
+  //   按与运行时 jointfix.js update() 同一公式算期望转角；没写（V5/v3r3 等无自适应参数的模型）时仍按固定一半 = 上臂旋转 / 2（原意）。
+  const SB = (() => { const d = fs.readFileSync(root + '/model/coach-v6j.glb'), j = JSON.parse(d.subarray(20, 20 + d.readUInt32LE(12)).toString('utf8')).extras?.jointFix || {};
+    const h = (j.helpers || []).find(x => x.name === 'leftShoulderBlend2'); return { h, a: h?.ad ? j.adapt?.[h.ad] || null : null }; })();
+  const sbWant = SB.a ? await p.evaluate(({ h, a }) => { const B = window.__poseStudio.bones, Q = B.pelvis.quaternion.constructor, V = B.pelvis.position.constructor; const I = new Q();
+      const q = B[h.src].quaternion.clone().normalize(); if (q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w);
+      const d0 = new V(...a.d0), dv = d0.clone().applyQuaternion(B[a.src].quaternion); const th = Math.acos(Math.max(-1, Math.min(1, dv.dot(d0)))) * 180 / Math.PI;
+      const b = a.bmin >= 1 ? 1 : Math.min(1, Math.max(a.bmin, a.c * th / a.span)); let f = b >= 1 ? h.f : Math.min(1, Math.max(0, (h.x - (1 - b)) / b));
+      if (a.crease) { const t2 = 2 * Math.acos(Math.min(1, Math.abs(q.w))) * 180 / Math.PI, kap = Math.min(1, a.k * a.span / Math.max(t2, 1e-6)); f = kap * h.x + (1 - kap) * (h.x >= a.xc ? 1 : 0); }
+      let e; if (a.swing) { const pp = q.x * d0.x + q.y * d0.y + q.z * d0.z, tw = new Q(d0.x * pp, d0.y * pp, d0.z * pp, q.w); if (tw.length() < 1e-8) tw.identity(); else tw.normalize(); if (tw.w < 0) tw.set(-tw.x, -tw.y, -tw.z, -tw.w);
+        const sw = q.clone().multiply(tw.clone().invert()); if (sw.w < 0) sw.set(-sw.x, -sw.y, -sw.z, -sw.w); e = I.clone().slerp(sw, f).multiply(I.clone().slerp(tw, f)); }
+      else e = I.clone().slerp(q, f);
+      return { want: e.angleTo(I), th, b, f }; }, SB) : null;
   ok(cpu.n > 0 && cpu.idx >= 0 && cpu.v.every(Number.isFinite), 'CPU 取样（DQS 顶点 #' + cpu.idx + '）有限值');
-  ok(Math.abs(cpu.half - cpu.full / 2) < 1e-3, `ShoulderBlend2 = 上臂旋转的一半（${(cpu.half * 57.3).toFixed(1)}° / ${(cpu.full * 57.3).toFixed(1)}°）`);
+  if (sbWant) ok(Math.abs(cpu.half - sbWant.want) < 1e-3, `ShoulderBlend2 = 自适应过渡带期望值（${(cpu.half * 57.3).toFixed(1)}° / 期望 ${(sbWant.want * 57.3).toFixed(1)}°，上臂 ${(cpu.full * 57.3).toFixed(1)}°，摆角 ${sbWant.th.toFixed(1)}°，β ${sbWant.b.toFixed(3)}，份额 ${sbWant.f.toFixed(3)}）`);
+  else ok(Math.abs(cpu.half - cpu.full / 2) < 1e-3, `ShoulderBlend2 = 上臂旋转的一半（${(cpu.half * 57.3).toFixed(1)}° / ${(cpu.full * 57.3).toFixed(1)}°）`);
   await p.screenshot({ path: out + '/v6j.png' });
   // 一键切 V5
   await Promise.all([p.waitForNavigation({ timeout: 120000 }), p.click('#bodyBtn')]);
