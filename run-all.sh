@@ -1,6 +1,6 @@
 #!/bin/bash
 # 全量扫描：bash run-all.sh [模型...]   默认 v5 r1 r3（r3 需要 models/r3.glb 存在）
-# 几何扫描（CPU，可与图像扫描并行）+ 图像撕裂扫描（浏览器 + 显卡），最后汇总到 out/summary.json
+# 几何扫描（CPU）+ 图像撕裂扫描两种描边：tear-<m>.json = 屏幕空间描边（r3 站点默认，新基线）；tear-hull-<m>.json = 旧反向外壳描边（?ssol=0，与旧基线可比）
 set -e; cd "$(dirname "$0")"; mkdir -p out
 MODELS=${@:-v5 r1 r3}
 for m in $MODELS; do
@@ -10,6 +10,8 @@ for m in $MODELS; do
   node tools/geoscan.mjs "$G" poses/user-poses.json out/geo-user-$m.json all
   node tools/tearscan.mjs "$S" poses/user-poses.json out/tear-user-$m.json
   node tools/tearscan.mjs "$S" poses/sweep-poses.json out/tear-$m.json
+  XQ=ssol=0 node tools/tearscan.mjs "$S" poses/user-poses.json out/tear-hull-user-$m.json
+  XQ=ssol=0 node tools/tearscan.mjs "$S" poses/sweep-poses.json out/tear-hull-$m.json
   wait
 done
 node tools/summarize.mjs out/geo-*.json out/tear-*.json

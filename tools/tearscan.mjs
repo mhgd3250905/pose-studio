@@ -14,7 +14,7 @@ const todo = poses.filter(p => !res[p.id]); if (!todo.length) { console.log('not
 const port = +(process.env.PORT || 8963); const srv = await serve(site, port, MD.override); const b = await browser(); const t0 = Date.now();
 const DBG = process.env.DBGDIR; if (DBG) fs.mkdirSync(DBG, { recursive: true });
 try {
-  const { p, errs, c } = await open(b, `http://127.0.0.1:${port}/?model=v3r3&skin=toon&hair=spiky&anim=bboy-stand&clean=1&body=${body}`, { width: 160, height: 120 });
+  const { p, errs, c } = await open(b, `http://127.0.0.1:${port}/?model=v3r3&skin=toon&hair=spiky&anim=bboy-stand&clean=1&body=${body}${process.env.XQ ? "&" + process.env.XQ : ""}`, { width: 160, height: 120 });
   await p.evaluate(async () => {
     const TH = await import('three'); const S = window.__poseStudio; let R0 = S.bones.pelvis; while (R0.parent) R0 = R0.parent;
     const skinned = []; R0.traverse(o => { if (o.isSkinnedMesh && !o.userData.__outline) skinned.push(o); });

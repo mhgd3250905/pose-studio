@@ -1,4 +1,4 @@
-/* jointfix.js r1（2026-12-03，model-joint-r1 候选）：coach-v6j.glb 的肩/髋关节优化运行时。
+/* jointfix.js r3a（2026-12-04：+ 裆部 src2 辅助骨、髋自适应过渡带 adapt）；r1（2026-12-03，model-joint-r1 候选）：coach-v6j.glb 的肩/髋关节优化运行时。
  *  1) 半跟随辅助骨驱动：xxShoulderBlendK（挂 xxScapula）、xxHipBlendK（挂 pelvis），都在关节枢轴上；
  *     每次 render 前 Blend.quaternion = slerp(I, 被分摊关节的局部旋转, f)（f = k/N，模型 extras.jointFix 里写着）。
  *     关节本身（UpperArm / Thigh）不动 → 分享码、手脚世界位置、撑地落点都不变。
@@ -84,8 +84,21 @@ export function installJointFix({ bones, renderer, skinned, json }) {
   const H = cfg.helpers.filter(h => bones[h.name] && bones[h.src] && bones[h.parent] && (!h.src2 || bones[h.src2]));
   for (const h of H) if (bones[h.name].parent !== bones[h.parent]) bones[h.parent].attach(bones[h.name]);
   const I = new THREE.Quaternion(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion();
+  // r3a 自适应过渡带：摆角 θ（大腿轴静止方向 d0 与当前方向夹角，不含扭转）→ β = clamp(c·θ/span, bmin, 1)，第 k 节份额 f = clamp((x_k − (1−β))/β, 0, 1)。
+  //   凹侧雅可比 1 − θ/(β·span) > 0 ⇔ β > θ/span：小角度过渡带贴近大腿（小腹不跟动），深屈/大外展时展开到全角宽（不翻折）。连续、不按姿势开关。
+  const AD = cfg.adapt ? Object.entries(cfg.adapt).filter(([, a]) => bones[a.src]).map(([k, a]) => ({ k, a, d0: new THREE.Vector3(...a.d0) })) : []; const beta = {}, dv = new THREE.Vector3(), ADK = Object.fromEntries(AD.map(A => [A.k, A])), sw = new THREE.Quaternion(), tw = new THREE.Quaternion(), tw2 = new THREE.Quaternion();
   function update() {
+    for (const A of AD) { dv.copy(A.d0).applyQuaternion(bones[A.a.src].quaternion); const th = Math.acos(Math.max(-1, Math.min(1, dv.dot(A.d0)))) * 180 / Math.PI; beta[A.k] = A.a.bmin >= 1 ? 1 : Math.min(1, Math.max(A.a.bmin, A.a.c * th / A.a.span)); }
     for (const h of H) { q.copy(bones[h.src].quaternion).normalize(); if (q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w);
+      if (h.ad && beta[h.ad] != null) { const A = ADK[h.ad], b = beta[h.ad]; let f = b >= 1 ? h.f : Math.min(1, Math.max(0, (h.x - (1 - b)) / b));
+        if (A.a.crease) { // 折缝集中：θ > k·span 时过渡带大部分保持斜率 κ = k·span/θ（不翻折），多出的转角集中到 x_c 一节（腹股沟折缝）；θ 小时 κ=1 = 线性分摊
+          const th = 2 * Math.acos(Math.min(1, Math.abs(q.w))) * 180 / Math.PI, kap = Math.min(1, A.a.k * A.a.span / Math.max(th, 1e-6)); f = kap * h.x + (1 - kap) * (h.x >= A.a.xc ? 1 : 0); }
+        if (A.a.swing) { // 摆动/扭转拆分：q = swing·twist（twist 绕静止骨轴 d0），链上 swing^f·twist^f —— 摆动走最短弧，扭转只剪切不压缩
+          const p = q.x * A.d0.x + q.y * A.d0.y + q.z * A.d0.z; tw.set(A.d0.x * p, A.d0.y * p, A.d0.z * p, q.w); const l = tw.length();
+          if (l < 1e-8) tw.identity(); else tw.normalize(); if (tw.w < 0) tw.set(-tw.x, -tw.y, -tw.z, -tw.w);
+          sw.copy(q).multiply(tw2.copy(tw).invert()); if (sw.w < 0) sw.set(-sw.x, -sw.y, -sw.z, -sw.w);
+          bones[h.name].quaternion.copy(I).slerp(sw, f).multiply(tw2.copy(I).slerp(tw, f)); }
+        else bones[h.name].quaternion.copy(I).slerp(q, f); continue; }
       if (h.src2) { q2.copy(bones[h.src2].quaternion).normalize(); if (q.dot(q2) < 0) q2.set(-q2.x, -q2.y, -q2.z, -q2.w); q.slerp(q2, 0.5); } // r3 裆部辅助骨：两腿平均
       bones[h.name].quaternion.copy(I).slerp(q, h.f); }
     for (const h of H) bones[h.name].updateMatrixWorld(true);

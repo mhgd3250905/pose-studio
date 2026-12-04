@@ -1,4 +1,13 @@
-# 人体模型关节扫描包（Pose Studio 关节根治 r3 配套，可在本机渲染机独立运行）
+# 人体模型关节扫描包 next（Pose Studio 关节根治 r3，候选 r3g2，2026-12-04 10:0x）
+
+**与上一包 `offload/` 的区别（必读）**
+- `models/r3.glb` = 候选 **r3g2**（r3c1 权重 + 髋「折缝集中」：转角 θ 超过 0.9×过渡带角宽时，过渡带大部分保持不翻折的斜率，多出的转角集中到链中段一节；θ 小时与 r3c1 完全相同）。
+  驱动参数写在 glb `extras.jointFix.adapt`；`lib/rig.mjs` 与 `site/jointfix.js` 已同步支持（旧包的 rig.mjs 不认 adapt，几何结果会等于 r3c1）。
+- `site/` 默认 **屏幕空间描边**（ssoutline.js）。屏幕空间描边会如实画出小台阶遮挡线，`tear` 数值与旧基线（反向外壳）**不可比**；
+  所以 run-all 对每个模型跑两遍：`tear-<m>.json`（屏幕空间，V5/r1/r3 同口径互比）与 `tear-hull-<m>.json`（`XQ=ssol=0` 旧外壳，与旧基线可比）。
+- `tools/tearscan.mjs` 新增环境变量 `XQ`（追加到页面 query）。
+
+
 
 不含任何密钥、账号或服务器地址；只在本机起 127.0.0.1 静态服务。
 

@@ -420,6 +420,15 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
     const u = renderer.domElement.toDataURL('image/png'); if (hideUi) hideUi(false); renderer.setPixelRatio(pr); renderer.setSize(ow / pr, oh / pr, false); return u;
   };
   if (HAIR !== 'none' && head) info.hairReady = loadHair(head, info, OF);
+  // r3 · D：屏幕空间描边（默认）；?ssol=0 回反向外壳。setOutline(false) = 完全不画描边（扫描用），true = 按当前模式画
+  const hulls = () => { const a = []; root.traverse(o => { if (o.userData.__outline) a.push(o); }); return a; };
+  let olOn = true, ss = null;
+  info.outlineReady = (STYLE2 && QS.get('ssol') !== '0') ? import('./ssoutline.js').then(({ installSSOutline }) => {
+    ss = installSSOutline({ renderer, scene, meshes, hairMeshes: () => hulls().filter(h => !h.isSkinnedMesh).map(h => h.parent), OL2, shade: OF.shade, hullMeshes: hulls });
+    info.ss = window.__ssOutline = ss.info; ss.setEnabled(olOn); for (const h of hulls()) h.visible = false; return 'ss';
+  }).catch(e => { console.error('ssoutline failed', e); return 'hull'; }) : Promise.resolve('hull');
+  info.setOutline = v => { olOn = !!v; if (ss) { ss.setEnabled(olOn); for (const h of hulls()) h.visible = false; } else for (const h of hulls()) h.visible = olOn; };
+  info.outlineMode = () => (ss ? 'ss' : 'hull');
   return info;
 }
 
