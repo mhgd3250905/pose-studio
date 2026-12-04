@@ -2,14 +2,15 @@
 // 用法：node tests/jointr1.mjs [站点目录=site] [输出目录=tests/out/jointr1] [部分 1|2|all=all]（2 核机器上一部分约 1.5 分钟）
 import fs from 'node:fs';
 import { serve, browser, open } from './harness.mjs';
+const PORT = +(process.env.PORT || 8962);   // 端口可用环境变量 PORT 覆盖（同机多任务时避开占用）
 const root = process.argv[2] || decodeURIComponent(new URL('../site', import.meta.url).pathname), out = process.argv[3] || 'tests/out/jointr1'; fs.mkdirSync(out, { recursive: true });
 const part = process.argv[4] || 'all';
-const srv = await serve(root, 8962); const b = await browser(); let fail = 0;
+const srv = await serve(root, PORT); const b = await browser(); let fail = 0;
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fail++; };
 const POSE = { leftUpperArm: [0.6, 0.1, 0.3, 0.73], leftScapula: [0, 0, 0.34, 0.94], leftThigh: [-0.77, 0, 0.3, 0.56], rightThigh: [-0.6, 0, -0.2, 0.77], rightShin: [0.8, 0, 0, 0.6] };
 try {
   if (part !== '2') {
-  const nf = []; const { p, c, errs } = await open(b, 'http://127.0.0.1:8962/?clean=1');
+  const nf = []; const { p, c, errs } = await open(b, 'http://127.0.0.1:' + PORT + '/?clean=1');
   p.on('response', r => { if (r.status() >= 400) nf.push(r.status() + ' ' + r.url()); });
   const s0 = await p.evaluate(() => ({ body: window.__poseStudio.body, jf: window.__jointFix?.info, wf: !!window.__wristFix, btn: !document.getElementById('bodyBtn').hidden, name: document.getElementById('bodyName').textContent, url: location.search }));
   console.log(JSON.stringify(s0));
@@ -48,10 +49,10 @@ try {
   if (part !== '1') {
   // 别名 ?model=v6j / ?model=v5、?body=v3r3（v3r7 线上模型）
   for (const [q, want] of [['model=v5', 'v5'], ['model=v6j', 'v6j'], ['model=v3r3&skin=toon&hair=spiky&anim=bboy-stand&body=v3r3', 'v3r3']]) {
-    const r = await open(b, 'http://127.0.0.1:8962/?clean=1&' + q); const s = await r.p.evaluate(() => ({ body: window.__poseStudio.body, url: location.search, bones: Object.keys(window.__poseStudio.bones).length }));
+    const r = await open(b, 'http://127.0.0.1:' + PORT + '/?clean=1&' + q); const s = await r.p.evaluate(() => ({ body: window.__poseStudio.body, url: location.search, bones: Object.keys(window.__poseStudio.bones).length }));
     ok(s.body === want && r.errs.length === 0, `?${q} → body=${s.body}（骨骼 ${s.bones}）${r.errs.length ? ' 报错 ' + r.errs : ''}`); await r.c.close(); }
   // 手机菜单入口
-  { const r = await open(b, 'http://127.0.0.1:8962/?clean=1&mobile=1', { width: 390, height: 844 }); await r.p.waitForTimeout(500);
+  { const r = await open(b, 'http://127.0.0.1:' + PORT + '/?clean=1&mobile=1', { width: 390, height: 844 }); await r.p.waitForTimeout(500);
     const s = await r.p.evaluate(() => ({ hid: document.getElementById('mBodyItem')?.hidden, t: document.getElementById('mBodyName')?.textContent }));
     ok(s.hid === false && /关节/.test(s.t), '手机「更多」菜单有人体模型切换：' + s.t); await r.c.close(); }
   }

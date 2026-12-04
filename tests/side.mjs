@@ -1,10 +1,11 @@
 // v4r2「固定哪一侧（转上身/转下身）」测试：node side.mjs <站点目录或 URL> <输出目录>
 import fs from 'node:fs'; import { execFileSync } from 'node:child_process';
 import { serve, browser } from './harness.mjs';
+const PORT = +(process.env.PORT || 8961);   // 端口可用环境变量 PORT 覆盖（同机多任务时避开占用）
 const [target, out, PART = 'all'] = process.argv.slice(2); fs.mkdirSync(out, { recursive: true });
 const local = !/^https?:/.test(target);
-const srv = local ? await serve(target, 8961) : null;
-const ROOT = local ? 'http://127.0.0.1:8961/' : target.replace(/\/?$/, '/');
+const srv = local ? await serve(target, PORT) : null;
+const ROOT = local ? 'http://127.0.0.1:' + PORT + '/' : target.replace(/\/?$/, '/');
 const AIR = fs.readFileSync(decodeURIComponent(new URL('./fixtures/kaige-airchair-a-01.txt', import.meta.url).pathname), 'utf8').trim();
 const R = {}; const ok = (k, v, info) => { R[k] = { ok: !!v, ...(info !== undefined ? { info } : {}) }; console.log((v ? 'PASS ' : 'FAIL ') + k + (info !== undefined ? ' ' + JSON.stringify(info).slice(0, 300) : '')); };
 const b = await browser();

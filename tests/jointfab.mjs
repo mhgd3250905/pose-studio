@@ -3,10 +3,11 @@
 // 抽屉收起时可用、拖手脚模式、横屏 844×390、电脑端不出现。本地目录 → 127.0.0.1:8961；URL → curl 转发。一次只开一个浏览器。
 import fs from 'node:fs'; import { execFileSync } from 'node:child_process';
 import { serve, browser } from './harness.mjs';
+const PORT = +(process.env.PORT || 8961);   // 端口可用环境变量 PORT 覆盖（同机多任务时避开占用）
 const [target, out] = process.argv.slice(2); fs.mkdirSync(out, { recursive: true });
 const local = !/^https?:/.test(target);
-const srv = local ? await serve(target, 8961) : null;
-const ROOT = local ? 'http://127.0.0.1:8961/' : target.replace(/\/?$/, '/');
+const srv = local ? await serve(target, PORT) : null;
+const ROOT = local ? 'http://127.0.0.1:' + PORT + '/' : target.replace(/\/?$/, '/');
 const R = {}; let nfail = 0;
 const ok = (k, v, info) => { R[k] = { ok: !!v, ...(info !== undefined ? { info } : {}) }; if (!v) nfail++; console.log((v ? 'PASS ' : 'FAIL ') + k + (info !== undefined ? ' ' + JSON.stringify(info).slice(0, 400) : '')); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));

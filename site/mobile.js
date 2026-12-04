@@ -98,7 +98,7 @@ function buildDom() {
       </div>
       <div class="m-lh">界面</div>
       <div class="m-list">
-        <button data-mm2="body" id="mBodyItem" hidden>${ICO('person')}<span><b id="mBodyName">人体模型</b><small>点一下切换「关节优化 r1」/「V5」对比，姿势保留</small></span></button>
+        <button data-mm2="body" id="mBodyItem" hidden>${ICO('person')}<span><b id="mBodyName">人体模型</b><small>点一下切换「关节优化 r3」/「V5」对比，姿势保留</small></span></button>
         <button data-mm2="theme">${ICO('moon')}<span><b>深色 / 浅色</b></span></button>
         <button data-mm2="help">${ICO('help')}<span><b>手势说明</b></span></button>
         <button data-mm2="desktop">${ICO('panel-left')}<span><b>切到电脑版界面</b><small>平板接了鼠标时用；可在帮助里切回</small></span></button>

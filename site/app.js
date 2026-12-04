@@ -12,6 +12,7 @@ import { MeshoptDecoder } from 'three/addons/meshopt_decoder.module.js';
 // 2026-12-02 v3r8-bboy：默认底版 Breaking 定格 air chair A；6 个静态底版 + 托马斯。
 // 2026-11-15 v3r5 定稿：默认入口 = 新形象（v3r3 模型 + 日漫 toon + 双腿伸直托马斯 + 刺猬头）。旧 r17 用 ?model=r17。
 // 2026-12-03 model-joint-r1（候选，预览分支 joint）：人体模型版本 body=v6j（关节优化 r1，默认）| v5（V5 = v3r3 + 腕修复）| v3r3（旧 v3r7 线上模型）。
+// 2026-12-04 关节根治 r3：v6j 槽位换成 r3g2（髋/裆按关节极角重布线 + 折缝集中，jointfix.js 支持 extras.jointFix.adapt）；描边默认屏幕空间（ssoutline.js），?ssol=0 回反向外壳；?model=v5 切回 V5。
 //   都用 v3r3 骨架（20 关节名/静止姿/层级逐值相同），分享码/工程码/底版不用转换；?model=v6j / ?model=v5 是 ?model=v3r3&body=… 的简写。
 { const q = new URLSearchParams(location.search); const m0 = q.get('model'); if (m0 === 'v6j' || m0 === 'v5') { q.set('model', 'v3r3'); q.set('body', m0); if (!q.has('skin')) q.set('skin', 'toon'); if (!q.has('anim')) q.set('anim', 'bboy-airchair-a'); if (!q.has('hair')) q.set('hair', 'spiky'); history.replaceState(null, '', location.pathname + '?' + q.toString() + location.hash); } }
 { const q = new URLSearchParams(location.search); if (!q.has('model')) { q.set('model', 'v3r3'); if (!q.has('skin')) q.set('skin', 'toon'); if (!q.has('anim')) q.set('anim', 'bboy-airchair-a'); if (!q.has('hair')) q.set('hair', 'spiky'); history.replaceState(null, '', location.pathname + '?' + q.toString() + location.hash); } }
@@ -62,7 +63,7 @@ const PARENT = {
   rightThigh: 'pelvis', rightShin: 'rightThigh', rightPatella: 'rightShin', rightFoot: 'rightShin',
 };
 // V5 腕部辅助骨挂前臂；关节优化 r1 的肩/髋辅助骨（xxShoulderBlendK 挂 xxScapula，xxHipBlendK 挂 pelvis）。都不进关节列表、不进分享码，由 wristfix-r2.js / jointfix.js 在 render 前驱动。
-for (const sd of ['left', 'right']) for (let k = 1; k <= 8; k++) { PARENT[sd + 'ForearmTwist' + k] = sd + 'Forearm'; PARENT[sd + 'WristBend' + k] = sd + 'Forearm'; PARENT[sd + 'ShoulderBlend' + k] = sd + 'Scapula'; PARENT[sd + 'HipBlend' + k] = 'pelvis'; }
+for (const sd of ['left', 'right']) for (let k = 1; k <= 8; k++) { PARENT[sd + 'ForearmTwist' + k] = sd + 'Forearm'; PARENT[sd + 'WristBend' + k] = sd + 'Forearm'; PARENT[sd + 'ShoulderBlend' + k] = sd + 'Scapula'; PARENT[sd + 'HipBlend' + k] = 'pelvis'; PARENT['crotchBlend' + k] = 'pelvis'; }
 const jointOf = n => { while (n && !JIDX[n] && JIDX[n] !== 0) n = SKIN_ALIAS[n] || PARENT[n]; return n; };   // 辅助骨 → 所属关节（点选/取样用）
 const PIVOT_FIX = {
   spineLower: [0, 1.00, -0.01], spineUpper: [0, 1.14, -0.02], torso: [0, 1.28, -0.02],
@@ -85,7 +86,7 @@ const BASE_NAME = Object.fromEntries(BASES);
 const STATIC_IDS = BASES.filter(b => b[0].startsWith('bboy-')).map(b => b[0]);
 const MODEL = __M().replace(/[^a-z0-9-]/g, '');
 const BODY_DEFAULT = 'v6j';   // 本分支（model-joint-r1）默认新模型；回 V5 用 ?body=v5 或界面「模型」按钮
-const BODIES = { v6j: { glb: 'coach-v6j', wf: true, jf: true, name: '关节优化 r1' }, v5: { glb: 'coach-v3r3-wristfix', wf: true, name: 'V5' }, v3r3: { glb: 'coach-v3r3', name: 'v3r3（v3r7 线上）' } };
+const BODIES = { v6j: { glb: 'coach-v6j', wf: true, jf: true, name: '关节优化 r3' }, v5: { glb: 'coach-v3r3-wristfix', wf: true, name: 'V5' }, v3r3: { glb: 'coach-v3r3', name: 'v3r3（v3r7 线上）' } };
 const BODY = MODEL === 'v3r3' ? (BODIES[QS.get('body')] ? QS.get('body') : BODY_DEFAULT) : null;
 const BODY_CFG = BODY ? BODIES[BODY] : {};
 let ANIM_NAME = (QS.get('anim') || 'flare').replace(/[^a-z0-9-]/g, '');
@@ -198,7 +199,7 @@ loader.load(BODY ? './model/' + BODY_CFG.glb + '.glb' : MODEL ? './model/coach-'
   if (BODY_CFG.wf) { try { const { installWristFix } = await import('./wristfix-r2.js'); window.__wristFix = installWristFix({ bones, renderer }); if (window.__wristFix) preSkin.push(window.__wristFix.update); } catch (e) { console.error('wristfix failed', e); } }
   if (BODY_CFG.jf) { try { const { installJointFix } = await import('./jointfix.js'); window.__jointFix = installJointFix({ bones, renderer, skinned, json: gltf.parser.json }); if (window.__jointFix) preSkin.push(window.__jointFix.update); } catch (e) { console.error('jointfix failed', e); } }
   let toon = null;
-  if (TOON) { try { const { applyToon } = await import((QS.get('model') === 'v3r3') ? (BODY_CFG.wf ? './toon-r6.js' : './toon-r5.js') : './toon.js'); toon = applyToon({ scene, root, bones, skinned, grid, floor, renderer, camera }); if (toon.hairReady) { try { await toon.hairReady; } catch (e) { console.error('hair failed', e); } } window.__toonInfo = { counts: toon.counts, prims: toon.prims, outlines: toon.outlines, hair: toon.hair, outfit: toon.outfit, hairInfo: toon.hairInfo }; } catch (e) { console.error('toon skin failed', e); } }
+  if (TOON) { try { const { applyToon } = await import((QS.get('model') === 'v3r3') ? (BODY_CFG.wf ? './toon-r6.js' : './toon-r5.js') : './toon.js'); toon = applyToon({ scene, root, bones, skinned, grid, floor, renderer, camera }); if (toon.hairReady) { try { await toon.hairReady; } catch (e) { console.error('hair failed', e); } } window.__toonInfo = { counts: toon.counts, prims: toon.prims, outlines: toon.outlines, hair: toon.hair, outfit: toon.outfit, hairInfo: toon.hairInfo }; if (toon.outlineReady) window.__toonInfo.outline = await toon.outlineReady; window.__setOutline = toon.setOutline; } catch (e) { console.error('toon skin failed', e); } }
   pelvisRest.copy(bones.pelvis.position);
   for (const j of JOINTS) {
     j.restQ = bones[j.id].quaternion.clone();
@@ -1130,7 +1131,7 @@ function switchBody(to) {
   emit('beforeReload');
   const q = new URLSearchParams(location.search); q.set('body', to); location.href = location.pathname + '?' + q.toString();
 }
-if (BODY) { const b = $('bodyBtn'); if (b) { b.hidden = false; $('bodyName').textContent = BODY === 'v6j' ? '模型 关节r1' : BODY === 'v5' ? '模型 V5' : '模型 v3r3'; b.title = `人体模型：当前「${BODY_CFG.name}」。点一下切到「${BODY === 'v6j' ? BODIES.v5.name : BODIES.v6j.name}」对比（姿势、相机、标注保留）`; b.onclick = () => switchBody(BODY === 'v6j' ? 'v5' : 'v6j'); } }
+if (BODY) { const b = $('bodyBtn'); if (b) { b.hidden = false; $('bodyName').textContent = BODY === 'v6j' ? '模型 关节r3' : BODY === 'v5' ? '模型 V5' : '模型 v3r3'; b.title = `人体模型：当前「${BODY_CFG.name}」。点一下切到「${BODY === 'v6j' ? BODIES.v5.name : BODIES.v6j.name}」对比（姿势、相机、标注保留）`; b.onclick = () => switchBody(BODY === 'v6j' ? 'v5' : 'v6j'); } }
 function reloadWithBase(b, pend) {
   sessionStorage.setItem('ps4-pending', JSON.stringify(pend || {}));
   emit('beforeReload');
@@ -1609,7 +1610,7 @@ const PS = {
   },
   canRender(code) { try { const P = parseCode(code), b = codeBase(P.pose); return !b || b === ANIM_NAME || (staticCache[b] && anim?.static); } catch (e) { return false; } },
 };
-window.__poseStudio = { ready: false, PS, body: BODY, switchBody, setInv: v => setInv(!!v), get inv() { return invOn(); }, movingSet: id => [...movingSet(id)], get gizmoAxis() { return gizmo.axis; }, get gizmoTarget() { return gizmo.object === sideProxy ? 'proxy' : gizmo.object?.name; }, sideProxy, wq: id => wq(id).toArray(), get keys() { return keys; }, setKeys(k) { keys = k; recompute(); }, useEdited(v) { setShowEdited(v); }, bones, exportCode, importCode, loadCode, getState, setState, setJointEuler, jointEuler, select, goFrame, limbAngles: () => limbAngles(), setCam, get frame() { return curFrame; }, get anim() { return anim; }, get edFrames() { return edFrames; },
+window.__poseStudio = { ready: false, PS, setOutline: v => window.__setOutline?.(v), get outlineMode() { return window.__toonInfo?.outline || 'hull'; }, body: BODY, switchBody, setInv: v => setInv(!!v), get inv() { return invOn(); }, movingSet: id => [...movingSet(id)], get gizmoAxis() { return gizmo.axis; }, get gizmoTarget() { return gizmo.object === sideProxy ? 'proxy' : gizmo.object?.name; }, sideProxy, wq: id => wq(id).toArray(), get keys() { return keys; }, setKeys(k) { keys = k; recompute(); }, useEdited(v) { setShowEdited(v); }, bones, exportCode, importCode, loadCode, getState, setState, setJointEuler, jointEuler, select, goFrame, limbAngles: () => limbAngles(), setCam, get frame() { return curFrame; }, get anim() { return anim; }, get edFrames() { return edFrames; },
   setTool, solveIK, get ikTarget() { return ikTarget; }, setIkEnd, ikBegin, analyze, groundNow, setOrtho, fitView, gpuPick, pinSet(v) { $('pinSel').value = v; $('pinSel').onchange({ target: $('pinSel') }); }, beginEdit, endEdit, pinFix, addNote, addArrow, get notes() { return notes; }, get arrows() { return arrows; }, get jc() { return jc; }, setJc(id, t) { jc[id] = t; renderJc(); refreshUI(); }, renderView, contactSheet, keypoints2D, v5Pose, harkText, assetCode, get ref() { return ref; }, setRef, wp: id => wp(id).toArray(), pinPoint: () => pin ? pinWorld().toArray() : null, get camera() { return camera; }, mirror, switchBaseSync, changeBase, snapDeg: v => { $('snapSel').value = String(v); $('snapSel').onchange({ target: $('snapSel') }); }, applyCamState, camState,
   snap(w, h) { return renderView({ w, h, transparent: false, anno: false, cam: (() => { const c = camera.clone(); if (c.isPerspectiveCamera) { c.aspect = w / h; } c.updateProjectionMatrix(); return c; })() }).canvas.toDataURL('image/png'); } };
 // v4r4 手机模式（mobile.js）用的内部接口：只调用现有函数，不改电脑端逻辑

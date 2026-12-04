@@ -1,0 +1,177 @@
+/* ssoutline.js（关节根治 r3 · D，2026-12-04）：屏幕空间描边，替代「反向外壳」描边。
+ * 为什么：反向外壳是把网格沿法线外扩再背面渲染，蒙皮在关节折缝处只要有一点翻折/互穿，外壳就从前表面中间钻出来 → 撕裂线。
+ *   屏幕空间描边只看最终画面的几何：深度跳变（遮挡轮廓）、物体 ID 边（头发/身体）、强法线折角，连续表面中间不会出线。
+ * 管线（每帧，主场景渲染时）：
+ *   1) G 缓冲：只画有描边的网格（身体蒙皮网格 + 头发），输出 视空间法线 xy / 部位 id / 该点描边宽度（与外壳同一公式：屏幕比例 frac、距离开方、按部位系数），深度进 DepthTexture；
+ *   2) 种子：前景像素 q 若某个 4 邻域像素 n 比「q 的切平面在 n 处的深度」更远超过阈值 thr（= 外壳后推量 olpush·z/4.95，与原描边同阈值），q 是一个轮廓种子；
+ *      头发/身体交界阈值 ×0.3；法线夹角 > 95° 的折角也算；
+ *   3) Jump Flood：每个像素找最近的种子（log2(最大线宽) 遍，每遍 9 次取样）；
+ *   4) 合成：像素 p 离最近种子 s 的距离 ≤ s 的线宽、且 p 在 s 之后（背景或更远的表面）→ 画 s 部位的描边色；外沿 1 px 线性抗锯齿；
+ *      gl_FragDepth 写 s 的深度，前面若有别的物体会挡住线（与原外壳一样参与深度测试）。
+ * 开销：外壳那一遍蒙皮几何换成 G 缓冲一遍（几何量相同），另加 ~8 遍全屏（每遍 ≤ 9 次取样，RGBA8）。
+ * 接口：installSSOutline(...) → { setEnabled(bool), enabled, info }；toon-r6 在 ?ssol=0 时不安装（回原外壳）。 */
+import * as THREE from 'three';
+
+const G_VS = /* glsl */`
+attribute float olW; attribute vec4 toonW;
+uniform float uF; uniform float uW0; uniform float uK; uniform float uMult; uniform float uHasW; uniform float uId;
+varying vec3 vN; varying vec4 vW; varying float vWid;
+#include <common>
+#include <skinning_pars_vertex>
+void main() {
+  #include <beginnormal_vertex>
+  #include <skinbase_vertex>
+  #include <skinnormal_vertex>
+  #include <begin_vertex>
+  #include <skinning_vertex>
+  vec4 mv = modelViewMatrix * vec4(transformed, 1.0);
+  gl_Position = projectionMatrix * mv;
+  vN = normalize(normalMatrix * objectNormal);
+  vW = uHasW > 0.5 ? toonW : vec4(0.0);
+  float z = max(0.05, -mv.z);
+  float wf = uW0 * projectionMatrix[1][1] / (2.0 * z);
+  float frac = clamp(uF * pow(wf / uF, uK), uF * 0.4, uF * 3.0) * (uHasW > 0.5 ? olW : uMult);
+  vWid = frac / (uF * 3.0);
+}`;
+const G_FS = /* glsl */`
+uniform float uId; uniform float uHasW;
+varying vec3 vN; varying vec4 vW; varying float vWid;
+void main() {
+  float id = uId;
+  if (uHasW > 0.5) { int r = 0; float m = vW.x; if (vW.y > m) { m = vW.y; r = 1; } if (vW.z > m) { m = vW.z; r = 2; } if (vW.w > m) { m = vW.w; r = 3; } id = float(r + 1); }
+  vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
+  gl_FragColor = vec4(n.xy * 0.5 + 0.5, id / 8.0, clamp(vWid, 0.0, 1.0));
+}`;
+const Q_VS = /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+const COMMON = /* glsl */`
+uniform sampler2D tG; uniform sampler2D tD; uniform vec2 uRes; uniform mat4 uPInv; uniform float uPush;
+vec3 viewPos(vec2 px, float d) { vec4 c = vec4((px + 0.5) / uRes * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); vec4 v = uPInv * c; return v.xyz / v.w; }
+vec3 rayPt(vec2 px, float ndcZ) { vec4 v = uPInv * vec4((px + 0.5) / uRes * 2.0 - 1.0, ndcZ, 1.0); return v.xyz / v.w; }
+float dAt(vec2 px) { return texture2D(tD, (px + 0.5) / uRes).x; }
+vec4 gAt(vec2 px) { return texture2D(tG, (px + 0.5) / uRes); }
+vec2 enc16(float v) { return vec2(mod(v, 256.0), floor(v / 256.0)) / 255.0; }
+float dec16(vec2 e) { return floor(e.x * 255.0 + 0.5) + 256.0 * floor(e.y * 255.0 + 0.5); }
+`;
+const SEED_FS = /* glsl */`
+${COMMON}
+varying vec2 vUv;
+bool disc(vec2 q, vec3 Pq, vec3 Nq, float idq, vec2 off) {
+  vec2 n = q + off; if (n.x < 0.0 || n.y < 0.0 || n.x >= uRes.x || n.y >= uRes.y) return true;
+  float dn = dAt(n); if (dn >= 1.0) return true;                        // 邻居是背景 → 外轮廓
+  vec3 Pn = viewPos(n, dn);
+  float thr = uPush * (-Pq.z / 4.95);
+  vec4 gn = gAt(n); float idn = floor(gn.z * 8.0 + 0.5);
+  bool objEdge = (idq > 4.5) != (idn > 4.5);
+  // q 的切平面沿 n 的视线求交，得到「连续表面上 n 应有的深度」
+  vec3 A = rayPt(n, -1.0), B = rayPt(n, 1.0), D = B - A; float den = dot(Nq, D);
+  float zp = -1e9; if (abs(den) > 1e-6) { float t = dot(Nq, Pq - A) / den; zp = (A + t * D).z; }
+  float gap = (abs(den) > 1e-6) ? (zp - Pn.z) : 0.0;                    // >0：n 比切平面预测更远（视空间 z 为负）
+  float direct = Pq.z - Pn.z;                                           // >0：n 比 q 本身更远
+  // 掠射（切平面几乎平行视线）时切平面预测不可靠 → 改用二阶差分：跳变量减去 q 另一侧的坡度
+  vec2 o = q - off; float dq2 = 0.0;
+  if (o.x >= 0.0 && o.y >= 0.0 && o.x < uRes.x && o.y < uRes.y) { float dO = dAt(o); if (dO < 1.0) dq2 = max(0.0, viewPos(o, dO).z - Pq.z); }
+  float t2 = thr * (objEdge ? 0.3 : 1.0);
+  if (direct > t2 && ((Nq.z > 0.35 && gap > t2) || direct - dq2 > t2)) return true;
+  return false;
+}
+void main() {
+  vec2 q = floor(vUv * uRes); float d = dAt(q);
+  if (d >= 1.0) { gl_FragColor = vec4(1.0); return; }
+  vec4 g = gAt(q); vec3 Pq = viewPos(q, d); vec3 Nq = vec3(g.xy * 2.0 - 1.0, 0.0); Nq.z = sqrt(max(0.0, 1.0 - dot(Nq.xy, Nq.xy)));
+  float idq = floor(g.z * 8.0 + 0.5);
+  bool s = disc(q, Pq, Nq, idq, vec2(1.0, 0.0)) || disc(q, Pq, Nq, idq, vec2(-1.0, 0.0)) || disc(q, Pq, Nq, idq, vec2(0.0, 1.0)) || disc(q, Pq, Nq, idq, vec2(0.0, -1.0));
+  gl_FragColor = s ? vec4(enc16(q.x), enc16(q.y)) : vec4(1.0);
+}`;
+const JFA_FS = /* glsl */`
+uniform sampler2D tS; uniform vec2 uRes; uniform float uStep;
+varying vec2 vUv;
+vec2 enc16(float v) { return vec2(mod(v, 256.0), floor(v / 256.0)) / 255.0; }
+float dec16(vec2 e) { return floor(e.x * 255.0 + 0.5) + 256.0 * floor(e.y * 255.0 + 0.5); }
+void main() {
+  vec2 p = floor(vUv * uRes); float best = 1e20; vec2 bs = vec2(65535.0);
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 o = p + vec2(float(i), float(j)) * uStep; if (o.x < 0.0 || o.y < 0.0 || o.x >= uRes.x || o.y >= uRes.y) continue;
+    vec4 e = texture2D(tS, (o + 0.5) / uRes); vec2 s = vec2(dec16(e.xy), dec16(e.zw)); if (s.x > 65000.0) continue;
+    vec2 dd = s - p; float l = dot(dd, dd); if (l < best) { best = l; bs = s; } }
+  gl_FragColor = bs.x > 65000.0 ? vec4(1.0) : vec4(enc16(bs.x), enc16(bs.y));
+}`;
+const COMP_FS = /* glsl */`
+${COMMON}
+uniform sampler2D tS; uniform float uWmax; uniform vec3 uCol[6]; uniform mat4 uP; uniform float uCore; uniform float uPushK;
+varying vec2 vUv;
+void main() {
+  vec2 p = floor(vUv * uRes); vec4 e = texture2D(tS, (p + 0.5) / uRes); vec2 s = vec2(dec16(e.xy), dec16(e.zw));
+  if (s.x > 65000.0) discard;
+  float ds = dAt(s); vec4 gs = gAt(s); float w = gs.w * uWmax; float l = length(p - s);
+  float a = clamp(w + 0.5 - l, 0.0, 1.0); if (a <= 0.0) discard;
+  if (uCore > 0.5) { if (a < 0.5) discard; a = 1.0; }   // 前一遍：线芯不透明、写深度；后一遍：带抗锯齿外沿，叠在主画面上
+  // 线画在种子表面之后 thr 处（与外壳后推同量）；之后再画身体，比这更近的表面自然盖住线 → 与反向外壳同一遮挡关系，身体轮廓的 MSAA 抗锯齿压在线上
+  vec3 Ps = viewPos(s, ds); float thr = uPush * (-Ps.z / 4.95); vec4 c4 = uP * vec4(Ps.xy, Ps.z - thr * uPushK, 1.0);
+  int id = int(floor(gs.z * 8.0 + 0.5)); vec3 c = uCol[0];
+  if (id == 2) c = uCol[1]; else if (id == 3) c = uCol[2]; else if (id == 4) c = uCol[3]; else if (id == 5) c = uCol[4];
+  gl_FragColor = vec4(c, a); gl_FragDepth = clamp((c4.z / c4.w) * 0.5 + 0.5, 0.0, 1.0);
+  #include <colorspace_fragment>
+}`;
+
+export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [], OL2, shade, hullMeshes }) {
+  const uni = { uF: { value: OL2.frac }, uW0: { value: OL2.frac / (OL2.refP11 / (2 * OL2.refZ)) }, uK: { value: OL2.k } };
+  const gMat = (hasW, id, mult) => new THREE.ShaderMaterial({ name: 'ssol-g', uniforms: { ...uni, uMult: { value: mult }, uHasW: { value: hasW ? 1 : 0 }, uId: { value: id } }, vertexShader: G_VS, fragmentShader: G_FS });
+  const bodyG = gMat(true, 1, 1), hairG = gMat(false, 5, OL2.hair);
+  const inkCol = c => new THREE.Color(c).multiplyScalar(0.42).lerp(new THREE.Color(OL2.ink), 0.38);
+  const cols = [...shade.map(inkCol), new THREE.Color(OL2.hairInk), new THREE.Color(OL2.hairInk)];
+  let gRT = null, sA = null, sB = null; const sz = new THREE.Vector2();
+  const mk = () => new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, generateMipmaps: false });
+  function ensure(w, h) {
+    if (gRT && gRT.width === w && gRT.height === h) return;
+    if (!gRT) { gRT = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
+      gRT.depthTexture = new THREE.DepthTexture(w, h); gRT.depthTexture.type = THREE.UnsignedIntType; gRT.depthTexture.minFilter = gRT.depthTexture.magFilter = THREE.NearestFilter; sA = mk(); sB = mk(); }
+    gRT.setSize(w, h); sA.setSize(w, h); sB.setSize(w, h);
+  }
+  const common = { tG: { value: null }, tD: { value: null }, uRes: { value: new THREE.Vector2() }, uPInv: { value: new THREE.Matrix4() }, uPush: { value: OL2.push } };
+  const seedMat = new THREE.ShaderMaterial({ uniforms: common, vertexShader: Q_VS, fragmentShader: SEED_FS, depthTest: false, depthWrite: false });
+  const jfaMat = new THREE.ShaderMaterial({ uniforms: { tS: { value: null }, uRes: common.uRes, uStep: { value: 1 } }, vertexShader: Q_VS, fragmentShader: JFA_FS, depthTest: false, depthWrite: false });
+  const cu = { ...common, tS: { value: null }, uWmax: { value: 1 }, uCol: { value: cols }, uP: { value: new THREE.Matrix4() }, uPushK: { value: 0.3 } };
+  const compMat = new THREE.ShaderMaterial({ uniforms: { ...cu, uCore: { value: 1 } }, vertexShader: Q_VS, fragmentShader: COMP_FS,
+    depthTest: true, depthFunc: THREE.AlwaysDepth, depthWrite: true });   // 深度测试关掉时 GL 不写深度，所以用 Always
+  const fringeMat = new THREE.ShaderMaterial({ uniforms: { ...cu, uCore: { value: 0 } }, vertexShader: Q_VS, fragmentShader: COMP_FS,
+    transparent: true, depthTest: true, depthFunc: THREE.LessEqualDepth, depthWrite: false });   // 深度测试关掉时 GL 不写深度，所以用 Always
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), seedMat); quad.frustumCulled = false; const qScene = new THREE.Scene(); qScene.add(quad); const qCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const st = { enabled: true, frames: 0, ms: 0 };
+  const inner = renderer.render.bind(renderer);
+  function gSet() { const s = new Map(); for (const m of meshes) s.set(m, bodyG); for (const m of hairMeshes()) s.set(m, hairG); return s; }
+  renderer.render = function (sc, cam) {
+    if (sc !== scene || !st.enabled || sc.overrideMaterial || !cam) return inner(sc, cam);
+    const t0 = performance.now();
+    for (const h of hullMeshes()) h.visible = false;
+    const tgt = renderer.getRenderTarget();
+    let w, h; if (tgt) { w = tgt.width; h = tgt.height; } else { renderer.getDrawingBufferSize(sz); w = sz.x; h = sz.y; }
+    ensure(w, h);
+    // 1) G 缓冲
+    const G = gSet(), hidden = [], swapped = [];
+    sc.traverse(o => { if ((o.isMesh || o.isLine || o.isPoints || o.isSprite) && o.visible) { if (G.has(o)) { swapped.push([o, o.material]); o.material = G.get(o); } else { o.visible = false; hidden.push(o); } } });
+    const bg = sc.background, cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha(), ac = renderer.autoClear;
+    sc.background = null; renderer.setClearColor(0, 0); renderer.setRenderTarget(gRT); renderer.clear(); inner(sc, cam);
+    for (const [o, m] of swapped) o.material = m; for (const o of hidden) o.visible = true; sc.background = bg; renderer.setClearColor(cc, ca);
+    // 2) 种子 + 3) JFA
+    common.tG.value = gRT.texture; common.tD.value = gRT.depthTexture; common.uRes.value.set(w, h); common.uPInv.value.copy(cam.projectionMatrixInverse);
+    const wmax = OL2.frac * 3 * h; compMat.uniforms.uWmax.value = wmax;
+    renderer.autoClear = false;
+    quad.material = seedMat; renderer.setRenderTarget(sA); inner(qScene, qCam);
+    let src = sA, dst = sB; let step = 1; while (step * 2 <= wmax + 1) step *= 2;
+    const steps = []; if (!st.seedOnly) { for (let s = step; s >= 1; s >>= 1) steps.push(s); steps.push(1); }
+    quad.material = jfaMat; for (const s of steps) { jfaMat.uniforms.tS.value = src.texture; jfaMat.uniforms.uStep.value = s; renderer.setRenderTarget(dst); inner(qScene, qCam); [src, dst] = [dst, src]; }
+    // 4) 先清屏、画线（带深度），再画主画面（不再清屏）：身体盖在线上
+    renderer.setRenderTarget(tgt);
+    if (bg && bg.isColor) renderer.setClearColor(bg, 1); renderer.clear(); renderer.setClearColor(cc, ca);
+    cu.tS.value = src.texture; cu.uP.value.copy(cam.projectionMatrix); quad.material = compMat; inner(qScene, qCam);
+    const bgKeep = sc.background; if (bgKeep && bgKeep.isColor) sc.background = null;
+    inner(sc, cam); sc.background = bgKeep;
+    quad.material = fringeMat; inner(qScene, qCam); renderer.autoClear = ac;
+    if (st.seedOnly) { st.dbg = { w, h, seed: new Uint8Array(w * h * 4) }; renderer.readRenderTargetPixels(sA, 0, 0, w, h, st.dbg.seed); }
+    st.frames++; st.ms += performance.now() - t0;
+  };
+  return {
+    setEnabled(v) { st.enabled = !!v; },
+    get enabled() { return st.enabled; }, info: st,
+  };
+}
