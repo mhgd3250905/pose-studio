@@ -1,0 +1,99 @@
+/* jointfix.js r1（2026-12-03，model-joint-r1 候选）：coach-v6j.glb 的肩/髋关节优化运行时。
+ *  1) 半跟随辅助骨驱动：xxShoulderBlendK（挂 xxScapula）、xxHipBlendK（挂 pelvis），都在关节枢轴上；
+ *     每次 render 前 Blend.quaternion = slerp(I, 被分摊关节的局部旋转, f)（f = k/N，模型 extras.jointFix 里写着）。
+ *     关节本身（UpperArm / Thigh）不动 → 分享码、手脚世界位置、撑地落点都不变。
+ *  2) 按顶点混合的双四元数蒙皮（DQS）：模型里每个顶点带 _DQS（0..1，只在肩/髋过渡带非 0）。
+ *     改写 three 的 skinbase/skinnormal/skinning 三个 shader 片段：结果 = mix(线性蒙皮, DQS, dqsW)；dqsW=0 的顶点与原来逐位相同。
+ *     CPU 侧（贴地、重心、支撑面取样用的 getVertexPosition）同样改写 applyBoneTransform，与 GPU 一致。
+ * 用法：installJointFix({ bones, renderer, skinned, json }) → null（模型没有 jointFix 时什么都不做）或 { update, info } */
+import * as THREE from 'three';
+
+const DQS_PARS = /* glsl */`
+#ifdef USE_SKINNING
+attribute float dqsW;
+vec4 jfQuat(mat3 m) {
+  float t = m[0][0] + m[1][1] + m[2][2]; vec4 q;
+  if (t > 0.0) { float s = 0.5 / sqrt(t + 1.0); q = vec4((m[1][2] - m[2][1]) * s, (m[2][0] - m[0][2]) * s, (m[0][1] - m[1][0]) * s, 0.25 / s); }
+  else if (m[0][0] > m[1][1] && m[0][0] > m[2][2]) { float s = 2.0 * sqrt(1.0 + m[0][0] - m[1][1] - m[2][2]); q = vec4(0.25 * s, (m[1][0] + m[0][1]) / s, (m[2][0] + m[0][2]) / s, (m[1][2] - m[2][1]) / s); }
+  else if (m[1][1] > m[2][2]) { float s = 2.0 * sqrt(1.0 + m[1][1] - m[0][0] - m[2][2]); q = vec4((m[1][0] + m[0][1]) / s, 0.25 * s, (m[2][1] + m[1][2]) / s, (m[2][0] - m[0][2]) / s); }
+  else { float s = 2.0 * sqrt(1.0 + m[2][2] - m[0][0] - m[1][1]); q = vec4((m[2][0] + m[0][2]) / s, (m[2][1] + m[1][2]) / s, 0.25 * s, (m[0][1] - m[1][0]) / s); }
+  return normalize(q);
+}
+vec4 jfMul(vec4 a, vec4 b) { return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz)); }
+void jfDQ(mat4 M, out vec4 r, out vec4 d, out float s) { s = length(M[0].xyz); r = jfQuat(mat3(M) / s); d = 0.5 * jfMul(vec4(M[3].xyz, 0.0), r); }
+vec3 jfRot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+#endif
+`;
+const DQS_BASE = /* glsl */`
+#ifdef USE_SKINNING
+  float jfK = dqsW; vec4 jfR = vec4(0.0, 0.0, 0.0, 1.0), jfD = vec4(0.0); float jfS = 1.0;
+  if (jfK > 0.0) {
+    vec4 r0, d0, r1, d1, r2, d2, r3, d3; float s0, s1, s2, s3;
+    jfDQ(boneMatX, r0, d0, s0); jfDQ(boneMatY, r1, d1, s1); jfDQ(boneMatZ, r2, d2, s2); jfDQ(boneMatW, r3, d3, s3);
+    float w1 = dot(r0, r1) < 0.0 ? -skinWeight.y : skinWeight.y, w2 = dot(r0, r2) < 0.0 ? -skinWeight.z : skinWeight.z, w3 = dot(r0, r3) < 0.0 ? -skinWeight.w : skinWeight.w;
+    vec4 br = skinWeight.x * r0 + w1 * r1 + w2 * r2 + w3 * r3, bd = skinWeight.x * d0 + w1 * d1 + w2 * d2 + w3 * d3;
+    float bl = length(br); jfR = br / bl; jfD = bd / bl; jfS = s0;
+  }
+#endif
+`;
+const DQS_NORMAL_TAIL = /* glsl */`
+#ifdef USE_SKINNING
+  if (jfK > 0.0) { vec3 nB = normalize((bindMatrix * vec4(jfNrm0, 0.0)).xyz); vec3 nD = (bindMatrixInverse * vec4(jfRot(jfR, nB), 0.0)).xyz; objectNormal = normalize(mix(normalize(objectNormal), normalize(nD), jfK)); }
+#endif
+`;
+const DQS_POS_TAIL = /* glsl */`
+#ifdef USE_SKINNING
+  if (jfK > 0.0) { vec3 p = skinVertex.xyz * jfS; vec3 pD = jfRot(jfR, p) + 2.0 * (jfR.w * jfD.xyz - jfD.w * jfR.xyz + cross(jfR.xyz, jfD.xyz)); transformed = mix(transformed, (bindMatrixInverse * vec4(pD, 1.0)).xyz, jfK); }
+#endif
+`;
+let patched = false;
+function patchChunks() {
+  if (patched) return; patched = true; const C = THREE.ShaderChunk;
+  C.skinning_pars_vertex = C.skinning_pars_vertex + DQS_PARS;
+  C.skinbase_vertex = C.skinbase_vertex + DQS_BASE;
+  if (!C.skinnormal_vertex.includes('objectNormal = vec4( skinMatrix * vec4( objectNormal, 0.0 ) ).xyz;')) throw Error('three skinnormal_vertex 片段与预期不符');
+  C.skinnormal_vertex = C.skinnormal_vertex.replace('#ifdef USE_SKINNING', '#ifdef USE_SKINNING\n\tvec3 jfNrm0 = objectNormal;') + DQS_NORMAL_TAIL;
+  C.skinning_vertex = C.skinning_vertex + DQS_POS_TAIL;
+}
+// ---- CPU：与 shader 同一算法 ----
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _v = new THREE.Vector3(), _l = new THREE.Vector3(), _si = new THREE.Vector4(), _sw = new THREE.Vector4();
+const _r = new THREE.Matrix4();
+function dqOf(M, out) { const e = M.elements; const s = Math.hypot(e[0], e[1], e[2]); const t = [e[12], e[13], e[14]]; _r.copy(M); const me = _r.elements; for (const k of [0, 1, 2, 4, 5, 6, 8, 9, 10]) me[k] /= s; me[12] = me[13] = me[14] = 0;
+  _q.setFromRotationMatrix(_r).normalize();
+  out.r = [_q.x, _q.y, _q.z, _q.w]; const [x, y, z, w] = out.r; // d = 0.5 * (t,0) * r
+  out.d = [0.5 * (t[0] * w + t[1] * z - t[2] * y), 0.5 * (-t[0] * z + t[1] * w + t[2] * x), 0.5 * (t[0] * y - t[1] * x + t[2] * w), -0.5 * (t[0] * x + t[1] * y + t[2] * z)]; out.s = s; return out; }
+function cpuPatch(mesh) {
+  const g = mesh.geometry, A = g.attributes.dqsW; if (!A || mesh.__jfCpu) return; mesh.__jfCpu = true;
+  const orig = mesh.applyBoneTransform.bind(mesh); const tmp = [{}, {}, {}, {}];
+  mesh.applyBoneTransform = function (index, vector) {
+    const k = A.getX(index); if (!(k > 0)) return orig(index, vector);
+    _p.copy(vector).applyMatrix4(this.bindMatrix); orig(index, _l.copy(vector));
+    _si.fromBufferAttribute(g.attributes.skinIndex, index); _sw.fromBufferAttribute(g.attributes.skinWeight, index);
+    const br = [0, 0, 0, 0], bd = [0, 0, 0, 0]; let r0 = null, s = 1;
+    for (let i = 0; i < 4; i++) { const w = _sw.getComponent(i); const b = _si.getComponent(i); _m.multiplyMatrices(this.skeleton.bones[b].matrixWorld, this.skeleton.boneInverses[b]); const Q = dqOf(_m, tmp[i]);
+      if (!r0) { r0 = Q.r; s = Q.s; } const sg = (r0[0] * Q.r[0] + r0[1] * Q.r[1] + r0[2] * Q.r[2] + r0[3] * Q.r[3]) < 0 ? -w : w; for (let e = 0; e < 4; e++) { br[e] += sg * Q.r[e]; bd[e] += sg * Q.d[e]; } }
+    const bl = Math.hypot(...br); for (let e = 0; e < 4; e++) { br[e] /= bl; bd[e] /= bl; }
+    _p.multiplyScalar(s).applyQuaternion(_q.set(br[0], br[1], br[2], br[3]));
+    const [qx, qy, qz, qw] = br, [ex, ey, ez, ew] = bd;
+    _p.x += 2 * (qw * ex - ew * qx + (qy * ez - qz * ey)); _p.y += 2 * (qw * ey - ew * qy + (qz * ex - qx * ez)); _p.z += 2 * (qw * ez - ew * qz + (qx * ey - qy * ex));
+    _p.applyMatrix4(this.bindMatrixInverse); return vector.copy(_l).lerp(_p, k);
+  };
+}
+export function installJointFix({ bones, renderer, skinned, json }) {
+  const cfg = json?.extras?.jointFix; if (!cfg) return null;
+  const H = cfg.helpers.filter(h => bones[h.name] && bones[h.src] && bones[h.parent]);
+  for (const h of H) if (bones[h.name].parent !== bones[h.parent]) bones[h.parent].attach(bones[h.name]);
+  const I = new THREE.Quaternion(), q = new THREE.Quaternion();
+  function update() {
+    for (const h of H) { q.copy(bones[h.src].quaternion).normalize(); if (q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w); bones[h.name].quaternion.copy(I).slerp(q, h.f); }
+    for (const h of H) bones[h.name].updateMatrixWorld(true);
+  }
+  let nDq = 0;
+  if (cfg.dqsAttr) { patchChunks();
+    for (const m of skinned) { const a = m.geometry.getAttribute(cfg.dqsAttr.toLowerCase()); if (!a) continue; m.geometry.setAttribute('dqsW', a); for (let i = 0; i < a.count; i++) if (a.getX(i) > 0) nDq++; cpuPatch(m); } }
+  const render = renderer.render.bind(renderer);
+  renderer.render = function (scene, camera) { update(); return render(scene, camera); };
+  update();
+  const info = { version: cfg.version, helpers: H.length, dqsVerts: nDq, segments: cfg.segments };
+  return { update, info, cpuPatch };
+}

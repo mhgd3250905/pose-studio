@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>姿势摆放 · Pose Studio v4</title>
+<script>try{var t=localStorage.getItem('ps4-theme');document.documentElement.dataset.theme=t==='dark'?'dark':'light';}catch(e){document.documentElement.dataset.theme='light';}</script>
+<script>try{var q=new URLSearchParams(location.search).get('mobile'),p=localStorage.getItem('ps4-mobile'),m=q==='1'?1:q==='0'?0:p==='1'?1:p==='0'?0:((matchMedia('(pointer:coarse)').matches||innerWidth<820)?1:0);if(m)document.documentElement.classList.add('m-on');}catch(e){}</script>
+<link rel="stylesheet" href="./style.css">
+<script src="./vendor/libs/lz-string.min.js"></script>
+<script type="importmap">
+{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}
+</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-panel-left" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+    <symbol id="i-panel-right" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7M7 3v4a1 1 0 0 0 1 1h7"/></symbol>
+    <symbol id="i-copy-plus" viewBox="0 0 24 24"><rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2M15 12v6M12 15h6"/></symbol>
+    <symbol id="i-import" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4"/><path d="M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+    <symbol id="i-maximize" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></symbol>
+    <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></symbol>
+    <symbol id="i-ik" viewBox="0 0 24 24"><circle cx="5" cy="19" r="2"/><path d="M6.5 17.5 12 10l6 3"/><circle cx="19" cy="13.5" r="2.4"/><path d="M15 6l4-2m0 0-.5 4.5"/></symbol>
+    <symbol id="i-move" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3m3-3 3 3M12 21l-3-3m3 3 3-3M3 12l3-3m-3 3 3 3M21 12l-3-3m3 3-3 3"/></symbol>
+    <symbol id="i-note" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M13 8H7M17 12H7"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M7 7h10v10M7 17 17 7"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/></symbol>
+    <symbol id="i-focus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/></symbol>
+    <symbol id="i-joints" viewBox="0 0 24 24"><circle cx="5" cy="18" r="2"/><circle cx="12" cy="6.5" r="2"/><circle cx="19" cy="16" r="2"/><path d="M6.1 16.3 10.9 8.2M13.2 8.2l4.6 6"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3"/></symbol>
+    <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M12.59 2.59A2 2 0 0 0 11.17 2H4a2 2 0 0 0-2 2v7.17a2 2 0 0 0 .59 1.42l8.7 8.7a2.43 2.43 0 0 0 3.42 0l6.58-6.58a2.43 2.43 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r="1"/></symbol>
+    <symbol id="i-ghost" viewBox="0 0 24 24"><path d="M9 10h.01M15 10h.01M12 2a8 8 0 0 0-8 8v12l3-3 2.5 2.5L12 19l2.5 2.5L17 19l3 3V10a8 8 0 0 0-8-8z"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 2.64-6.36L3 8"/><path d="M3 3v5h5"/></symbol>
+    <symbol id="i-flip" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3M16 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3M12 20v2M12 14v2M12 8v2M12 2v2"/></symbol>
+    <symbol id="i-ground" viewBox="0 0 24 24"><path d="M12 15V3M6 9l6 6 6-6M4 21h16"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"/></symbol>
+    <symbol id="i-paste" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+    <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.2"/><path d="M4 9.5h16M12 9.5v5.5M12 15l-3.5 6M12 15l3.5 6"/></symbol>
+    <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  </defs>
+</svg>
+<div id="app">
+  <header id="top">
+    <button id="libToggle" class="ib" title="显示/收起姿势库" data-kbd="L" aria-label="姿势库"><svg class="i"><use href="#i-panel-left"/></svg></button>
+    <div class="brand"><span class="logo" aria-hidden="true"></span>Pose Studio<span class="ver">v4</span></div>
+    <span class="tsep"></span>
+    <div id="docTitle" title="当前正在编辑的姿势；点名字可改">
+      <span id="docName">未命名姿势</span><span id="docDirty" title="有未保存的改动"></span>
+    </div>
+    <div class="tools">
+      <div class="tgroup">
+        <div class="dd">
+          <button id="newBtn" class="gb" title="从某个底版新建一个姿势"><svg class="i"><use href="#i-plus"/></svg><span class="lbl">新建</span><svg class="i caret"><use href="#i-chevron-down"/></svg></button>
+          <div class="menu" id="newMenu"></div>
+        </div>
+        <button id="importBtn" class="gb" title="粘贴分享码、资产码或链接"><svg class="i"><use href="#i-import"/></svg><span class="lbl">导入</span></button>
+        <div class="dd">
+          <button id="exportBtn" class="gb" title="导出图片、数据，或发给 Hark"><svg class="i"><use href="#i-share"/></svg><span class="lbl">导出</span><svg class="i caret"><use href="#i-chevron-down"/></svg></button>
+          <div class="menu right" id="exportMenu">
+            <div class="mh">发送</div>
+            <button data-ex="hark"><svg class="i"><use href="#i-send"/></svg><span><b>发给 Hark</b><small>复制名称、备注和资产码，粘贴给 Hark</small></span></button>
+            <button data-ex="share"><svg class="i"><use href="#i-copy"/></svg><span><b>分享码 / 链接</b><small>PS1 分享码，打开链接即恢复</small></span></button>
+            <div class="mh">图片</div>
+            <button data-ex="png"><svg class="i"><use href="#i-image"/></svg><span><b>透明背景 PNG</b><small>当前视角，自动取景，带标注</small></span></button>
+            <button data-ex="png6"><svg class="i"><use href="#i-image"/></svg><span><b>六个视角透明 PNG</b><small>正/背/左/右/俯/3/4 各一张（连续下载 6 个文件）</small></span></button>
+            <button data-ex="pngbg"><svg class="i"><use href="#i-image"/></svg><span><b>带背景 PNG</b><small>当前视角，暖白底色</small></span></button>
+            <button data-ex="sheet"><svg class="i"><use href="#i-image"/></svg><span><b>多视图拼图</b><small>正/侧/背/3/4 + 参考照片 + 名称备注读数</small></span></button>
+            <div class="mh">数据</div>
+            <button data-ex="kp2d"><svg class="i"><use href="#i-download"/></svg><span><b>2D 关键点 JSON</b><small>当前视角下各关节的像素坐标</small></span></button>
+            <button data-ex="v5"><svg class="i"><use href="#i-download"/></svg><span><b>V5 姿势 JSON</b><small>20 个关节四元数 + 世界坐标，可转 Pose-Hub spec</small></span></button>
+          </div>
+        </div>
+      </div>
+      <span class="tsep"></span>
+      <div class="tgroup">
+        <button id="undo" class="ib" title="撤销" data-kbd="Ctrl+Z" aria-label="撤销"><svg class="i"><use href="#i-undo"/></svg></button>
+        <button id="redo" class="ib" title="重做" data-kbd="Ctrl+Shift+Z" aria-label="重做"><svg class="i"><use href="#i-redo"/></svg></button>
+      </div>
+      <span class="tsep"></span>
+      <button id="bodyBtn" class="gb" hidden title="人体模型：点一下在「关节优化 r1」与「V5」之间切换（姿势、相机、标注保留）"><svg class="i"><use href="#i-person"/></svg><span id="bodyName">模型</span></button>
+      <button id="backupChip" class="gb" title="数据存在哪里、怎么备份"><i></i><span>本浏览器</span></button>
+      <div class="tgroup">
+        <button id="themeBtn" class="ib" title="切换深色/浅色界面" aria-label="主题"><svg class="i only-light"><use href="#i-moon"/></svg><svg class="i only-dark"><use href="#i-sun"/></svg></button>
+        <button id="helpBtn" class="ib" title="快捷键与使用说明" data-kbd="?" aria-label="帮助"><svg class="i"><use href="#i-help"/></svg></button>
+        <button id="panelToggle" class="ib" title="显示/收起右侧面板" data-kbd="P" aria-label="右侧面板"><svg class="i"><use href="#i-panel-right"/></svg></button>
+        <button id="focusBtn" class="ib" title="专注模式：收起两侧面板，只留画面（再按一次恢复）" data-kbd="\" aria-label="专注模式"><svg class="i"><use href="#i-maximize"/></svg></button>
+      </div>
+      <span class="tsep"></span>
+      <button id="saveAsBtn" class="gb" title="另存为一个新的姿势" data-kbd="Ctrl+Shift+S"><svg class="i"><use href="#i-copy-plus"/></svg><span class="lbl">另存为</span></button>
+      <button id="saveBtn" class="primary" title="保存到姿势库" data-kbd="Ctrl+S"><svg class="i"><use href="#i-save"/></svg><span>保存</span></button>
+    </div>
+  </header>
+
+  <main>
+    <aside id="lib">
+      <div class="lib-head">
+        <div class="ph-row"><h3>姿势库</h3><span id="libCount" class="count"></span></div>
+        <label class="lib-search"><svg class="i"><use href="#i-search"/></svg><input id="libQ" type="search" placeholder="搜索名称、标签、备注"></label>
+        <div class="lib-filters">
+          <select id="libBase" title="按底版筛选"><option value="">全部底版</option></select>
+          <select id="libSort" title="排序"><option value="upd">最近修改</option><option value="new">最近创建</option><option value="name">名称</option></select>
+        </div>
+        <div id="libTags"></div>
+      </div>
+      <div id="libGrid"></div>
+      <div class="lib-foot">
+        <button id="libTrash" class="gb sm" title="已删除的姿势，可以恢复">回收站</button>
+        <button id="libExport" class="gb sm" title="把整个库导出成一个文件（含缩略图和参考照片）"><svg class="i"><use href="#i-download"/></svg>导出库</button>
+        <button id="libImport" class="gb sm" title="从库文件导入（按 id 合并，不会删除现有姿势）"><svg class="i"><use href="#i-upload"/></svg>导入库</button>
+        <input id="libFile" type="file" accept=".json,application/json" hidden>
+      </div>
+    </aside>
+
+    <div id="stageCol">
+      <div id="stage">
+        <img id="refImg" alt="" hidden>
+        <div id="viewbar" class="ov">
+          <div class="seg">
+            <button data-view="front" title="正面" data-kbd="1">正</button>
+            <button data-view="back" title="背面" data-kbd="2">背</button>
+            <button data-view="left" title="从模型左侧看" data-kbd="3">左</button>
+            <button data-view="right" title="从模型右侧看" data-kbd="4">右</button>
+            <button data-view="top" title="俯视" data-kbd="5">俯</button>
+            <button data-view="q34" title="3/4 斜前方" data-kbd="6">3/4</button>
+            <button data-view="video" title="和渲染视频同一机位" data-kbd="7">视频</button>
+          </div>
+          <span class="vsep"></span>
+          <button id="orthoBtn" class="tg" title="正交视图：没有透视，方便对比例" data-kbd="O"><svg class="i"><use href="#i-box"/></svg><span>正交</span></button>
+          <button id="fitBtn" class="tg" title="自动取景，把人放在画面中间" data-kbd="F"><svg class="i"><use href="#i-focus"/></svg><span>对准</span></button>
+        </div>
+        <div id="dispbar" class="ov rail">
+          <button id="tgMarkers" class="on" title="显示关节圆点" aria-label="关节点"><svg class="i"><use href="#i-joints"/></svg><em>关节点</em></button>
+          <button id="tgBalance" class="on" title="显示重心与支撑面" data-kbd="B" aria-label="重心"><svg class="i"><use href="#i-target"/></svg><em>重心</em></button>
+          <button id="tgHud" class="on" title="显示角度读数" aria-label="读数"><svg class="i"><use href="#i-gauge"/></svg><em>读数</em></button>
+          <button id="tgAnno" class="on" title="显示画面标注" aria-label="标注"><svg class="i"><use href="#i-tag"/></svg><em>标注</em></button>
+          <button id="tgGhost" title="底版对照：用紫色细线画出底版原样，看改了多少" data-kbd="V" aria-label="底版对照"><svg class="i"><use href="#i-ghost"/></svg><em>底版对照</em></button>
+          <i></i>
+          <button id="refBtn" title="参考照片：放一张照片做对照（也可以直接把图片拖进画面或 Ctrl+V 粘贴）" aria-label="参考照片"><svg class="i"><use href="#i-image"/></svg><em>参考照片</em></button>
+        </div>
+        <div id="toolbar" class="ov rail">
+          <button data-tool="rotate" class="on" title="旋转关节：拖彩色圆环" data-kbd="R" aria-label="旋转"><svg class="i"><use href="#i-rotate"/></svg><em>旋转</em></button>
+          <button data-tool="ik" title="拖手脚：拖手腕/脚踝，肩肘、髋膝自动跟着算" data-kbd="I" aria-label="拖手脚"><svg class="i"><use href="#i-ik"/></svg><em>拖手脚</em></button>
+          <button data-tool="move" title="平移：整体移动身体" data-kbd="T" aria-label="平移"><svg class="i"><use href="#i-move"/></svg><em>平移</em></button>
+          <i></i>
+          <button data-tool="note" title="加标签：在身上点一下，写一句话" data-kbd="N" aria-label="标签"><svg class="i"><use href="#i-note"/></svg><em>标签</em></button>
+          <button data-tool="arrow" title="加箭头：先点起点再点终点，都钉在身上" data-kbd="A" aria-label="箭头"><svg class="i"><use href="#i-arrow"/></svg><em>箭头</em></button>
+        </div>
+        <div id="sideTg" class="ov" title="固定哪一侧：转下身时上身在空间里不动，骨盆和腿绕关节点转" data-kbd="Tab · 按住 Alt 临时反过来"><button data-side="child" class="on">转上身</button><button data-side="parent">转下身</button></div>
+        <div id="refPanel" class="ov pop" hidden>
+          <div class="pop-h"><b>参考照片</b><button id="refClose" class="ib sm" title="收起设置（照片保留）" aria-label="收起"><svg class="i"><use href="#i-x"/></svg></button></div>
+          <label class="rl"><span>透明度</span><input id="refOp" type="range" min="0.05" max="1" step="0.05"></label>
+          <label class="rl"><span>缩放</span><input id="refScale" type="range" min="0.2" max="3" step="0.01"></label>
+          <div class="pop-grid">
+            <button id="refBehind" class="sb sm" title="照片放在模型后面 / 盖在模型上面">放到后面</button>
+            <button id="refFlip" class="sb sm" title="左右翻转照片">水平翻转</button>
+            <button id="refMove" class="sb sm" title="开启后在画面上拖动照片">拖动照片</button>
+            <button id="refReset" class="sb sm" title="照片位置、大小复位">复位</button>
+            <button id="refReplace" class="sb sm" title="换一张照片">换一张</button>
+            <button id="refRemove" class="sb sm danger" title="去掉参考照片">移除</button>
+          </div>
+          <input id="refFile" type="file" accept="image/*" hidden>
+        </div>
+        <div id="hud" class="ov"></div>
+        <div id="hoverTip" hidden></div>
+        <div id="hint" class="ov"><span class="tx"></span><button class="hx" title="不再显示操作提示（可在帮助里恢复）" aria-label="关闭提示"><svg class="i"><use href="#i-x"/></svg></button></div>
+        <div id="loading"><span class="spin"></span>正在加载人体模型…</div>
+        <div id="dropMask" hidden><div><svg class="i"><use href="#i-image"/></svg>松手即可作为参考照片</div></div>
+      </div>
+
+      <div id="baseBar">
+        <span class="lab">底版</span>
+        <div id="baseRow"></div>
+        <span id="editInfo"></span>
+      </div>
+
+      <div id="timeline" hidden>
+        <div id="phaseRow"><span class="lab">托马斯全旋 · 关键阶段</span></div>
+        <div class="tl-row">
+          <button id="tlPrev" title="上一帧 (←)">◀</button>
+          <button id="tlPlay" title="播放/暂停 (空格)">▶</button>
+          <button id="tlNext" title="下一帧 (→)">▶|</button>
+          <input id="tlSlider" type="range" min="0" max="161" step="1" value="0">
+          <span id="tlFrame">T 姿</span>
+          <select id="tlSpeed" title="播放速度"><option value="0.25">0.25×</option><option value="0.5" selected>0.5×</option><option value="1">1×</option></select>
+          <button id="tlExit" title="回到 T 字站姿，自由摆">T 姿</button>
+        </div>
+        <div id="tlInfo" class="small"></div>
+      </div>
+    </div>
+
+    <aside id="panel">
+      <nav id="tabs" class="seg full">
+        <button data-tab="joint" class="on">关节</button>
+        <button data-tab="anno">标注<span id="annoCount"></span></button>
+        <button data-tab="asset">资产</button>
+      </nav>
+
+      <div class="tab" id="tab-joint">
+        <section class="bm-sec">
+          <div id="jointList"></div>
+        </section>
+        <section id="jointEdit">
+          <div class="je-h">
+            <h3 id="selName">未选中</h3>
+            <div class="je-act">
+              <button id="copySide" class="gb sm" title="把这个关节的角度镜像复制到另一侧"><svg class="i"><use href="#i-flip"/></svg>到另一侧</button>
+              <button id="resetOne" class="gb sm" title="这个关节回到底版原样" data-kbd="Backspace"><svg class="i"><use href="#i-reset"/></svg>复位</button>
+            </div>
+          </div>
+          <div id="axisHint" class="note-sm"></div>
+          <div id="sideMsg" class="callout"></div>
+          <div id="sliders"></div>
+          <div id="moveBox" hidden>
+            <div class="sub-h">骨盆位置 <span>厘米，相对底版</span></div>
+            <div id="moveSliders"></div>
+          </div>
+          <div class="limbrow"><button id="copyLimb" class="sb sm" title="复制选中关节所在整条肢体（手臂/腿/躯干）的角度"><svg class="i"><use href="#i-copy"/></svg>复制肢体</button><button id="pasteLimb" class="sb sm" title="粘贴到选中关节所在肢体；选另一侧会自动镜像"><svg class="i"><use href="#i-paste"/></svg>粘贴肢体</button></div>
+          <textarea id="jointNote" rows="2" placeholder="给这个关节写一句备注（例如：肘要再锁直一点）"></textarea>
+        </section>
+        <details id="toolsSec" class="sec" open>
+          <summary><svg class="i chev"><use href="#i-chevron-right"/></svg>姿势工具</summary>
+          <div class="btn-grid">
+            <button id="groundBtn" class="sb sm" title="把身体最低点放到地面上" data-kbd="G"><svg class="i"><use href="#i-ground"/></svg>贴地</button>
+            <button id="resetAll" class="sb sm" title="全部回到底版原样"><svg class="i"><use href="#i-reset"/></svg>全部复位</button>
+            <button id="mirrorLR" class="sb sm" title="把左侧姿势镜像到右侧">镜像 左→右</button>
+            <button id="mirrorRL" class="sb sm" title="把右侧姿势镜像到左侧">镜像 右→左</button>
+            <button id="mirrorAll" class="sb sm wide" title="整个姿势左右互换"><svg class="i"><use href="#i-flip"/></svg>左右互换</button>
+          </div>
+          <div class="opt">
+            <label title="转动任何关节时，这个点在空间里不动，身体绕它转（单手撑地的定格很好用）"><span>固定支撑点</span>
+              <select id="pinSel"><option value="">不固定</option><option value="rightHand">右手</option><option value="leftHand">左手</option><option value="rightFoot">右脚</option><option value="leftFoot">左脚</option><option value="head">头顶</option></select></label>
+            <label title="拖圆环、拖滑块时按这个角度跳"><span>角度吸附</span>
+              <select id="snapSel"><option value="0">关</option><option value="1">1°</option><option value="5">5°</option><option value="15">15°</option></select></label>
+            <label title="圆环按关节自己的方向（局部）还是按世界方向"><span>圆环方向</span>
+              <select id="spaceSel"><option value="local">局部</option><option value="world">世界</option></select></label>
+          </div>
+          <label class="switch" title="开：限制在大致正常活动范围；关：可以自由摆（Breaking 定格常常需要关）"><span>解剖学限位</span><input type="checkbox" id="limitToggle" checked><i></i></label>
+          <label class="switch" title="拖手脚时手掌/脚掌在空间里的朝向保持不变"><span>拖手脚时保持手掌/脚掌朝向</span><input type="checkbox" id="ikKeep" checked><i></i></label>
+          <label class="switch" title="每次改完自动把最低点放到地面"><span>改完自动贴地</span><input type="checkbox" id="autoGround"><i></i></label>
+        </details>
+      </div>
+
+      <div class="tab" id="tab-anno" hidden>
+        <section>
+          <div class="btn-grid">
+            <button id="addNoteBtn" class="sb sm" title="在身上点一下加标签" data-kbd="N"><svg class="i"><use href="#i-note"/></svg>加标签</button>
+            <button id="addArrowBtn" class="sb sm" title="先点起点再点终点" data-kbd="A"><svg class="i"><use href="#i-arrow"/></svg>加箭头</button>
+          </div>
+          <p class="note-sm">标签和箭头钉在身体上，摆动作时会跟着动；截图、拼图、分享码里都带着。</p>
+        </section>
+        <section><h4 class="sec-h">标签</h4><ol id="noteList" class="alist"></ol></section>
+        <section><h4 class="sec-h">箭头</h4><ol id="arrowList" class="alist"></ol></section>
+        <section><h4 class="sec-h">关节备注</h4><ul id="jcList" class="alist"></ul></section>
+      </div>
+
+      <div class="tab" id="tab-asset" hidden>
+        <section>
+          <label class="field"><span>名称</span><input id="metaName" type="text" placeholder="例如：air chair 宽分腿"></label>
+          <label class="field"><span>标签</span><input id="metaTags" type="text" placeholder="用逗号或空格分开，例如：breaking, air chair"></label>
+          <div id="tagSuggest"></div>
+          <label class="field"><span>备注</span><textarea id="metaNote" rows="5" placeholder="这个姿势要点、来源照片、下次要改什么…"></textarea></label>
+          <div class="btn-grid">
+            <button id="saveBtn2" class="primary sm"><svg class="i"><use href="#i-save"/></svg>保存</button>
+            <button id="saveAsBtn2" class="sb sm"><svg class="i"><use href="#i-copy-plus"/></svg>另存为新姿势</button>
+            <button id="harkBtn2" class="sb sm"><svg class="i"><use href="#i-send"/></svg>发给 Hark</button>
+            <button id="rethumbBtn" class="sb sm" title="用画面现在的视角重新生成库里的缩略图（不改姿势、不产生新版本）"><svg class="i"><use href="#i-camera"/></svg>重拍缩略图</button>
+          </div>
+          <div id="metaInfo" class="note-sm"></div>
+        </section>
+        <section>
+          <h4 class="sec-h">历史版本</h4>
+          <p class="note-sm">每次保存时如果姿势变了，上一版会自动留在这里（最多 30 版）。</p>
+          <div id="verList"></div>
+        </section>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<div id="modal" hidden>
+  <div class="box" role="dialog" aria-modal="true">
+    <h3 id="modalTitle"></h3>
+    <div id="modalDesc"></div>
+    <div id="modalBody"></div>
+    <div class="foot">
+      <span id="modalMsg"></span>
+      <div id="modalBtns"></div>
+    </div>
+  </div>
+</div>
+<div id="toast"><span></span><button hidden></button></div>
+<div id="tip" role="tooltip"></div>
+
+<script type="module" src="./app.js"></script>
+<script type="module" src="./ui.js"></script>
+<script type="module" src="./mobile.js"></script>
+</body>
+</html>

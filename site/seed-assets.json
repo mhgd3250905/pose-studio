@@ -1,0 +1,22 @@
+{
+ "format": "pose-studio-seed@1",
+ "assets": [
+  {
+   "id": "seed-kaige-airchair-a-01",
+   "name": "air chair A 宽分腿（开哥 2026-12-02）",
+   "tags": [
+    "breaking",
+    "air chair"
+   ],
+   "note": "开哥 2026-12-02 在 Pose Studio 里自己摆的第一个 Breaking 定格：以底版 air chair A（右手单撑、右肘顶腰）为基础，双腿宽分，左臂、颈和双踝也调过。\n来源：分享码 kaige-airchair-a-01（Hark 存档 pose-assets/2026-12-02）。",
+   "base": "bboy-airchair-a",
+   "code": "PS1.N4IgbiBcCMA0IFsrgMwFoCGAnBAzAlgB5pYBMI8GyARtQPYCem+WAxgBYYuYUjU30mXNp25V4uKAAZ4AG3xJIMkAEcooAA4BTWWHwBnKAG00UgHSkA7ClKxzKFJYAsdswFYAbB4Ccry1KloAF14fQ18ADstABk6AHctLGNzKSdU1wDLX3NoAA5A129c0lyQkDDIrQBVDW0kyCMUqVI3DIDWlOg4c29e7zKo1gBrY1MzKRRoFFgxpxQ3WxTSR1dc3rcy9i0MABNRlKdLD1cu72Omt0tC72hLMtktXAAXAGVWDA0AV1kqBpl-sweFC5c5mI5ne6PJ41OoAQRw+3GjmyFhQThREycuRmPX8dzkUIAYnQsNsEQ0xv43Nixg4nKD0ZNXMDSP0Cc8ABIYCJ7CnmSxuNwuHKkW448bojqApzQNkgLD4ADm7GhtUS8MUJnMbm89PFPgmrlIHlZzNuG3gCuVT2JpOwmrGqUN5g8Tjc00dApRXuClqVKq5PMRrN64tFVn1ouFgJucoezwAKux-clASCrrSTa1ZpZc+KZVI41CXsmIqmpK7sU0846pLkPT1vJZSuybXQ6E9ERMUL5a-W2s1rrqylaVUmU38084MmcpRNci5KXk5aPXqWu0C4LWvG1vLYxr0siP-W2O4iutBowF+010o3HEEAL7wDSp6CY-W3fcikFlVjqEBX0nN1PFgaAkTrWAnDMNIBTKTs+XGEpuhg5otxSYoykkSAbGfEAywaJ8gA",
+   "ref": null,
+   "created": 1796221980000,
+   "updated": 1796221980000,
+   "versions": [],
+   "thumb": null,
+   "vthumb": null
+  }
+ ]
+}

@@ -1,0 +1,2 @@
+{ "name": "pose-joint-scan", "private": true, "type": "module",
+  "dependencies": { "three": "0.170.0", "playwright": "1.48.2" } }
