@@ -12,6 +12,7 @@ import { MeshoptDecoder } from 'three/addons/meshopt_decoder.module.js';
 // 2026-12-02 v3r8-bboy：默认底版 Breaking 定格 air chair A；6 个静态底版 + 托马斯。
 // 2026-11-15 v3r5 定稿：默认入口 = 新形象（v3r3 模型 + 日漫 toon + 双腿伸直托马斯 + 刺猬头）。旧 r17 用 ?model=r17。
 // 2026-12-03 model-joint-r1（候选，预览分支 joint）：人体模型版本 body=v6j（关节优化 r1，默认）| v5（V5 = v3r3 + 腕修复）| v3r3（旧 v3r7 线上模型）。
+// 2026-12-04 W-A（手腕第一步）：v6j 腕部驱动换 wristfix-r3.js（前臂旋前旋后由 6 节扭转链从肘到腕分摊，见该文件头）；V5/v3r3 仍是 wristfix-r2.js。
 // 2026-12-04 关节根治 r3：v6j 槽位换成 r3g2（髋/裆按关节极角重布线 + 折缝集中，jointfix.js 支持 extras.jointFix.adapt）；描边默认屏幕空间（ssoutline.js），?ssol=0 回反向外壳；?model=v5 切回 V5。
 //   都用 v3r3 骨架（20 关节名/静止姿/层级逐值相同），分享码/工程码/底版不用转换；?model=v6j / ?model=v5 是 ?model=v3r3&body=… 的简写。
 { const q = new URLSearchParams(location.search); const m0 = q.get('model'); if (m0 === 'v6j' || m0 === 'v5') { q.set('model', 'v3r3'); q.set('body', m0); if (!q.has('skin')) q.set('skin', 'toon'); if (!q.has('anim')) q.set('anim', 'bboy-airchair-a'); if (!q.has('hair')) q.set('hair', 'spiky'); history.replaceState(null, '', location.pathname + '?' + q.toString() + location.hash); } }
@@ -86,7 +87,7 @@ const BASE_NAME = Object.fromEntries(BASES);
 const STATIC_IDS = BASES.filter(b => b[0].startsWith('bboy-')).map(b => b[0]);
 const MODEL = __M().replace(/[^a-z0-9-]/g, '');
 const BODY_DEFAULT = 'v6j';   // 本分支（model-joint-r1）默认新模型；回 V5 用 ?body=v5 或界面「模型」按钮
-const BODIES = { v6j: { glb: 'coach-v6j', wf: true, jf: true, name: '关节优化 r3' }, v5: { glb: 'coach-v3r3-wristfix', wf: true, name: 'V5' }, v3r3: { glb: 'coach-v3r3', name: 'v3r3（v3r7 线上）' } };
+const BODIES = { v6j: { glb: 'coach-v6j', wf: true, wa: true, jf: true, name: '关节优化 r3' }, v5: { glb: 'coach-v3r3-wristfix', wf: true, name: 'V5' }, v3r3: { glb: 'coach-v3r3', name: 'v3r3（v3r7 线上）' } };
 const BODY = MODEL === 'v3r3' ? (BODIES[QS.get('body')] ? QS.get('body') : BODY_DEFAULT) : null;
 const BODY_CFG = BODY ? BODIES[BODY] : {};
 let ANIM_NAME = (QS.get('anim') || 'flare').replace(/[^a-z0-9-]/g, '');
@@ -196,7 +197,7 @@ loader.load(BODY ? './model/' + BODY_CFG.glb + '.glb' : MODEL ? './model/coach-'
   for (const b of Object.values(bones)) b.quaternion.identity();
   root.updateMatrixWorld(true);
   for (const j of JOINTS) restWorld[j.id] = bones[j.id].getWorldPosition(new V3()).toArray().map(r4);
-  if (BODY_CFG.wf) { try { const { installWristFix } = await import('./wristfix-r2.js'); window.__wristFix = installWristFix({ bones, renderer }); if (window.__wristFix) preSkin.push(window.__wristFix.update); } catch (e) { console.error('wristfix failed', e); } }
+  if (BODY_CFG.wf) { try { const { installWristFix } = await import(BODY_CFG.wa ? './wristfix-r3.js' : './wristfix-r2.js'); window.__wristFix = installWristFix({ bones, renderer }); if (window.__wristFix) preSkin.push(window.__wristFix.update); } catch (e) { console.error('wristfix failed', e); } }
   if (BODY_CFG.jf) { try { const { installJointFix } = await import('./jointfix.js'); window.__jointFix = installJointFix({ bones, renderer, skinned, json: gltf.parser.json }); if (window.__jointFix) preSkin.push(window.__jointFix.update); } catch (e) { console.error('jointfix failed', e); } }
   let toon = null;
   if (TOON) { try { const { applyToon } = await import((QS.get('model') === 'v3r3') ? (BODY_CFG.wf ? './toon-r6.js' : './toon-r5.js') : './toon.js'); toon = applyToon({ scene, root, bones, skinned, grid, floor, renderer, camera }); if (toon.hairReady) { try { await toon.hairReady; } catch (e) { console.error('hair failed', e); } } window.__toonInfo = { counts: toon.counts, prims: toon.prims, outlines: toon.outlines, hair: toon.hair, outfit: toon.outfit, hairInfo: toon.hairInfo }; if (toon.outlineReady) window.__toonInfo.outline = await toon.outlineReady; window.__setOutline = toon.setOutline; } catch (e) { console.error('toon skin failed', e); } }
