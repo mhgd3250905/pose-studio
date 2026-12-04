@@ -38,3 +38,16 @@ export function corrWeights(cfg, Q) {
 }
 // (f, a) → 大腿方向（静止骨轴为 −y 时）；关键姿势构造用
 export function faDir(f, a, side) { const r = Math.PI / 180; return [side * Math.sin(a * r), -Math.cos(a * r) * Math.cos(f * r), Math.cos(a * r) * Math.sin(f * r)]; }
+// ---- E1 肘部修正形状（2026-12-04）：每侧前臂局部旋转 q → 屈肘角 e = ∠(a, q·a)（a = 前臂静止骨轴，扭转不影响 e），
+//   可选旋前旋后 φ（× 每侧 sg：左 +1、右 −1，使两侧同号 = 界面「肘·旋前/旋后」值） = q 绕 ah（a 去掉肘铰链 y 分量）的扭转角（= wristfix-r3 的 φ，连续展开前的主值）。
+//   权重 = 帐篷函数 tent(flex, e)[fi]（× tent(phi, φ)[pj]，有 phi 网格时）→ e（、φ）的连续分段线性函数；flex[0] 结点形状恒为 0（e ≤ flex[0] 时权重全 0，模型逐位不变）。
+// cfg = { flex:[e0..], phi?:[...], sides:{left:{src, a}, right:{...}}, targets:[{side, fi, pj?}] }
+export function elbowEP(q, a) { const [x, y, z, w0] = q; const [vx, vy, vz] = a;
+  const tx = 2 * (y * vz - z * vy), ty = 2 * (z * vx - x * vz), tz = 2 * (x * vy - y * vx);
+  const dx = vx + w0 * tx + (y * tz - z * ty), dy = vy + w0 * ty + (z * tx - x * tz), dz = vz + w0 * tz + (x * ty - y * tx); const l = Math.hypot(dx, dy, dz) || 1;
+  const e = Math.acos(Math.max(-1, Math.min(1, (dx * vx + dy * vy + dz * vz) / l))) * 180 / Math.PI;
+  const hl = Math.hypot(vx, vz) || 1, hx = vx / hl, hz = vz / hl; const sg = w0 < 0 ? -1 : 1; const phi = 2 * Math.atan2(sg * (x * hx + z * hz), sg * w0) * 180 / Math.PI;
+  return [e, phi]; }
+export function corrWeightsE(cfg, Q) { const S = {};
+  for (const [s, C] of Object.entries(cfg.sides)) { const [e, p0] = elbowEP(Q[C.src] || [0, 0, 0, 1], C.a); const p = (C.sg || 1) * p0; /* φ 按侧取号：右臂 ah ≈ −x，原始 φ 与界面值反号 */ S[s] = { te: tent(cfg.flex, e), tp: cfg.phi ? tent(cfg.phi, p) : null, e, p }; }
+  return cfg.targets.map(t => { const s = S[t.side]; return s.te[t.fi] * (s.tp ? s.tp[t.pj] : 1); }); }
