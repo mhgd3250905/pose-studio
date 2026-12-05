@@ -1,4 +1,4 @@
-/* jointfix.js h1（2026-12-05 H1：+ 髋外上侧凹陷修正形状 corrA，裤子图元（与髋 corr / 膝 corrK 同一图元、不同 morph 段），按髋 屈/展 × 大腿扭转连续驱动，见 jointcorr-hipabd.js；模型无 corrA 时与 k1 逐行为相同）；k1（2026-12-04 K1：+ 膝部修正形状 corrK，裤子图元（与髋 corr 同一图元、不同 morph 段），按屈膝角 × 小腿扭转连续驱动，见 jointcorr-knee.js；同一图元多组 morph 合并保留）；e1（2026-12-04 E1：+ 肘部修正形状 corrE，皮肤图元，按屈肘角 × 旋前旋后 φ 连续驱动，见 jointcorr.js corrWeightsE；髋 corr 不变）；r3c2（2026-12-04 C2：+ 髋修正形状 PSD，见下方 3)）；r3a（2026-12-04：+ 裆部 src2 辅助骨、髋自适应过渡带 adapt）；r1（2026-12-03，model-joint-r1 候选）：coach-v6j.glb 的肩/髋关节优化运行时。
+/* jointfix.js s2（2026-12-05 S2：+ 肩部修正层 corrS，皮肤 prim0 + 上衣 prim1 共用同一组 morph 槽（每图元各一段，cfg.prims），按上臂方向 (θ, φ) × 扭转 ψ 连续驱动，见 jointcorr-shoulder.js；模型无 corrS 时与 h1 逐行为相同）；h1（2026-12-05 H1：+ 髋外上侧凹陷修正形状 corrA，裤子图元（与髋 corr / 膝 corrK 同一图元、不同 morph 段），按髋 屈/展 × 大腿扭转连续驱动，见 jointcorr-hipabd.js；模型无 corrA 时与 k1 逐行为相同）；k1（2026-12-04 K1：+ 膝部修正形状 corrK，裤子图元（与髋 corr 同一图元、不同 morph 段），按屈膝角 × 小腿扭转连续驱动，见 jointcorr-knee.js；同一图元多组 morph 合并保留）；e1（2026-12-04 E1：+ 肘部修正形状 corrE，皮肤图元，按屈肘角 × 旋前旋后 φ 连续驱动，见 jointcorr.js corrWeightsE；髋 corr 不变）；r3c2（2026-12-04 C2：+ 髋修正形状 PSD，见下方 3)）；r3a（2026-12-04：+ 裆部 src2 辅助骨、髋自适应过渡带 adapt）；r1（2026-12-03，model-joint-r1 候选）：coach-v6j.glb 的肩/髋关节优化运行时。
  *  1) 半跟随辅助骨驱动：xxShoulderBlendK（挂 xxScapula）、xxHipBlendK（挂 pelvis），都在关节枢轴上；
  *     每次 render 前 Blend.quaternion = slerp(I, 被分摊关节的局部旋转, f)（f = k/N，模型 extras.jointFix 里写着）。
  *     关节本身（UpperArm / Thigh）不动 → 分享码、手脚世界位置、撑地落点都不变。
@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { corrWeights, corrWeightsE } from './jointcorr.js';
 import { corrWeightsK } from './jointcorr-knee.js';
 import { corrWeightsA } from './jointcorr-hipabd.js';
+import { corrWeightsS } from './jointcorr-shoulder.js';
 
 const DQS_PARS = /* glsl */`
 #ifdef USE_SKINNING
@@ -120,7 +121,7 @@ export function installJointFix({ bones, renderer, skinned, json }) {
   // r3c2 修正形状（髋 corr，裤子）+ E1 肘部修正形状（corrE，皮肤图元 prim0）。glTF 要求同一 mesh 各图元 morph 数相同（模型里写的是全零 accessor）：
   //   安装时每组只给自己的图元几何保留自己那一段 morph（[offset, offset+n)，按材质名 + 顶点数认图元：两个皮肤图元同名，顶点数不同），其余图元的 morph 全部去掉，不占显存。
   //   K1：同一图元可有多组（髋 corr + 膝 corrK 都在裤子上）→ 每个几何保留属于它的所有组的段，按组顺序拼接；g.base = 该组在拼接后 morph 列表里的起点。
-  const GROUPS = [cfg.corr && { C: cfg.corr, fn: corrWeights }, cfg.corrE && { C: cfg.corrE, fn: corrWeightsE }, cfg.corrK && { C: cfg.corrK, fn: corrWeightsK }, cfg.corrA && { C: cfg.corrA, fn: corrWeightsA }].filter(Boolean).map(g => { const pr = json.meshes[0].primitives[g.C.prim];
+  const GROUPS = [cfg.corr && { C: cfg.corr, fn: corrWeights }, cfg.corrE && { C: cfg.corrE, fn: corrWeightsE }, cfg.corrK && { C: cfg.corrK, fn: corrWeightsK }, cfg.corrA && { C: cfg.corrA, fn: corrWeightsA }, ...(cfg.corrS ? cfg.corrS.prims.map(pi => ({ C: cfg.corrS, fn: corrWeightsS, pi })) : [])].filter(Boolean).map(g => { const pr = json.meshes[0].primitives[g.pi ?? g.C.prim];
     return { ...g, off: g.C.offset || 0, n: g.C.targets.length, mat: json.materials[pr.material]?.name, cnt: json.accessors[pr.attributes.POSITION].count, geom: null, base: 0, meshes: new Set(), w: new Array(g.C.targets.length).fill(0), Q: {} }; });
   const kept = new Set();
   for (const m of skinned) { const G = m.geometry; const MA = G.morphAttributes; if (!MA?.position?.length || kept.has(G)) continue;
@@ -140,7 +141,7 @@ export function installJointFix({ bones, renderer, skinned, json }) {
   const render = renderer.render.bind(renderer);
   renderer.render = function (scene, camera) { update(); corrUpdate(scene); return render(scene, camera); };
   update(); corrUpdate(null);
-  const info = { version: cfg.version, helpers: H.length, dqsVerts: nDq, segments: cfg.segments, corr: CORR ? { targets: CORR.n, meshes: CORR.meshes.size } : null, corrE: (g => g ? { targets: g.n, meshes: g.meshes.size } : null)(CG.find(g => g.C === cfg.corrE)), corrK: (g => g ? { targets: g.n, meshes: g.meshes.size, base: g.base } : null)(CG.find(g => g.C === cfg.corrK)), corrA: (g => g ? { targets: g.n, meshes: g.meshes.size, base: g.base } : null)(CG.find(g => g.C === cfg.corrA)) };
+  const info = { version: cfg.version, helpers: H.length, dqsVerts: nDq, segments: cfg.segments, corr: CORR ? { targets: CORR.n, meshes: CORR.meshes.size } : null, corrE: (g => g ? { targets: g.n, meshes: g.meshes.size } : null)(CG.find(g => g.C === cfg.corrE)), corrK: (g => g ? { targets: g.n, meshes: g.meshes.size, base: g.base } : null)(CG.find(g => g.C === cfg.corrK)), corrA: (g => g ? { targets: g.n, meshes: g.meshes.size, base: g.base } : null)(CG.find(g => g.C === cfg.corrA)), corrS: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrS)) };
   const upd = () => { update(); corrUpdate(null); }; // preSkin（CPU 取样前）同样更新修正形状权重
-  return { update: upd, info, cpuPatch, corrWeights: () => CORR ? CORR.w.slice() : null, corrWeightsE: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrE)), corrWeightsK: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrK)), corrWeightsA: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrA)) };
+  return { update: upd, info, cpuPatch, corrWeights: () => CORR ? CORR.w.slice() : null, corrWeightsE: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrE)), corrWeightsK: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrK)), corrWeightsA: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrA)), corrWeightsS: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrS)) };
 }
