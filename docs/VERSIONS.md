@@ -51,3 +51,4 @@
 | r17 | `versions/prod-r17-before-v3r5` | a98818defb5cc80dc53ff515372ba602 |
 
 不回滚也能临时看旧画法：`?fx=0&ol=0` 与 v3r6b 默认画面逐像素相同；`?model=r17` 与 r17 相同。
+| joint-r3 腋下 a5e + 胸前屈 f2a-C 合并 a5f2（seam-shoe 上追加 corrST 21 + corrSA 2 个 morph，只改衬衫；**已上线 joint 预览**） | 2026-12-06 00:5x | model-joint-r3-2026-12-04/merge-a5f2/ | 部署 **6bd86583**（joint，62 文件 md5 回读一致，noindex 生效），分支 model-joint-r1；coach-v6j.glb 1ec689a1、jointfix.js e74106d4、jointcorr-spine.js 87b534bd；胸前屈 Th.L 51.2→17.9、腋前褶暗线减为一条；测试全基线；堆峰/终 36.1/8.0 MB；未合 main、无 tag、未上生产 |
