@@ -1,4 +1,5 @@
-/* toon-r6（2026-11-16 腕部修复候选）= toon-r5 + 描边粗细把 WristBend 辅助骨折算回原手权重（模型 coach-v3r3-wristfix.glb）；其余逐字相同。
+/* SS-B（2026-12-05 seam-shoe 候选）：+ v6j 鞋材质双面、背面暗色（见 applyToon 内 shoeMat）。
+ * toon-r6（2026-11-16 腕部修复候选）= toon-r5 + 描边粗细把 WristBend 辅助骨折算回原手权重（模型 coach-v3r3-wristfix.glb）；其余逐字相同。
  toon-r5（v3r7-fx r4 改）：默认身体与头发均无边缘光/菲涅耳/第三阶深影，两阶平涂；?rim=1 回 r3 明暗；?ol=0 回 v3r6b 原样。
  toon-r5：同 toon-r4，仅发型 glb 改为 model/hair-v3r5.glb（v3r5 精修发型）。
  日漫三渲二皮肤 r4（?model=v3r3&skin=toon 时由 app.js 动态加载；r3 的超集）
@@ -76,6 +77,9 @@ const toonFS = /* glsl */`
 uniform vec3 uBase[4];
 uniform vec3 uShade[4];
 uniform vec3 uLight;
+#ifdef SHOEIN
+uniform vec3 uInk;
+#endif
 varying vec4 vW;
 varying vec3 vN;
 varying vec3 vV;
@@ -114,6 +118,9 @@ void main() {
   float fr = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.6);   // 与 hub toon 相同的菲涅尔
   float aR = max(fwidth(fr), 1e-4);
   lit += mix(alb, vec3(1.0), 0.5) * smoothstep(0.62 - aR, 0.62 + aR, fr) * 0.35 * b;   // 硬边缘光
+  #endif
+  #ifdef SHOEIN
+  if (!gl_FrontFacing) lit = mix(alb * 0.32, uInk, 0.4);   // SS-B：鞋内壁（背面）画暗色，鞋口不再看穿到背景
   #endif
   gl_FragColor = vec4(lit, 1.0);
   #include <colorspace_fragment>
@@ -357,7 +364,14 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
   const toonMat = makeToonMaterial(OF), ribMat = makeToonMaterial(OF); ribMat.defines = { ...(ribMat.defines || {}), INFLATE: '0.0015' };
   let sockMat = null;
   if (OF.sock) { sockMat = makeToonMaterial({ base: OF.base.map((c, i) => i === 3 ? OF.sock[0] : c), shade: OF.shade.map((c, i) => i === 3 ? OF.sock[1] : c) }); }
-  info.outfit = OUTFIT; info.hair = HAIR;
+  // SS-B（2026-12-05，audit-a1 #10）：v6j 的鞋是单层开口壳，跖屈时鞋口朝前上、内壁是背面被剔除 → 看穿到背景。
+  //   只给鞋帮单独一份材质：双面渲染、背面画暗色（SHOEIN 分支）；其他材质、几何、描边（G 缓冲 / 外壳）不动。?shoein=0 关。V5/v3r3 不变。
+  const BODYQ = ['v6j', 'v5', 'v3r3'].includes(QS.get('body')) ? QS.get('body') : 'v6j';
+  //   只用在鞋帮（材质名 shoe 的图元里静止最高的那个 = 含鞋口的鞋面壳；鞋带/装饰、鞋底不改）：试验里只鞋帮双面即可让鞋口透空像素归零，鞋带/鞋底双面只增加轮廓抗锯齿处的像素差。
+  let shoeMat = null, shoeUpper = null;
+  { let my = -Infinity; for (const m of meshes) { if (m.material?.name !== 'shoe') continue; const A = m.geometry.attributes.position; let y = -Infinity; for (let i = 0; i < A.count; i++) y = Math.max(y, A.getY(i)); if (y > my) { my = y; shoeUpper = m; } } }   // 不写 geometry.boundingBox（不影响其他逻辑）
+  if (BODYQ === 'v6j' && QS.get('shoein') !== '0') { shoeMat = makeToonMaterial(OF); shoeMat.name = 'toon3r2-shoe'; shoeMat.side = THREE.DoubleSide; shoeMat.defines = { ...(shoeMat.defines || {}), SHOEIN: '' }; shoeMat.uniforms.uInk = { value: new THREE.Color(OL2.ink) }; }
+  info.outfit = OUTFIT; info.hair = HAIR; info.shoeIn = shoeMat && shoeUpper ? { verts: shoeUpper.geometry.attributes.position.count } : null;
   for (const m of meshes) {
     const prim = pIdx.get(m), g = m.geometry, P = g.attributes.position, J = g.attributes.skinIndex, Wt = g.attributes.skinWeight;
     const R = restMatrix(m, 'pelvis'), v = new THREE.Vector3(), tw = new Float32Array(P.count * 4), names = m.skeleton.bones.map(b => b.name);
@@ -369,7 +383,7 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
     g.setAttribute('toonW', new THREE.BufferAttribute(tw, 4));
     smoothNormals(g);
     const srcName = m.material && m.material.name;
-    m.material = (!g.attributes._region && (prim === 5 || prim === 6)) ? ribMat : (sockMat && srcName === 'sock') ? sockMat : toonMat;
+    m.material = (!g.attributes._region && (prim === 5 || prim === 6)) ? ribMat : (sockMat && srcName === 'sock') ? sockMat : (shoeMat && m === shoeUpper) ? shoeMat : toonMat;
     info.prims.push({ prim, name: PRIM[prim], verts: P.count });
   }
   // 脸（在描边之前改几何，描边共享几何）
