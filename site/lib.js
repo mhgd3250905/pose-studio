@@ -108,7 +108,7 @@ export function saveAs({ fromSave } = {}) {
     });
   });
 }
-function guessTags() { return PS.base.startsWith('bboy') ? ['breaking'] : PS.base.startsWith('flare') ? ['托马斯'] : []; }
+function guessTags() { return PS.base.startsWith('base-') || PS.base === 'bboy-stand' ? ['基础姿态'] : PS.base.startsWith('bboy') ? ['breaking'] : PS.base.startsWith('flare') ? ['托马斯'] : []; }
 async function confirmLeave(what) {
   if (!isDirty()) return true;
   return new Promise(res => PS.dialog({

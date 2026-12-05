@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <title>姿势摆放 · Pose Studio v4</title>
 <script>try{var t=localStorage.getItem('ps4-theme');document.documentElement.dataset.theme=t==='dark'?'dark':'light';}catch(e){document.documentElement.dataset.theme='light';}</script>
-<script>try{var q=new URLSearchParams(location.search).get('mobile'),p=localStorage.getItem('ps4-mobile'),m=q==='1'?1:q==='0'?0:p==='1'?1:p==='0'?0:((matchMedia('(pointer:coarse)').matches||innerWidth<820)?1:0);if(m)document.documentElement.classList.add('m-on');}catch(e){}</script>
+<script>try{var q=new URLSearchParams(location.search).get('mobile'),p=localStorage.getItem('ps4-mobile'),m=q==='1'?1:q==='0'?0:p==='1'?1:p==='0'?0:((innerWidth<820||(matchMedia('(pointer:coarse)').matches&&innerWidth<1024))?1:0);if(m)document.documentElement.classList.add('m-on');}catch(e){}</script>
 <link rel="stylesheet" href="./style.css">
 <script src="./vendor/libs/lz-string.min.js"></script>
 <script type="importmap">
@@ -78,6 +78,7 @@
           <div class="menu" id="newMenu"></div>
         </div>
         <button id="importBtn" class="gb" title="粘贴分享码、资产码或链接"><svg class="i"><use href="#i-import"/></svg><span class="lbl">导入</span></button>
+        <button id="photoBtn" class="gb" title="棚拍出图：挑氛围背景与画幅，生成高清图片" data-kbd="C"><svg class="i"><use href="#i-camera"/></svg><span class="lbl">拍照</span></button>
         <div class="dd">
           <button id="exportBtn" class="gb" title="导出图片、数据，或发给 Hark"><svg class="i"><use href="#i-share"/></svg><span class="lbl">导出</span><svg class="i caret"><use href="#i-chevron-down"/></svg></button>
           <div class="menu right" id="exportMenu">
@@ -85,6 +86,7 @@
             <button data-ex="hark"><svg class="i"><use href="#i-send"/></svg><span><b>发给 Hark</b><small>复制名称、备注和资产码，粘贴给 Hark</small></span></button>
             <button data-ex="share"><svg class="i"><use href="#i-copy"/></svg><span><b>分享码 / 链接</b><small>PS1 分享码，打开链接即恢复</small></span></button>
             <div class="mh">图片</div>
+            <button data-ex="photo"><svg class="i"><use href="#i-camera"/></svg><span><b>拍照出图（棚拍海报）</b><small>氛围背景、地面软影、画幅比例与脚签</small></span></button>
             <button data-ex="png"><svg class="i"><use href="#i-image"/></svg><span><b>透明背景 PNG</b><small>当前视角，自动取景，带标注</small></span></button>
             <button data-ex="png6"><svg class="i"><use href="#i-image"/></svg><span><b>六个视角透明 PNG</b><small>正/背/左/右/俯/3/4 各一张（连续下载 6 个文件）</small></span></button>
             <button data-ex="pngbg"><svg class="i"><use href="#i-image"/></svg><span><b>带背景 PNG</b><small>当前视角，暖白底色</small></span></button>

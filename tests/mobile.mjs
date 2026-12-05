@@ -170,6 +170,7 @@ try {
     await p.click('#mShare .m-close');
     await E(p, () => { document.getElementById('resetAll').click(); }); await p.waitForTimeout(300);
     const moved = Math.max(...Object.values(diffQ(poseWant, await E(p, () => __h.q()))));
+    await p.click('#mTabs [data-mtab="tool"]'); await p.waitForTimeout(150);
     await p.click('#mPasteCode'); await p.waitForTimeout(800);
     const back2 = await E(p, () => __h.q()); const rt = Math.max(...Object.values(diffQ(poseWant, back2)));
     ok('M12 paste share code restores pose (round trip)', moved > 1 && rt < 0.02 && dist(poseWant.p || [0, 0, 0], back2.p || [0, 0, 0]) < 2e-4, { changedBy: +moved.toFixed(1), rtDeg: rt });

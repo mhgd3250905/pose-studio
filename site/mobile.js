@@ -18,11 +18,11 @@ const RAD = { pelvis: .13, spineLower: .12, spineUpper: .12, torso: .13, neck: .
   leftUpperArm: .06, rightUpperArm: .06, leftForearm: .052, rightForearm: .052, leftHand: .06, rightHand: .06,
   leftThigh: .085, rightThigh: .085, leftShin: .065, rightShin: .065, leftFoot: .065, rightFoot: .065 };
 
-function autoWant() { return matchMedia('(pointer:coarse)').matches || innerWidth < 820; }
+function autoWant() { return innerWidth < 820 || (matchMedia('(pointer:coarse)').matches && innerWidth < 1024); }
 function forced() { const q = QS.get('mobile'); if (q === '1') return true; if (q === '0') return false; const p = LS.get('ps4-mobile'); if (p === '1') return true; if (p === '0') return false; return null; }
 const want = () => { const f = forced(); return f == null ? autoWant() : f; };
 
-const MOB = { on: false, sel: null, fine: false, fineLatch: false, drawer: true, ready: false };
+const MOB = { on: false, sel: null, fine: false, fineLatch: false, drawer: true, tab: 'skel', ready: false };
 let M = null, PS = null;
 const ICO = n => `<svg class="i"><use href="#i-${n}"/></svg>`;
 
@@ -42,12 +42,9 @@ function buildDom() {
   stage.append(el(`<div id="mViews" class="m-ui m-ov">
       <button data-mv="front">正</button><button data-mv="left">侧</button><button data-mv="top">俯</button><button data-mv="q34">3/4</button>
       <button id="mFit" aria-label="对准">${ICO('focus')}</button></div>`));
+  stage.append(el(`<button id="mPhotoBtn" class="m-ui m-ov" aria-label="拍照出图">${ICO('camera')}</button>`));
   stage.append(el(`<div id="mMode" class="m-ui m-ov"><button data-mm="rotate" class="on">${ICO('rotate')}<span>旋转</span></button><button data-mm="ik">${ICO('ik')}<span>拖手脚</span></button></div>`));
   stage.append(el(`<button id="mFine" class="m-ui" aria-label="细调：按住时灵敏度 1/4，轻点一下锁定">细</button>`));
-  // v4r6：关节快捷选择——右下角悬浮按钮，点开骨骼节点图（与抽屉小人图同一组件、同一选中逻辑）
-  stage.append(el(`<button id="mJointFab" class="m-ui" aria-label="选关节" aria-expanded="false" aria-controls="mJointPop">${ICO('skel')}</button>`));
-  stage.append(el(`<div id="mJointPop" class="m-ui m-ov" hidden role="dialog" aria-label="选关节">
-      <div class="m-jp-h"><b>选关节</b><small id="mJpSel">未选中</small></div><div id="mMap3" class="m-map m-map-big"></div></div>`));
   document.body.append(el(`<div id="mBubble" class="m-ui" hidden><b></b><span></span><output></output><small></small></div>`));
   stage.append(el(`<div id="mLoupe" class="m-ui" hidden><canvas width="264" height="264"></canvas><i></i></div>`));
   stage.append(el(`<div id="mCursor" class="m-ui" hidden></div>`));
@@ -55,28 +52,57 @@ function buildDom() {
   app.append(el(`<section id="mDrawer" class="m-ui">
     <div id="mHandle" aria-label="展开/收起"><i></i></div>
     <div class="m-dh">
-      <div class="m-sel"><b id="mSelName">未选中</b><small id="mSelHint">点身体选一个部位</small></div>
-      <div id="mSide" class="m-seg"><button data-s="child" class="on">转上身</button><button data-s="parent">转下身</button></div>
+      <div class="m-sel"><div class="m-sel-row"><i class="m-dot" id="mSelDot"></i><b id="mSelName">未选中</b></div><small id="mSelHint">点骨架或身体选部位</small></div>
+      <div id="mSide" class="m-seg" hidden><button data-s="child" class="on">转上身</button><button data-s="parent">转下身</button></div>
       <button id="mCollapse" class="mb" aria-label="收起">${ICO('chevron-down')}</button>
     </div>
+    <nav id="mTabs" role="tablist" aria-label="底部功能菜单">
+      <button role="tab" data-mtab="skel" aria-selected="true" class="on">${ICO('skel')}<span>骨架</span></button>
+      <button role="tab" data-mtab="tune" aria-selected="false">${ICO('sliders')}<span>微调</span><i class="m-tbadge" id="mTuneBadge" hidden></i></button>
+      <button role="tab" data-mtab="tool" aria-selected="false">${ICO('tools')}<span>工具</span></button>
+    </nav>
     <div id="mBody">
-      <div id="mEmpty"><div id="mMap" class="m-map"></div><p>点上面的小人图，或直接点画面里的身体。<br>选中后：单指拖画面任意处 = 转它；双指拧 = 绕肢体自身转。</p></div>
-      <div id="mSl"></div>
-      <div class="m-grid" id="mActs">
-        <button id="mReset">${ICO('reset')}<span>复位</span></button>
-        <button id="mOther">${ICO('flip')}<span>到另一侧</span></button>
-        <button id="mGround">${ICO('ground')}<span>贴地</span></button>
-        <button id="mMirror">${ICO('flip')}<span>镜像…</span></button>
+      <div id="mPaneSkel" class="m-pane on">
+        <div class="m-rig-card">
+          <span class="m-rig-side r" aria-hidden="true">右</span>
+          <span class="m-rig-side l" aria-hidden="true">左</span>
+          <div id="mMap" class="m-map"></div>
+          <div class="m-rig-leg" aria-hidden="true"><span><i></i>原样</span><span><i class="mv"></i>已改</span><span><i class="sl"></i>选中</span></div>
+          <button id="mGoTune" class="m-rig-go" hidden><span id="mGoTuneTxt">微调</span>${ICO('chevron-right')}</button>
+          <span id="mRigTip" class="m-rig-tip">点节点选部位</span>
+        </div>
       </div>
-      <div class="m-rows">
-        <label class="m-field"><span>固定支撑点</span><select id="mPin"><option value="">不固定</option><option value="rightHand">右手</option><option value="leftHand">左手</option><option value="rightFoot">右脚</option><option value="leftFoot">左脚</option><option value="head">头顶</option></select></label>
-        <label class="m-switch"><span>生理限位</span><input type="checkbox" id="mLimit"><i></i></label>
+      <div id="mPaneTune" class="m-pane" hidden>
+        <div id="mTuneEmpty" class="m-empty-card">
+          <div class="m-empty-ic">${ICO('skel')}</div>
+          <b>尚未选中关节</b>
+          <small>在骨架图或 3D 画面点选任意部位后，可在此精确调节 X / Y / Z 角度。</small>
+          <button id="mToSkel" class="m-pill-btn">${ICO('skel')}<span>去骨架选择</span></button>
+        </div>
+        <div id="mTuneMain" hidden>
+          <div id="mSl" class="m-card m-sl-card"></div>
+          <div class="m-act-row" id="mActs">
+            <button id="mReset">${ICO('reset')}<span>复位此关节</span></button>
+            <button id="mOther">${ICO('flip')}<span>复制到另一侧</span></button>
+          </div>
+        </div>
       </div>
-      <div class="m-share">
-        <div class="m-sh"><b>分享码</b><small>手机 ⇄ 电脑互传姿势（不做云同步）</small></div>
-        <div class="m-grid two"><button id="mCopyCode" class="m-prim2">${ICO('copy')}<span>复制分享码</span></button><button id="mPasteCode" class="m-prim2">${ICO('paste')}<span>粘贴分享码</span></button></div>
+      <div id="mPaneTool" class="m-pane" hidden>
+        <div class="m-tool-grid">
+          <button id="mPhotoTool" class="accent">${ICO('camera')}<span>拍照</span></button>
+          <button id="mGround">${ICO('ground')}<span>贴地</span></button>
+          <button id="mMirror">${ICO('flip')}<span>镜像</span></button>
+          <button id="mResetAll">${ICO('reset')}<span>重置</span></button>
+        </div>
+        <div class="m-card m-rows">
+          <label class="m-field"><span>固定支撑点</span><span class="m-selbox" id="mPinBox"><span id="mPinTxt">不固定</span>${ICO('chevron-down')}<select id="mPin"><option value="">不固定</option><option value="rightHand">右手</option><option value="leftHand">左手</option><option value="rightFoot">右脚</option><option value="leftFoot">左脚</option><option value="head">头顶</option></select></span></label>
+          <label class="m-switch"><span>生理限位</span><input type="checkbox" id="mLimit"><i></i></label>
+        </div>
+        <div class="m-share-row">
+          <button id="mCopyCode">${ICO('copy')}<span>复制分享码</span></button>
+          <button id="mPasteCode">${ICO('paste')}<span>粘贴分享码</span></button>
+        </div>
       </div>
-      <div id="mMapBox"><div class="m-sh"><b>选部位</b></div><div id="mMap2" class="m-map"></div></div>
     </div>
   </section>`));
   // 全屏副页：菜单、分享码
@@ -89,9 +115,11 @@ function buildDom() {
         <button data-mm2="asset">${ICO('tag')}<span><b>名称 · 标签 · 备注</b><small>当前姿势的信息与历史版本</small></span></button>
         <button data-mm2="share">${ICO('qr')}<span><b>分享码</b><small>复制 / 粘贴，手机电脑互传</small></span></button>
       </div>
-      <div class="m-lh">从底版新建</div><div class="m-list" id="mNewList"></div>
-      <div class="m-lh">导出</div>
+      <div class="m-lh">基础人体姿态</div><div class="m-list" id="mNewBaseList"></div>
+      <div class="m-lh">Breaking 定格与动画</div><div class="m-list" id="mNewBboyList"></div>
+      <div class="m-lh">拍照与导出</div>
       <div class="m-list">
+        <button data-mm2="photo">${ICO('camera')}<span><b>拍照出图（棚拍海报）</b><small>氛围背景、地面软影、画幅比例与脚签</small></span></button>
         <button data-mm2="png">${ICO('image')}<span><b>透明背景 PNG</b><small>当前视角，1600×1600</small></span></button>
         <button data-mm2="pngbg">${ICO('image')}<span><b>带背景 PNG</b><small>暖白底色</small></span></button>
         <button data-mm2="hark">${ICO('send')}<span><b>发给 Hark</b><small>复制名称、备注和资产码</small></span></button>
@@ -122,7 +150,51 @@ function buildDom() {
   $('panel').prepend(el(`<div class="m-sheet-h m-ui"><b id="mPanelTitle">标注</b><button class="mb m-close" data-close="panel" aria-label="关闭">${ICO('x')}</button></div>`));
   // 额外图标
   const defs = document.querySelector('svg defs');
-  defs.insertAdjacentHTML('beforeend', `<symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol><symbol id="i-skel" viewBox="0 0 24 24"><circle cx="12" cy="4.2" r="2.2"/><path d="M12 6.4v8.2M5 9.6l7-.8 7 .8M12 14.6l-3.6 6.2M12 14.6l3.6 6.2"/><circle cx="5" cy="9.6" r="1.25" fill="currentColor"/><circle cx="19" cy="9.6" r="1.25" fill="currentColor"/><circle cx="12" cy="14.6" r="1.25" fill="currentColor"/><circle cx="8.4" cy="20.8" r="1.25" fill="currentColor"/><circle cx="15.6" cy="20.8" r="1.25" fill="currentColor"/></symbol><symbol id="i-qr" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v.01M14 21h7v-4"/></symbol>`);
+  defs.insertAdjacentHTML('beforeend', `<symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol><symbol id="i-skel" viewBox="0 0 24 24"><circle cx="12" cy="4.2" r="2.2"/><path d="M12 6.4v8.2M5 9.6l7-.8 7 .8M12 14.6l-3.6 6.2M12 14.6l3.6 6.2"/><circle cx="5" cy="9.6" r="1.25" fill="currentColor"/><circle cx="19" cy="9.6" r="1.25" fill="currentColor"/><circle cx="12" cy="14.6" r="1.25" fill="currentColor"/><circle cx="8.4" cy="20.8" r="1.25" fill="currentColor"/><circle cx="15.6" cy="20.8" r="1.25" fill="currentColor"/></symbol><symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2.2" fill="var(--surface)"/><circle cx="16" cy="12" r="2.2" fill="var(--surface)"/><circle cx="11" cy="17" r="2.2" fill="var(--surface)"/></symbol><symbol id="i-tools" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></symbol><symbol id="i-qr" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v.01M14 21h7v-4"/></symbol>`);
+}
+
+/* ---------- 手机专属精致人体骨架图（340×200，专为底部抽屉一屏完整展示优化） ---------- */
+const RIG_W = 340, RIG_H = 200;
+const RIG_POS = {
+  head: [170, 19], neck: [170, 38], torso: [170, 56], spineUpper: [170, 76], spineLower: [170, 96], pelvis: [170, 116],
+  rightScapula: [142, 51], rightUpperArm: [114, 56], rightForearm: [74, 68], rightHand: [34, 80],
+  leftScapula: [198, 51], leftUpperArm: [226, 56], leftForearm: [266, 68], leftHand: [306, 80],
+  rightThigh: [148, 128], rightShin: [141, 158], rightFoot: [134, 187],
+  leftThigh: [192, 128], leftShin: [199, 158], leftFoot: [206, 187],
+};
+const RIG_SEGS = [
+  ['head', 'neck', 'head'], ['neck', 'torso', 'neck'], ['torso', 'spineUpper', 'torso'],
+  ['spineUpper', 'spineLower', 'spineUpper'], ['spineLower', 'pelvis', 'spineLower'],
+  ...['right', 'left'].flatMap(s => [
+    ['torso', s + 'Scapula', s + 'Scapula'], [s + 'Scapula', s + 'UpperArm', s + 'Scapula'],
+    [s + 'UpperArm', s + 'Forearm', s + 'UpperArm'], [s + 'Forearm', s + 'Hand', s + 'Forearm'],
+    ['pelvis', s + 'Thigh', s + 'Thigh'], [s + 'Thigh', s + 'Shin', s + 'Thigh'], [s + 'Shin', s + 'Foot', s + 'Shin'],
+  ]),
+];
+// 平滑对称人体剪影轮廓（与 RIG_POS 解剖对齐）
+const RIG_SIL = 'M163 34 C156 39 149 41 140 42 C127 43 116 44 109 47 L71 59 L32 71 C24 74 17 77 17 81 C17 85 24 88 35 87 L76 77 L115 67 C124 65 131 66 135 69 C137 78 139 89 141 101 C138 111 132 119 132 129 L128 158 L124 184 C121 186 113 188 114 192 C115 196 126 196 136 195 C142 194 145 191 146 185 L153 158 L161 134 C164 130 167 129 170 129 C173 129 176 130 179 134 L187 158 L194 185 C195 191 198 194 204 195 C214 196 225 196 226 192 C227 188 219 186 216 184 L212 158 L208 129 C208 119 202 111 199 101 C201 89 203 78 205 69 C209 66 216 65 225 67 L264 77 L305 87 C316 88 323 85 323 81 C323 77 316 74 308 71 L269 59 L231 47 C224 44 213 43 200 42 C191 41 184 39 177 34 Z';
+function buildRigMap() {
+  const bm = document.createElement('div'); bm.className = 'bm m-rig';
+  const lines = RIG_SEGS.map(([a, b, seg]) => {
+    const p = RIG_POS[a], q = RIG_POS[b];
+    const spine = a === 'head' || a === 'neck' || a === 'torso' || a === 'spineUpper' || a === 'spineLower';
+    return `<line class="bone${spine ? ' spine' : ''}" data-seg="${seg}" x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}"/>`;
+  }).join('');
+  bm.innerHTML = `<svg class="bones" viewBox="0 0 ${RIG_W} ${RIG_H}" aria-hidden="true">
+    <line class="axis" x1="170" y1="6" x2="170" y2="194"/>
+    <ellipse class="sil" cx="170" cy="19" rx="11.5" ry="13.5"/>
+    <path class="sil" d="${RIG_SIL}"/>
+    <g class="bone-grp">${lines}</g>
+  </svg>`;
+  for (const j of M.JOINTS) {
+    const [x, y] = RIG_POS[j.id];
+    const b = document.createElement('button');
+    b.className = 'jp' + (/Scapula|neck/.test(j.id) ? ' sm' : '');
+    b.dataset.id = j.id; b.tabIndex = -1; b.setAttribute('aria-label', j.name);
+    b.style.left = (x / RIG_W * 100) + '%'; b.style.top = (y / RIG_H * 100) + '%';
+    bm.appendChild(b);
+  }
+  return bm;
 }
 
 /* ---------- 同步：顶栏、抽屉 ---------- */
@@ -207,9 +279,27 @@ function syncSl() {
     if (document.activeElement !== val) val.value = fmt(v);
   });
 }
+function setTab(tab) {
+  if (!['skel', 'tune', 'tool'].includes(tab)) return;
+  MOB.tab = tab;
+  $('mTabs').querySelectorAll('[data-mtab]').forEach(b => {
+    const on = b.dataset.mtab === tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  const map = { skel: 'mPaneSkel', tune: 'mPaneTune', tool: 'mPaneTool' };
+  for (const [k, id] of Object.entries(map)) { const p = $(id); const on = k === tab; p.hidden = !on; p.classList.toggle('on', on); }
+  $('mBody').classList.toggle('no-scroll', tab === 'skel');
+  $('mBody').scrollTop = 0;
+}
 function syncMap() {
-  for (const box of [$('mMap'), $('mMap2'), $('mMap3')]) for (const b of box.querySelectorAll('.jp')) { const o = M.J[b.dataset.id]?.btn; if (!o) continue; b.className = o.className; b.classList.toggle('sel', b.dataset.id === MOB.sel); }
-  $('mJpSel').textContent = MOB.sel ? '当前：' + M.J[MOB.sel].name : '未选中';
+  const box = $('mMap'); if (!box) return;
+  for (const b of box.querySelectorAll('.jp')) {
+    const o = M.J[b.dataset.id]?.btn; if (!o) continue;
+    b.className = o.className; b.classList.toggle('sel', b.dataset.id === MOB.sel);
+  }
+  for (const ln of box.querySelectorAll('line.bone')) ln.classList.toggle('sel', !!MOB.sel && ln.dataset.seg === MOB.sel);
+  const go = $('mGoTune'), tip = $('mRigTip');
+  if (go) { go.hidden = !MOB.sel; if (MOB.sel) $('mGoTuneTxt').textContent = M.J[MOB.sel].name + ' · 微调'; }
+  if (tip) tip.hidden = !!MOB.sel;
 }
 let syncQ = 0;
 function sync() { if (syncQ) return; syncQ = requestAnimationFrame(() => { syncQ = 0; syncNow(); }); }
@@ -217,13 +307,18 @@ function syncNow() {
   if (!MOB.on || !M) return;
   const sel = MOB.sel, ik = M.tool === 'ik';
   app.classList.toggle('m-has-sel', !!sel);
-  $('mSelName').textContent = sel ? M.J[sel].name : (ik ? '拖手脚' : '未选中');
-  $('mSelHint').textContent = ik ? '按住手/脚（或它下方一点）拖，拖点在手指上方' : sel ? (M.invOn ? `拖画面 = 转${M.sideNames(sel)[1]}（黄色部分）` : '拖画面任意处 = 转它') : '点身体选部位 · 拖 = 转视角 · 双指 = 缩放';
+  $('mSelDot').classList.toggle('on', !!sel);
+  $('mSelName').textContent = sel ? M.J[sel].name : (ik ? '拖手脚' : '未选中部位');
+  $('mSelHint').textContent = ik ? '按住手/脚下方一点拖，十字是拖点' : sel ? (M.invOn ? `拖画面 = 转${M.sideNames(sel)[1]}（黄色部分）` : '单指拖画面转它 · 双指拧自转') : '点骨架或画面身体选部位';
   const side = $('mSide'); side.hidden = !sel || ik;
   if (sel) { const [a, b] = M.sideNames(sel); side.children[0].textContent = '转' + a; side.children[1].textContent = '转' + b; side.children[0].classList.toggle('on', !M.invOn); side.children[1].classList.toggle('on', M.invOn); side.classList.toggle('inv', M.invOn); }
-  $('mEmpty').hidden = !!sel; $('mSl').hidden = !sel; $('mActs').hidden = !sel; $('mMapBox').hidden = !sel;
+  $('mTuneBadge').hidden = !sel || MOB.tab === 'tune';
+  $('mTuneEmpty').hidden = !!sel; $('mTuneMain').hidden = !sel;
   if (sel) { syncSl(); $('mOther').disabled = $('copySide').hidden; }
-  $('mPin').value = $('pinSel').value; $('mLimit').checked = $('limitToggle').checked;
+  const pin = $('mPin'); pin.value = $('pinSel').value;
+  $('mPinTxt').textContent = pin.options[pin.selectedIndex]?.text || '不固定';
+  $('mPinBox').classList.toggle('on', !!pin.value);
+  $('mLimit').checked = $('limitToggle').checked;
   document.querySelectorAll('#mMode [data-mm]').forEach(b => b.classList.toggle('on', b.dataset.mm === (ik ? 'ik' : 'rotate')));
   $('mFine').hidden = !sel && !ik; $('mFine').classList.toggle('on', MOB.fine || MOB.fineLatch); $('mFine').classList.toggle('latch', MOB.fineLatch);
   syncMap();
@@ -232,13 +327,18 @@ function syncNow() {
 /* ---------- 选中 ---------- */
 const selMesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0xff6a1a, transparent: true, opacity: .34, depthTest: false }));
 selMesh.renderOrder = 998; selMesh.visible = false;
-function selectM(id, { buzz = true } = {}) {
+function selectM(id, { buzz = true, toTune = true } = {}) {
   if (id !== MOB.sel) $('mBody').scrollTop = 0;
   MOB.sel = id; M.select(id);
+  if (toTune && MOB.tab !== 'tune') setTab('tune');
   if (buzz) try { navigator.vibrate?.(12); } catch (e) { }
   sync();
 }
-function deselect() { MOB.sel = null; M.unmark(); selMesh.visible = false; sync(); }
+function deselect() {
+  MOB.sel = null; M.unmark(); selMesh.visible = false;
+  if (MOB.tab === 'tune') setTab('skel');
+  sync();
+}
 
 /* ---------- 投影工具 ---------- */
 function rect() { return M.cvs.getBoundingClientRect(); }
@@ -431,28 +531,10 @@ function frame() {
   if (ik) drawLoupe();
 }
 
-/* ---------- v4r6 关节快捷选择浮层 ---------- */
-// 尺寸按画面可用空间算：优先放在按钮上方；画面太矮（横屏）就放到按钮左边。节点命中框 44 px，点哪个按最近的节点中心算。
-function layoutJointPop() {
-  const pop = $('mJointPop'), S = $('stage').getBoundingClientRect(), AR = 236 / 272, HEAD = 40, PAD = 20, FAB = 52, M8 = 8, TOP = 66;   // TOP：顶上「正/侧/俯」条让出来
-  const fit = (aw, ah) => Math.floor(Math.max(0, Math.min(320, aw - PAD, (ah - HEAD - PAD) / AR)));
-  const wA = fit(S.width - 2 * M8, S.height - (M8 + FAB + M8) - TOP), wB = fit(S.width - (M8 + FAB + M8) - M8, S.height - 2 * M8);
-  const side = wA < 250 && wB > wA;
-  pop.classList.toggle('side', side);
-  // 竖向放开到 1.15 倍（脊柱一串点、骨盆与髋之间更好点），不超过可用高度
-  const w = side ? wB : wA, ah = side ? S.height - 2 * M8 : S.height - (M8 + FAB + M8) - TOP, bm = $('mMap3').querySelector('.bm');
-  bm.style.width = w + 'px'; bm.style.height = Math.floor(Math.max(w * AR, Math.min(w * AR * 1.15, ah - HEAD - PAD))) + 'px';
-}
-function jointPop(open) {
-  const pop = $('mJointPop'), fab = $('mJointFab');
-  if (open) { closeSheets(); layoutJointPop(); syncMap(); }
-  pop.hidden = !open; fab.classList.toggle('on', !!open); fab.setAttribute('aria-expanded', open ? 'true' : 'false');
-}
-
 /* ---------- 副页 ---------- */
 function closeSheets() { app.classList.remove('m-lib', 'm-panel'); $('mMenu').hidden = true; $('mShare').hidden = true; }
 function openSheet(k) {
-  closeSheets(); if (!$('mJointPop').hidden) jointPop(false);
+  closeSheets();
   if (k === 'lib') app.classList.add('m-lib');
   else if (k === 'anno' || k === 'asset') { app.classList.add('m-panel'); PS.showTab(k); $('mPanelTitle').textContent = k === 'anno' ? '标注' : '名称 · 标签 · 备注'; }
   else if (k === 'menu') $('mMenu').hidden = false;
@@ -479,14 +561,14 @@ async function pasteCode() {
 function mobileHelp() {
   const d = document.createElement('div'); d.className = 'help m-help';
   d.innerHTML = `<ul>
-<li><b>选部位</b>：点身体任意一段（前臂、大腿、躯干…，命中范围比看到的粗），或点抽屉里的小人图；也可以点画面右下角的<b>小人按钮</b>，弹出关节图点一下就选中。选中会变橙色并轻震。</li>
+<li><b>选部位</b>：点身体任意一段（命中范围已加粗），或在底部「骨架」菜单里直接点节点选中。选中会变橙色并轻震。</li>
 <li><b>转它</b>：选中后，单指在画面<b>任何地方</b>拖——末端跟着手指在画面里摆；顺着肢体往外推 = 往屏幕里压，往回拉 = 朝你抬。</li>
 <li><b>自转</b>：两根手指像拧瓶盖一样拧 = 绕肢体自身转（前臂旋前/旋后等）。</li>
-<li><b>细调</b>：按住右下角「细」再拖，灵敏度变 1/4；轻点一下「细」锁定，再点解锁。抽屉里 X/Y/Z 滑条做最后微调：按住滑条横拖，手指往上移开越远越细（×1/4、×1/10），手指上方放大显示数值；也可以点数值直接输入。</li>
+<li><b>细调</b>：按住右下角「细」再拖，灵敏度变 1/4；轻点一下「细」锁定，再点解锁。切到底部「微调」菜单可用 X/Y/Z 滑条精调：横拖相对调节，手指上移更细（×1/4、×1/10），点数值可直接输入。</li>
 <li><b>转上身 / 转下身</b>：抽屉顶上的开关，和电脑版一样（黄色 = 会动的一侧）。</li>
 <li><b>拖手脚</b>：画面左下切到「拖手脚」，按住手/脚下方一点拖；真正的拖点在手指上方约 2 cm（十字），左上角放大镜看手指下面。</li>
 <li><b>看</b>：点空白处取消选中；没选中时单指拖 = 转视角，双指捏 = 缩放，双指一起移 = 平移；顶上 正/侧/俯/3/4 一键视角。</li>
-<li><b>存、传</b>：顶栏「保存」存进姿势库；分享码按钮复制/粘贴，手机和电脑之间互传。</li></ul>`;
+<li><b>工具与布局</b>：底部「工具」菜单提供拍照、贴地、镜像、重置、固定支撑点、生理限位与分享码互传；按住底部菜单顶部的分界横条可上下拖拽，自由调整画面与菜单比例；顶栏「保存」存进姿势库。</li></ul>`;
   M.dialog({ title: '手机操作', body: d, buttons: [{ label: '好', primary: true }] });
 }
 
@@ -497,9 +579,9 @@ function apply(on) {
   if (on === MOB.on) { sync(); return; }
   MOB.on = on; M.MOBH.on = on; M.gizmo.enabled = !on;
   ptrs.clear(); G = null; rot = null; ik = null;
-  if (on) { MOB.sel = null; M.unmark(); if (M.tool !== 'rotate' && M.tool !== 'ik') M.setTool('rotate'); closeSheets(); sync(); setTimeout(refit, 60); }
+  if (on) { MOB.sel = null; M.unmark(); if (M.tool !== 'rotate' && M.tool !== 'ik') M.setTool('rotate'); closeSheets(); setTab('skel'); sync(); setTimeout(refit, 60); }
   else {
-    closeSheets(); if ($('mJointPop')) jointPop(false); selMesh.visible = false; $('mCursor').hidden = true; $('mLoupe').hidden = true; if ($('mBubble')) $('mBubble').hidden = true;
+    closeSheets(); selMesh.visible = false; $('mCursor').hidden = true; $('mLoupe').hidden = true; if ($('mBubble')) $('mBubble').hidden = true;
     const s = M.selected; if (s) for (const j of M.JOINTS) j.marker.material = j.id === s ? M.markerSelMat : M.markerMat;
     M.gizmo.getHelper().visible = !!M.gizmo.object;
   }
@@ -507,15 +589,30 @@ function apply(on) {
 }
 window.__psMobile = {
   get on() { return MOB.on; }, set(v) { LS.set('ps4-mobile', v ? '1' : '0'); apply(!!v); if (M) M.toast(v ? '已切到手机操作模式' : '已切到电脑版界面'); }, auto() { LS.set('ps4-mobile', null); apply(want()); },
-  state: () => ({ on: MOB.on, sel: MOB.sel, fine: MOB.fine || MOB.fineLatch, gesture: G?.k || null, tool: M?.tool, drawer: MOB.drawer }),
-  pickAt: (x, y) => pickAt(x, y), select: id => selectM(id, { buzz: false }), deselect, setFine: v => { MOB.fineLatch = !!v; sync(); }, copyCode, loadText, openSheet, closeSheets, IK_OFF,
+  state: () => ({ on: MOB.on, sel: MOB.sel, fine: MOB.fine || MOB.fineLatch, gesture: G?.k || null, tool: M?.tool, drawer: MOB.drawer, tab: MOB.tab }),
+  pickAt: (x, y) => pickAt(x, y), select: (id, opt) => selectM(id, { buzz: false, ...opt }), deselect, setFine: v => { MOB.fineLatch = !!v; sync(); }, setTab, copyCode, loadText, openSheet, closeSheets, IK_OFF,
   ikCursor: () => ik?.cur || null,
-  jointPop: v => jointPop(!!v), get jointPopOpen() { return !!$('mJointPop') && !$('mJointPop').hidden; },
 };
 
 /* ---------- 启动 ---------- */
 apply(want());
-let rz = 0, lastOri = null; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (forced() == null) apply(autoWant()); const o = innerWidth > innerHeight; if (MOB.on && M && lastOri !== null && o !== lastOri) refit(); lastOri = o; if (MOB.on && M && $('mJointPop') && !$('mJointPop').hidden) layoutJointPop(); }, 200); });
+let rz = 0, lastOri = null; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (forced() == null) apply(autoWant()); const o = innerWidth > innerHeight; if (MOB.on && !o) applySavedDrawerH(); if (MOB.on && M && lastOri !== null && o !== lastOri) refit(); lastOri = o; }, 200); });
+function drawerBounds() {
+  const topH = $('mTop')?.getBoundingClientRect().height || 52;
+  const avail = Math.max(320, innerHeight - topH);
+  return { avail, colH: 62, minH: Math.min(220, Math.round(avail * 0.28)), maxH: Math.round(avail * 0.72) };
+}
+function applyDrawerH(px) {
+  const { minH, maxH } = drawerBounds();
+  const h = Math.round(Math.max(minH, Math.min(maxH, px)));
+  root.style.setProperty('--m-drawer-h', h + 'px');
+  return h;
+}
+function applySavedDrawerH() {
+  const raw = parseFloat(LS.get('ps4-m-drawer-r'));
+  if (!Number.isFinite(raw) || raw < 0.2 || raw > 0.75) { root.style.removeProperty('--m-drawer-h'); return; }
+  applyDrawerH(raw * drawerBounds().avail);
+}
 function refit() { if (!MOB.on || !M || !M.bones.pelvis) return; dispatchEvent(new Event('resize')); requestAnimationFrame(() => { M.fitCurrent(); }); }
 // iOS：禁止双指缩放整页、双击缩放
 document.addEventListener('gesturestart', e => { if (MOB.on) e.preventDefault(); });
@@ -560,61 +657,102 @@ function wire() {
   const fineUp = () => { if (!MOB.fine) return; MOB.fine = false; if (performance.now() - fT < 260 && !fUsed && !G) MOB.fineLatch = !MOB.fineLatch; sync(); };
   fine.addEventListener('pointerup', fineUp); fine.addEventListener('pointercancel', fineUp); fine.addEventListener('pointerleave', fineUp);
   fine.addEventListener('contextmenu', e => e.preventDefault());
-  // 抽屉
+  // 抽屉展开/收起 + 顶部把手长按拖拽自由调节高度
   $('mSide').querySelectorAll('[data-s]').forEach(b => b.onclick = () => { document.querySelector(`#sideTg [data-side=${b.dataset.s}]`).click(); sync(); });
   const setDrawer = v => { MOB.drawer = v; app.classList.toggle('m-collapsed', !v); setTimeout(() => dispatchEvent(new Event('resize')), 0); setTimeout(refit, 240); };   // 抽屉开合后画面高度变了：保持视角方向，重新取景
   $('mCollapse').onclick = () => setDrawer(!MOB.drawer);
-  const h = $('mHandle'); let hy = null;
-  h.addEventListener('pointerdown', e => { hy = e.clientY; h.setPointerCapture(e.pointerId); });
-  h.addEventListener('pointerup', e => { if (hy == null) return; const d = e.clientY - hy; hy = null; if (d > 24) setDrawer(false); else if (d < -24) setDrawer(true); else setDrawer(!MOB.drawer); });
-  h.addEventListener('pointercancel', () => { hy = null; });
-  $('mReset').onclick = () => $('resetOne').click(); $('mOther').onclick = () => $('copySide').click(); $('mGround').onclick = () => $('groundBtn').click();
+  applySavedDrawerH();
+  const h = $('mHandle'), drw = $('mDrawer'); let hd = null, hRaf = 0;
+  const schedResize = () => { if (hRaf) return; hRaf = requestAnimationFrame(() => { hRaf = 0; dispatchEvent(new Event('resize')); }); };
+  h.addEventListener('pointerdown', e => {
+    if (e.button > 0 || innerWidth > innerHeight) return;
+    e.preventDefault(); try { h.setPointerCapture(e.pointerId); } catch (_) { }
+    hd = { id: e.pointerId, y0: e.clientY, h0: drw.getBoundingClientRect().height, wasCol: !MOB.drawer, moved: false, h: drw.getBoundingClientRect().height };
+  });
+  h.addEventListener('pointermove', e => {
+    if (!hd || hd.id !== e.pointerId) return;
+    const dy = e.clientY - hd.y0;
+    if (!hd.moved) {
+      if (Math.abs(dy) < 5) return;
+      hd.moved = true; drw.classList.add('resizing');
+      try { navigator.vibrate?.(8); } catch (_) { }
+      if (hd.wasCol && dy < 0) app.classList.remove('m-collapsed');
+    }
+    const { colH, minH, maxH } = drawerBounds();
+    const nh = Math.round(Math.max(colH, Math.min(maxH, hd.h0 - dy)));
+    hd.h = nh;
+    if (nh > colH + 14) app.classList.remove('m-collapsed');
+    root.style.setProperty('--m-drawer-h', nh + 'px');
+    drw.classList.toggle('will-collapse', nh < minH - 44);
+    schedResize();
+  });
+  const handleUp = (e, cancel) => {
+    if (!hd || hd.id !== e.pointerId) return;
+    const d = hd; hd = null;
+    drw.classList.remove('resizing', 'will-collapse');
+    if (!d.moved) { if (!cancel) setDrawer(!MOB.drawer); return; }
+    const { avail, minH, maxH } = drawerBounds();
+    if (d.h < minH - 44) {
+      applySavedDrawerH();
+      setDrawer(false);
+    } else {
+      const fh = Math.round(Math.max(minH, Math.min(maxH, d.h)));
+      root.style.setProperty('--m-drawer-h', fh + 'px');
+      LS.set('ps4-m-drawer-r', (fh / avail).toFixed(4));
+      MOB.drawer = true; app.classList.remove('m-collapsed');
+      setTimeout(() => dispatchEvent(new Event('resize')), 0);
+      setTimeout(refit, 120);
+    }
+  };
+  h.addEventListener('pointerup', e => handleUp(e, false));
+  h.addEventListener('pointercancel', e => handleUp(e, true));
+  h.addEventListener('lostpointercapture', e => handleUp(e, true));
+  $('mTabs').querySelectorAll('[data-mtab]').forEach(b => b.onclick = () => { setTab(b.dataset.mtab); sync(); });
+  $('mGoTune').onclick = () => { setTab('tune'); sync(); };
+  $('mToSkel').onclick = () => { setTab('skel'); sync(); };
+  $('mReset').onclick = () => $('resetOne').click(); $('mOther').onclick = () => $('copySide').click();
+  $('mPhotoBtn').onclick = () => M.doExport('photo');
+  $('mPhotoTool').onclick = () => M.doExport('photo');
+  $('mGround').onclick = () => $('groundBtn').click(); $('mResetAll').onclick = () => $('resetAll').click();
   $('mMirror').onclick = () => M.dialog({ title: '镜像', desc: '整个姿势的左右两侧。', buttons: [{ label: '左 → 右', fn: () => $('mirrorLR').click() }, { label: '右 → 左', fn: () => $('mirrorRL').click() }, { label: '左右互换', primary: true, fn: () => $('mirrorAll').click() }] });
-  $('mPin').onchange = e => { $('pinSel').value = e.target.value; $('pinSel').dispatchEvent(new Event('change')); };
+  $('mPin').onchange = e => { $('pinSel').value = e.target.value; $('pinSel').dispatchEvent(new Event('change')); sync(); };
   $('mLimit').onchange = e => { $('limitToggle').checked = e.target.checked; $('limitToggle').dispatchEvent(new Event('change')); };
   $('mCopyCode').onclick = copyCode; $('mPasteCode').onclick = pasteCode;
-  // 小人图（复制电脑版人体图）
-  // 点小人图：取离手指最近的关节点（30 px 内），点不准也能选中
-  // v4r6：同一个小人图组件挂三处——抽屉未选中时、抽屉「选部位」、右下角快捷浮层（浮层点中后自动收起）
-  for (const [id, R, after] of [['mMap', 30], ['mMap2', 30], ['mMap3', 34, () => jointPop(false)]]) {
-    const bm = document.querySelector('#jointList .bm').cloneNode(true); bm.querySelectorAll('.jp').forEach(b => { b.removeAttribute('title'); b.tabIndex = -1; });
-    // 按下点的坐标为准（Chrome 安卓会把 click 的坐标「触摸校正」到别处）
+  // 手机专属骨架图：取离按下点最近的关节点（30 px 内），点中后保持在骨架页便于连续选关节或直接画面拖转
+  {
+    const bm = buildRigMap();
     let pd = null; bm.addEventListener('pointerdown', e => { pd = [e.clientX, e.clientY, performance.now()]; });
-    bm.addEventListener('click', e => { const [px, py] = pd && performance.now() - pd[2] < 1500 && Math.hypot(pd[0] - e.clientX, pd[1] - e.clientY) < 40 ? pd : [e.clientX, e.clientY]; pd = null;
-      let best = null, bd = R; for (const b of bm.querySelectorAll('.jp')) { const r = b.getBoundingClientRect(), d = Math.hypot(r.left + r.width / 2 - px, r.top + r.height / 2 - py); if (d < bd) { bd = d; best = b; } } if (best) { if (M.tool === 'ik') M.setTool('rotate'); selectM(best.dataset.id); after?.(); } });
-    $(id).appendChild(bm);
+    bm.addEventListener('click', e => {
+      const [px, py] = pd && performance.now() - pd[2] < 1500 && Math.hypot(pd[0] - e.clientX, pd[1] - e.clientY) < 40 ? pd : [e.clientX, e.clientY]; pd = null;
+      let best = null, bd = 30;
+      for (const b of bm.querySelectorAll('.jp')) {
+        const r = b.getBoundingClientRect(), d = Math.hypot(r.left + r.width / 2 - px, r.top + r.height / 2 - py);
+        if (d < bd) { bd = d; best = b; }
+      }
+      if (best) { if (M.tool === 'ik') M.setTool('rotate'); selectM(best.dataset.id, { toTune: false }); }
+    });
+    $('mMap').appendChild(bm);
   }
-  // 快捷浮层：点按钮开/关；点浮层外任意处只收起（这一下不传给画面/抽屉）；Esc 收起
-  $('mJointFab').onclick = () => jointPop($('mJointPop').hidden);
-  // 被吞掉的那一下按下，随后的 click 也吞掉（不按时间算：慢机器上 click 可能晚到很久）；下一次按下时清掉
-  let swallow = false;
-  document.addEventListener('pointerdown', e => {
-    swallow = false;
-    if (!MOB.on || $('mJointPop').hidden) return;
-    if (e.target.closest('#mJointPop, #mJointFab')) return;
-    e.stopPropagation(); e.preventDefault(); jointPop(false); swallow = true;
-  }, true);
-  document.addEventListener('click', e => { if (swallow && !e.target.closest('#mJointPop, #mJointFab')) { e.stopPropagation(); e.preventDefault(); } swallow = false; }, true);
-  addEventListener('keydown', e => { if (e.key === 'Escape' && MOB.on && !$('mJointPop').hidden) jointPop(false); });
   // 副页
   document.querySelectorAll('.m-close').forEach(b => b.onclick = closeSheets);
   $('mMenu').querySelectorAll('[data-mm2]').forEach(b => b.onclick = () => {
     const k = b.dataset.mm2;
     if (['lib', 'anno', 'asset', 'share'].includes(k)) openSheet(k);
-    else if (k === 'png' || k === 'pngbg' || k === 'hark') { closeSheets(); M.doExport(k); }
+    else if (k === 'photo' || k === 'png' || k === 'pngbg' || k === 'hark') { closeSheets(); M.doExport(k); }
     else if (k === 'theme') { $('themeBtn').click(); }
     else if (k === 'body') { closeSheets(); $('bodyBtn').click(); }
     else if (k === 'help') { closeSheets(); mobileHelp(); }
     else if (k === 'desktop') { closeSheets(); window.__psMobile.set(false); }
   });
-  const nl = $('mNewList'); for (const b of $('newMenu').querySelectorAll('button')) { const c = b.cloneNode(true); c.onclick = () => { closeSheets(); b.click(); }; nl.appendChild(c); }
+  const nb = $('mNewBaseList'), nk = $('mNewBboyList');
+  for (const b of $('newMenu').querySelectorAll('button')) { const c = b.cloneNode(true); c.onclick = () => { closeSheets(); b.click(); }; (b.dataset.grp === 'base' ? nb : nk).appendChild(c); }
   for (const id of ['addNoteBtn', 'addArrowBtn']) $(id).addEventListener('click', () => { if (MOB.on) { closeSheets(); deselect(); } });   // 加标注：收起副页，点身上（触摸直接交给原来的标注逻辑）
   $('mShCopy').onclick = copyCode; $('mShPaste').onclick = pasteCode; $('mShLoad').onclick = () => loadText($('mShIn').value);
   $('mShOut').addEventListener('focus', e => setTimeout(() => e.target.select(), 0));
   // 姿势库：点卡片打开后回到画面
   $('libGrid').addEventListener('click', e => { if (MOB.on && e.target.closest('.card') && !e.target.closest('.more, .cardmenu') && !document.getElementById('lib').classList.contains('trash')) setTimeout(() => { if ($('modal').hidden) { closeSheets(); deselect(); } }, 60); });
   PS.on('change', sync); PS.on('base', () => { deselect(); });
-  new MutationObserver(sync).observe($('pinSel'), { attributes: true }); $('limitToggle').addEventListener('change', sync);
+  new MutationObserver(sync).observe($('pinSel'), { attributes: true }); $('pinSel').addEventListener('change', sync); $('limitToggle').addEventListener('change', sync);
   new MutationObserver(() => { $('mMenu').querySelector('[data-mm2=theme] b').textContent = root.dataset.theme === 'dark' ? '切到浅色界面' : '切到深色界面'; }).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
   $('mMenu').querySelector('[data-mm2=theme] b').textContent = root.dataset.theme === 'dark' ? '切到浅色界面' : '切到深色界面';
 }

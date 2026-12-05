@@ -87,9 +87,22 @@ const FLEX_AX = { leftForearm: [0, -1, 0], rightForearm: [0, 1, 0], leftShin: [1
 const limbOf = id => Object.keys(IKCH).find(e => IKCH[e].includes(id)) || null;
 
 /* ---------- 底版 ---------- */
-const BASES = [['bboy-airchair-a', 'air chair A'], ['bboy-sanjiaocheng', '三角撑'], ['bboy-airchair-b', 'air chair B'], ['bboy-handstand', '双手倒立'], ['bboy-onehand', '单手倒立'], ['bboy-stand', '站姿'], ['flare-arm8legs', '托马斯全旋']];
-const BASE_NAME = Object.fromEntries(BASES);
-const STATIC_IDS = BASES.filter(b => b[0].startsWith('bboy-')).map(b => b[0]);
+const BASES = [
+  ['base-tpose', 'T 字形', 'base', '双臂平展标准初始姿'],
+  ['base-apose', 'A 字形', 'base', '双臂斜下、双腿微开'],
+  ['base-star', '大字形', 'base', '双臂斜上、双腿分立'],
+  ['bboy-stand', '中立站姿', 'base', '自然垂臂自由摆'],
+  ['base-sit', '基础坐姿', 'base', '自然屈膝坐姿'],
+  ['bboy-airchair-a', 'air chair A', 'bboy', 'Breaking 定格底版'],
+  ['bboy-sanjiaocheng', '三角撑', 'bboy', 'Breaking 定格底版'],
+  ['bboy-airchair-b', 'air chair B', 'bboy', 'Breaking 定格底版'],
+  ['bboy-handstand', '双手倒立', 'bboy', 'Breaking 定格底版'],
+  ['bboy-onehand', '单手倒立', 'bboy', 'Breaking 定格底版'],
+  ['flare-arm8legs', '托马斯全旋', 'anim', '162 帧动画（会刷新页面）'],
+];
+const isStaticId = id => id.startsWith('bboy-') || id.startsWith('base-');
+const BASE_NAME = Object.fromEntries(BASES.map(([id, lab]) => [id, lab]));
+const STATIC_IDS = BASES.filter(b => isStaticId(b[0])).map(b => b[0]);
 const MODEL = __M().replace(/[^a-z0-9-]/g, '');
 const BODY_DEFAULT = 'v6j';   // 本分支（model-joint-r1）默认新模型；回 V5 用 ?body=v5 或界面「模型」按钮
 const BODIES = { v6j: { glb: 'coach-v6j', wf: true, wa: true, jf: true, name: '关节优化 r3' }, v5: { glb: 'coach-v3r3-wristfix', wf: true, name: 'V5' }, v3r3: { glb: 'coach-v3r3', name: 'v3r3（v3r7 线上）' } };
@@ -456,29 +469,49 @@ function updateUndoBtns() { $('undo').disabled = !undoStack.length; $('redo').di
 
 /* ---------- UI：关节 ---------- */
 function $(id) { return document.getElementById(id); }
-// v4r3：人体图（正面 T 字简图；画面左边是模型右侧）。坐标基于 272×232 的框，按百分比定位，跟面板宽度缩放
-const BM_W = 272, BM_H = 232;
-const BM_POS = { head: [136, 22], neck: [136, 46], torso: [136, 66], spineUpper: [136, 87], spineLower: [136, 107], pelvis: [136, 128],
-  rightScapula: [115, 60], rightUpperArm: [93, 64], rightForearm: [58, 72], rightHand: [24, 80],
-  leftScapula: [157, 60], leftUpperArm: [179, 64], leftForearm: [214, 72], leftHand: [248, 80],
-  rightThigh: [122, 142], rightShin: [117, 183], rightFoot: [113, 220], leftThigh: [150, 142], leftShin: [155, 183], leftFoot: [159, 220] };
-const BM_LAB = { neck: '颈', spineUpper: '胸椎', spineLower: '腰椎', pelvis: '骨盆' };
+// 精致人体剪影骨架选关节图（画面左边是模型右侧）；比例 340×200，悬停显示全名，选中高亮骨段
+const BM_W = 340, BM_H = 200;
+const BM_POS = {
+  head: [170, 19], neck: [170, 38], torso: [170, 56], spineUpper: [170, 76], spineLower: [170, 96], pelvis: [170, 116],
+  rightScapula: [142, 51], rightUpperArm: [114, 56], rightForearm: [74, 68], rightHand: [34, 80],
+  leftScapula: [198, 51], leftUpperArm: [226, 56], leftForearm: [266, 68], leftHand: [306, 80],
+  rightThigh: [148, 128], rightShin: [141, 158], rightFoot: [134, 187],
+  leftThigh: [192, 128], leftShin: [199, 158], leftFoot: [206, 187],
+};
+const BM_SEGS = [
+  ['head', 'neck', 'head'], ['neck', 'torso', 'neck'], ['torso', 'spineUpper', 'torso'],
+  ['spineUpper', 'spineLower', 'spineUpper'], ['spineLower', 'pelvis', 'spineLower'],
+  ...['right', 'left'].flatMap(s => [
+    ['torso', s + 'Scapula', s + 'Scapula'], [s + 'Scapula', s + 'UpperArm', s + 'Scapula'],
+    [s + 'UpperArm', s + 'Forearm', s + 'UpperArm'], [s + 'Forearm', s + 'Hand', s + 'Forearm'],
+    ['pelvis', s + 'Thigh', s + 'Thigh'], [s + 'Thigh', s + 'Shin', s + 'Thigh'], [s + 'Shin', s + 'Foot', s + 'Shin'],
+  ]),
+];
+const BM_SIL = 'M163 34 C156 39 149 41 140 42 C127 43 116 44 109 47 L71 59 L32 71 C24 74 17 77 17 81 C17 85 24 88 35 87 L76 77 L115 67 C124 65 131 66 135 69 C137 78 139 89 141 101 C138 111 132 119 132 129 L128 158 L124 184 C121 186 113 188 114 192 C115 196 126 196 136 195 C142 194 145 191 146 185 L153 158 L161 134 C164 130 167 129 170 129 C173 129 176 130 179 134 L187 158 L194 185 C195 191 198 194 204 195 C214 196 225 196 226 192 C227 188 219 186 216 184 L212 158 L208 129 C208 119 202 111 199 101 C201 89 203 78 205 69 C209 66 216 65 225 67 L264 77 L305 87 C316 88 323 85 323 81 C323 77 316 74 308 71 L269 59 L231 47 C224 44 213 43 200 42 C191 41 184 39 177 34 Z';
 function buildJointList() {
   const box = $('jointList'); box.innerHTML = '';
+  const card = document.createElement('div'); card.className = 'bm-card';
   const bm = document.createElement('div'); bm.className = 'bm';
-  const P = BM_POS, seg = (a, b) => `M${P[a][0]} ${P[a][1]}L${P[b][0]} ${P[b][1]}`;
-  const segs = [['neck', 'pelvis'], ...['right', 'left'].flatMap(s => [['torso', s + 'Scapula'], [s + 'Scapula', s + 'UpperArm'], [s + 'UpperArm', s + 'Forearm'], [s + 'Forearm', s + 'Hand'], ['pelvis', s + 'Thigh'], [s + 'Thigh', s + 'Shin'], [s + 'Shin', s + 'Foot']])];
-  const feet = `M${P.rightFoot[0]} ${P.rightFoot[1]}l-9 3M${P.leftFoot[0]} ${P.leftFoot[1]}l9 3M${P.rightHand[0]} ${P.rightHand[1]}l-10 1.5M${P.leftHand[0]} ${P.leftHand[1]}l10 1.5`;
-  bm.innerHTML = `<svg class="bones" viewBox="0 0 ${BM_W} ${BM_H}" preserveAspectRatio="none" aria-hidden="true"><circle class="head" cx="${P.head[0]}" cy="${P.head[1]}" r="14"/><path d="${segs.map(([a, b]) => seg(a, b)).join('')}${feet}"/></svg><span class="side r" title="模型的右侧（正面看在左边）">右</span><span class="side l" title="模型的左侧（正面看在右边）">左</span>`;
+  const P = BM_POS;
+  const lines = BM_SEGS.map(([a, b, seg]) => {
+    const p = P[a], q = P[b], spine = a === 'head' || a === 'neck' || a === 'torso' || a === 'spineUpper' || a === 'spineLower';
+    return `<line class="bone${spine ? ' spine' : ''}" data-seg="${seg}" x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}"/>`;
+  }).join('');
+  bm.innerHTML = `<svg class="bones" viewBox="0 0 ${BM_W} ${BM_H}" aria-hidden="true">
+    <line class="axis" x1="170" y1="6" x2="170" y2="194"/>
+    <ellipse class="sil" cx="170" cy="19" rx="11.5" ry="13.5"/>
+    <path class="sil" d="${BM_SIL}"/>
+    <g class="bone-grp">${lines}</g>
+  </svg><span class="side r" title="模型的右侧（正面看在左边）">右</span><span class="side l" title="模型的左侧（正面看在右边）">左</span>`;
   for (const j of JOINTS) {
     const [x, y] = P[j.id], b = document.createElement('button');
     b.className = 'jp' + (/Scapula|neck/.test(j.id) ? ' sm' : ''); b.dataset.id = j.id; b.title = j.name; b.setAttribute('aria-label', j.name);
     b.style.left = (x / BM_W * 100) + '%'; b.style.top = (y / BM_H * 100) + '%';
-    if (BM_LAB[j.id]) { const l = document.createElement('span'); l.className = 'jl'; l.textContent = BM_LAB[j.id]; l.style.left = '22px'; b.appendChild(l); }
     b.onclick = () => select(j.id); bm.appendChild(b); j.btn = b;
   }
-  box.appendChild(bm);
-  const leg = document.createElement('div'); leg.className = 'bm-leg'; leg.innerHTML = '<span><i></i>原样</span><span><i class="mv"></i>改动过</span><span><i class="sl"></i>选中</span><span><i class="nt"></i>有备注</span><span title="生理限位关着（或对这个姿势临时关）时，超出生理活动范围的关节"><i class="ov"></i>超限</span>'; box.appendChild(leg);
+  card.appendChild(bm);
+  box.appendChild(card);
+  const leg = document.createElement('div'); leg.className = 'bm-leg'; leg.innerHTML = '<span><i></i>原样</span><span><i class="mv"></i>已改</span><span><i class="sl"></i>选中</span><span><i class="nt"></i>备注</span><span title="生理限位关着（或对这个姿势临时关）时，超出生理活动范围的关节"><i class="ov"></i>超限</span>'; box.appendChild(leg);
 }
 function select(id) {
   if (!bones[id]) return;
@@ -548,6 +581,7 @@ function refreshUI(live) {
   if (!live) {
     for (const jj of JOINTS) { jj.btn.classList.toggle('sel', jj.id === selected); jj.btn.classList.toggle('moved', isMoved(jj.id)); jj.btn.classList.toggle('hasnote', !!jc[jj.id]); }
     romMarks();
+    $('jointList').querySelectorAll('line.bone').forEach(ln => ln.classList.toggle('sel', ln.dataset.seg === selected));
     if (document.activeElement !== $('jointNote')) $('jointNote').value = jc[selected] || '';
   } else { j.btn.classList.toggle('moved', isMoved(selected)); if (!limitsOn) romMarks(); }
   updateInfo(); scheduleAnalysis(!live);
@@ -1284,10 +1318,14 @@ function changeBase(id, { fresh, silent } = {}) {   // 用户点底版：换成�
 }
 function buildBaseBar() {
   const row = $('baseRow'); row.innerHTML = '';
-  for (const [id, lab] of IS_V3 ? BASES : [[ANIM_NAME, '托马斯全旋（' + ANIM_NAME + '）']]) {
+  const list = IS_V3 ? BASES : [[ANIM_NAME, '托马斯全旋（' + ANIM_NAME + '）', 'anim']];
+  let prevGrp = null;
+  for (const [id, lab, grp] of list) {
+    if (prevGrp && prevGrp !== grp && (prevGrp === 'base' || grp === 'anim')) { const sep = document.createElement('i'); sep.className = 'bsep'; row.appendChild(sep); }
+    prevGrp = grp;
     const b = document.createElement('button'); b.textContent = lab; b.dataset.base = id;
-    b.title = id.startsWith('bboy') ? `换成底版「${lab}」原样（当前姿势可撤销找回）` : '托马斯全旋：162 帧动画，逐帧改关键帧（会刷新页面）';
-    b.onclick = () => { if (id === ANIM_NAME) { fitView('video'); return; } if (anyEdited() || notes.length || arrows.length) { dialog({ title: `换成底版「${lab}」？`, desc: '当前姿势会被底版原样替换。没保存的话，可以用「撤销」找回' + (id.startsWith('bboy') && anim?.static ? '。' : '；托马斯会刷新页面，撤销找不回，建议先保存。'), buttons: [{ label: '取消' }, { label: '先保存', fn: async () => { await PS.lib?.save(); changeBase(id); } }, { label: '直接换', primary: true, fn: () => changeBase(id) }] }); } else changeBase(id); };
+    b.title = isStaticId(id) ? `换成底版「${lab}」原样（当前姿势可撤销找回）` : '托马斯全旋：162 帧动画，逐帧改关键帧（会刷新页面）';
+    b.onclick = () => { if (id === ANIM_NAME) { fitView('video'); return; } if (anyEdited() || notes.length || arrows.length) { dialog({ title: `换成底版「${lab}」？`, desc: '当前姿势会被底版原样替换。没保存的话，可以用「撤销」找回' + (isStaticId(id) && anim?.static ? '。' : '；托马斯会刷新页面，撤销找不回，建议先保存。'), buttons: [{ label: '取消' }, { label: '先保存', fn: async () => { await PS.lib?.save(); changeBase(id); } }, { label: '直接换', primary: true, fn: () => changeBase(id) }] }); } else changeBase(id); };
     row.appendChild(b);
   }
   updateBaseBar();
@@ -1298,8 +1336,19 @@ function updateBaseBar() {
   updateInfo();
 }
 function buildNewMenu() {
-  const m = $('newMenu'); m.innerHTML = '<div class="mh">从底版新建（当前姿势记得先保存）</div>';
-  for (const [id, lab] of (IS_V3 ? BASES : BASES.filter(x => !x[0].startsWith('bboy')))) { const b = document.createElement('button'); b.innerHTML = `<svg class="i"><use href="#i-${id.startsWith('bboy') ? 'person' : 'rotate'}"/></svg><span><b>${lab}</b><small>${id.startsWith('bboy') ? 'Breaking 定格底版' : '托马斯全旋动画（会刷新页面）'}</small></span>`; b.onclick = () => { closeMenus(); PS.lib?.newDoc(id); }; m.appendChild(b); }
+  const m = $('newMenu'); m.innerHTML = '';
+  const list = IS_V3 ? BASES : BASES.filter(x => !isStaticId(x[0]));
+  const groups = [['基础人体姿态', list.filter(x => x[2] === 'base')], ['Breaking 定格与动画', list.filter(x => x[2] !== 'base')]];
+  for (const [gh, items] of groups) {
+    if (!items.length) continue;
+    const h = document.createElement('div'); h.className = 'mh'; h.textContent = gh; m.appendChild(h);
+    for (const [id, lab, grp, sub] of items) {
+      const b = document.createElement('button'); b.dataset.grp = grp;
+      b.innerHTML = `<svg class="i"><use href="#i-${grp === 'anim' ? 'rotate' : 'person'}"/></svg><span><b>${lab}</b><small>${sub || ''}</small></span>`;
+      b.onclick = () => { closeMenus(); PS.lib?.newDoc(id); };
+      m.appendChild(b);
+    }
+  }
 }
 
 /* ---------- 导出渲染 ---------- */
@@ -1418,7 +1467,7 @@ function dialog({ title, desc = '', body = null, buttons = [{ label: '好', prim
   const mb = $('modalBody'); mb.innerHTML = ''; if (body) mb.append(body); $('modalMsg').textContent = '';
   const bb = $('modalBtns'); bb.innerHTML = '';
   for (const bt of buttons) { const b = document.createElement('button'); b.textContent = bt.label; if (bt.primary) b.className = 'primary'; if (bt.danger) b.className = 'danger'; if (bt.title) b.title = bt.title; b.onclick = async () => { const r = bt.fn ? await bt.fn() : undefined; if (r !== false) closeModal(true); }; bb.appendChild(b); }
-  $('modal').querySelector('.box').classList.toggle('wide', wide); $('modal').querySelector('.box').classList.remove('xwide');
+  $('modal').querySelector('.box').classList.toggle('wide', wide); $('modal').querySelector('.box').classList.remove('xwide', 'photo-box');
   modalOnClose = onClose; $('modal').hidden = false;
   setTimeout(() => { const f = mb.querySelector('input,textarea'); if (f) { f.focus(); if (f.readOnly) f.select(); } else bb.lastChild?.focus(); }, 30);
 }
@@ -1446,8 +1495,191 @@ function closeMenus() { document.querySelectorAll('.dd.open').forEach(d => d.cla
 document.querySelectorAll('.dd > button').forEach(b => b.onclick = e => { e.stopPropagation(); const d = b.parentElement, o = d.classList.contains('open'); closeMenus(); if (!o) d.classList.add('open'); });
 addEventListener('click', e => { if (!e.target.closest('.dd')) closeMenus(); });
 document.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => { closeMenus(); doExport(b.dataset.ex); });
+const PHOTO_THEMES = [
+  { id: 'studio', name: '暖光棚拍', sw: 'linear-gradient(145deg,#fcf8f1,#e7dece)', dark: false },
+  { id: 'dark', name: '暗夜聚光', sw: 'linear-gradient(145deg,#333845,#12141a)', dark: true },
+  { id: 'sunset', name: '落日橘霞', sw: 'linear-gradient(145deg,#fff0df,#f0bfa3)', dark: false },
+  { id: 'slate', name: '清透画廊', sw: 'linear-gradient(145deg,#f3f6fa,#d6dfe9)', dark: false },
+  { id: 'transparent', name: '纯透明', sw: 'conic-gradient(#d8d5cf 25%,#f7f6f3 0 50%,#d8d5cf 0 75%,#f7f6f3 0) 0 0/12px 12px', dark: false },
+];
+const PHOTO_RATIOS = { '3:4': [1440, 1920, 600, 800], '1:1': [1600, 1600, 720, 720], '16:9': [1920, 1080, 880, 495] };
+const photoOpt = { theme: 'studio', ratio: innerWidth < 820 ? '3:4' : '1:1', keepCam: false, shadow: true, frame: true, anno: false };
+function cloneCurCam(w, h) {
+  const asp = w / h;
+  if (camera === ortho) {
+    const c = ortho.clone(); const hh = (ortho.top - ortho.bottom) / 2;
+    c.left = -hh * asp; c.right = hh * asp; c.top = hh; c.bottom = -hh;
+    c.zoom = ortho.zoom; c.updateProjectionMatrix(); c.updateMatrixWorld(); return c;
+  }
+  const c = persp.clone(); c.aspect = asp; c.updateProjectionMatrix(); c.updateMatrixWorld(); return c;
+}
+function renderPhoto({ theme = 'studio', ratio = '1:1', keepCam = false, shadow = true, frame = true, anno = false, hiRes = false } = {}) {
+  const [hw, hh, pw, ph] = PHOTO_RATIOS[ratio] || PHOTO_RATIOS['1:1'];
+  const w = hiRes ? hw : pw, h = hiRes ? hh : ph;
+  const transparent = theme === 'transparent';
+  const showFrame = frame && !transparent;
+  const footH = showFrame ? Math.round(h * 0.088) : 0;
+  const renH = h - footH;
+  bones.pelvis.updateWorldMatrix(true, true);
+  let cam;
+  if (keepCam) cam = cloneCurCam(w, renH);
+  else {
+    const dir = camera.position.clone().sub(orbit.target);
+    const f = fitParams(dir, w / renH, persp.fov, camera === ortho);
+    const pad = 1.08;
+    if (camera === ortho) { cam = new THREE.OrthographicCamera(-f.hh * pad * w / renH, f.hh * pad * w / renH, f.hh * pad, -f.hh * pad, -50, 100); }
+    else { cam = new THREE.PerspectiveCamera(persp.fov, w / renH, 0.05, 50); }
+    cam.up.copy(f.up); cam.position.copy(f.target).addScaledVector(dir.clone().normalize(), f.dist * pad); cam.lookAt(f.target); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+  }
+  // 1) 透明底高清渲染 3D 模型（隐藏所有编辑辅助、圆环和生硬平灰地盘）
+  const { canvas: fg } = renderView({ w, h: renH, transparent: true, anno: false, cam });
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+  // 2) 棚拍质感背景层
+  if (!transparent) {
+    if (theme === 'studio') {
+      const bg = g.createRadialGradient(w * 0.5, renH * 0.36, w * 0.05, w * 0.5, renH * 0.52, Math.max(w, h) * 0.85);
+      bg.addColorStop(0, '#fdfaf4'); bg.addColorStop(0.58, '#f4ede1'); bg.addColorStop(1, '#e4dac9');
+      g.fillStyle = bg; g.fillRect(0, 0, w, h);
+      const fl = g.createLinearGradient(0, renH * 0.62, 0, renH);
+      fl.addColorStop(0, 'rgba(182,164,140,0)'); fl.addColorStop(1, 'rgba(160,142,118,0.16)');
+      g.fillStyle = fl; g.fillRect(0, renH * 0.62, w, renH * 0.38);
+    } else if (theme === 'dark') {
+      const bg = g.createRadialGradient(w * 0.5, renH * 0.34, w * 0.04, w * 0.5, renH * 0.5, Math.max(w, h) * 0.85);
+      bg.addColorStop(0, '#323746'); bg.addColorStop(0.45, '#1e212a'); bg.addColorStop(1, '#101218');
+      g.fillStyle = bg; g.fillRect(0, 0, w, h);
+      // 柔和顶聚光 & 暖橙背光氛围
+      const sp = g.createRadialGradient(w * 0.5, renH * 0.44, w * 0.02, w * 0.5, renH * 0.44, Math.min(w, renH) * 0.52);
+      sp.addColorStop(0, 'rgba(255,146,96,0.20)'); sp.addColorStop(0.55, 'rgba(120,150,255,0.06)'); sp.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = sp; g.fillRect(0, 0, w, renH);
+      const fl = g.createLinearGradient(0, renH * 0.68, 0, renH);
+      fl.addColorStop(0, 'rgba(255,255,255,0)'); fl.addColorStop(1, 'rgba(255,255,255,0.045)');
+      g.fillStyle = fl; g.fillRect(0, renH * 0.68, w, renH * 0.32);
+    } else if (theme === 'sunset') {
+      const bg = g.createLinearGradient(0, 0, w * 0.35, h);
+      bg.addColorStop(0, '#fff5e8'); bg.addColorStop(0.52, '#f9d8be'); bg.addColorStop(1, '#ebb89b');
+      g.fillStyle = bg; g.fillRect(0, 0, w, h);
+      const sunG = g.createRadialGradient(w * 0.5, renH * 0.35, 0, w * 0.5, renH * 0.35, Math.min(w, renH) * 0.62);
+      sunG.addColorStop(0, 'rgba(255,250,240,0.65)'); sunG.addColorStop(1, 'rgba(255,240,220,0)');
+      g.fillStyle = sunG; g.fillRect(0, 0, w, renH);
+    } else if (theme === 'slate') {
+      const bg = g.createRadialGradient(w * 0.5, renH * 0.36, w * 0.05, w * 0.5, renH * 0.5, Math.max(w, h) * 0.85);
+      bg.addColorStop(0, '#f7f9fc'); bg.addColorStop(0.6, '#e8eef5'); bg.addColorStop(1, '#d3dce8');
+      g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    }
+    // 3) 柔和摄影棚接触阴影（按模型 3D 地面投影计算）
+    if (shadow) {
+      const P = jointPts(), pts = Object.values(P);
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, minY = Infinity;
+      for (const v of pts) { x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); z0 = Math.min(z0, v.z); z1 = Math.max(z1, v.z); minY = Math.min(minY, v.y); }
+      const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, rad = Math.max(0.24, Math.hypot(x1 - x0, z1 - z0) * 0.42);
+      const lift = Math.max(0, minY - 0.04);
+      const [sx, sy, sz] = proj(new V3(cx, 0, cz), cam, w, renH);
+      if (sz <= 1.2 && sy > renH * 0.15 && sy < renH * 1.15) {
+        const [ex, ey] = proj(new V3(cx + rad, 0, cz), cam, w, renH);
+        const [fx, fy] = proj(new V3(cx, 0, cz + rad), cam, w, renH);
+        const rx = Math.max(w * 0.11, Math.min(w * 0.44, Math.max(Math.abs(ex - sx), Math.abs(fx - sx)) * (1.15 + lift * 0.4)));
+        const ry = Math.max(rx * 0.18, Math.min(renH * 0.16, Math.max(Math.abs(ey - sy), Math.abs(fy - sy), rx * 0.24) * (1.05 + lift * 0.35)));
+        const alpha = Math.max(0.08, (theme === 'dark' ? 0.46 : 0.24) * Math.exp(-lift * 1.4));
+        const drawEll = (rrx, rry, a) => {
+          g.save(); g.translate(sx, sy); g.scale(1, rry / rrx);
+          const sg = g.createRadialGradient(0, 0, 0, 0, 0, rrx);
+          sg.addColorStop(0, `rgba(18,16,14,${a.toFixed(3)})`);
+          sg.addColorStop(0.55, `rgba(18,16,14,${(a * 0.42).toFixed(3)})`);
+          sg.addColorStop(1, 'rgba(18,16,14,0)');
+          g.fillStyle = sg; g.beginPath(); g.arc(0, 0, rrx, 0, Math.PI * 2); g.fill(); g.restore();
+        };
+        drawEll(rx * 1.35, ry * 1.35, alpha * 0.55);
+        drawEll(rx * 0.72, ry * 0.68, alpha);
+      }
+    }
+  }
+  // 4) 叠加 3D 人物
+  g.drawImage(fg, 0, 0, w, renH);
+  if (anno && annoOn) drawAnno(g, cam, w, renH);
+  // 5) 柔和暗角 + 极简美术馆海报脚签
+  if (!transparent) {
+    const vig = g.createRadialGradient(w * 0.5, renH * 0.48, Math.min(w, renH) * 0.42, w * 0.5, renH * 0.5, Math.max(w, h) * 0.78);
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, theme === 'dark' ? 'rgba(0,0,0,0.34)' : 'rgba(28,24,18,0.07)');
+    g.fillStyle = vig; g.fillRect(0, 0, w, renH);
+  }
+  if (showFrame) {
+    const dark = theme === 'dark', meta = PS.lib?.meta() || {};
+    const title = meta.name || BASE_NAME[ANIM_NAME] || 'Pose Studio';
+    const d = new Date(), dt = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+    const px = Math.round(w * 0.045), cy = renH + footH * 0.52;
+    g.fillStyle = dark ? 'rgba(16,18,24,0.88)' : 'rgba(255,253,249,0.86)';
+    g.fillRect(0, renH, w, footH);
+    g.fillStyle = dark ? 'rgba(255,255,255,0.10)' : 'rgba(28,26,23,0.08)';
+    g.fillRect(px, renH, w - px * 2, Math.max(1, Math.round(h / 1200)));
+    const f1 = Math.max(18, Math.round(footH * 0.34)), f2 = Math.max(13, Math.round(footH * 0.22));
+    g.textBaseline = 'middle';
+    g.font = `600 ${f1}px "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif`;
+    g.fillStyle = dark ? '#f0f1f4' : '#1c1a17';
+    g.fillText(title, px, cy);
+    g.font = `500 ${f2}px "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif`;
+    g.fillStyle = dark ? 'rgba(235,237,242,0.55)' : 'rgba(88,83,76,0.68)';
+    const rightTxt = `POSE STUDIO  ·  ${dt}`, tw = g.measureText(rightTxt).width;
+    g.fillText(rightTxt, w - px - tw, cy);
+  }
+  return c;
+}
+function openPhotoStudio() {
+  const wrap = document.createElement('div'); wrap.className = 'ps-photo';
+  const hasAnno = notes.length > 0 || arrows.length > 0;
+  wrap.innerHTML = `<div class="ps-ph-stage"><img id="psPhotoImg" alt="姿势拍照预览"><div class="ps-ph-tip">长按图片可直接保存到相册</div></div>
+    <div class="ps-ph-ctrl">
+      <div class="ps-ph-row"><span class="ps-ph-lab">氛围</span><div class="ps-swatches">${PHOTO_THEMES.map(t => `<button type="button" data-pt="${t.id}" class="${photoOpt.theme === t.id ? 'on' : ''}" title="${t.name}"><i style="background:${t.sw}"></i><span>${t.name}</span></button>`).join('')}</div></div>
+      <div class="ps-ph-row split">
+        <div class="ps-ph-grp"><span class="ps-ph-lab">画幅</span><div class="ps-rseg">${['3:4', '1:1', '16:9'].map(r => `<button type="button" data-pr="${r}" class="${photoOpt.ratio === r ? 'on' : ''}">${r}</button>`).join('')}</div></div>
+        <div class="ps-ph-tgs">
+          <button type="button" data-po="keepCam" class="${photoOpt.keepCam ? 'on' : ''}">当前机位</button>
+          <button type="button" data-po="shadow" class="${photoOpt.shadow ? 'on' : ''}">地面软影</button>
+          <button type="button" data-po="frame" class="${photoOpt.frame ? 'on' : ''}">海报脚签</button>
+          ${hasAnno ? `<button type="button" data-po="anno" class="${photoOpt.anno ? 'on' : ''}">含标注</button>` : ''}
+        </div>
+      </div>
+    </div>`;
+  const img = wrap.querySelector('#psPhotoImg');
+  const redraw = () => {
+    const tr = photoOpt.theme === 'transparent';
+    wrap.querySelector('[data-po="shadow"]').disabled = tr;
+    wrap.querySelector('[data-po="frame"]').disabled = tr;
+    const cv = renderPhoto({ ...photoOpt, hiRes: false });
+    img.src = cv.toDataURL('image/png');
+  };
+  wrap.querySelectorAll('[data-pt]').forEach(b => b.onclick = () => { photoOpt.theme = b.dataset.pt; wrap.querySelectorAll('[data-pt]').forEach(x => x.classList.toggle('on', x === b)); redraw(); });
+  wrap.querySelectorAll('[data-pr]').forEach(b => b.onclick = () => { photoOpt.ratio = b.dataset.pr; wrap.querySelectorAll('[data-pr]').forEach(x => x.classList.toggle('on', x === b)); redraw(); });
+  wrap.querySelectorAll('[data-po]').forEach(b => b.onclick = () => { const k = b.dataset.po; photoOpt[k] = !photoOpt[k]; b.classList.toggle('on', photoOpt[k]); redraw(); });
+  const meta = PS.lib?.meta() || {}, nm = safeName(meta.name || BASE_NAME[ANIM_NAME]);
+  dialog({
+    title: '棚拍出图', body: wrap, wide: true,
+    buttons: [
+      { label: '关闭' },
+      { label: '复制图片', fn: async () => {
+        try {
+          if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') throw new Error('浏览器不支持直接复制图片');
+          const cv = renderPhoto({ ...photoOpt, hiRes: true });
+          const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+          toast('高清图片已复制，可直接粘贴发送');
+        } catch (e) { toast('无法直接复制图片，请点「保存高清图」或长按图片'); }
+        return false;
+      } },
+      { label: '保存高清图', primary: true, fn: () => {
+        const cv = renderPhoto({ ...photoOpt, hiRes: true });
+        download(`${nm}-${photoOpt.theme}-${photoOpt.ratio.replace(':', 'x')}-${stamp()}.png`, cv.toDataURL('image/png'));
+        toast(`已保存高清图（${cv.width}×${cv.height}）`);
+        return false;
+      } },
+    ],
+  });
+  $('modal').querySelector('.box').classList.add('photo-box');
+  requestAnimationFrame(redraw);
+}
 function doExport(k) {
   const meta = PS.lib?.meta() || {}, nm = safeName(meta.name || BASE_NAME[ANIM_NAME]);
+  if (k === 'photo') { openPhotoStudio(); return; }
   if (k === 'png' || k === 'pngbg') { const { canvas } = renderView({ w: EXPORT_SIZE, h: EXPORT_SIZE, transparent: k === 'png' }); download(`${nm}-${stamp()}.png`, canvas.toDataURL('image/png')); toast(k === 'png' ? '已下载透明背景 PNG（1600×1600）' : '已下载 PNG'); }
   else if (k === 'png6') { const vs = ['front', 'back', 'left', 'right', 'top', 'q34']; vs.forEach((v, i) => setTimeout(() => { const { canvas } = renderView({ w: EXPORT_SIZE, h: EXPORT_SIZE, view: v, transparent: true }); download(`${nm}-${VIEW_NAME[v].replace('/', '-')}-${stamp()}.png`, canvas.toDataURL('image/png')); if (i === vs.length - 1) toast('已下载 6 个视角的透明 PNG'); }, i * 400)); }
   else if (k === 'sheet') { const c = contactSheet(meta); download(`${nm}-拼图-${stamp()}.png`, c.toDataURL('image/png')); toast('已下载多视图拼图'); }
@@ -1460,6 +1692,7 @@ function doExport(k) {
   }
   else if (k === 'hark') { const t = harkText(meta); openModal('发给 Hark', '已复制到剪贴板，直接粘贴到和 Hark 的对话里。资产码里有完整姿势、名称、标签、备注和标注。', t, '', null); copy(t, '已复制，粘贴给 Hark 即可'); }
 }
+$('photoBtn').onclick = () => openPhotoStudio();
 $('importBtn').onclick = () => openModal('导入', '粘贴分享码（PS1.）、资产码（PSA1.）、托马斯工程码（PSK1.）或带 #p= 的链接。', '', 'PS1.… / PSA1.… / 链接', text => {
   loadCode(text).then(r => {
     if (r.kind === 'asset') { PS.lib?.adoptImported(r.meta); toast(`已载入「${r.meta.name || '未命名'}」，点保存即可存进姿势库`); }
@@ -1530,6 +1763,7 @@ addEventListener('keydown', e => {
   else if (e.key === 'PageDown' || e.key === 'PageUp') { e.preventDefault(); PS.lib?.openRel(e.key === 'PageDown' ? 1 : -1); }
   else if (k === 'v') $('tgGhost').click();
   else if (k === 'p') $('panelToggle').click();
+  else if (k === 'c') openPhotoStudio();
   else if (e.key === '\\') $('focusBtn').click();
   else if (e.key === '?' || (e.shiftKey && e.key === '/')) showHelp();
   else if (e.key === '[' || e.key === ']') { const i = JIDX[selected] ?? 0; select(JOINTS[(i + (e.key === ']' ? 1 : -1) + JOINTS.length) % JOINTS.length].id); }
