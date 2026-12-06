@@ -1,0 +1,9 @@
+12:22:09Z launched rom page test (waits for busy)
+12:31:14Z rom page 13/17（4 项测试假设问题，已修）；重跑 rom + axis
+12:42:28Z rom 17/17、axis 57/57；启动全套（fullg heap×3 jointr3 jointr1 smoke jointfab side1 side2 rom）→ qa/tests-final
+14:55:57Z 接手（机器重启后）：stcheck 已核对 r3a+nt1+st1 phi ±27.6/±15.62 PASS、smoke errs []；启动 jointr1 heap2 heap3 side1off → qa/final2
+15:03:17Z jointr1 13/1（只挂「12 根肩髋辅助骨」=基线）；heap2 进行中
+15:06:56Z heap 3 次 / 峰值 47.3、39.6、52.8 MB → 中位 47.3（基线中位约 50.5）；v3r3 的 404 同基线；side1off 进行中
+15:09:04Z side1off（work/site-off，偏好关）11/1 仍挂 N8（同值 lo 0.69mm/0.05°）——N8 用例自己把 limitToggle 打开，关偏好的对照不改变它；对照条件「12/12」未达成。补跑 n8diag（合并版）取证
+15:11:17Z n8diag（合并版）：A 原起点(25,0,5) 开限位先被收回到 23.02 → 写 80 只到 23.1，lo 0.76mm/0.05° FAIL；B 起点 X10 → up 0/0、lo 183.7mm/12.71° PASS。按规则「同一问题第二次失败就停」：N8 对照未达 12/12，**未部署**，已建 snap/site-final（66 文件 + MD5SUMS），等统筹决定
+15:14:37Z 主代理决定接受 N8=测试起点与新限位冲突（非回归），部署 snap/site-final → joint 84d2f2eb，回读 64/64+_headers，noindex/robots OK

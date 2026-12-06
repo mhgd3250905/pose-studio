@@ -1,0 +1,24 @@
+{
+ "versionSuffix": "+nt1",
+ "neckTwist": {
+  "src": "head",
+  "dst": "neck",
+  "axis": [
+   0,
+   1,
+   0
+  ],
+  "share": 0.5,
+  "mode": "cap",
+  "fade0": 120,
+  "note": "neck-yaw 2026-12-06：转头扭转沿颈链分摊（site/jointtwist-neck.js）。θ = 局部四元数绕 axis 的扭转（fade0→180° 渐退）；g = 颈摆角/头摆角 smoothstep 门（gateNeck/gateHead，度）；φ = clamp(g·(share·θh − (1−share)·θn), [min(0,θh), max(0,θh)])；颈骨蒙皮换代理骨 R(axis, φ)。",
+  "gateNeck": [
+   5,
+   25
+  ],
+  "gateHead": [
+   10,
+   30
+  ]
+ }
+}

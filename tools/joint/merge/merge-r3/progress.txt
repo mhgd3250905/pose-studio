@@ -1,0 +1,18 @@
+2026-12-06T16:21:15Z step1 done: merge-r3/site copied from rom-r2/snap/site-final (MD5SUMS 66/66 OK, no hardlinks)
+2026-12-06T16:21:29Z step2 done: nt2+at1+ft1b merged; md5 jointtwist-neck 9313e2b4, jointfix 3c536ed8, jointtwist-limb d70dbde2, wristfix-r3 83569503, glb 9d2e74db; diff vs site-ft1b only app.js/index.html/mobile.js/style.css/rom.js (rom); limb loaded via import in jointfix.js, app.js/index.html unchanged
+2026-12-06T16:22:56Z step3 stcheck PASS (version r3a+nt1+st1+nt2+at1+ft1b, cap2, limbSk 2, wrev r3b+ft1, phi ±27.6/±15.62, errs [])
+2026-12-06T16:25:06Z step3 launched suite (setsid): rom fullg heap1-3 jointr3 jointr1 smoke jointfab side1 side2 -> merge-r3/qa/tests
+2026-12-06T16:29:42Z step3 rom 17/17 PASS; 00:29 CST 开哥追加：入库加 docs/joint-r3/REPORT-2026-12-07.md + 更新 INDEX/RUNBOOK/ARTIFACTS，回报给汇报路径和提交列表
+2026-12-06T16:49:50Z step3 fullg 44 tests 1 fail [T2 hover tip] (=baseline)
+2026-12-06T16:50:17Z step3 launched pagecheck (tools/pc.sh: pc-c 12 poses, pc-nt2 10 poses) -> qa/pagecheck
+2026-12-06T16:58:12Z step3 heap peaks 42.2/43.9/38.8 MB -> median 42.2 (baseline 47.3)
+2026-12-06T17:03:59Z step3 jointr3 ALL PASS
+2026-12-06T17:07:47Z step3 jointr1 13/1 (only 12-helper baseline)
+2026-12-06T17:09:30Z step3 smoke errs [] (0)
+2026-12-06T17:26:46Z step3 jointfab 18/18 (0 fail)
+2026-12-06T17:28:41Z step3 side1 11/12 only N8 (identical values lo 0.69004mm/0.05273deg v 23.1 = rom-r2 accepted premise conflict)
+2026-12-06T17:30:28Z step3 side2 4/0; pagecheck 第一次因输出相对路径没跑（脚本问题，非测试失败），修 pc.sh 后重跑
+2026-12-06T17:33:11Z step3 pagecheck PASS: pc-c 12 姿势与 twist-fix2 site-ft1b 参考逐行相同（小腿 φ 页面=CPU 10/-10/-3.52/-0.3；ftGate 1/0.661/0；静止无偏移顶点 0.0000，kaige 0.034=底版；手位置差 0）；pc-nt2 10 姿势 version r3a+nt1+st1+nt2+at1+ft1b，颈 φ -15/-15/-15/15/-30/22.5/0/0（=nt2 参考），静止无偏移 ≤0.0002mm，errs []。全部达标，无新失败
+2026-12-06T17:33:11Z step4 snap/site-final + MD5SUMS (67 files) built; deploying
+2026-12-06T17:33:17Z step4 deployed c887cb34 (joint; 66 files, 5 uploaded)
+2026-12-06T17:34:04Z step4 readback joint alias 66/66 + c887cb34 66/66 (retries 0), = snap MD5SUMS; x-robots-tag noindex,nofollow; robots Disallow /; qa/deploy/deploy-MD5SUMS

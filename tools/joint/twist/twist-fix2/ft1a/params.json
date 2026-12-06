@@ -1,0 +1,56 @@
+{
+ "versionSuffix": "+ft1",
+ "nodeExtras": {
+  "leftForearm": {
+   "twistShare0": 0.172,
+   "twistGate": [
+    20,
+    45
+   ]
+  },
+  "leftForearmTwist1": {
+   "twistShare": 0.342
+  },
+  "leftForearmTwist2": {
+   "twistShare": 0.471
+  },
+  "leftForearmTwist3": {
+   "twistShare": 0.59
+  },
+  "leftForearmTwist4": {
+   "twistShare": 0.699
+  },
+  "leftForearmTwist5": {
+   "twistShare": 0.831
+  },
+  "leftForearmTwist6": {
+   "twistShare": 1
+  },
+  "rightForearm": {
+   "twistShare0": 0.172,
+   "twistGate": [
+    20,
+    45
+   ]
+  },
+  "rightForearmTwist1": {
+   "twistShare": 0.342
+  },
+  "rightForearmTwist2": {
+   "twistShare": 0.471
+  },
+  "rightForearmTwist3": {
+   "twistShare": 0.59
+  },
+  "rightForearmTwist4": {
+   "twistShare": 0.699
+  },
+  "rightForearmTwist5": {
+   "twistShare": 0.831
+  },
+  "rightForearmTwist6": {
+   "twistShare": 1
+  }
+ },
+ "note": "twist-fix2 ft1 2026-12-06（site/wristfix-r3.js r3b+ft1）：前臂旋前 φ 份额——前臂代理 s0 = 0.172、扭转链 s_k = [0.342,0.471,0.59,0.699,0.831,1]（tools/ftfit.mjs 权重拟合），屈肘门 g = 1 − smoothstep(20°, 45°, 屈肘摆角)：s0' = g·s0、s_k' = (1−g)·k/6 + g·s_k；手自身扭转仍 k/6。"
+}

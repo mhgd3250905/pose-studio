@@ -1,0 +1,78 @@
+15:08:35Z start twist-fix2 (base st1+nt2 ef06d3e0 / neck 9313e2b4)
+15:40Z tf1 躯干门（接收带自身摆角）: v1 纯接收带门 gateBand[15,22] → sns111 变化 51 姿势变差 24（Cr/sec，弯着的腰带把扭转挪走后前侧折痕集中：x25/x50 Cr 148→354 等；torso 集 FLX-SL20-Y30 L 251→37 但 Cr 375→465）；v2 加腰带弯时只挪一半（gateDonor 15,22,0.5）→ dev1 变差 23。同一问题第二次失败 → 停 tf1，不出候选。附测 gateDonor 15,22,0（=st1 对腰弯）变差 0 但改动 <2°，无意义，不出。数据 out/torso-sns-{off,st1,tf1a}.json out/sns111-tf1a.json out/dev1-*.json
+15:22:15Z at1 足自转→小腿代理骨 LTW=0.4,10,20,45（share 0.4、膝带上限 10°、屈膝门 20→45°；θ/t = 滑块 Euler Y）：剖面 25° 梯度 8.2→4.9 °/cm、环 0.95→0.98；膝带收 10°（2.0 °/cm、0.993）；剖面变差 0。下一步：腿部姿势集扫描 + vdiff
+15:23:55Z chain legds-base rc=0 21s auditscan: 0 姿势已完成（本次 1，9 s）
+15:24:16Z chain legds-at1 rc=0 21s auditscan: 0 姿势已完成（本次 1，9 s）
+15:24:37Z chain leg-base rc=0 21s auditscan: 0 姿势已完成（本次 1，9 s）
+15:25:02Z 误用 ONLY（按 set 过滤）→ 只跑了 REST；已停，auditscan 加 IDS 过滤后重跑
+15:28:43Z chain legds-base rc=0 216s auditscan: 46 姿势已完成（本次 47，204 s）
+15:28:59Z pb busy acquired
+15:32:30Z pb pagecheck 结束 23 行；CONT + rm busy；PBDONE
+15:32:52Z nt2 页面=CPU：10 姿势各图元静止无偏移顶点 cpu−page ≤ 0.0002 mm；颈 φ 页面 n45 −15 / n60 −15 / n45h-15 −30 / h45 22.5 / n-45 15 / nod 0（= README 期望）；errs []（qa/pagecheck-nt2.txt）
+15:33:44Z at1 glb 构建两次 md5 7840d330…（BIN 同 nt2 68824776）；site-at1/ = site-nt2 + jointfix.js(limbTwist) + jointtwist-limb.js + glb
+15:35:51Z chain legds-at1 rc=0 428s auditscan: 46 姿势已完成（本次 47，416 s）
+15:36:13Z ft1 前臂旋前份额：v1 按权重重心线性分（s_k 0.373…，s0=0）→ 梯度 10.3→13.7、环 0.983→0.922，失败（Forearm|Twist1 交界跳角）；改用权重拟合（tools/ftfit.mjs，同轴 LBS 近似，复现底版 10.32 与 v1 13.69）求 s0=0.172 + s_k [0.342,0.471,0.59,0.699,0.831,1]，屈肘门 20→45°（弯时连续退回 k/NT、s0=0）→ FA-x90 10.31→7.28 °/cm、环 0.983→0.976；剖面 44 侧变差 0（out/ft-c2.json）
+15:37:17Z at1 腿 legds（46 个 φ≠0 姿势，膝/踝四区 n L F F90 Fl Cr BF cusp sec seam）变差 0；ft1 glb 两次 c7ca0c58…（= at1 glb + 节点 extras，BIN 同）；site-ft1 = site-at1 + wristfix-r3.js r3b+ft1 + glb
+15:37:47Z chain2 排队（等第一链完）：arm 扫描（ft1 glb 直读）、glb 直读剖面、vdiff nt2↔ft1 12 个无关集
+15:39:58Z 注：上一行误写到 $PS_WORK/progress.txt（新建文件），已 mv 到 out/stray-workdir-progress.txt，工作根目录不留东西
+15:40:42Z pb busy acquired qa/pagecheck-ft1.txt（暂停 13656 13657 ）
+15:41:44Z pb PBDONE （CONT + rm busy）
+15:42:56Z 页面=CPU site-ft1（at1+ft1 累积，12 姿势）：小腿 φ 页面 = CPU（10/−10/−3.52/−0.3…），wristfix rev r3b+ft1、门值 1/0.661/0；静止无偏移顶点 cpu−page 0.0000 mm（kaige-airchair 0.034 mm 待与底版对照）；errs []（qa/pagecheck-ft1.txt）
+15:42:58Z pb busy acquired qa/pagecheck-nt2-kaige.txt（暂停 13656 13657 ）
+15:43:54Z pb PBDONE （CONT + rm busy）
+15:44:18Z 页面=CPU 底版 site-nt2 kaige-airchair 同样 0.034 mm（既有，与本轮无关）
+15:45:07Z chain3 排队（等 chain2）：出图 + nt2 nkscan（st1 vs nt2，105 个 φ 变化姿势）
+15:46:39Z chain3 重排：出图 → sh1 肩区扫描（adapt.swing，tprof 预试 Cr 40→3 / 131→22 / 66→32、环 0.918→0.932、梯度 +5%）→ nt2 nkscan
+15:48:02Z chain leg-base rc=0 731s auditscan: 136 姿势已完成（本次 137，720 s）
+15:58:09Z chain leg-at1 rc=0 607s auditscan: 136 姿势已完成（本次 137，593 s）
+15:58:09Z CHAINDONE legds-base legds-at1 leg-base leg-at1 
+15:59:11Z at1 腿全量 leg（136 个 φ≠0：足 Y ±15/25/30 × 屈膝 0/20/35/60/90 × 踝屈伸 × 内外翻 + 小腿扭转 + audit F 集 + kaige）变差 0（out/leg-{base,at1}.json）
+16:00:27Z chain arm-base rc=0 129s auditscan: 92 姿势已完成（本次 93，118 s）
+16:02:43Z chain arm-ft1 rc=0 136s auditscan: 92 姿势已完成（本次 93，124 s）
+16:02:51Z chain ft-glb rc=0 8s time 7.245 s 60 poses
+16:03:10Z ft1（s0 0.172）arm 92 姿势：n/L/F/Fl/Cr/sec/BF 全不变，但肘区轮廓尖点 cusp 变差 10（直臂旋前 90 ElL.cav 12.3→20.8、屈 15 旋前 60 ElR.cav 12.3→20、屈 30 门过渡 ElR.cvx 80→106）——s0 把 15° 放进肘带使肘部轮廓变尖。第二个失败（原因与 v1 不同）。按用户偏好「只改分摊权重函数」改试 ft1b：s0 = 0、只重排链份额
+16:04:21Z chain at-glb rc=0 90s time 89.175 s 92 poses
+16:04:22Z chain vd-stand rc=0 1s out/poses-stand.json: 1/1  顶点差 >0 的姿势 0  最大 0 mm
+16:04:23Z chain vd-kaigeX rc=0 1s out/poses-kaigeX.json: 3/3  顶点差 >0 的姿势 3  最大 17.3373 mm
+16:04:28Z chain vd-sns111 rc=0 5s out/poses-sns111.json: 111/111  顶点差 >0 的姿势 0  最大 0 mm
+16:04:30Z chain vd-torso rc=0 2s out/poses-torso.json: 35/35  顶点差 >0 的姿势 0  最大 0 mm
+16:04:34Z chain vd-yawscan2 rc=0 3s out/poses-yawscan2.json: 56/56  顶点差 >0 的姿势 0  最大 0 mm
+16:04:40Z chain vd-full rc=0 6s out/poses-full.json: 152/152  顶点差 >0 的姿势 0  最大 0 mm
+16:04:46Z chain vd-ga rc=0 6s out/poses-ga.json: 101/101  顶点差 >0 的姿势 0  最大 0 mm
+16:04:53Z chain vd-abd rc=0 7s out/poses-abd.json: 149/149  顶点差 >0 的姿势 2  最大 17.3373 mm
+16:04:59Z chain vd-h108 rc=0 6s out/poses-h108.json: 108/108  顶点差 >0 的姿势 0  最大 0 mm
+16:05:07Z chain vd-S420 rc=0 8s out/poses-S420.json: 211/211  顶点差 >0 的姿势 0  最大 0 mm
+16:05:07Z CHAINDONE arm-base arm-ft1 ft-glb at-glb vd-stand vd-kaigeX vd-sns111 vd-torso vd-yawscan2 vd-full vd-ga vd-abd vd-h108 vd-S420 
+16:05:07Z CHAIN2DONE
+16:05:11Z chain shot-an-base rc=0 3s 
+16:05:14Z chain shot-an-at1 rc=0 3s 
+16:05:21Z chain shot-fa-base rc=0 7s 
+16:05:28Z chain shot-fa-ft1 rc=0 7s 
+16:07:03Z chain sh-S420-base rc=0 95s nt2.glb all: 210 姿势已完成（本次 211 个，93 s）
+16:07:19Z ft1b（s0=0，链份额 [0.208,0.368,0.508,0.65,0.805,1]，门 20→45）：剖面 FA-x90 10.31→8.78、环 0.983→0.975；arm 92 姿势变差 0（含 cusp）；glb 直读 = 环境变量快试（ft/at 剖面逐值同）。ft1(s0) 改名 ft1a/site-ft1a（失败记录）；ft1b glb 两次 9d2e74db…
+16:08:39Z chain sh-S420-sh1 rc=0 96s nt2.glb all: 210 姿势已完成（本次 211 个，94 s）
+16:09:26Z chain sh-ga-base rc=0 47s nt2.glb all: 100 姿势已完成（本次 101 个，45 s）
+16:10:12Z chain sh-ga-sh1 rc=0 46s nt2.glb all: 100 姿势已完成（本次 101 个，44 s）
+16:10:51Z chain sh-scap-base rc=0 39s nt2.glb all: 84 姿势已完成（本次 85 个，37 s）
+16:11:30Z chain sh-scap-sh1 rc=0 39s nt2.glb all: 84 姿势已完成（本次 85 个，37 s）
+16:11:34Z chain sh-ca-base rc=0 4s nt2.glb all: 2 姿势已完成（本次 3 个，2 s）
+16:11:37Z chain sh-ca-sh1 rc=0 3s nt2.glb all: 2 姿势已完成（本次 3 个，1 s）
+16:11:39Z chain sh-kaigeX-base rc=1 2s Node.js v22.23.5
+16:11:41Z chain sh-kaigeX-sh1 rc=1 2s Node.js v22.23.5
+16:12:04Z chain nk-yawscan2-st1 rc=0 23s auditscan: 1 姿势已完成（本次 2，11 s）
+16:12:17Z vdiff nt2↔ft1b（含 at1）12 个无关集：只有开哥 3 作品（abd 里 2 个同姿势）顶点差 >0（最大 3.49 mm），其余全 0
+16:12:26Z chain nk-yawscan2-nt2 rc=0 22s auditscan: 1 姿势已完成（本次 2，10 s）
+16:12:32Z sh1 肩摆动/扭转拆分（adapt.swing 全开，ADAPT 快试）：剖面 Cr 40→3 等明显好，但 S420 变差 70（x−90/y−135 等大角度 Fl/F/sec，均值 Cr 52→25）、ga 变差 18、开哥 ca 2 姿势 ShL n/L 0→6；scap 0。不出候选（需按扭转量/摆角做连续混合再试，本轮不做）
+16:13:02Z chain nk-neck-st1 rc=0 36s auditscan: 26 姿势已完成（本次 27，24 s）
+16:13:39Z chain nk-neck-nt2 rc=0 37s auditscan: 26 姿势已完成（本次 27，25 s）
+16:14:04Z pb busy acquired qa/pagecheck-ft1b.txt（暂停 16372 16373 ）
+16:15:09Z pb PBDONE （CONT + rm busy）
+16:15:28Z chain nk-full-st1 rc=0 109s auditscan: 34 姿势已完成（本次 35，96 s）
+16:15:59Z 页面=CPU site-ft1b（at1+ft1b，12 姿势）：小腿 φ、ft 门值 页面 = CPU；静止无偏移顶点 0.0000 mm（kaige 0.034 = 底版同值）；errs []（qa/pagecheck-ft1b.txt）；出图 qa/cmp-ankle-at1.png、qa/cmp-forearm-ft1b.png
+16:16:10Z chain nk-full-nt2 rc=0 42s auditscan: 34 姿势已完成（本次 35，30 s）
+16:16:56Z chain nk-nkyaw3-st1 rc=0 46s auditscan: 44 姿势已完成（本次 45，33 s）
+16:17:43Z chain nk-nkyaw3-nt2 rc=0 47s auditscan: 44 姿势已完成（本次 45，34 s）
+16:17:43Z CHAINDONE shot-an-base shot-an-at1 shot-fa-base shot-fa-ft1 sh-S420-base sh-S420-sh1 sh-ga-base sh-ga-sh1 sh-scap-base sh-scap-sh1 sh-ca-base sh-ca-sh1 sh-kaigeX-base sh-kaigeX-sh1 nk-yawscan2-st1 nk-yawscan2-nt2 nk-neck-st1 nk-neck-nt2 nk-full-st1 nk-full-nt2 nk-nkyaw3-st1 nk-nkyaw3-nt2 
+16:17:43Z CHAIN3DONE
+16:18:32Z nt2 nkscan（st1 vs nt2，nt1 同口径含 bf/cusp，99 个去重 φ 变化姿势）：bf 不增（均值 1.85→1.78），n/L 均值 35.3→32.6 / 27.6→25.6；但 cusp 变差 3 个去重姿势——只颈转 ±60（旧 UI，超生理 45）cav 39.9→56 / 40.7→60、颈 −60 + 头 30 cvx 40.5→54.3；生理范围内 0。数据 out/nk-*-{st1,nt2}.json
+16:20:01Z DONE：交付 at1（7840d330）、ft1b（9d2e74db，累积 at1）；tf1 两次失败停；ft1a 失败记录；sh1 不出；nt2 页面=CPU ✓、nkscan cusp 变差 3（颈 ±60 旧 UI）。README/PATCH 写好。未部署未提交未推送

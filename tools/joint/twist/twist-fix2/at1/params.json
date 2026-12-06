@@ -1,0 +1,15 @@
+{
+ "versionSuffix": "+at1",
+ "jointFix": {
+  "limbTwist": {
+   "pairs": [
+    { "src": "leftFoot", "dst": "leftShin", "axis": [-0.002094, 0.998097, 0.061632] },
+    { "src": "rightFoot", "dst": "rightShin", "axis": [0.002094, 0.998097, 0.061632] }
+   ],
+   "share": 0.4,
+   "rho": 10,
+   "gateKnee": [20, 45],
+   "note": "twist-fix2 at1 2026-12-06（site/jointtwist-limb.js）：足自转 θ（滑块 Euler XYZ 的 Y 分量）分 share·θ 给小腿代理骨 R(axis, φ)（axis = 足→小腿静止方向）；膝带新扭转 |t + φ| ≤ max(|t|, rho°)（t = 小腿自身 Y 扭转）；g = 1 − smoothstep(gateKnee, 屈膝摆角°)；φ = g·clamp(share·θ, −R − t, R − t)。"
+  }
+ }
+}

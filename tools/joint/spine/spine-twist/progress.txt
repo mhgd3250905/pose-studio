@@ -1,0 +1,50 @@
+12:34:16Z 建目录：lib/src/tools 复制自 neck-yaw；site-base = site-nt 拷贝
+12:41:48Z 基线剖面 out/prof-base.txt；方案 st（腰/胸下代理骨，share=[sL,sU]·T）试 0.25/0.53、0.17/0.48、0.33/0.6
+12:45:08Z st(0.1667,0.4792=生理 8:15:25 累计比例) tw 集：Lu 大幅改善；Th.sec 在限位外 PV45/60、C-old 降（扭转挪进胸段）。开始 sns111/s276 基线+候选
+12:50:22Z chain base sns-base.json 58s n=111
+12:51:19Z chain st sns-st.json 57s n=111
+12:53:33Z chain base s276-base.json 134s n=277
+12:53:57Z st v1（全分摊、无门）sns111 变差 95：twist-only 大 T 的截面（SF-0-max-0 0.944→0.882）、屈+扭（SL-x25/x50、SF-max）Cr/F/Fl 大增——同 neck v1–v3 教训。改 v2：cap（只往上挪）+ 摆角门。s276-st(v1) 中止
+12:54:53Z chain cap sns-cap.json 56s n=111
+12:55:51Z chain capg10-30 sns-capg10-30.json 58s n=111
+12:56:48Z chain capg5-20 sns-capg5-20.json 57s n=111
+12:56:48Z CHAINDONE cap:0.1667,0.4792,0,0,1:out/poses-sns111.json:out/sns-cap.json capg10-30:0.1667,0.4792,10,30,1:out/poses-sns111.json:out/sns-capg10-30.json capg5-20:0.1667,0.4792,5,20,1:out/poses-sns111.json:out/sns-capg5-20.json
+12:59:23Z v2 cap：sns111 36 姿势变差；cap+门10–30：6（SF-0-±max-0 截面=扭转挪进胸段；2 个 SL 侧屈+扭 Cr）；门 5–20：5（中间门值 SL-x0-y-30-z-12.5 Cr 28→48，cap 无门反而 20）。v3：+接收上限 ρ=[15,25]（每带 ≤ max(原, 生理)）+ 腰带不增
+13:00:18Z chain r sns-r.json 55s n=111
+13:01:13Z chain rg0-15 sns-rg0-15.json 55s n=111
+13:02:10Z chain rg10-30 sns-rg10-30.json 57s n=111
+13:03:05Z chain rg5-20 sns-rg5-20.json 55s n=111
+13:03:05Z CHAINDONE r:0.1667,0.4792,0,0,15,25:out/poses-sns111.json:out/sns-r.json rg0-15:0.1667,0.4792,0,15,15,25:out/poses-sns111.json:out/sns-rg0-15.json rg10-30:0.1667,0.4792,10,30,15,25:out/poses-sns111.json:out/sns-rg10-30.json rg5-20:0.1667,0.4792,5,20,15,25:out/poses-sns111.json:out/sns-rg5-20.json
+13:03:55Z v3 ρ=[15,25]：无门 sns111 29（全是 SL 屈/侧屈+扭）；门 0–15 → 0（但 7.5° 弯就减半）；10–30 → 2；5–20 → 1（g≈0.5 处 SL-x0-y-30-z-12.5 Cr 28→48，g=0.96 与 0.07 都过）。r 无门最小失败摆角 21.5° → 试门 [15,22]，同时跑 s276
+13:04:53Z chain rg15-22 sns-rg15-22.json 58s n=111
+13:07:07Z chain rg15-22 s276-rg15-22.json 134s n=277
+13:07:07Z CHAINDONE rg15-22:0.1667,0.4792,15,22,15,25:out/poses-sns111.json:out/sns-rg15-22.json rg15-22:0.1667,0.4792,15,22,15,25:out/poses-s276.json:out/s276-rg15-22.json
+13:08:06Z v3 门[15,22]：sns111 0 变差（逐值同 98/110），s276 0 变差（逐值同 243/276）
+13:10:37Z v3 tw：PV/SL 单骨大扭转大幅改善；但限位内满程 C-romR（8/15/25 右转）底版腰侧 L23 不变（share=生理比例 → φ=0）。试 v4：sL 0.08、ρ1 20（腰带再往上让）
+13:10:50Z chain v4 tw-v4.json 13s n=27
+13:11:46Z chain v4 sns-v4.json 56s n=111
+13:13:53Z chain v4 s276-v4.json 127s n=277
+13:13:53Z CHAINDONE v4:0.08,0.4792,15,22,20,25:out/poses-tw.json:out/tw-v4.json v4:0.08,0.4792,15,22,20,25:out/poses-sns111.json:out/sns-v4.json v4:0.08,0.4792,15,22,20,25:out/poses-s276.json:out/s276-v4.json
+13:15:36Z qa snsscan tw-st1
+13:16:41Z qa vdiff
+13:18:28Z vdiff（旧码）：站姿/S420/肩胛85/ca3/开哥3/ga101/N151/髋108/外展149/yawscan2 全 0；s276-y0 2 个、sns111-y0 1 个 1.6e-7 mm（6 位小数四元数的伪扭转）→ twistY 加连续软死区 EPS 1e-5 rad，之后重跑 tw/sns/s276/vdiff
+13:21:51Z qa xs3+seam sns111 base
+13:23:02Z qa xs3+seam tw base
+13:23:15Z qa xs3+seam kaigeX base
+13:23:15Z qa QADONE
+13:23:36Z qa2 snsscan tw-st1
+13:24:33Z qa2 snsscan sns111-st1
+13:26:49Z qa2 snsscan s276-st1
+13:27:53Z qa2 vdiff
+13:30:47Z pb qa2 暂停(STOP)让浏览器先跑
+13:30:47Z pb wait browser
+13:31:27Z pb busy acquired
+13:33:06Z pb pagecheck site-st
+13:34:18Z pb pagecheck site-base
+13:41:52Z pb shots rc=0
+13:41:52Z pb PBDONE qa2 继续
+13:44:19Z qa2 xs3+seam sns111 st1
+13:45:34Z qa2 xs3+seam tw st1
+13:45:50Z qa2 xs3+seam kaigeX st1
+13:45:50Z qa2 QA2DONE
+13:48:25Z st1 完成：README/PATCH 写好；sns111 0、s276 0 变差；无扭转集顶点差 0；页面=CPU 0；glb 两次 b4f8812f；快照 snap/st1.tar.gz；未部署未提交未推送 DONE

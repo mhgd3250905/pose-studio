@@ -1,0 +1,33 @@
+{
+ "versionSuffix": "+nt2",
+ "neckTwist": {
+  "src": "head",
+  "dst": "neck",
+  "axis": [
+   0,
+   1,
+   0
+  ],
+  "share": 0.5,
+  "mode": "cap2",
+  "fade0": 120,
+  "note": "twist-audit nt2 2026-12-06（jointtwist-neck.js mode 'cap2'）：① 往下 = nt1 cap 逐式相同；② 颈自己的扭转可往上挪进颈头带（目标同 share），只取超出 nt1 区间 [0,θh] 的部分，门 gateUpNeck/gateUpHead（颈/头摆角°，比 nt1 门窄）；③ 颈头带接收上限 |θh − φ| ≤ max(|θh|, rho°)。只转头（θn = 0）或 g_up = 0 时与 nt1 逐位相同。",
+  "gateNeck": [
+   5,
+   25
+  ],
+  "gateHead": [
+   10,
+   30
+  ],
+  "rho": 15,
+  "gateUpNeck": [
+   2,
+   10
+  ],
+  "gateUpHead": [
+   2,
+   8
+  ]
+ }
+}

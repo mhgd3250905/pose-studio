@@ -1,0 +1,11 @@
+{
+ "versionSuffix": "+st1",
+ "spineTwist": {
+  "bones": ["spineLower", "spineUpper", "torso"],
+  "axis": [0, 1, 0],
+  "share": [0.08, 0.4792],
+  "gate": [15, 22],
+  "rho": [20, 25],
+  "note": "spine-twist 2026-12-06：躯干扭转沿脊柱链分摊（site/jointtwist-spine.js）。t = 滑块 Euler XYZ 的 Y 分量；C_L = t_L，C_U = t_L + t_U，T = Σt；S = cap(C → share·T，只往上挪) 再夹：胸椎下段|胸廓带 ≤ max(|t_T|, rho[1])，腰椎|胸椎下段带 ≤ max(|t_U|, rho[0])，腰带不增；g = 1 − smoothstep(gate, Σ 三骨摆角°)；腰椎/胸椎下段蒙皮换代理骨 R(axis, S − C)。"
+ }
+}
