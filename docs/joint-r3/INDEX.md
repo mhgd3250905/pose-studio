@@ -1,5 +1,7 @@
 # 关节优化 r3 各版本目录汇总（docs/joint-r3/）
 
+> 交接文档（总原则、验收口径、逐关节根因与方案、踩坑、待决事项）：[`../handoff/hark-sk/MODELING.md`](../handoff/hark-sk/MODELING.md)，入口 [`../handoff/hark-sk/README.md`](../handoff/hark-sk/README.md)。生理限位角度表来源：`tools/joint/rom/rom-r1/ROM.md`。
+
 每个原版本目录一份：状态、部署号、摘要，正文为该目录 README/REPORT 原文与 progress 结尾。总体说明见 `docs/joint-r3/README.md`，部署号与 md5 见 `docs/VERSIONS.md`，台账见 `docs/CHANGELOG.md`。
 
 | 部位 | 目录 | 状态 | 部署 | 摘要 |

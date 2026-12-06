@@ -2,11 +2,13 @@
 
 在浏览器里给 3D 人体模型摆姿势、对照 Breaking 定格与托马斯全旋底版、把姿势存成长期资产并导出给渲染/动画流程用的**纯静态网页工具**。three.js r170（本地 vendor），无后端、无构建步骤；数据存在浏览器本地（IndexedDB）。
 
+> **交接入口（2026-12-07）**：接手本项目先读 [`docs/handoff/hark-sk/README.md`](docs/handoff/hark-sk/README.md)——范围与时间线、当前状态快照、代码架构、人体建模与关节优化（总原则、验收口径、逐关节方案）、踩坑、测试与部署、授权边界与待决事项。交接标记 tag `handoff/hark-sk-20261207`。
+
 | | 版本 | 地址 | Cloudflare 部署 | 本仓库 |
 |---|---|---|---|---|
 | **生产** | v3r7（2026-11-16 定版） | https://pose.uuugk.win | dda405b3 | tag `v3r7-production` |
 | **预览** | v4r6-jointfab（2026-12-03） | https://v4.pose-studio.pages.dev | 7d995509 | `main` = tag `v4r6-preview` |
-| **预览（候选）** | 关节优化 r1 = v4r6 + 新人体模型 coach-v6j（2026-12-04） | https://joint.pose-studio.pages.dev | 3b54fcd5 | 分支 `model-joint-r1`（未合 main），说明见 `docs/joint-r1/README.md` |
+| **预览（候选）** | 关节优化 r3 = v4r6 + 新人体模型 coach-v6j + 修正层 + 扭转分摊 + 生理限位（2026-12-07） | https://joint.pose-studio.pages.dev | c887cb34 | 分支 `model-joint-r1`（未合 main），说明见 `docs/handoff/hark-sk/`、`docs/joint-r3/INDEX.md` |
 
 `main` 上的 `site/` 与预览部署 7d995509 逐文件一致（49 个文件 md5 核对过）；tag `v3r7-production` 的 `site/` 与生产 dda405b3 的定版目录逐文件一致（38 个文件）。
 
@@ -38,7 +40,7 @@ site/            应用源码，直接静态托管（上传目录）
   jointfix.js wristfix-r2.js toon-r6.js   关节优化 r1 运行时（肩髋辅助骨 + 按顶点 DQS）、V5 腕修复驱动、腕辅助骨描边折算
   vendor/        three.js r170 + addons、lz-string
   _headers robots.txt   noindex
-docs/            CHANGELOG.md（唯一台账）、VERSIONS.md（版本索引 + 部署 md5 表）、DEPLOY.md（部署/校验/回滚）、RUNBOOK.md（环境、验收口径、开发流程、待决事项）、ARTIFACTS.md（Drive 大文件存档）、joint-r3/（关节优化 r3 各版本目录说明，INDEX.md）、v4/、v3r7/、v3r5/
+docs/            handoff/hark-sk/（交接文档入口）、CHANGELOG.md（唯一台账）、VERSIONS.md（版本索引 + 部署 md5 表）、DEPLOY.md（部署/校验/回滚）、RUNBOOK.md（环境、验收口径、开发流程、待决事项）、ARTIFACTS.md（Drive 大文件存档）、joint-r3/（关节优化 r3 各版本目录说明，INDEX.md）、v4/、v3r7/、v3r5/
 deploy/md5/      每次 joint 预览部署的逐文件 md5 清单
 tests/           Playwright 无头回归脚本 + fixtures/
 tools/           decode.mjs（分享码/资产码/库文件解码）、rest-v3.json（解码用静止骨盆位置）、pages_upload.py（旧部署脚本）

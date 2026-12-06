@@ -8,8 +8,7 @@
 | 项 | 值 |
 |---|---|
 | 文件名 | `pose-studio-joint-r3-artifacts-20261206.tar.zst` |
-| Drive 位置 | 项目交接 / Pose Studio（文件夹 id `1RnRinehVpUgWML059VkvU2AlrQ9kt768`） |
-| Drive 文件 id | `1XD5hMjDlShM1kRHVxCzUljOXkiCPacPo` |
+| Drive 位置 | 项目交接 / Pose Studio（Drive id 不写入公开仓库，见私有交接记录） |
 | md5 | `6e7e0ff526551b3d3eeca39083f02a5e`（本地与 Drive `md5Checksum` 一致） |
 | 大小 | 932,599,181 B（889.4 MiB）；`zstd -t` 通过 |
 | 来源 | 原沙箱版本根 `versions/model-joint-r3-2026-12-04/` 全部内容（含 finger-f1） |
@@ -88,7 +87,23 @@ pose-studio-joint-r3-artifacts-20261206/
 | `build/**/*.glb`（r3 早期 builder 变体输出：build/c2、build/var 等） | 426 个（去重 374 个，约 2.4 GB） | 都是参数扫描的中间变体，可由 `tools/joint/common/tools/`（build-v6j、c2-*）+ `params-r*.json` 重建；体积是本包 2.6 倍，未上传。需要时可另打一包 |
 | `node_modules` | — | 依赖，按 `tools/joint/package.json` 安装 |
 
-## 扭转分摊 / 生理限位轮次产物（2026-12-07，在原沙箱，**未打包上传 Drive**）
+## 扭转分摊 / 生理限位存档包（2026-12-07）
+
+| 项 | 值 |
+|---|---|
+| 文件名 | `pose-studio-joint-r3m-artifacts-20261207.tar.zst` |
+| Drive 位置 | 项目交接 / Pose Studio（Drive id 不写入公开仓库，见私有交接记录） |
+| md5 | `27a87143eb84b74bdd3cd77b6d67b73b`（本地与 Drive `md5Checksum` 一致） |
+| 大小 | 139,091,708 B；`zstd -t` 通过；1,860 个 tar 条目（含包内 `PACK-README.md`） |
+| 来源 | 原沙箱版本根 `versions/model-joint-r3-2026-12-04/` |
+| 全量收录 | `merge-r3/`（含 c887cb34 部署快照 `snap/site-final/` + `site-final.MD5SUMS`、`qa/tests` 测试日志与截图、`qa/pagecheck`、`qa/deploy` 回读）、`twist-fix2/`（at1 / ft1b glb、失败记录 ft1a、扫描 `out/`、截图）、`twist-audit/`（nt2 glb、体检数据、截图）、`rom-r1/`（生理限位第一阶段设计；其中 ROM.md、DESIGN.md、CONFLICTS.md、rom.mjs、probe-out.txt 也已入库 `tools/joint/rom/rom-r1/`） |
+| 部分收录 | `neck-yaw/`、`spine-twist/`、`rom-r2/`：只含文档、脚本、参数、测试文本；排除 png/jpg、`out/` 下 > 200 KB 的原始扫描、> 1 MB 的文件（nt1 / st1 glb 可用入库的 `nt-build.mjs`、`st-build.mjs` 重放，两次 md5 相同） |
+| 排除 | `node_modules`；符号链接按链接保存（目标为原沙箱路径，解包后可能悬空） |
+
+解包：`zstd -dc pose-studio-joint-r3m-artifacts-20261207.tar.zst | tar -x`，得到 `pose-studio-joint-r3m-artifacts-20261207/<原目录名>/…`。旧包 `…-20261206` 保留不删。
+
+### 原 2026-12-07 轮次目录说明（打包前在原沙箱）
+
 
 位置均为原沙箱版本根 `versions/model-joint-r3-2026-12-04/` 下（排除 node_modules 合计约 450 MB）。脚本与参数已入库 `tools/joint/`，下表只列不入库的数据。
 
@@ -102,18 +117,18 @@ pose-studio-joint-r3-artifacts-20261206/
 | `merge-r3/` | 52 MB | c887cb34 部署快照 `snap/site-final/` + `site-final.MD5SUMS`、测试日志与截图 `qa/tests/`、页面 = CPU `qa/pagecheck/`、回读 `qa/deploy/`（joint 别名与 c887cb34 两份 deploy-MD5SUMS） |
 
 - 现行站点文件（含 glb 9d2e74db）已在仓库 `site/`，可直接重新部署；各候选 glb 都能用入库的 builder 重放（`nt-build.mjs`、`st-build.mjs`、`nt2-build.mjs`、`tf2-build.mjs`，两次 md5 相同）。
-- 如需长期保存截图与扫描原始数据，需另打包上传 Drive（本轮未做）。
+- 2026-12-07 已打包上传 Drive（见上方 `pose-studio-joint-r3m-artifacts-20261207.tar.zst`）；neck-yaw / spine-twist / rom-r2 的截图与大扫描数据仍只在原沙箱。
 
 ## 更早的存档（Drive）
 
 | 文件 / 文件夹 | Drive id | 说明 |
 |---|---|---|
-| 文件夹「Pose Studio 建模备份」 | `1TxIGxo7EbOihI-N4AyuK8PAZudF_ohs3` | 关节优化阶段性精简快照（项目交接下） |
+| 文件夹「Pose Studio 建模备份」 | （不公开） | 关节优化阶段性精简快照（项目交接下） |
 | `joint-r3-snapshot-20261205-1325.tar.zst` | （建模备份文件夹内） | md5 7ef4a106…，含预览 ec51e7bf 与 W1 候选 |
-| `joint-r3-snapshot-20261206-0100.tar.zst` | `1UqS9U6fXyYblcHfDTOfHCsOFZ3UbXuQQ` | md5 7129eb41…，141 MB，glb 只留终版（6bd86583 时点） |
-| 文件夹「V5 2026-11-18」 | `1V-z0jhnraMD3JpUZGadPJl0b616-cQDU` | V5 建模交付 |
-| 文件夹「v3r7 定版 2026-11-16」 | `18_Gk4YQy2ECfKv41BWVBwGmBkvGKSRrd` | 现生产 v3r7 定版 |
-| 文件夹「v3r5 定版 2026-11-15」 | `1beThuXOTAjt7_dSjqH0QeNspilPHo-k9` | v3r5 定版 |
+| `joint-r3-snapshot-20261206-0100.tar.zst` | （不公开） | md5 7129eb41…，141 MB，glb 只留终版（6bd86583 时点） |
+| 文件夹「V5 2026-11-18」 | （不公开） | V5 建模交付 |
+| 文件夹「v3r7 定版 2026-11-16」 | （不公开） | 现生产 v3r7 定版 |
+| 文件夹「v3r5 定版 2026-11-15」 | （不公开） | v3r5 定版 |
 
 ## 仓库内大文件
 
