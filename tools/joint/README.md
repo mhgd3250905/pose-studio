@@ -43,6 +43,7 @@ build 中间产物。它们在 Google Drive 存档包里，见 `docs/ARTIFACTS.m
 | 髋 H1（corrA）/ H2（corrHF，未过） | `hip/hip-h1/`（`h1-final/`）、`hip/hip-h2/`（`h2a|h2b|h2c/params.json`） |
 | 腰 W1/W2、腰缝+鞋口 | `waist/waist-w1/`、`waist/waist-w2/`、`waist/seam-shoe/` |
 | 肘 E1/E2 | `elbow/elbow-e1/`（`e1a/params.json`）、`elbow/elbow-e2/`（`e2a|e2b`） |
+| 手指体检 f1（fscan，无候选） | `finger/finger-f1/`（`tools/fscan.mjs`、`run.sh`、`summ.py`；结论 `REPORT.md`） |
 | 手腕 W-A / W-B | `wrist/wrist-wa/`、`wrist/wrist-wb/` |
 | 全身体检 audit-a1（扫描判定、截图、标注） | `audit/audit-a1/tools/`（`auditscan.mjs`、`mkjobs.py`、`summ.py`、`mkaudit.py`、`annot.py`）；结论 `audit/audit-a1/REPORT.md` |
 | 合并与部署流水（每次上预览的合并、回归、回读） | `merge/<merge-*>/tools/`（`build.sh`、`regm.sh`、`readback.sh`、`regress.py` 等） |
@@ -55,6 +56,7 @@ build 中间产物。它们在 Google Drive 存档包里，见 `docs/ARTIFACTS.m
 - `armpit/`: `a5e-deploy`、`armpit-a5`
 - `audit/`: `audit-a1`
 - `common/`: `tools`、`v4test`
+- `finger/`: `finger-f1`
 - `elbow/`: `elbow-e1`、`elbow-e2`
 - `hip/`: `hip-h1`、`hip-h2`
 - `knee/`: `joint-k1b`、`knee-k1`、`knee-k2`、`knee-k3`

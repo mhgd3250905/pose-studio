@@ -38,9 +38,12 @@ site/            应用源码，直接静态托管（上传目录）
   jointfix.js wristfix-r2.js toon-r6.js   关节优化 r1 运行时（肩髋辅助骨 + 按顶点 DQS）、V5 腕修复驱动、腕辅助骨描边折算
   vendor/        three.js r170 + addons、lz-string
   _headers robots.txt   noindex
-docs/            CHANGELOG.md（唯一台账）、VERSIONS.md（版本索引）、v4/（PLAN、RELEASE、QA、UI-REDESIGN）、v3r7/、v3r5/
+docs/            CHANGELOG.md（唯一台账）、VERSIONS.md（版本索引 + 部署 md5 表）、DEPLOY.md（部署/校验/回滚）、RUNBOOK.md（环境、验收口径、开发流程、待决事项）、ARTIFACTS.md（Drive 大文件存档）、joint-r3/（关节优化 r3 各版本目录说明，INDEX.md）、v4/、v3r7/、v3r5/
+deploy/md5/      每次 joint 预览部署的逐文件 md5 清单
 tests/           Playwright 无头回归脚本 + fixtures/
-tools/           decode.mjs（分享码/资产码/库文件解码）、rest-v3.json（解码用静止骨盆位置）、pages_upload.py（部署）
+tools/           decode.mjs（分享码/资产码/库文件解码）、rest-v3.json（解码用静止骨盆位置）、pages_upload.py（旧部署脚本）
+  deploy/        部署工具（环境变量读账号/令牌/项目/分支；deploy.sh 上传→latest_stage→回读→noindex 检查）
+  joint/         关节优化 r3 构建/扫描/验证脚本，按部位分目录（见 tools/joint/README.md）
 package.json     playwright、lz-string 开发依赖与脚本
 ```
 
@@ -99,13 +102,14 @@ npm test                             # 全套回归 = bash tests/run-local.sh si
 | Pages 分支 | 地址 | 当前内容 |
 |---|---|---|
 | `main`（生产） | pose.uuugk.win | v3r7（dda405b3）。**上生产须开哥同意** |
+| `joint`（预览） | joint.pose-studio.pages.dev | 关节优化 r3（d9275ad2，分支 model-joint-r1 的 `site/`） |
 | `v4`（预览） | v4.pose-studio.pages.dev | v4r6（7d995509），新功能都先发这里 |
 | `bboy`（预览） | bboy.pose-studio.pages.dev | v3r8-bboy（5539574c），已被 v4 取代 |
 | `v3r7` 等（预览） | v3r7.pose-studio.pages.dev | 各定版固定预览 |
 
 注意 Pages 分支名与本 git 仓库分支无关：git `main` 现在放的是 v4 预览版源码，部署时由命令行参数决定发到哪个 Pages 分支。
 
-两种部署方式（都只上传 `site/` 目录）：
+推荐用 `tools/deploy/deploy.sh`（全流程校验，见 `docs/DEPLOY.md`）。另有两种基础方式（都只上传 `site/` 目录）：
 
 ```bash
 # A. wrangler（官方 CLI）

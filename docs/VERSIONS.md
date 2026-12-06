@@ -7,7 +7,9 @@
 
 | 版本 | 日期 | 内容 | 状态 | 路径（站点目录） | 校验 | 部署 id |
 |---|---|---|---|---|---|---|
-| **model-joint-r3-seamshoe**（腰缝 + 鞋口） | 2026-12-05 | model-joint-r3-s3w2 + 模型 coach-v6j.glb 换 seam-shoe（098b646d：s3w2 上追加 corrHS 18 个 morph（上衣，衬衫腰缝点与裤子 corr 同驱动））+ jointfix.js seam-shoe（90b1f83e）+ toon-r6.js seam-shoe（cbbf2f95：v6j 鞋帮双面、背面暗色，`?shoein=0` 可关）；其余文件不变；`?model=v5`/`v3r3`、`?ssol=0` 照旧；分享码与 V5 互通 | 预览候选（待开哥视觉验收；未合 main、未上生产） | `versions/model-joint-r3-2026-12-04/seam-shoe-deploy/site/`（来源 seam-shoe；分支 model-joint-r1） | `versions/model-joint-r3-2026-12-04/seam-shoe-deploy/deploy-MD5SUMS` | 预览 joint **4015cf3c**（提交 7f40d89） |
+| **model-joint-r3-ols4c**（肩 s4c + 描边辅助层修复） | 2026-12-06 16:08 | model-joint-r3-a5f2 + 模型 coach-v6j.glb 换 s4c（2fb5df8421d047b781dcf6d1562c55cc：a5f2 上追加 corrSF 2 槽，水平交叉内收 135° 截面保持）+ jointfix.js s4c（d118a0717c35163339f7c93cab39f4ab）+ ssoutline.js 描边辅助层修复（342219c7a418ed92cc8c459ba0fb948d：TransformControls 辅助物移到图层 31，G 缓冲/主画面不画、fringe 后单独叠画，修旋转圆环交界毛刺）；其余文件不变 | **joint 预览现行**（待开哥视觉验收；未合 main、无 tag、未上生产） | 仓库 `site/`（分支 model-joint-r1 @ #40 站点提交）；来源 `versions/model-joint-r3-2026-12-04/ol-s4c-deploy/site/` | `deploy/md5/d9275ad2-ol-s4c.MD5SUMS`（62 文件；2026-12-06 用 `tools/deploy/deploy.sh --verify-only` 复查 62/62×2） | 预览 joint **d9275ad2** |
+| model-joint-r3-a5f2（腋下 a5e + 胸前屈 f2a-C） | 2026-12-06 00:5x | model-joint-r3-seamshoe + 模型换 a5f2（1ec689a1：追加 corrST 21 + corrSA 2 槽，只改衬衫）+ jointfix.js e74106d4 + 新增 jointcorr-spine.js 87b534bd | 过程版（已被 model-joint-r3-ols4c 取代） | `versions/model-joint-r3-2026-12-04/merge-a5f2/site/`（提交 3b1ce78） | `deploy/md5/6bd86583-a5f2.MD5SUMS` | 预览 joint **6bd86583** |
+| model-joint-r3-seamshoe（腰缝 + 鞋口） | 2026-12-05 | model-joint-r3-s3w2 + 模型 coach-v6j.glb 换 seam-shoe（098b646d：s3w2 上追加 corrHS 18 个 morph（上衣，衬衫腰缝点与裤子 corr 同驱动））+ jointfix.js seam-shoe（90b1f83e）+ toon-r6.js seam-shoe（cbbf2f95：v6j 鞋帮双面、背面暗色，`?shoein=0` 可关）；其余文件不变；`?model=v5`/`v3r3`、`?ssol=0` 照旧；分享码与 V5 互通 | 过程版（已被 model-joint-r3-a5f2 取代） | `versions/model-joint-r3-2026-12-04/seam-shoe-deploy/site/`（来源 seam-shoe；分支 model-joint-r1） | `versions/model-joint-r3-2026-12-04/seam-shoe-deploy/deploy-MD5SUMS` | 预览 joint **4015cf3c**（提交 7f40d89） |
 | model-joint-r3-s3w2（肩 S3 + 腰 W2） | 2026-12-05 | model-joint-r3-s2 + 模型 coach-v6j.glb 换 s3w2（38a9564d：s2 上追加 corrS3 18 + corrP 12 个 morph（皮肤+上衣共用）、W1 衬衫侧腰平顺 + corrW 1 个 morph）+ jointfix.js s3w2（221716d3，含肩 180° 缝连续展开、morph 法线补齐置零）+ 新增 jointcorr-scap.js（a55eca67）、jointcorr-waist.js（fb945df9）；其余文件不变；`?model=v5`/`v3r3`、`?ssol=0` 照旧；分享码与 V5 互通 | 过程版（已被 model-joint-r3-seamshoe 取代；joint 现指 seamshoe） | `versions/model-joint-r3-2026-12-04/merge-s3w2-deploy/site/`（来源 shoulder-s3/merge-s3w2；分支 model-joint-r1） | `versions/model-joint-r3-2026-12-04/merge-s3w2-deploy/deploy-MD5SUMS` | 预览 joint **c99cbe3e**（提交 17a4270） |
 | model-joint-r3-s2（肩 S2 修正层 corrS） | 2026-12-05 | model-joint-r3-sk2h + 模型 coach-v6j.glb 换 s2（5372cac0：sk2h 上追加 corrS 12 个 morph，皮肤+上衣共用）+ jointfix.js s2（4933a877）+ 新增 jointcorr-shoulder.js（08bd65af）；其余文件不变；`?model=v5`/`v3r3`、`?ssol=0` 照旧；分享码与 V5 互通 | 过程版（已被 model-joint-r3-s3w2 取代；joint 现指 s3w2） | `versions/model-joint-r3-2026-12-04/merge-s2/site/`（来源 shoulder-s2/s2-final；分支 model-joint-r1） | `versions/model-joint-r3-2026-12-04/merge-s2/deploy-MD5SUMS` | 预览 joint **ec51e7bf**（提交 620d650） |
 | model-joint-r3-sk2h（肩 S1 s1a + 膝 K2 k2b + 髋 H1 corrA a18） | 2026-12-05 03:33 | model-joint-r3-k1b + 模型 coach-v6j.glb 换 sk2h（9759bb7e：wb3+e1a 底按 builder 重建——s1-build 肩部权重按极角重布 + 自适应过渡带驱动（不加骨不加 morph），k2-build 膝修正 36 个 morph（压扁沿腿延伸 30 cm、截面保持、165° 档），h1-build a18 髋外展凹陷修正 corrA 30 个 morph；肘 e1a 30 个、髋 18 个 morph 保持）+ jointfix.js h1（a962d6ff）+ 新增 jointcorr-hipabd.js（941f2da3）；jointcorr.js 288bd782、jointcorr-knee.js 23d09bca、wristfix-r3.js、app.js、index.html 不变；`?model=v5`/`v3r3`、`?ssol=0` 照旧；分享码与 V5 互通 | 过程版（已被 model-joint-r3-s2 取代；joint 现指 s2） | `versions/model-joint-r3-2026-12-04/merge-sk2h/site/`（来源 shoulder-s1/s1a + knee-k2/k2b + hip-h1/h1-final a18；分支 model-joint-r1） | `versions/model-joint-r3-2026-12-04/merge-sk2h/deploy-MD5SUMS` | 预览 joint **bc7e629a**（提交 c120ad2） |
@@ -51,4 +53,24 @@
 | r17 | `versions/prod-r17-before-v3r5` | a98818defb5cc80dc53ff515372ba602 |
 
 不回滚也能临时看旧画法：`?fx=0&ol=0` 与 v3r6b 默认画面逐像素相同；`?model=r17` 与 r17 相同。
-| joint-r3 腋下 a5e + 胸前屈 f2a-C 合并 a5f2（seam-shoe 上追加 corrST 21 + corrSA 2 个 morph，只改衬衫；**已上线 joint 预览**） | 2026-12-06 00:5x | model-joint-r3-2026-12-04/merge-a5f2/ | 部署 **6bd86583**（joint，62 文件 md5 回读一致，noindex 生效），分支 model-joint-r1；coach-v6j.glb 1ec689a1、jointfix.js e74106d4、jointcorr-spine.js 87b534bd；胸前屈 Th.L 51.2→17.9、腋前褶暗线减为一条；测试全基线；堆峰/终 36.1/8.0 MB；未合 main、无 tag、未上生产 |
+（原此处的 a5f2 补记行已并入上方总表 model-joint-r3-a5f2 一行。）
+
+## joint 预览部署 md5 表（deploy/md5/）
+
+每次上 joint 预览后的逐文件 md5 清单存在 `deploy/md5/<部署号>-<版本>.MD5SUMS`（`md5sum -c` 可直接核对站点目录）。关键文件 md5 前 8 位：
+
+| 部署 | 版本 | 清单行数 | coach-v6j.glb | jointfix.js | ssoutline.js | app.js | 清单 |
+|---|---|---|---|---|---|---|---|
+| **d9275ad2** | ols4c（现行） | 62 | 2fb5df84 | d118a071 | 342219c7 | b41acd84 | `d9275ad2-ol-s4c.MD5SUMS` |
+| 6bd86583 | a5f2 | 63 | 1ec689a1 | e74106d4 | 678fd46c | b41acd84 | `6bd86583-a5f2.MD5SUMS` |
+| 4015cf3c | seamshoe | 62 | 098b646d | 90b1f83e | 678fd46c | b41acd84 | `4015cf3c-seamshoe.MD5SUMS` |
+| c99cbe3e | s3w2 | 63 | 38a9564d | 221716d3 | 678fd46c | b41acd84 | `c99cbe3e-s3w2.MD5SUMS` |
+| ec51e7bf | s2 | 61 | 5372cac0 | 4933a877 | 678fd46c | b41acd84 | `ec51e7bf-s2.MD5SUMS` |
+| bc7e629a | sk2h | 59 | 9759bb7e | a962d6ff | 678fd46c | b41acd84 | `bc7e629a-sk2h.MD5SUMS` |
+| 12e94f0c | k1b | 58 | 94547d22 | 041cd529 | 678fd46c | b41acd84 | `12e94f0c-k1b.MD5SUMS` |
+| 93c9ce8a | wb3 | — | — | — | — | — | 只有 wb3-final 目录清单（在 Drive 存档包内），无部署清单 |
+| a65151f3 | r3c15 | 55 | 75368b79 | 4492d215 | 678fd46c | 24dfa2fb | `a65151f3-r3c15.MD5SUMS` |
+| da9b8faa | r3h19 | 54 | 5f3aa2c1 | f717b033 | 678fd46c | 24dfa2fb | `da9b8faa-r3h19.MD5SUMS` |
+| 3b54fcd5 | r1 | 54 | （见清单） | | | | `3b54fcd5-r1.MD5SUMS`（`./` 前缀格式） |
+
+清单行数以清单本身为准：6bd86583、4015cf3c、bc7e629a、12e94f0c、3b54fcd5 含 1 行 `_headers`；c99cbe3e、ec51e7bf 的清单格式不同（含说明行，见文件）；d9275ad2、a65151f3、da9b8faa 只列站点文件。部署与回读步骤见 `docs/DEPLOY.md`；关节优化各版本目录说明见 `docs/joint-r3/INDEX.md`。
