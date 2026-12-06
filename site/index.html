@@ -222,6 +222,7 @@
       <div class="tab" id="tab-joint">
         <section class="bm-sec">
           <div id="jointList"></div>
+          <div id="romNote" class="rom-note" hidden><span class="tx"></span><button id="romFix" class="gb sm" title="先把扭转挪到肩/髋（手脚位置不变），再把剩下的超限关节收回生理范围；可撤销">按生理限位收回</button></div>
         </section>
         <section id="jointEdit">
           <div class="je-h">
@@ -258,7 +259,12 @@
             <label title="圆环按关节自己的方向（局部）还是按世界方向"><span>圆环方向</span>
               <select id="spaceSel"><option value="local">局部</option><option value="world">世界</option></select></label>
           </div>
-          <label class="switch" title="开：限制在大致正常活动范围；关：可以自由摆（Breaking 定格常常需要关）"><span>解剖学限位</span><input type="checkbox" id="limitToggle" checked><i></i></label>
+          <label class="switch" title="开：按人体关节活动范围限制（膝不能反折、肘不能侧弯；拖动、滑块、拖手脚都会停在边界）；关：自由摆放。底版、动画、分享码按原样载入，超限的姿势会对它临时关闭并标红"><span>生理限位 <small id="romState" class="rom-st"></small></span><input type="checkbox" id="limitToggle" checked><i></i></label>
+          <div class="opt rom-opt">
+            <label title="普通：成人被动活动范围（ROM 表）；训练者：髋外展放到 90°（大分腿/托马斯类），其余同普通"><span>限位档位</span>
+              <select id="romProf"><option value="normal">普通</option><option value="trainer">训练者</option></select></label>
+            <label class="chk" title="伸直膝时屈髋最多 110°（腘绳肌），屈膝到 90° 时放到 135°；连续变化"><input type="checkbox" id="romHam" checked><span>直腿屈髋联动（110°）</span></label>
+          </div>
           <label class="switch" title="拖手脚时手掌/脚掌在空间里的朝向保持不变"><span>拖手脚时保持手掌/脚掌朝向</span><input type="checkbox" id="ikKeep" checked><i></i></label>
           <label class="switch" title="每次改完自动把最低点放到地面"><span>改完自动贴地</span><input type="checkbox" id="autoGround"><i></i></label>
         </details>

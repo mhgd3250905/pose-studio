@@ -1,4 +1,8 @@
-/* wristfix.js r3b（2026-12-04，W-B：在 W-A 上改「轴分离」）：
+/* wristfix.js r3b+ft1（ft1：2026-12-06 twist-fix2：前臂旋前 φ 的份额可由模型节点 extras 给出（GLTFLoader 放进骨的 userData）：
+ *    xxForearm.userData.twistShare0 = s0、.twistGate = [f0, f1]（°），xxForearmTwistK.userData.twistShare = s_k。g = 1 − smoothstep(f0, f1, 屈肘摆角 = 前臂静止轴 a 经 q_f 后与 a 的夹角)；
+ *    代理骨 = T(a, −φ·(1 − g·s0))、ForearmTwistK = T(a, −φ·(1 − s_k'))·T(a, θh·k/NT)，s_k' = (1 − g)·k/NT + g·s_k；手自身扭转 θh、腕弯骨、手不变。
+ *    直臂时把一部分旋前放进肘带（s0）并按权重拟合重排扭转链份额（twist-fix2/tools/ftfit.mjs），屈肘时连续退回 r3b。节点无这些 extras 时与 r3b 逐行为相同。）
+ * wristfix.js r3b（2026-12-04，W-B：在 W-A 上改「轴分离」）：
  *  W-A 把前臂扭转 φ（绕 ah）并进手再求绕骨轴 a 的扭转 θ，链 = T(ah,−φ)·T(a,θk/NT)：ah 与 a 差 3.1°，两个轴的旋转相乘后每节多出几度「摆动」
  *  （纯旋前 90° 时腕弯骨相对扭转链末节约 4–5°，腕口两层互穿 0→7–11 对；也是前臂各节截面的轻微晃动）。
  *  r3b：φ 只绕 ah 分摊、手自身扭转 θh 仍按 r2 绕 a：ForearmTwistK = T(ah, −φ·(1−k/NT))·T(a, θh·k/NT)，WristBendK = r2 原式（不含 φ）。
@@ -46,6 +50,7 @@ export function installWristFix({ bones, renderer, wa = true }) {
     // W-A 扭转轴 ah = 前臂静止轴去掉肘铰链轴（局部 y，界面「屈肘」轴）分量：纯屈肘（绕 y）的扭转恰为 0 → 只屈肘不旋前的姿势与 r2 逐值相同。
     //   （前臂静止轴与 y 不垂直（a_y ≈ −0.054），若直接绕 a 拆，屈肘 135° 会被当成 15° 扭转、150° 当成 23°。）
     { const a = S[s].a; S[s].ah = new THREE.Vector3(a.x, 0, a.z).normalize(); }
+    { const u = fa.userData || {}, sk = tw.map(b => b.userData && b.userData.twistShare); if (typeof u.twistShare0 === 'number' && Array.isArray(u.twistGate) && sk.every(x => typeof x === 'number')) S[s].ft = { s0: u.twistShare0, s: sk, gate: u.twistGate }; }   // ft1
     if (wa) {   // W-A 代理骨：同名、挂真前臂骨下、静止时局部 = 单位（boneInverse 不用改），替换各 Skeleton 里的前臂骨
       const px = new THREE.Bone(); px.name = fa.name; px.userData.waProxy = true; fa.add(px); px.updateMatrixWorld(true); S[s].px = px;
       let R = fa; while (R.parent) R = R.parent; const sks = new Set(); R.traverse(o => { if (o.isSkinnedMesh && o.skeleton) sks.add(o.skeleton); });
@@ -54,7 +59,7 @@ export function installWristFix({ bones, renderer, wa = true }) {
     }
   }
   const t = new THREE.Quaternion(), ti = new THREE.Quaternion(), sw = new THREE.Quaternion(), q = new THREE.Quaternion(), I = new THREE.Quaternion(), r = new THREE.Quaternion();
-  const stats = { theta: {}, swing: {}, phi: {}, wraps: 0, seeks: 0, hubUndone: 0, wa, rev: 'r3b' };
+  const stats = { theta: {}, swing: {}, phi: {}, ftGate: {}, wraps: 0, seeks: 0, hubUndone: 0, wa, rev: sides.some(s => S[s].ft) ? 'r3b+ft1' : 'r3b' }; const fu = new THREE.Vector3();
   const tf = new THREE.Quaternion(), tfi = new THREE.Quaternion(), qf = new THREE.Quaternion();
   const LIM = 1.5 * Math.PI, SEEK = Math.PI / 2;
   const unwrap = (raw, prev, st) => { let v = raw; if (prev == null) return v;   // 沿上一帧分支展开（r2 同规则）
@@ -65,7 +70,10 @@ export function installWristFix({ bones, renderer, wa = true }) {
       const st = S[s], a = st.a; let phi = 0;
       if (st.px) {   // r3b：φ = 前臂局部旋转绕 ah 的扭转（右乘分解 q_f = swing·T(ah,φ)），连续展开；代理骨 = T(ah,−φ)
         qf.copy(st.fa.quaternion).normalize(); if (qf.w < 0) qf.set(-qf.x, -qf.y, -qf.z, -qf.w);
-        const ah = st.ah; phi = unwrap(2 * Math.atan2(qf.x * ah.x + qf.y * ah.y + qf.z * ah.z, qf.w), st.prevPhi, st); st.prevPhi = phi; tfi.setFromAxisAngle(a, -phi); st.px.quaternion.copy(tfi);   // φ 绕 ah 量取、绕骨轴 a 施加（见文件头 r3b-2）
+        const ah = st.ah; phi = unwrap(2 * Math.atan2(qf.x * ah.x + qf.y * ah.y + qf.z * ah.z, qf.w), st.prevPhi, st); st.prevPhi = phi;
+        let s0e = 0; st.ske = null; if (st.ft) { fu.copy(a).applyQuaternion(qf); const swg = Math.acos(Math.max(-1, Math.min(1, fu.dot(a)))) * 180 / Math.PI; const x = Math.min(1, Math.max(0, (swg - st.ft.gate[0]) / (st.ft.gate[1] - st.ft.gate[0]))); const gg = 1 - x * x * (3 - 2 * x);   // ft1
+          s0e = gg * st.ft.s0; const NTf = st.tw.length; st.ske = st.ft.s.map((v, k) => (1 - gg) * (k + 1) / NTf + gg * v); stats.ftGate[s] = +gg.toFixed(3); }
+        tfi.setFromAxisAngle(a, -phi * (1 - s0e)); st.px.quaternion.copy(tfi);   // φ 绕 ah 量取、绕骨轴 a 施加（见文件头 r3b-2）
       }
       q.copy(st.hand.quaternion).normalize();
       if (q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w);
@@ -73,7 +81,7 @@ export function installWristFix({ bones, renderer, wa = true }) {
       st.prev = th;
       t.setFromAxisAngle(a, th); ti.copy(t).invert(); sw.copy(q).multiply(ti);
       const NT = st.tw.length, NB = st.bd.length + 1;
-      if (st.px) st.tw.forEach((b, k) => b.quaternion.setFromAxisAngle(a, -phi * (1 - (k + 1) / NT)).multiply(r.setFromAxisAngle(a, th * (k + 1) / NT)));
+      if (st.px) st.tw.forEach((b, k) => b.quaternion.setFromAxisAngle(a, -phi * (1 - (st.ske ? st.ske[k] : (k + 1) / NT))).multiply(r.setFromAxisAngle(a, th * (k + 1) / NT)));
       else st.tw.forEach((b, k) => b.quaternion.setFromAxisAngle(a, th * (k + 1) / NT));
       st.bd.forEach((b, k) => b.quaternion.copy(I).slerp(sw, (k + 1) / NB).multiply(t));
       stats.phi[s] = +(phi * 180 / Math.PI).toFixed(1);

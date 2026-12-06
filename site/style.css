@@ -718,3 +718,18 @@ html.m-on #tip{display:none}
   #mFine{width:56px;height:56px;bottom:68px}
   #mLoupe{top:50px;width:110px;height:110px}
 }
+/* rom-r2 生理限位：超限关节红点（限位关着/临时关时）、提示条、时间轴超限帧红刻度、档位行 */
+#jointList .jp.over::before,.m-map .jp.over::before{background:#e5484d;border-color:#e5484d}
+#jointList .jp.over.sel::before,.m-map .jp.over.sel::before{box-shadow:0 0 0 4px rgba(229,72,77,.28)}
+.bm-leg{flex-wrap:wrap;gap:4px 10px}
+.bm-leg i.ov{background:#e5484d;border-color:#e5484d}
+.rom-note{display:flex;align-items:center;gap:8px;margin:6px 2px 0;padding:6px 8px;border-radius:8px;font-size:11.5px;line-height:1.4;color:var(--text-2);background:rgba(229,72,77,.09);border:1px solid rgba(229,72,77,.28)}
+.rom-note[hidden]{display:none}
+.rom-note .tx{flex:1;min-width:0}
+.rom-note button{flex:none;white-space:nowrap}
+.rom-st{font-size:11px;color:var(--text-3);font-weight:400;margin-left:4px}
+.rom-opt{margin:2px 0 6px}
+.rom-opt label.chk{justify-content:flex-start;cursor:pointer}
+.rom-opt label.chk input{margin:0}
+#romFr{position:absolute;left:8px;right:8px;bottom:-2px;height:4px;pointer-events:none}
+#romFr i{position:absolute;top:0;height:4px;min-width:2px;background:#e5484d;opacity:.8;border-radius:1px}

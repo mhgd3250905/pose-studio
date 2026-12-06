@@ -70,7 +70,7 @@ function buildDom() {
       </div>
       <div class="m-rows">
         <label class="m-field"><span>固定支撑点</span><select id="mPin"><option value="">不固定</option><option value="rightHand">右手</option><option value="leftHand">左手</option><option value="rightFoot">右脚</option><option value="leftFoot">左脚</option><option value="head">头顶</option></select></label>
-        <label class="m-switch"><span>解剖学限位</span><input type="checkbox" id="mLimit"><i></i></label>
+        <label class="m-switch"><span>生理限位</span><input type="checkbox" id="mLimit"><i></i></label>
       </div>
       <div class="m-share">
         <div class="m-sh"><b>分享码</b><small>手机 ⇄ 电脑互传姿势（不做云同步）</small></div>

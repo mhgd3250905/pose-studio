@@ -4,6 +4,10 @@ import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { TransformControls } from 'three/addons/TransformControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/CSS2DRenderer.js';
 import { MeshoptDecoder } from 'three/addons/meshopt_decoder.module.js';
+import * as ROMJ from './rom.js';
+
+// 2026-12-06 rom-r2「生理限位」：开关改为按人体关节活动范围限位（rom.js，swing-twist 判定，替换逐欧拉轴硬夹的「解剖学限位」）。
+//   默认开、记在 localStorage ps4-rom（?rom=0 本页强制关，不写入）；底版/动画/预设/分享码原样载入，超限则对该姿势临时关并标红；分享码加 rom:1（lim 保留）。
 
 // 2026-12-03 v4r3-ui：界面重设计（见 docs/v4/UI-REDESIGN.md）——场景背景透明、由 CSS 画渐变；深色主题；人体图选关节；两行式滑块；提示条淡出可关；P / \ 收起面板。3D 行为不变。
 // 2026-12-02 v4（预览 v4 分支）：完善工具版——姿势库（IndexedDB）、标注（标签/箭头/关节备注）、参考照片、拖手脚 IK、
@@ -28,25 +32,26 @@ const BG_HEX = TOON ? 0xf4efe6 : 0xe9ecf1;
 
 /* ---------- 关节定义 ----------
  * 模型面朝 +Z，+X 为模型左侧，Y 向上，单位米。静止（T 字站姿）局部旋转为单位四元数。
- * lim 为左侧（或中轴）骨骼的欧拉角 XYZ 范围（度）；右侧自动镜像（Y、Z 取反）。 */
+ * lim 为左侧（或中轴）骨骼的欧拉角 XYZ 范围（度）；右侧自动镜像（Y、Z 取反）。rom-r2 起 lim 只用于欧拉两组等价解的挑选（滑块显示），
+ *   限位判定与滑块范围改由 rom.js（生理限位，swing-twist）给出。ax 标签的 (+)/(-) 已按 rom-r1 轴向核对补全。 */
 const JOINTS = [
   { g: '躯干', id: 'pelvis', name: '骨盆（整体）', s: '骨盆', lim: null, ax: ['前后倾', '左右转', '侧倾'] },
-  { g: '躯干', id: 'spineLower', name: '腰椎', s: '腰椎', lim: [[-30, 50], [-30, 30], [-25, 25]], ax: ['前屈(+)/后伸', '扭转', '侧屈'] },
-  { g: '躯干', id: 'spineUpper', name: '胸椎下段', s: '胸椎', lim: [[-20, 35], [-30, 30], [-20, 20]], ax: ['前屈(+)/后伸', '扭转', '侧屈'] },
-  { g: '躯干', id: 'torso', name: '胸廓', s: '胸廓', lim: [[-20, 30], [-25, 25], [-20, 20]], ax: ['前屈(+)/后伸', '扭转', '侧屈'] },
-  { g: '躯干', id: 'neck', name: '颈', s: '颈', lim: [[-45, 50], [-60, 60], [-35, 35]], ax: ['低头(+)/仰头', '转头', '侧歪'] },
-  { g: '躯干', id: 'head', name: '头', s: '头', lim: [[-30, 30], [-30, 30], [-20, 20]], ax: ['点头(+)/仰', '转动', '侧歪'] },
+  { g: '躯干', id: 'spineLower', name: '腰椎', s: '腰椎', lim: [[-30, 50], [-30, 30], [-25, 25]], ax: ['前屈(+)/后伸', '左转(+)/右转', '右侧屈(+)/左侧屈'] },
+  { g: '躯干', id: 'spineUpper', name: '胸椎下段', s: '胸椎', lim: [[-20, 35], [-30, 30], [-20, 20]], ax: ['前屈(+)/后伸', '左转(+)/右转', '右侧屈(+)/左侧屈'] },
+  { g: '躯干', id: 'torso', name: '胸廓', s: '胸廓', lim: [[-20, 30], [-25, 25], [-20, 20]], ax: ['前屈(+)/后伸', '左转(+)/右转', '右侧屈(+)/左侧屈'] },
+  { g: '躯干', id: 'neck', name: '颈', s: '颈', lim: [[-45, 50], [-60, 60], [-35, 35]], ax: ['低头(+)/仰头', '左转(+)/右转', '右侧歪(+)/左侧歪'] },
+  { g: '躯干', id: 'head', name: '头', s: '头', lim: [[-30, 30], [-30, 30], [-20, 20]], ax: ['点头(+)/仰', '左转(+)/右转', '右侧歪(+)/左侧歪'] },
   { g: '左臂', id: 'leftScapula', name: '左锁骨/肩胛', s: '左肩胛', lim: [[-15, 15], [-25, 20], [-15, 30]], ax: ['旋转', '前伸(-)/后缩', '耸肩(+)/下沉'] },
-  { g: '左臂', id: 'leftUpperArm', name: '左肩', s: '左肩', lim: [[-90, 90], [-135, 50], [-100, 100]], ax: ['内外旋', '前屈(-)/后伸', '上举(+)/放下(-)'] },
-  { g: '左臂', id: 'leftForearm', name: '左肘', s: '左肘', lim: [[-90, 90], [-150, 0], [-10, 10]], ax: ['旋前/旋后', '屈肘(-)', '侧偏'] },
-  { g: '左臂', id: 'leftHand', name: '左腕/手', s: '左手', lim: [[-25, 25], [-35, 30], [-75, 75]], ax: ['扭转', '桡/尺偏', '屈/伸'] },
+  { g: '左臂', id: 'leftUpperArm', name: '左肩', s: '左肩', lim: [[-90, 90], [-135, 50], [-100, 100]], ax: ['内旋(+)/外旋', '前屈(-)/后伸', '上举(+)/放下(-)'] },
+  { g: '左臂', id: 'leftForearm', name: '左肘', s: '左肘', lim: [[-90, 90], [-150, 0], [-10, 10]], ax: ['旋前(+)/旋后', '屈肘(-)/过伸', '侧偏'] },
+  { g: '左臂', id: 'leftHand', name: '左腕/手', s: '左手', lim: [[-25, 25], [-35, 30], [-75, 75]], ax: ['旋前(+)/旋后', '尺偏(+)/桡偏', '背伸(+)/掌屈'] },
   { g: '右臂', id: 'rightScapula', name: '右锁骨/肩胛', s: '右肩胛', mirror: 'leftScapula' },
   { g: '右臂', id: 'rightUpperArm', name: '右肩', s: '右肩', mirror: 'leftUpperArm' },
   { g: '右臂', id: 'rightForearm', name: '右肘', s: '右肘', mirror: 'leftForearm' },
   { g: '右臂', id: 'rightHand', name: '右腕/手', s: '右手', mirror: 'leftHand' },
-  { g: '左腿', id: 'leftThigh', name: '左髋', s: '左髋', lim: [[-125, 30], [-40, 45], [-30, 50]], ax: ['屈髋(-)/后伸', '内外旋', '外展(+)/内收'] },
-  { g: '左腿', id: 'leftShin', name: '左膝', s: '左膝', lim: [[0, 150], [-10, 10], [-5, 5]], ax: ['屈膝(+)', '旋转', '内外翻'] },
-  { g: '左腿', id: 'leftFoot', name: '左踝', s: '左脚', lim: [[-25, 50], [-30, 30], [-25, 25]], ax: ['背屈(-)/跖屈(+)', '内外旋', '内外翻'] },
+  { g: '左腿', id: 'leftThigh', name: '左髋', s: '左髋', lim: [[-125, 30], [-40, 45], [-30, 50]], ax: ['屈髋(-)/后伸', '外旋(+)/内旋', '外展(+)/内收'] },
+  { g: '左腿', id: 'leftShin', name: '左膝', s: '左膝', lim: [[0, 150], [-10, 10], [-5, 5]], ax: ['屈膝(+)/反折', '外旋(+)/内旋', '外翻(+)/内翻'] },
+  { g: '左腿', id: 'leftFoot', name: '左踝', s: '左脚', lim: [[-25, 50], [-30, 30], [-25, 25]], ax: ['背屈(-)/跖屈(+)', '外展(+)/内收', '外翻(+)/内翻'] },
   { g: '右腿', id: 'rightThigh', name: '右髋', s: '右髋', mirror: 'leftThigh' },
   { g: '右腿', id: 'rightShin', name: '右膝', s: '右膝', mirror: 'leftShin' },
   { g: '右腿', id: 'rightFoot', name: '右踝', s: '右脚', mirror: 'leftFoot' },
@@ -160,13 +165,14 @@ new ResizeObserver(() => { resize(); stage.classList.toggle('narrow', stage.clie
 const bones = {};
 let pelvisRest = new V3();
 const restWorld = {};
-let selected = null, limitsOn = true, tool = 'rotate', snapDeg = 0, pin = '', autoGround = false;
+let selected = null, limitsOn = true /* rom 段按偏好重设 */, tool = 'rotate', snapDeg = 0, pin = '', autoGround = false;
 const notes = [];   // {bone, p:Vector3(local), text, obj, el, dot}
 const arrows = [];  // {a:{b,p}, z:{b,p}, t, line, head, obj, el}
 let jc = {};        // 关节备注 {骨骼: 文字}
 const undoStack = [], redoStack = [];
 const markerMat = new THREE.MeshBasicMaterial({ color: 0x2f6bff, depthTest: false, transparent: true, opacity: .85 });
 const markerSelMat = new THREE.MeshBasicMaterial({ color: 0xff7a1a, depthTest: false });
+const markerOverMat = new THREE.MeshBasicMaterial({ color: 0xe5484d, depthTest: false, transparent: true, opacity: .95 });   // rom-r2：限位关着时超限关节
 const markerGeo = new THREE.SphereGeometry(0.018, 12, 8);
 let skinned = [], pickSet = new Set(), rigidPick = [];
 const preSkin = [];   // CPU 取样前先驱动辅助骨（与 render 前一致）
@@ -197,6 +203,7 @@ loader.load(BODY ? './model/' + BODY_CFG.glb + '.glb' : MODEL ? './model/coach-'
   for (const b of Object.values(bones)) b.quaternion.identity();
   root.updateMatrixWorld(true);
   for (const j of JOINTS) restWorld[j.id] = bones[j.id].getWorldPosition(new V3()).toArray().map(r4);
+  ROMJ.setBoneAxes({ upperArm: bones.leftForearm.position.toArray(), forearm: bones.leftHand.position.toArray(), thigh: bones.leftShin.position.toArray(), shin: bones.leftFoot.position.toArray() });   // rom-r2：无损改写绕真实骨轴转（肘/腕/膝/踝位置逐值不变）
   if (BODY_CFG.wf) { try { const { installWristFix } = await import(BODY_CFG.wa ? './wristfix-r3.js' : './wristfix-r2.js'); window.__wristFix = installWristFix({ bones, renderer }); if (window.__wristFix) preSkin.push(window.__wristFix.update); } catch (e) { console.error('wristfix failed', e); } }
   if (BODY_CFG.jf) { try { const { installJointFix } = await import('./jointfix.js'); window.__jointFix = installJointFix({ bones, renderer, skinned, json: gltf.parser.json }); if (window.__jointFix) preSkin.push(window.__jointFix.update); } catch (e) { console.error('jointfix failed', e); } }
   let toon = null;
@@ -218,7 +225,8 @@ loader.load(BODY ? './model/' + BODY_CFG.glb + '.glb' : MODEL ? './model/coach-'
   floor.userData.light = [floor.material.color.getHex(), floor.material.opacity]; applySceneTheme(); applyRefLayer();
   buildJointList();
   select('leftForearm');
-  if (anim?.static) { goFrame(0, { silent: true }); limitsAutoOff = true; fitView('video'); }
+  if (anim?.static) { goFrame(0, { silent: true }); fitView('video'); }
+  romAfterLoad(); refreshUI();   // rom-r2：底版超限 → 对它临时关（数据原样、标红）
   ready = true;
   // 启动顺序：#p= 链接 > 换底版刷新前留下的待载入 > 本地草稿（由姿势库模块恢复）
   let restored = false;
@@ -263,16 +271,59 @@ function decompose(id) {
   eulC[id] = { q: q.clone(), e: best.slice() }; return best.slice();
 }
 function jointEuler(id) { const c = eulC[id]; if (c && _qSame(c.q, bones[id].quaternion)) return c.e.slice(); return decompose(id); }
+/* ---------- rom-r2 生理限位（rom.js） ----------
+ * romPref = 用户的总开关偏好（localStorage ps4-rom，默认开）；limitsOn = 当前是否在夹；romTemp = 本姿势超限而临时关（不改偏好）。
+ * 写入路径（滑块/数字框、圆环、手机拖转、IK、转下身、支撑点补偿）开着时都过 applyLimit：正在改的关节投影回范围（让步），
+ * 依赖它的关节（膝→髋/踝、肩胛→肩、手→前臂旋前合计）保持合规（沿上一合规值二分）。底版/动画/预设/分享码原样载入，不夹。 */
+const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } };
+const ROM_FORCE_OFF = QS.get('rom') === '0';
+let romPref = !ROM_FORCE_OFF && lsGet('ps4-rom', '1') !== '0';
+let romProf = lsGet('ps4-rom-prof', 'normal') === 'trainer' ? 'trainer' : 'normal', romHam = lsGet('ps4-rom-ham', '1') !== '0';
+let romTable = ROMJ.makeTable({ prof: romProf, ham: romHam });
+let romTemp = false;
+limitsOn = romPref;
+const romLast = {};
+function poseQ() { const P = {}; for (const j of JOINTS) P[j.id] = bones[j.id].quaternion; return P; }
+function romSnap() { for (const j of JOINTS) if (bones[j.id]) romLast[j.id] = bones[j.id].quaternion.clone(); }
+const romSetQ = (id, q) => { bones[id].quaternion.set(q.x, q.y, q.z, q.w).normalize(); };
+const _romSaid = {};
+function romItemText(id, it) {
+  if (it.k === 'pin') return `${PIN_NAME[id] || J[id].name}${/Hand/.test(id) ? '手腕' : '脚踝'}到生理极限，撑地朝向保持不住`;
+  if (it.k === 'ik') return `${J[id].name}已到生理极限：拖手脚够不到的地方停在最近点`;
+  const n = ROMJ.ITEM_NAME[it.k] || '范围';
+  if (it.dep) return `${J[id].name}：再转会让相邻关节超限（${n}），已停在边界`;
+  return `${J[id].name}：已到${n}极限${it.lim != null && it.k !== 'reach' && !/^box/.test(it.k) ? ` ${Math.round(Math.abs(it.lim))}°` : ''}`;
+}
+function romNotify(id, items) {
+  const it = items?.find(i => i.k !== 'dep') || items?.[0]; if (!it) return;
+  const key = id + ':' + it.k, now = performance.now(); if (_romSaid[key] && now - _romSaid[key] < 2000) return; _romSaid[key] = now;
+  toast(romItemText(id, it));
+}
+function applyLimit(id, { quiet } = {}) {
+  if (!limitsOn || !ROMJ.isLimited(id) || !bones[id]) return false;
+  const cur = bones[id].quaternion, prev = romLast[id] && !_qSame(romLast[id], cur) ? romLast[id] : null;
+  const r = ROMJ.clampActive(id, poseQ(), romTable, prev);
+  if (r.changed) romSetQ(id, r.q);
+  if (r.fixDeps) for (const d of r.fixDeps) { const c = ROMJ.clampJoint(d, poseQ(), romTable, 'pose'); if (c) { romSetQ(d, c.q); romLast[d] = bones[d].quaternion.clone(); } }
+  romLast[id] = bones[id].quaternion.clone();
+  if (r.changed && !quiet) romNotify(id, r.items);
+  return r.changed;
+}
+function romRanges(id, e) { const P = poseQ(); return [0, 1, 2].map(i => ROMJ.axisRange(id, e, i, P, romTable)); }
 function setJointEuler(id, deg) {
-  const j = J[id], L = limitsOn && j?.lim ? j.lim : null;   // 有效范围 = 滑块范围：限位开 = 限位，关/骨盆 = ±180
-  const e = deg.map((v, i) => THREE.MathUtils.clamp(+v || 0, L ? L[i][0] : -180, L ? L[i][1] : 180));
+  const lim = limitsOn && ROMJ.isLimited(id);
+  const e = deg.map(v => THREE.MathUtils.clamp(+v || 0, -180, 180));
+  let said = null;
+  if (lim) {
+    const c = jointEuler(id), ch = [0, 1, 2].filter(i => Math.abs(_wrap(e[i] - c[i])) > 1e-9);
+    if (ch.length === 1) { const i = ch[0], rg = ROMJ.axisRange(id, c, i, poseQ(), romTable), v = THREE.MathUtils.clamp(e[i], rg[0], rg[1]);
+      if (Math.abs(v - e[i]) > 0.05) { const P = { ...poseQ(), [id]: ROMJ.eulerToQ(e) }; const cj = ROMJ.clampJoint(id, P, romTable, 'active'); said = cj?.items || [{ k: 'dep', dep: true, over: 0 }]; e[i] = v; } }
+    romLast[id] = bones[id].quaternion.clone();   // 写之前的值（开着时合规）= 二分的起点
+  }
   bones[id].quaternion.setFromEuler(new THREE.Euler(e[0] * R, e[1] * R, e[2] * R, 'XYZ'));
   eulC[id] = { q: bones[id].quaternion.clone(), e: e.slice() };
-}
-function applyLimit(id) {
-  const j = J[id]; if (!limitsOn || !j?.lim) return;
-  const e = jointEuler(id), v = e.map((a, i) => THREE.MathUtils.clamp(a, j.lim[i][0], j.lim[i][1]));
-  if (v.some((x, i) => Math.abs(x - e[i]) > 1e-9)) setJointEuler(id, v);
+  if (lim) { applyLimit(id, { quiet: true }); if (said) romNotify(id, said); }
 }
 const isMoved = id => bones[id].quaternion.angleTo(base.q[id] || new THREE.Quaternion()) > 1e-3 || (id === 'pelvis' && bones.pelvis.position.distanceTo(base.p) > 1e-4);
 function setBaseRest() { for (const j of JOINTS) base.q[j.id] = new THREE.Quaternion(); base.p.copy(pelvisRest); }
@@ -283,7 +334,7 @@ const r4 = x => Math.round(x * 1e4) / 1e4;
 
 /* ---------- 编辑过程：撤销点 + 固定支撑点 + 自动贴地 ---------- */
 let editing = false;
-function beginEdit() { pushUndo(); pinBegin(); editing = true; }
+function beginEdit() { pushUndo(); pinBegin(); romSnap(); editing = true; }
 function endEdit() { editing = false; if (autoGround) groundNow(true); refreshUI(); scheduleAnalysis(true); }
 let pinRef = null;
 function pinWorld() { bones.pelvis.updateWorldMatrix(true, true); return new V3(...PIN_OFF[pin]).applyMatrix4(bones[pin].matrixWorld); }
@@ -292,7 +343,8 @@ function pinBegin() { pinRef = pin ? pinWorld() : null; pinQ = pin && pin !== 'h
 function pinFix() {
   if (!pin || !pinRef || (tool === 'ik' && ikEnd === pin)) return;
   if (tool === 'rotate' && invOn()) return;   // 转下身：固定的是上身，支撑点在上身一侧时本来就不动
-  if (pinQ && selected !== pin && !(tool === 'ik' && ikEnd === pin)) setWorldQ(pin, pinQ);   // 撑地的手/脚：掌面朝向也保持不动（手腕/脚踝自动补偿）
+  if (pinQ && selected !== pin && !(tool === 'ik' && ikEnd === pin)) { setWorldQ(pin, pinQ);   // 撑地的手/脚：掌面朝向也保持不动（手腕/脚踝自动补偿）
+    if (limitsOn && applyLimit(pin, { quiet: true })) { bones[pin].updateWorldMatrix(false, true); romNotify(pin, [{ k: 'pin', lim: null }]); } }   // rom-r2：补偿后的腕/踝也按生理限位夹（夹了的话撑地朝向会略变）
   const d = pinRef.clone().sub(pinWorld()); if (d.lengthSq() < 1e-12) return;
   const P = bones.pelvis, w = P.getWorldPosition(new V3()).add(d); P.position.copy(P.parent.worldToLocal(w)); P.updateWorldMatrix(false, true);
 }
@@ -381,6 +433,7 @@ function getState() {
     n: notes.map(n => ({ b: n.bone, p: n.p.toArray(), t: n.text })),
     ar: arrows.map(a => ({ a: { b: a.a.b, p: a.a.p.toArray() }, z: { b: a.z.b, p: a.z.p.toArray() }, t: a.t })),
     jc: { ...jc },
+    lim: limitsOn, lt: romTemp,   // rom-r2：撤销能恢复开关状态（打开开关那次夹回一步撤销 = 原姿势 + 原开关）
   };
 }
 function setState(s) {
@@ -393,6 +446,7 @@ function setState(s) {
   clearNotes(); for (const n of s.n || []) addNote(n.b, new V3(...n.p), n.t);
   clearArrows(); for (const a of s.ar || []) addArrow(a.a.b, new V3(...a.a.p), a.z.b, new V3(...a.z.p), a.t);
   jc = { ...(s.jc || {}) }; renderJc();
+  if ('lim' in s) { limitsOn = !!s.lim; romTemp = !!s.lt; if (limitsOn && romOverList().length) { limitsOn = false; romTemp = romPref; } romSnap(); syncRomUI(); } else romAfterLoad();
   refreshUI(); scheduleAnalysis(true);
 }
 function pushUndo() { undoStack.push(JSON.stringify(getState())); if (undoStack.length > 300) undoStack.shift(); redoStack.length = 0; updateUndoBtns(); }
@@ -424,7 +478,7 @@ function buildJointList() {
     b.onclick = () => select(j.id); bm.appendChild(b); j.btn = b;
   }
   box.appendChild(bm);
-  const leg = document.createElement('div'); leg.className = 'bm-leg'; leg.innerHTML = '<span><i></i>原样</span><span><i class="mv"></i>改动过</span><span><i class="sl"></i>选中</span><span><i class="nt"></i>有备注</span>'; box.appendChild(leg);
+  const leg = document.createElement('div'); leg.className = 'bm-leg'; leg.innerHTML = '<span><i></i>原样</span><span><i class="mv"></i>改动过</span><span><i class="sl"></i>选中</span><span><i class="nt"></i>有备注</span><span title="生理限位关着（或对这个姿势临时关）时，超出生理活动范围的关节"><i class="ov"></i>超限</span>'; box.appendChild(leg);
 }
 function select(id) {
   if (!bones[id]) return;
@@ -438,7 +492,7 @@ function select(id) {
 const axSet = [];   // v4r6：当前选中关节三轴的写入函数（手机滑条用）
 function buildSliders() {
   const j = J[selected]; $('selName').textContent = j.name;
-  $('axisHint').textContent = j.lim ? '' : '骨盆整体：转动整个身体；用「平移」工具或下面的滑块移动位置。';
+  $('axisHint').textContent = j.lim ? (/Forearm/.test(selected) ? '屈着肘时 X 轴会把前臂绕上臂甩出铰链平面（生理限位只放 ±8°）；旋前/旋后请用「腕/手」的 X 轴，或先伸直肘。' : '') : '骨盆整体：转动整个身体；用「平移」工具或下面的滑块移动位置。';
   $('copySide').hidden = !otherSide(selected);
   const box = $('sliders'); box.innerHTML = '';
   ['X', 'Y', 'Z'].forEach((a, i) => {
@@ -480,9 +534,10 @@ $('jointNote').addEventListener('change', () => {
 function refreshUI(live) {
   if (!selected || !bones.pelvis) return;
   const j = J[selected], e = jointEuler(selected);
+  const rgs = limitsOn && ROMJ.isLimited(selected) ? romRanges(selected, e) : null;   // rom-r2：滑块范围 = 另两轴固定时这一轴的生理可达段（随另两轴实时变）
   $('sliders').querySelectorAll('.sl').forEach((row, i) => {
     const rng = row.querySelector('input[type=range]'), num = row.querySelector('input[type=number]');
-    const lim = (limitsOn && j.lim) ? j.lim[i] : [-180, 180];
+    const lim = rgs ? [Math.min(rgs[i][0], e[i]), Math.max(rgs[i][1], e[i])] : [-180, 180];
     rng.min = lim[0]; rng.max = lim[1]; rng.step = snapDeg || 0.5; num.step = snapDeg || 1; rng.value = e[i].toFixed(1);
     if (document.activeElement !== num) num.value = e[i].toFixed(1);
   });
@@ -492,8 +547,9 @@ function refreshUI(live) {
   });
   if (!live) {
     for (const jj of JOINTS) { jj.btn.classList.toggle('sel', jj.id === selected); jj.btn.classList.toggle('moved', isMoved(jj.id)); jj.btn.classList.toggle('hasnote', !!jc[jj.id]); }
+    romMarks();
     if (document.activeElement !== $('jointNote')) $('jointNote').value = jc[selected] || '';
-  } else j.btn.classList.toggle('moved', isMoved(selected));
+  } else { j.btn.classList.toggle('moved', isMoved(selected)); if (!limitsOn) romMarks(); }
   updateInfo(); scheduleAnalysis(!live);
   if (gizmo.object === sideProxy && !gizmo.dragging) syncProxy();
   if (tintGroup.visible) updateSideTint();
@@ -537,8 +593,8 @@ $('hint').addEventListener('pointerleave', () => { hintTimer = setTimeout(() => 
 document.querySelectorAll('#toolbar [data-tool]').forEach(b => b.onclick = () => setTool(tool === b.dataset.tool && (tool === 'note' || tool === 'arrow') ? 'rotate' : b.dataset.tool));
 $('undo').onclick = undo; $('redo').onclick = redo; updateUndoBtns();
 document.querySelectorAll('#sideTg [data-side]').forEach(b => b.onclick = () => { altFlip = false; setInv(b.dataset.side === 'parent'); });
-$('resetOne').onclick = () => { if (!selected) return; poseOp(() => { bones[selected].quaternion.copy(base.q[selected]); if (selected === 'pelvis') bones.pelvis.position.copy(base.p); }); updateTimeline(); toast(`「${J[selected].name}」已复位`); };
-$('resetAll').onclick = () => { pushUndo(); applyBase(); refreshUI(); updateTimeline(); scheduleAnalysis(true); toast(curFrame == null ? '已全部复位' : anim?.static ? `已复位到底版「${anim.short}」原样` : `已复位到第 ${curFrame} 帧原样`); };
+$('resetOne').onclick = () => { if (!selected) return; poseOp(() => { bones[selected].quaternion.copy(base.q[selected]); if (selected === 'pelvis') bones.pelvis.position.copy(base.p); }); if (limitsOn && romOverList().length) { romAfterLoad(); refreshUI(); } updateTimeline(); toast(`「${J[selected].name}」已复位`); };
+$('resetAll').onclick = () => { pushUndo(); applyBase(); romAfterLoad(); refreshUI(); updateTimeline(); scheduleAnalysis(true); toast(curFrame == null ? '已全部复位' : anim?.static ? `已复位到底版「${anim.short}」原样` : `已复位到第 ${curFrame} 帧原样`); };
 const LIMBS = { leftArm: ['leftScapula', 'leftUpperArm', 'leftForearm', 'leftHand'], rightArm: ['rightScapula', 'rightUpperArm', 'rightForearm', 'rightHand'], leftLeg: ['leftThigh', 'leftShin', 'leftFoot'], rightLeg: ['rightThigh', 'rightShin', 'rightFoot'], trunk: ['spineLower', 'spineUpper', 'torso', 'neck', 'head'] };
 const LIMB_NAME = { leftArm: '左臂', rightArm: '右臂', leftLeg: '左腿', rightLeg: '右腿', trunk: '躯干（腰到头）' };
 const limbKey = id => Object.keys(LIMBS).find(k => LIMBS[k].includes(id)) || null;
@@ -547,15 +603,59 @@ $('pasteLimb').onclick = () => {
   let c; try { c = JSON.parse(localStorage.getItem('ps4-clip') || 'null'); } catch (e) { } if (!c) { toast('还没复制过肢体'); return; }
   const k = limbKey(selected) || c.k, same = k === c.k, okPair = same || (k.replace(/^(left|right)/, '') === c.k.replace(/^(left|right)/, '') && k !== 'trunk');
   if (!okPair) { toast(`剪贴板里是${LIMB_NAME[c.k]}，请先选中${LIMB_NAME[c.k]}或另一侧对应的关节`); return; }
-  poseOp(() => { for (const [id, q] of Object.entries(c.q)) { const t = same ? id : otherSide(id); if (!bones[t]) continue; if (same) bones[t].quaternion.fromArray(q); else bones[t].quaternion.set(q[0], -q[1], -q[2], q[3]); } });
+  poseOp(() => { const done = []; for (const [id, q] of Object.entries(c.q)) { const t = same ? id : otherSide(id); if (!bones[t]) continue; if (same) bones[t].quaternion.fromArray(q); else bones[t].quaternion.set(q[0], -q[1], -q[2], q[3]); done.push(t); }
+    if (limitsOn) for (let k = 0; k < 2; k++) for (const t of done) { const cj = ROMJ.clampJoint(t, poseQ(), romTable, 'pose'); if (cj) romSetQ(t, cj.q); } });   // rom-r2：剪贴板来自超限姿势时按限位收回
   toast(same ? `已粘贴${LIMB_NAME[k]}` : `已把${LIMB_NAME[c.k]}镜像粘贴到${LIMB_NAME[k]}`);
 };
 $('copySide').onclick = () => { const o = otherSide(selected); if (!o) return; poseOp(() => { const q = bones[selected].quaternion; bones[o].quaternion.set(q.x, -q.y, -q.z, q.w); }); toast(`已把「${J[selected].name}」镜像复制到「${J[o].name}」`); };
-$('limitToggle').onchange = e => {
-  limitsOn = e.target.checked;
-  if (limitsOn) { pushUndo(); for (const j of JOINTS) applyLimit(j.id); }
-  refreshUI(); toast(limitsOn ? '解剖学限位：开（超限关节已收回范围内）' : '解剖学限位：关（可以自由摆）');
-};
+$('limitToggle').onchange = e => setLimits(e.target.checked, { user: true });
+/* rom-r2：开关 / 档位 / 联动 */
+function romOverList() { return ROMJ.poseOver(poseQ(), romTable); }
+function romClampAll() {   // 打开开关 / 「按生理限位收回」：先无损改写（肘膝侧弯转给肩髋扭转、手臂扭转链重分配），再夹剩余
+  const r = ROMJ.clampPose(poseQ(), romTable);
+  for (const id of r.changed) romSetQ(id, r.P[id]);
+  for (const k in eulC) delete eulC[k]; romSnap(); return r;
+}
+const romTxt = o => `${J[o.id].s}${o.items.map(i => ROMJ.ITEM_NAME[i.k]).filter((v, i, a) => a.indexOf(v) === i).join('/')} ${o.worst.toFixed(0)}°`;
+function setLimits(on, { user } = {}) {
+  if (user && !ROM_FORCE_OFF) { romPref = on; lsSet('ps4-rom', on ? '1' : '0'); }
+  if (on) {
+    if (!limitsOn) { pushUndo(); limitsOn = true; romTemp = false; const r = romClampAll(); refreshUI(); updateTimeline(); scheduleAnalysis(true);
+      if (r.before.length) toast(`已按生理限位收回 ${r.before.length} 个关节：${r.before.slice(0, 3).map(romTxt).join('、')}${r.before.length > 3 ? '…' : ''}${r.repaired.length ? '（扭转先挪到肩/髋，手脚位置不变）' : ''}`, { label: '撤销', fn: undo });
+      else toast('生理限位：开（膝不能反折、肘不能侧弯，各关节按人体活动范围）'); }
+  } else { limitsOn = false; romTemp = false; refreshUI(); toast('生理限位：关（可以自由摆；超出生理范围的关节在人体图上标红点）'); }
+  syncRomUI();
+}
+function romAfterLoad() {   // 底版/动画帧/预设/分享码/复位/撤销后：数据原样；偏好开且姿势超限 → 对这个姿势临时关
+  const over = romOverList();
+  if (romPref && over.length) { limitsOn = false; romTemp = true; } else { limitsOn = romPref; romTemp = false; }
+  romSnap(); syncRomUI(over);
+}
+function syncRomUI(over) {
+  $('limitToggle').checked = limitsOn;
+  const el = $('romNote'); if (!el || !bones.pelvis) return;
+  over ??= limitsOn ? [] : romOverList();
+  el.hidden = limitsOn || !over.length;
+  if (!el.hidden) { el.querySelector('.tx').textContent = (romTemp ? `这个姿势有 ${over.length} 个关节超出生理范围（红点），限位已对它临时关闭，数据保持原样` : `限位已关 · ${over.length} 个关节超出生理范围（红点）`); el.title = over.map(romTxt).join('\n'); }
+  const st = $('romState'); if (st) st.textContent = limitsOn ? (romProf === 'trainer' ? '训练者档' : '普通档') : romTemp ? '本姿势临时关' : '关';
+}
+function romMarks() {   // 人体图红点 + 3D 关节球变红：只在限位关着（含临时关）时显示超限关节
+  if (!bones.pelvis || !JOINTS[0].btn) return;
+  const bad = limitsOn ? new Set() : new Set(romOverList().map(o => o.id));
+  for (const jj of JOINTS) { jj.btn.classList.toggle('over', bad.has(jj.id)); if (jj.marker && jj.id !== selected && (jj.marker.material === markerMat || jj.marker.material === markerOverMat)) jj.marker.material = bad.has(jj.id) ? markerOverMat : markerMat; }
+  if (!limitsOn) syncRomUI();
+}
+function setRomTable({ prof = romProf, ham = romHam } = {}) {
+  romProf = prof; romHam = ham; lsSet('ps4-rom-prof', prof); lsSet('ps4-rom-ham', ham ? '1' : '0'); romTable = ROMJ.makeTable({ prof, ham }); romFramesDirty = true;
+  if ($('romProf')) $('romProf').value = prof; if ($('romHam')) $('romHam').checked = ham;
+  if (limitsOn) { const over = romOverList(); if (over.length) { pushUndo(); const r = romClampAll(); toast(`换成${prof === 'trainer' ? '训练者' : '普通'}档：已收回 ${r.before.length} 个关节（可撤销）`, { label: '撤销', fn: undo }); } else toast(`生理限位：${prof === 'trainer' ? '训练者档（髋外展到 90°）' : '普通档'}${ham ? '' : '，直腿屈髋不联动'}`); }
+  else if (romTemp && !romOverList().length) { limitsOn = true; romTemp = false; toast('这个姿势在新档位下不超限，限位已打开'); }
+  refreshUI(); updateTimeline(); syncRomUI();
+}
+if ($('romProf')) { $('romProf').value = romProf; $('romProf').onchange = e => setRomTable({ prof: e.target.value === 'trainer' ? 'trainer' : 'normal' }); }
+if ($('romHam')) { $('romHam').checked = romHam; $('romHam').onchange = e => setRomTable({ ham: e.target.checked }); }
+if ($('romFix')) $('romFix').onclick = () => setLimits(true, { user: true });
+$('limitToggle').checked = limitsOn;
 const setMarkers = on => { for (const j of JOINTS) j.marker.visible = on; $('tgMarkers').classList.toggle('on', on); };
 $('tgMarkers').onclick = () => setMarkers(!$('tgMarkers').classList.contains('on'));
 $('snapSel').onchange = e => { snapDeg = +e.target.value; gizmo.setRotationSnap(snapDeg ? snapDeg * R : null); refreshUI(); toast(snapDeg ? `角度吸附 ${snapDeg}°` : '角度吸附：关'); };
@@ -765,9 +865,31 @@ function solveIK(end, T) {
   }
   const C1 = wp(e); const sw = new THREE.Quaternion().setFromUnitVectors(C1.sub(A).normalize(), T.clone().sub(A).normalize());
   setWorldQ(u, sw.multiply(wq(u)));
-  if (limitsOn) { applyLimit(u); applyLimit(m); }
-  if ($('ikKeep').checked && ikEndQ0) setWorldQ(e, ikEndQ0.clone()); else if (limitsOn) applyLimit(e);
+  if (limitsOn) romIK(end, T);
+  if ($('ikKeep').checked && ikEndQ0) { setWorldQ(e, ikEndQ0.clone()); if (limitsOn) applyLimit(e); } else if (limitsOn) applyLimit(e);
   pinFix();
+}
+/* rom-r2：IK 解完若肩/髋、肘/膝超限——① 绕「肩→目标」轴转肘（swivel，手仍在目标上）找合规解（离当前最近）；
+ * ② 找不到就夹肩肘后再解一次两骨 IK（中间关节屈角 + 上臂摆向，再夹），最多 3 轮（够不到就停在最近点）。 */
+function romIK(end, T) {
+  const [u, m, e] = IKCH[end], keep = $('ikKeep').checked && ikEndQ0;
+  const over = () => { bones.pelvis.updateWorldMatrix(true, true); let hq = null; if (keep) { hq = bones[e].quaternion.clone(); setWorldQ(e, ikEndQ0.clone()); }
+    const P = poseQ(); const o = ROMJ.measureJoint(u, P, romTable).worst + ROMJ.measureJoint(m, P, romTable).worst + (keep ? ROMJ.measureJoint(e, P, romTable).worst : 0); if (hq) bones[e].quaternion.copy(hq); return o; };
+  let o0 = over(); if (o0 <= ROMJ.TOL) return;
+  bones.pelvis.updateWorldMatrix(true, true);
+  const A = wp(u), ax = T.clone().sub(A); if (ax.lengthSq() > 1e-10) {
+    ax.normalize(); const W0 = wq(u); let best = 0, bo = o0;
+    for (let k = 1; k <= 36 && bo > ROMJ.TOL; k++) for (const s of [k * 5, -k * 5]) { setWorldQ(u, new THREE.Quaternion().setFromAxisAngle(ax, s * R).multiply(W0)); const o = over(); if (o < bo - 1e-6) { bo = o; best = s; if (o <= ROMJ.TOL) break; } }
+    setWorldQ(u, new THREE.Quaternion().setFromAxisAngle(ax, best * R).multiply(W0));
+    if (bo <= ROMJ.TOL) { romLast[u] = bones[u].quaternion.clone(); return; }
+  }
+  for (let it = 0; it < 3; it++) {
+    applyLimit(m, { quiet: true }); applyLimit(u, { quiet: true }); if (over() <= ROMJ.TOL) break;
+    bones.pelvis.updateWorldMatrix(true, true);
+    const A2 = wp(u), C2 = wp(e); const s2 = new THREE.Quaternion().setFromUnitVectors(C2.sub(A2).normalize(), T.clone().sub(A2).normalize()); setWorldQ(u, s2.multiply(wq(u)));
+  }
+  const cu = applyLimit(u, { quiet: true }), cm = applyLimit(m, { quiet: true });
+  if (cu || cm) romNotify(cm ? m : u, [{ k: 'ik', lim: null }]);
 }
 
 /* ---------- GPU 拾取（悬停与点选） ---------- */
@@ -1068,14 +1190,14 @@ function camState() { const c = camera === ortho ? (() => { const t = orbit.targ
 function applyCamState(c) { if (!c) return; setOrtho(false, true); persp.position.fromArray(c.p); orbit.target.fromArray(c.t); if (c.f) { persp.fov = c.f; persp.updateProjectionMatrix(); } orbit.update(); if (c.o) setOrtho(true, true); document.querySelectorAll('[data-view]').forEach(b => b.classList.remove('on')); }
 
 /* ---------- 分享码 / 资产码 ----------
- * PS1.<lz(JSON)>：{ v:1, m, a?, b?, f?, lim, q:{骨骼:[x,y,z,w]}（非单位的关节）, p:[骨盆相对静止位移], c:{p,t,f,o?}, n:[{b,p,t}],
+ * PS1.<lz(JSON)>：{ v:1, m, a?, b?, f?, lim, rom?（rom-r2：1 = 按生理限位判定；旧页面忽略）, q:{骨骼:[x,y,z,w]}（非单位的关节）, p:[骨盆相对静止位移], c:{p,t,f,o?}, n:[{b,p,t}],
  *                   ar?:[{a:{b,p},z:{b,p},t}]（v4 箭头）, jc?:{骨骼:文字}（v4 关节备注） }
  * PSA1.<lz(JSON)>：{ v:1, kind:'asset', name, tags, note, base, created, updated, pose:<PS1 内层对象> } */
 function poseObj() {
   const q = {};
   for (const j of JOINTS) { const b = bones[j.id]; if (b.quaternion.angleTo(new THREE.Quaternion()) > 1e-4) q[j.id] = b.quaternion.toArray().map(r4); }
   const d = bones.pelvis.position.clone().sub(pelvisRest);
-  const o = { v: 1, m: MODEL_ID, ...(curFrame != null ? { a: anim.id, b: ANIM_NAME, f: curFrame } : {}), lim: limitsOn ? 1 : 0, q, p: d.toArray().map(r4), c: camState(), n: notes.map(n => ({ b: n.bone, p: n.p.toArray().map(r4), t: n.text })) };
+  const o = { v: 1, m: MODEL_ID, ...(curFrame != null ? { a: anim.id, b: ANIM_NAME, f: curFrame } : {}), lim: limitsOn ? 1 : 0, rom: 1, q, p: d.toArray().map(r4), c: camState(), n: notes.map(n => ({ b: n.bone, p: n.p.toArray().map(r4), t: n.text })) };
   if (arrows.length) o.ar = arrows.map(a => ({ a: { b: a.a.b, p: a.a.p.toArray().map(r4) }, z: { b: a.z.b, p: a.z.p.toArray().map(r4) }, t: a.t }));
   if (Object.keys(jc).length) o.jc = { ...jc };
   return o;
@@ -1107,7 +1229,6 @@ async function loadCode(code, { undoable = true, pend = {} } = {}) {
 function exportFromObj(o) { return CODE_PREFIX + LZString.compressToEncodedURIComponent(JSON.stringify(o)); }
 function importObj(o, undoable = true) {
   if (undoable) pushUndo();
-  limitsOn = !!o.lim; $('limitToggle').checked = limitsOn;
   pause();
   if (o.f != null) { if (!anim) throw new Error('动画数据未加载'); curFrame = Math.max(0, Math.min(anim.count - 1, o.f | 0)); setBaseFrame(curFrame); }
   else { curFrame = null; setBaseRest(); }
@@ -1119,6 +1240,7 @@ function importObj(o, undoable = true) {
   clearNotes(); for (const n of o.n || []) if (bones[n.b]) addNote(n.b, new V3(...n.p), n.t);
   clearArrows(); for (const a of o.ar || []) if (bones[a.a?.b] && bones[a.z?.b]) addArrow(a.a.b, new V3(...a.a.p), a.z.b, new V3(...a.z.p), a.t);
   jc = { ...(o.jc || {}) }; renderJc();
+  romAfterLoad();   // rom-r2：分享码/资产原样载入（新旧码都不夹）；偏好开且超限 → 对这个姿势临时关、标红
   refreshUI(); scheduleAnalysis(true); updateBaseBar();
   return o;
 }
@@ -1152,7 +1274,7 @@ function changeBase(id, { fresh, silent } = {}) {   // 用户点底版：换成�
   if (id === ANIM_NAME && !fresh) { fitView('video'); return; }
   if (staticCache[id] && anim?.static) {
     pushUndo(); switchBaseSync(id); clearNotes(); clearArrows(); jc = {}; renderJc();
-    if (!limitsAutoOff && limitsOn) { limitsOn = false; $('limitToggle').checked = false; }
+    romAfterLoad();
     refreshUI(); fitView('video'); scheduleAnalysis(true);
     if (!silent) toast(`底版换成「${BASE_NAME[id]}」（可撤销）`);
     return true;
@@ -1438,11 +1560,11 @@ function buildTimeline() {
   $('tlSlider').addEventListener('change', () => { scrubUndo = false; });
   $('tlPrev').onclick = () => step(-1); $('tlNext').onclick = () => step(1);
   $('tlPlay').onclick = togglePlay;
-  $('tlExit').onclick = () => { pause(); if (curFrame == null) return; pushUndo(); curFrame = null; setBaseRest(); applyBase(); fitView('front'); refreshUI(); updateTimeline(); toast('已回到 T 字站姿（可撤销）'); };
+  $('tlExit').onclick = () => { pause(); if (curFrame == null) return; pushUndo(); curFrame = null; setBaseRest(); applyBase(); romAfterLoad(); fitView('front'); refreshUI(); updateTimeline(); toast('已回到 T 字站姿（可撤销）'); };
   buildKeyUI();
   updateTimeline();
 }
-let scrubUndo = false, limitsAutoOff = false;
+let scrubUndo = false;
 function goFrame(f, { scrub = false, play = false, silent = false } = {}) {
   for (const k in eulC) delete eulC[k];
   if (!anim) return;
@@ -1454,13 +1576,15 @@ function goFrame(f, { scrub = false, play = false, silent = false } = {}) {
   curFrame = f; setBaseFrame(f); applyBase();
   if (entering) {
     setCam(anim.cams.v0);
-    if (limitsOn && !limitsAutoOff) { limitsOn = false; $('limitToggle').checked = false; limitsAutoOff = true; if (!silent) toast(anim.static ? `已载入底版「${anim.short}」；限位已关（需要可在右侧打开）` : '已进入托马斯动画；为保持与视频一致，已关闭限位'); }
-  } else if (edited && !scrub && !anim.static) toast(`已跳到第 ${f} 帧（之前的改动可用「撤销」找回）`);
+  }
+  romAfterLoad();   // rom-r2：动画帧/底版原样；超限则对这一帧临时关（时间轴红刻度 = 超限帧）
+  if (entering && !limitsOn && romTemp && !silent) toast(anim.static ? `已载入底版「${anim.short}」：有关节超出生理范围（红点），限位对它临时关闭` : '已进入托马斯动画：超限帧（时间轴红刻度）原样显示，限位对这些帧临时关闭');
+  if (!entering && edited && !scrub && !anim.static) toast(`已跳到第 ${f} 帧（之前的改动可用「撤销」找回）`);
   refreshUI(); updateTimeline();
 }
 function step(d) { pause(); goFrame((curFrame ?? -1) + d + (curFrame == null && d < 0 ? 1 : 0)); }
 function togglePlay() { if (playing) pause(); else { if (curFrame != null && anyEdited() && $('kfAuto')?.checked) saveKey(true); if (curFrame == null) goFrame(0); else pushUndo(); playing = true; playT = curFrame; lastTs = 0; $('tlPlay').textContent = '⏸'; } }
-function pause() { if (!playing) return; playing = false; $('tlPlay').textContent = '▶'; refreshUI(); updateTimeline(); }
+function pause() { if (!playing) return; playing = false; $('tlPlay').textContent = '▶'; romAfterLoad(); refreshUI(); updateTimeline(); }
 function tickPlay(ts) {
   if (!playing || !anim) return;
   if (lastTs) { playT += (ts - lastTs) / 1000 * anim.fps * +$('tlSpeed').value; }
@@ -1468,8 +1592,20 @@ function tickPlay(ts) {
   const f = Math.floor(playT) % anim.count;
   if (f !== curFrame) { curFrame = f; setBaseFrame(f); applyBase(); updateTimeline(); }
 }
+let romFramesDirty = true, romFramesKey = null;
+function updateRomFrames() {   // 时间轴红刻度：当前显示的帧序列（原版/修改版）里超出生理范围的帧
+  const box = $('romFr'); if (!box || !anim || anim.static) return;
+  const fr = curFrames(); if (!romFramesDirty && romFramesKey === fr) return; romFramesDirty = false; romFramesKey = fr;
+  const bad = []; fr.forEach((f, i) => { const P = {}; for (const [k, v] of Object.entries(f.q)) P[k] = { x: v[0], y: v[1], z: v[2], w: v[3] }; if (ROMJ.poseOver(P, romTable).length) bad.push(i); });
+  box.innerHTML = ''; box.title = bad.length ? `超出生理范围的帧：${bad.length} / ${fr.length}（这些帧原样显示，限位对它们临时关闭）` : '';
+  const N = (anim.count - 1) || 1; let s0 = null;
+  const seg = (a, b) => { const e = document.createElement('i'); e.style.left = (a / N * 100) + '%'; e.style.width = Math.max(0.35, (b - a) / N * 100) + '%'; box.appendChild(e); };
+  bad.forEach((f, k) => { if (s0 == null) s0 = f; if (bad[k + 1] !== f + 1) { seg(s0, f); s0 = null; } });
+  window.__romFrames = bad;
+}
 function updateTimeline() {
   if (!anim || anim.static) { updateInfo(); return; }
+  updateRomFrames();
   $('tlSlider').value = curFrame ?? 0;
   $('tlFrame').textContent = curFrame == null ? 'T 姿' : `${curFrame} / ${anim.count - 1}`;
   $('tlExit').disabled = curFrame == null;
@@ -1533,7 +1669,7 @@ function recompute() {
   edFrames = out;
 }
 function persist() { if (CLEAN || anim?.static) return; try { localStorage.setItem(KEY_STORE, JSON.stringify({ k: keys, R: blendR, G: linkGap, t: Date.now() })); } catch (e) { toast('浏览器不允许本地保存，记得导出工程码'); } }
-function keysChanged(msg) { recompute(); persist(); if (curFrame != null && !playing) { setBaseFrame(curFrame); } updateKeyUI(); refreshUI(); if (msg) toast(msg); }
+function keysChanged(msg) { romFramesDirty = true; recompute(); persist(); if (curFrame != null && !playing) { setBaseFrame(curFrame); } updateKeyUI(); refreshUI(); if (msg) toast(msg); }
 const _q1 = new THREE.Quaternion();
 function saveKey(auto) {
   if (!anim || anim.static) return;
@@ -1571,8 +1707,9 @@ function buildKeyUI() {
     <label class="small" title="同一关节两个关键帧相距不超过这个帧数时，中间连成一条平滑轨迹">连接 ≤<select id="kfG"><option>12</option><option>24</option><option>40</option><option>80</option></select> 帧</label>
     <button id="kfExport">导出工程码</button><button id="kfImport">导入</button><button id="kfClear">清空</button>`;
   const marks = document.createElement('div'); marks.id = 'kfMarks';
+  const romFr = document.createElement('div'); romFr.id = 'romFr';   // rom-r2：超出生理范围的帧（红刻度）
   const chips = document.createElement('div'); chips.id = 'kfChips';
-  const sl = $('tlSlider'), wrap = document.createElement('span'); wrap.className = 'sl-wrap'; sl.before(wrap); wrap.append(sl, marks); tl.insertBefore(row, $('tlInfo')); tl.insertBefore(chips, $('tlInfo'));
+  const sl = $('tlSlider'), wrap = document.createElement('span'); wrap.className = 'sl-wrap'; sl.before(wrap); wrap.append(sl, romFr, marks); tl.insertBefore(row, $('tlInfo')); tl.insertBefore(chips, $('tlInfo'));
   $('kfR').value = blendR; $('kfG').value = linkGap;
   $('kfOrig').onclick = () => setShowEdited(false); $('kfEd').onclick = () => setShowEdited(true);
   $('kfSave').onclick = () => saveKey(); $('kfDel').onclick = delKey;
@@ -1605,14 +1742,16 @@ const PS = {
   on(k, f) { listeners[k] ??= []; listeners[k].push(f); }, emit,
   snapThumb(size = 256) { return renderView({ w: size, h: size, transparent: false, anno: false }).canvas.toDataURL('image/webp', 0.86); },
   withCode(code, fn) { // 临时载入某个分享码做事（如生成缩略图），之后恢复当前状态
-    const st = JSON.stringify(getState()), cam = camState(), r0 = ref, lim0 = limitsOn;
+    const st = JSON.stringify(getState()), cam = camState(), r0 = ref, lim0 = limitsOn, lt0 = romTemp;
     try { const P = parseCode(code), b = codeBase(P.pose); if (b && b !== ANIM_NAME) { if (!(staticCache[b] && anim?.static)) return null; switchBaseSync(b, { keepPose: true }); } importObj(P.pose, false); return fn(); }
-    finally { limitsOn = lim0; $('limitToggle').checked = lim0; setState(JSON.parse(st)); applyCamState(cam); if (r0 !== ref) setRef(r0, { silent: true }); }
+    finally { limitsOn = lim0; romTemp = lt0; $('limitToggle').checked = lim0; setState(JSON.parse(st)); applyCamState(cam); if (r0 !== ref) setRef(r0, { silent: true }); }
   },
   canRender(code) { try { const P = parseCode(code), b = codeBase(P.pose); return !b || b === ANIM_NAME || (staticCache[b] && anim?.static); } catch (e) { return false; } },
 };
 window.__poseStudio = { ready: false, PS, setOutline: v => window.__setOutline?.(v), get outlineMode() { return window.__toonInfo?.outline || 'hull'; }, body: BODY, switchBody, setInv: v => setInv(!!v), get inv() { return invOn(); }, movingSet: id => [...movingSet(id)], get gizmoAxis() { return gizmo.axis; }, get gizmoTarget() { return gizmo.object === sideProxy ? 'proxy' : gizmo.object?.name; }, sideProxy, wq: id => wq(id).toArray(), get keys() { return keys; }, setKeys(k) { keys = k; recompute(); }, useEdited(v) { setShowEdited(v); }, bones, exportCode, importCode, loadCode, getState, setState, setJointEuler, jointEuler, select, goFrame, limbAngles: () => limbAngles(), setCam, get frame() { return curFrame; }, get anim() { return anim; }, get edFrames() { return edFrames; },
   setTool, solveIK, get ikTarget() { return ikTarget; }, setIkEnd, ikBegin, analyze, groundNow, setOrtho, fitView, gpuPick, pinSet(v) { $('pinSel').value = v; $('pinSel').onchange({ target: $('pinSel') }); }, beginEdit, endEdit, pinFix, addNote, addArrow, get notes() { return notes; }, get arrows() { return arrows; }, get jc() { return jc; }, setJc(id, t) { jc[id] = t; renderJc(); refreshUI(); }, renderView, contactSheet, keypoints2D, v5Pose, harkText, assetCode, get ref() { return ref; }, setRef, wp: id => wp(id).toArray(), pinPoint: () => pin ? pinWorld().toArray() : null, get camera() { return camera; }, mirror, switchBaseSync, changeBase, snapDeg: v => { $('snapSel').value = String(v); $('snapSel').onchange({ target: $('snapSel') }); }, applyCamState, camState,
+  rom: { ROMJ, get on() { return limitsOn; }, get temp() { return romTemp; }, get pref() { return romPref; }, get prof() { return romProf; }, get ham() { return romHam; }, get table() { return romTable; },
+    over: () => romOverList(), check: () => ROMJ.checkPose(poseQ(), romTable), set: (on, user = true) => setLimits(!!on, { user }), setTable: setRomTable, applyLimit, ranges: id => romRanges(id, jointEuler(id)), get frames() { return window.__romFrames || null; } },
   snap(w, h) { return renderView({ w, h, transparent: false, anno: false, cam: (() => { const c = camera.clone(); if (c.isPerspectiveCamera) { c.aspect = w / h; } c.updateProjectionMatrix(); return c; })() }).canvas.toDataURL('image/png'); } };
 // v4r4 手机模式（mobile.js）用的内部接口：只调用现有函数，不改电脑端逻辑
 window.__poseStudio.mob = {
