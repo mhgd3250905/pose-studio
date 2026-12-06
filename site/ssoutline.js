@@ -9,6 +9,8 @@
  *   4) 合成：像素 p 离最近种子 s 的距离 ≤ s 的线宽、且 p 在 s 之后（背景或更远的表面）→ 画 s 部位的描边色；外沿 1 px 线性抗锯齿；
  *      gl_FragDepth 写 s 的深度，前面若有别的物体会挡住线（与原外壳一样参与深度测试）。
  * 开销：外壳那一遍蒙皮几何换成 G 缓冲一遍（几何量相同），另加 ~8 遍全屏（每遍 ≤ 9 次取样，RGBA8）。
+ *   5) 辅助物（depthTest:false 材质、TransformControls 子树）放到单独图层：G 缓冲和主画面都不画，画完外沿后单独再画一遍叠在最上
+ *      （2026-12-06 修旋转圆环与描边交界毛刺：根因是圆环被画进 G 缓冲；无辅助物时跳过、画面不变）。
  * 接口：installSSOutline(...) → { setEnabled(bool), enabled, info }；toon-r6 在 ?ssol=0 时不安装（回原外壳）。 */
 import * as THREE from 'three';
 
@@ -138,6 +140,9 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), seedMat); quad.frustumCulled = false; const qScene = new THREE.Scene(); qScene.add(quad); const qCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const st = { enabled: true, frames: 0, ms: 0 };
   const inner = renderer.render.bind(renderer);
+  const AUX = 1 << 31;
+  const noDT = m => Array.isArray(m) ? m.length > 0 && m.every(x => x && x.depthTest === false) : !!m && m.depthTest === false;
+  function isAux(o) { if (noDT(o.material)) return true; for (let a = o; a; a = a.parent) if (a.isTransformControlsRoot || a.isTransformControlsGizmo || a.isTransformControlsPlane) return true; return false; }
   function gSet() { const s = new Map(); for (const m of meshes) s.set(m, bodyG); for (const m of hairMeshes()) s.set(m, hairG); return s; }
   renderer.render = function (sc, cam) {
     if (sc !== scene || !st.enabled || sc.overrideMaterial || !cam) return inner(sc, cam);
@@ -146,6 +151,11 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
     const tgt = renderer.getRenderTarget();
     let w, h; if (tgt) { w = tgt.width; h = tgt.height; } else { renderer.getDrawingBufferSize(sz); w = sz.x; h = sz.y; }
     ensure(w, h);
+    // 0) 辅助物（depthTest:false 的标记/圆环/着色提示等 + TransformControls 子树）挪到 AUX 图层：G 缓冲与主画面都不画，最后单独叠画。
+    //    用图层而不是 visible：TransformControls 每次 render 的 updateMatrixWorld 会把各 handle 的 visible 重设回 true，
+    //    之前圆环因此被画进 G 缓冲（颜色当成法线/部位 id/线宽）→ 圆环压过身体轮廓处生出错误种子与加宽的线 = 交界小黑毛刺。
+    const aux = []; if (st.auxFix !== false) sc.traverse(o => { if ((o.isMesh || o.isLine || o.isPoints || o.isSprite) && isAux(o)) { aux.push([o, o.layers.mask]); o.layers.mask = AUX; } });
+    const cm = cam.layers.mask; if (aux.length) cam.layers.mask = cm & ~AUX;
     // 1) G 缓冲
     const G = gSet(), hidden = [], swapped = [];
     sc.traverse(o => { if ((o.isMesh || o.isLine || o.isPoints || o.isSprite) && o.visible) { if (G.has(o)) { swapped.push([o, o.material]); o.material = G.get(o); } else { o.visible = false; hidden.push(o); } } });
@@ -165,8 +175,16 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
     if (bg && bg.isColor) renderer.setClearColor(bg, 1); renderer.clear(); renderer.setClearColor(cc, ca);
     cu.tS.value = src.texture; cu.uP.value.copy(cam.projectionMatrix); quad.material = compMat; inner(qScene, qCam);
     const bgKeep = sc.background; if (bgKeep && bgKeep.isColor) sc.background = null;
+    // 辅助物（仍在 AUX 图层）不参与主画面这一遍：外沿抗锯齿 pass 若在它们之后画，会把线的外沿压在圆环上
     inner(sc, cam); sc.background = bgKeep;
-    quad.material = fringeMat; inner(qScene, qCam); renderer.autoClear = ac;
+    quad.material = fringeMat; inner(qScene, qCam);
+    // 5) 只画辅助物（不清屏、无背景），叠在线外沿之上；顺序仍由 three 按 renderOrder 排
+    if (aux.length) {
+      cam.layers.mask = AUX; const sm = renderer.shadowMap, sa = sm.autoUpdate; sm.autoUpdate = false; sc.background = null;
+      inner(sc, cam);
+      sc.background = bgKeep; sm.autoUpdate = sa; cam.layers.mask = cm; for (const [o, m] of aux) o.layers.mask = m;
+    }
+    renderer.autoClear = ac;
     if (st.seedOnly) { st.dbg = { w, h, seed: new Uint8Array(w * h * 4) }; renderer.readRenderTargetPixels(sA, 0, 0, w, h, st.dbg.seed); }
     st.frames++; st.ms += performance.now() - t0;
   };
