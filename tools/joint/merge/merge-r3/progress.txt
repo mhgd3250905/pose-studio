@@ -16,3 +16,6 @@
 2026-12-06T17:33:11Z step4 snap/site-final + MD5SUMS (67 files) built; deploying
 2026-12-06T17:33:17Z step4 deployed c887cb34 (joint; 66 files, 5 uploaded)
 2026-12-06T17:34:04Z step4 readback joint alias 66/66 + c887cb34 66/66 (retries 0), = snap MD5SUMS; x-robots-tag noindex,nofollow; robots Disallow /; qa/deploy/deploy-MD5SUMS
+2026-12-06T17:34:34Z step5 commit1 f491ecf (site + deploy md5 + tests/rom)
+2026-12-06T17:34:52Z step5 commit2 c6b7c05 (tools/joint)
+2026-12-06T17:37:11+0000 step5 docs: CHANGELOG #41/#42, VERSIONS, joint-r3 x6 + INDEX, RUNBOOK, ARTIFACTS, DEPLOY, README, REPORT-2026-12-07; committing

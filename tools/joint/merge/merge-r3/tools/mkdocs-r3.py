@@ -4,7 +4,7 @@ import os, re, glob, sys
 ID = sys.argv[1]
 R = (os.environ['PS_REPO']+''); TJ = R + '/tools/joint'
 S = {  # dir: (part, status, deploy, summary)
- 'neck-yaw': ('neck', '已部署 → 过程版', 'd735c8d7（#41）；现行 ' + ID + '（#42）含之', '站姿转头颈糖纸：nt1 头扭转往下沿颈链分摊（颈代理骨）'),
+ 'neck-yaw': ('neck', '已部署 → 过程版', 'd735c8d7（nt1 单独上预览）；现行 ' + ID + '（#41）含之', '站姿转头颈糖纸：nt1 头扭转往下沿颈链分摊（颈代理骨）'),
  'spine-twist': ('spine', '并入 rom-r2 上预览 → 过程版', '84d2f2eb（#42 前置）；现行 ' + ID, '躯干扭转糖纸：st1 腰椎/胸椎下段代理骨沿脊柱链分摊'),
  'rom-r2': ('rom', '已部署 → 过程版', '84d2f2eb（#42 前置）；现行 ' + ID, '生理限位 rom.js（swing-twist 判定、自动夹回、训练者档）+ nt1 + st1'),
  'twist-audit': ('twist', 'nt2 已上 joint 预览（现行）', ID + '（#41）', '全关节扭转体检（分级表）+ 候选 nt2：颈自身扭转双向分摊'),

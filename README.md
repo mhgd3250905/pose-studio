@@ -102,7 +102,7 @@ npm test                             # 全套回归 = bash tests/run-local.sh si
 | Pages 分支 | 地址 | 当前内容 |
 |---|---|---|
 | `main`（生产） | pose.uuugk.win | v3r7（dda405b3）。**上生产须开哥同意** |
-| `joint`（预览） | joint.pose-studio.pages.dev | 关节优化 r3（d9275ad2，分支 model-joint-r1 的 `site/`） |
+| `joint`（预览） | joint.pose-studio.pages.dev | 关节优化 r3（c887cb34：生理限位 + 扭转分摊，分支 model-joint-r1 的 `site/`） |
 | `v4`（预览） | v4.pose-studio.pages.dev | v4r6（7d995509），新功能都先发这里 |
 | `bboy`（预览） | bboy.pose-studio.pages.dev | v3r8-bboy（5539574c），已被 v4 取代 |
 | `v3r7` 等（预览） | v3r7.pose-studio.pages.dev | 各定版固定预览 |

@@ -7,7 +7,10 @@
 
 | 版本 | 日期 | 内容 | 状态 | 路径（站点目录） | 校验 | 部署 id |
 |---|---|---|---|---|---|---|
-| **model-joint-r3-ols4c**（肩 s4c + 描边辅助层修复） | 2026-12-06 16:08 | model-joint-r3-a5f2 + 模型 coach-v6j.glb 换 s4c（2fb5df8421d047b781dcf6d1562c55cc：a5f2 上追加 corrSF 2 槽，水平交叉内收 135° 截面保持）+ jointfix.js s4c（d118a0717c35163339f7c93cab39f4ab）+ ssoutline.js 描边辅助层修复（342219c7a418ed92cc8c459ba0fb948d：TransformControls 辅助物移到图层 31，G 缓冲/主画面不画、fringe 后单独叠画，修旋转圆环交界毛刺）；其余文件不变 | **joint 预览现行**（待开哥视觉验收；未合 main、无 tag、未上生产） | 仓库 `site/`（分支 model-joint-r1 @ #40 站点提交）；来源 `versions/model-joint-r3-2026-12-04/ol-s4c-deploy/site/` | `deploy/md5/d9275ad2-ol-s4c.MD5SUMS`（62 文件；2026-12-06 用 `tools/deploy/deploy.sh --verify-only` 复查 62/62×2） | 预览 joint **d9275ad2** |
+| **model-joint-r3-m3**（生理限位 + 扭转分摊 nt1/nt2/st1/at1/ft1b） | 2026-12-07 01:33 | model-joint-r3-rom + nt2（jointtwist-neck.js 9313e2b4，mode cap2）+ at1（新增 jointtwist-limb.js d70dbde2，jointfix.js 3c536ed8）+ ft1b（wristfix-r3.js 83569503）+ 模型 coach-v6j.glb 9d2e74db（只改 JSON extras，BIN 同 st1）；版本串 r3a+nt1+st1+nt2+at1+ft1b | **joint 预览现行**（待开哥视觉验收；未合 main、无 tag、未上生产） | 仓库 `site/`（分支 model-joint-r1 @ f491ecf）；来源 `versions/model-joint-r3-2026-12-04/merge-r3/snap/site-final/` | `deploy/md5/c887cb34-r3m.MD5SUMS`（67 行含 _headers；线上回读 66/66 × 2） | 预览 joint **c887cb34** |
+| model-joint-r3-rom（生理限位 + 颈 nt1 + 躯干 st1） | 2026-12-06 23:14 | model-joint-r3-nt1 + 新增 rom.js 8fbea001（生理限位）+ app.js 839bdda7 / index.html / style.css / mobile.js 接入 + 躯干 st1（jointtwist-spine.js a538c284，jointfix.js 71466642，glb b4f8812f） | 过程版（已被 model-joint-r3-m3 取代） | `versions/model-joint-r3-2026-12-04/rom-r2/snap/site-final/`（未单独入库） | 原沙箱 `rom-r2/snap/site-final.MD5SUMS`（66 行）、`rom-r2/qa/deploy/deploy-MD5SUMS` | 预览 joint 84d2f2eb |
+| model-joint-r3-nt1（颈扭转分摊 nt1） | 2026-12-06 20:21 | model-joint-r3-ols4c + 新增 jointtwist-neck.js fdee5fb9（nt1）+ jointfix.js dbd4ff32 + glb b7226d33（JSON extras.neckTwist） | 过程版（已被 model-joint-r3-rom 取代） | `versions/model-joint-r3-2026-12-04/neck-yaw/site-nt/`（未单独入库） | 原沙箱 `neck-yaw/deploy-MD5SUMS` | 预览 joint d735c8d7 |
+| model-joint-r3-ols4c（肩 s4c + 描边辅助层修复） | 2026-12-06 16:08 | model-joint-r3-a5f2 + 模型 coach-v6j.glb 换 s4c（2fb5df8421d047b781dcf6d1562c55cc：a5f2 上追加 corrSF 2 槽，水平交叉内收 135° 截面保持）+ jointfix.js s4c（d118a0717c35163339f7c93cab39f4ab）+ ssoutline.js 描边辅助层修复（342219c7a418ed92cc8c459ba0fb948d：TransformControls 辅助物移到图层 31，G 缓冲/主画面不画、fringe 后单独叠画，修旋转圆环交界毛刺）；其余文件不变 | 过程版（已被 model-joint-r3-nt1 取代；视觉验收待开哥） | 仓库 `site/`（分支 model-joint-r1 @ 8ca6656）；来源 `versions/model-joint-r3-2026-12-04/ol-s4c-deploy/site/` | `deploy/md5/d9275ad2-ol-s4c.MD5SUMS`（62 文件；2026-12-06 用 `tools/deploy/deploy.sh --verify-only` 复查 62/62×2） | 预览 joint **d9275ad2** |
 | model-joint-r3-a5f2（腋下 a5e + 胸前屈 f2a-C） | 2026-12-06 00:5x | model-joint-r3-seamshoe + 模型换 a5f2（1ec689a1：追加 corrST 21 + corrSA 2 槽，只改衬衫）+ jointfix.js e74106d4 + 新增 jointcorr-spine.js 87b534bd | 过程版（已被 model-joint-r3-ols4c 取代） | `versions/model-joint-r3-2026-12-04/merge-a5f2/site/`（提交 3b1ce78） | `deploy/md5/6bd86583-a5f2.MD5SUMS` | 预览 joint **6bd86583** |
 | model-joint-r3-seamshoe（腰缝 + 鞋口） | 2026-12-05 | model-joint-r3-s3w2 + 模型 coach-v6j.glb 换 seam-shoe（098b646d：s3w2 上追加 corrHS 18 个 morph（上衣，衬衫腰缝点与裤子 corr 同驱动））+ jointfix.js seam-shoe（90b1f83e）+ toon-r6.js seam-shoe（cbbf2f95：v6j 鞋帮双面、背面暗色，`?shoein=0` 可关）；其余文件不变；`?model=v5`/`v3r3`、`?ssol=0` 照旧；分享码与 V5 互通 | 过程版（已被 model-joint-r3-a5f2 取代） | `versions/model-joint-r3-2026-12-04/seam-shoe-deploy/site/`（来源 seam-shoe；分支 model-joint-r1） | `versions/model-joint-r3-2026-12-04/seam-shoe-deploy/deploy-MD5SUMS` | 预览 joint **4015cf3c**（提交 7f40d89） |
 | model-joint-r3-s3w2（肩 S3 + 腰 W2） | 2026-12-05 | model-joint-r3-s2 + 模型 coach-v6j.glb 换 s3w2（38a9564d：s2 上追加 corrS3 18 + corrP 12 个 morph（皮肤+上衣共用）、W1 衬衫侧腰平顺 + corrW 1 个 morph）+ jointfix.js s3w2（221716d3，含肩 180° 缝连续展开、morph 法线补齐置零）+ 新增 jointcorr-scap.js（a55eca67）、jointcorr-waist.js（fb945df9）；其余文件不变；`?model=v5`/`v3r3`、`?ssol=0` 照旧；分享码与 V5 互通 | 过程版（已被 model-joint-r3-seamshoe 取代；joint 现指 seamshoe） | `versions/model-joint-r3-2026-12-04/merge-s3w2-deploy/site/`（来源 shoulder-s3/merge-s3w2；分支 model-joint-r1） | `versions/model-joint-r3-2026-12-04/merge-s3w2-deploy/deploy-MD5SUMS` | 预览 joint **c99cbe3e**（提交 17a4270） |
@@ -61,7 +64,10 @@
 
 | 部署 | 版本 | 清单行数 | coach-v6j.glb | jointfix.js | ssoutline.js | app.js | 清单 |
 |---|---|---|---|---|---|---|---|
-| **d9275ad2** | ols4c（现行） | 62 | 2fb5df84 | d118a071 | 342219c7 | b41acd84 | `d9275ad2-ol-s4c.MD5SUMS` |
+| **c887cb34** | r3m（现行） | 67 | 9d2e74db | 3c536ed8 | 342219c7 | 839bdda7 | `c887cb34-r3m.MD5SUMS` |
+| 84d2f2eb | rom | 66 | b4f8812f | 71466642 | 342219c7 | 839bdda7 | 未入库（原沙箱 `rom-r2/snap/site-final.MD5SUMS`） |
+| d735c8d7 | nt1 | 63 | b7226d33 | dbd4ff32 | 342219c7 | b41acd84 | 未入库（原沙箱 `neck-yaw/deploy-MD5SUMS`） |
+| d9275ad2 | ols4c | 62 | 2fb5df84 | d118a071 | 342219c7 | b41acd84 | `d9275ad2-ol-s4c.MD5SUMS` |
 | 6bd86583 | a5f2 | 63 | 1ec689a1 | e74106d4 | 678fd46c | b41acd84 | `6bd86583-a5f2.MD5SUMS` |
 | 4015cf3c | seamshoe | 62 | 098b646d | 90b1f83e | 678fd46c | b41acd84 | `4015cf3c-seamshoe.MD5SUMS` |
 | c99cbe3e | s3w2 | 63 | 38a9564d | 221716d3 | 678fd46c | b41acd84 | `c99cbe3e-s3w2.MD5SUMS` |
@@ -73,4 +79,4 @@
 | da9b8faa | r3h19 | 54 | 5f3aa2c1 | f717b033 | 678fd46c | 24dfa2fb | `da9b8faa-r3h19.MD5SUMS` |
 | 3b54fcd5 | r1 | 54 | （见清单） | | | | `3b54fcd5-r1.MD5SUMS`（`./` 前缀格式） |
 
-清单行数以清单本身为准：6bd86583、4015cf3c、bc7e629a、12e94f0c、3b54fcd5 含 1 行 `_headers`；c99cbe3e、ec51e7bf 的清单格式不同（含说明行，见文件）；d9275ad2、a65151f3、da9b8faa 只列站点文件。部署与回读步骤见 `docs/DEPLOY.md`；关节优化各版本目录说明见 `docs/joint-r3/INDEX.md`。
+清单行数以清单本身为准：c887cb34 含 1 行 `_headers`（线上回读 66 个站点文件）；6bd86583、4015cf3c、bc7e629a、12e94f0c、3b54fcd5 含 1 行 `_headers`；c99cbe3e、ec51e7bf 的清单格式不同（含说明行，见文件）；d9275ad2、a65151f3、da9b8faa 只列站点文件。部署与回读步骤见 `docs/DEPLOY.md`；关节优化各版本目录说明见 `docs/joint-r3/INDEX.md`。

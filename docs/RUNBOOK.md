@@ -24,10 +24,10 @@
 ## 2. 验收口径
 
 - **退化判定**：任一扫描项 `new > base × 1.2 + 5`，或截面保持比下降 `> 0.02`，记为变差；候选上预览的门槛是变差数 **0**（逐项列出、不合并口径）。
-- 基线 = 当前 joint 预览版本（现为 d9275ad2）；同时报 V5 作参照。
+- 基线 = 当前 joint 预览版本（现为 c887cb34）；同时报 V5 作参照。
 - **降采样与全量分开报**：先跑降采样（如 sns111）筛候选，上预览前必须跑全量（如 276 / 808 / 151 姿势组）；报告里两者分列，不用降采样数代替全量。
 - 页面 = CPU：用 `pagecheck.mjs`（pc.sh）核对页面蒙皮结果与 CPU 复现（`lib/rig.mjs`）逐值一致（差 0）。
-- 本地测试（断言不改；改断言须开哥同意）：`full`（44 项；软件渲染下 T2 悬停提示 400 ms 常挂，属已知）、`full-d4guard`（只放宽 D4 toast 点击超时，断言不变）、`jointr3` 17/17、`jointr1` 13/1（只挂 r1 专属「12 根辅助骨」）、`smoke` 0 报错、`jointfab` 18/18、`side` 12+4；默认页堆峰取 3 次中位（现 41.4 MB）。
+- 本地测试（断言不改；改断言须开哥同意）：`full`（44 项；软件渲染下 T2 悬停提示 400 ms 常挂，属已知）、`full-d4guard`（只放宽 D4 toast 点击超时，断言不变）、`jointr3` 17/17、`jointr1` 13/1（只挂 r1 专属「12 根辅助骨」）、`smoke` 0 报错、`jointfab` 18/18、`side` 11/12 + 4（生理限位上线后 side1 的 N8 起点胸椎 (25,0,5) 超新限位，挂 N8 属测试前提冲突，见待决 #13）、`rom` 17/17（`tests/rom.mjs`，页面；CPU 20 项同文件）；默认页堆峰取 3 次中位（现 42.2 MB，c887cb34）。
 - 视觉验收由开哥做：数字自测通过后直接上 joint 预览请他看；他不在时才自己出对比图。
 - 新修正形状一律**不带 NORMAL 槽**（与 toon-r6 法线叠加出暗斑）。
 
@@ -41,11 +41,21 @@
 6. **推送**：站点、脚本、文档分 commit 推 `model-joint-r1`；CHANGELOG 加一行、VERSIONS 加一行；推送前跑脱敏扫描（不得出现沙箱绝对路径、账号 ID、令牌、飞书 id、私人邮箱、手机号）。
 7. 合并 main、打 tag、上生产、删除分支/文件——**都先问开哥**。
 
-## 4. 待决事项（2026-12-06，等开哥定）
+### 扭转分摊 / 生理限位相关工具（2026-12-07 起）
+
+- 全套测试：`tools/joint/merge/merge-r3/tools/run.sh [项…]`（默认 rom fullg heap1-3 jointr3 jointr1 smoke jointfab side1 side2；另有 stcheck / n8diag / vparity），`SITE=` 换站点、`OUT=` 换输出目录；单浏览器、`/tmp/pose-browser-test.busy` 锁、看门狗只杀自己的进程树、nice 19。
+- 版本串与躯干 φ：`stcheck`（`merge/merge-r3/tools/stcheck.mjs`）期望 `r3a+nt1+st1+nt2+at1+ft1b`、neckTwist.mode `cap2`、limbTwist.skeletons 2；**每次改版本串要同步改这里的期望值**。
+- 页面 = CPU（扭转）：`merge/merge-r3/tools/pc.sh <poses.json> <ids> <out.txt>`，用 `twist/twist-fix2/tools/pagecheck.mjs` + `lib/rig.mjs`，姿势集 `poses-pc-c.json`（足/前臂 12）、`poses-pc-nt2.json`（颈 10）；期望小腿 φ / 前臂门 / 颈 φ 页面 = CPU、静止无偏移顶点 ≤ 0.0002 mm。
+- 部署回读：`merge/merge-r3/tools/readback.sh [base_url] [out_dir]`，不一致的 10 s 后重读最多 3 次（CDN 传播），同时核对 x-robots-tag 与 robots.txt。
+- 体检剖面（扭转梯度 °/cm、环面积比、过渡带）：`twist/twist-audit/tools/tprof.mjs` + `joints.mjs`；分级口径见 `docs/joint-r3/twist-audit.md` §0。
+- 逐关节逐轴方向核对（生理限位标签与正负号）：`rom/rom-r2/tools/axis.mjs <site> <out>`。
+- 入库：`merge/merge-r3/tools/prep-repo.sh <部署号>`（收集 + 路径改环境变量 + 同步 site/tests/tools + 部署清单）、`mkdocs-r3.py`（docs/joint-r3 汇总）；提交前脱敏扫描同第 3 节第 6 步。
+
+## 4. 待决事项（2026-12-07 更新，等开哥定）
 
 | # | 事项 | 现状 / 选项 |
 |---|---|---|
-| 1 | d9275ad2（肩 s4c + 描边修复）视觉验收 | 已上 joint 预览 |
+| 1 | c887cb34（生理限位 + 颈 nt1/nt2 + 躯干 st1 + 踝 at1 + 前臂 ft1b）视觉验收；d9275ad2 肩 s4c + 描边修复也一并看 | 已上 joint 预览 |
 | 2 | 腰前屈腰组的裤子处理 | f2b 只改衬衫两次失败（V5 衬衫形状依赖 V5 裤子）；需决定是否改裤子 |
 | 3 | 胸前屈 f2a-A vs f2a-C | 现上 C（21 槽，Th.L 17.9）；A 19 槽 Th.L 6.0 但截面 2/4 项 |
 | 4 | 颈 neck-n1 | n1a/n1b 全量变差 21/9 停；选项：重画颈根环权重 / 松弛型 corrN |
@@ -57,3 +67,8 @@
 | 10 | full 测试 D4 时序 | 原版 D4 toast 点击在慢机上超时（上版同样崩）；是否正式采用 d4guard 时序 / 换机跑 |
 | 11 | 合 main、tag、生产 | joint 系列都未合 main、无 tag；生产仍 v3r7（dda405b3） |
 | 12 | 手指 finger-f1 | 体检完成，无候选（见 `docs/joint-r3/finger-f1.md`） |
+| 13 | side1 N8 测试前提 | 起点胸椎 (25,0,5) 超生理限位，开限位先被收回，「下身动 > 0.5°」只剩 0.05°；起点改 X10 即通过。改测试需开哥同意 |
+| 14 | 颈「转头 + 低头/仰头」、颈 45 + 头 45 | 代理骨分摊已到上限；需加宽颈→头权重带（现约 2 cm）或加颈中段扭转骨（改模型数据） |
+| 15 | 膝屈 90 + 扭转 | 结构性；需加宽膝带权重或膝辅助骨 |
+| 16 | 肩内外旋 sh1 | adapt.swing 全开 S420 变差 70；是否按角度连续混合再试 |
+| 17 | 躯干 tf1 | 两次失败停；换思路（腰带弯时配衣物修正 / 改裤腰权重带宽）或搁置 |

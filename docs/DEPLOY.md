@@ -36,7 +36,7 @@ tools/deploy/deploy.sh site --expect deploy/md5/<上一版>.MD5SUMS --out /tmp/d
 
 成功标准（全部满足才算部署完成，退出码 0）：
 1. `pages_status.py`：`latest_stage = deploy / success`。
-2. `readback-<部署号前8位>.txt` 与 `readback-<分支>.txt` 都是 `ok N bad 0`，N = 站点文件数（不含 `_headers`；d9275ad2 为 62）。
+2. `readback-<部署号前8位>.txt` 与 `readback-<分支>.txt` 都是 `ok N bad 0`，N = 站点文件数（不含 `_headers`；d9275ad2 为 62，c887cb34 为 66）。
 3. 部署号域名与分支别名的 `X-Robots-Tag` 含 `noindex`（来自 `site/_headers`），`robots.txt` 含 `Disallow: /`。
 4. 把报告目录里的 `deploy-MD5SUMS` 存到 `deploy/md5/<部署号前8位>-<版本>.MD5SUMS`，在 `docs/VERSIONS.md` 与 `docs/CHANGELOG.md` 登记部署号。
 
@@ -55,7 +55,7 @@ tools/deploy/deploy.sh site --verify-only d9275ad2 --out /tmp/verify
 | 分支 | `joint`、`v4`、`bboy`、`v3r7` … | `main` |
 | 访问 | `https://<分支>.pose-studio.pages.dev`、`https://<部署号>.pose-studio.pages.dev` | `https://pose.uuugk.win`（自定义域名）与 `https://pose-studio.pages.dev` |
 | 谁能放行 | 按当期授权（关节优化期间我可自行上 joint 预览） | **必须开哥同意**；脚本要求显式确认 |
-| 现状（2026-12-06） | joint = d9275ad2；v4 = 7d995509；bboy = 5539574c | 生产 = v3r7-final（dda405b3） |
+| 现状（2026-12-07） | joint = c887cb34；v4 = 7d995509；bboy = 5539574c | 生产 = v3r7-final（dda405b3） |
 
 所有站点都带 `noindex`（`site/_headers`）和 `robots.txt Disallow: /`，预览与生产都不让搜索引擎收录。
 

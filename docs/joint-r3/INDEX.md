@@ -17,7 +17,7 @@
 | shoulder | [shoulder-s1](shoulder-s1.md) | 已上 joint 预览 → 过程版 | bc7e629a（#35，经 merge-sk2h） | 肩 S1 s1a：肩权重按极角重布 + 自适应过渡带 |
 | shoulder | [shoulder-s2](shoulder-s2.md) | 已上 joint 预览 → 过程版 | ec51e7bf（#36，经 merge-s2） | 肩 S2 修正层 corrS 12 槽 |
 | shoulder | [shoulder-s3](shoulder-s3.md) | 已上 joint 预览 → 过程版 | c99cbe3e（#37） | 肩 S3r：corrS3 18 + corrP 12，肩 180° 缝连续展开 |
-| shoulder | [shoulder-s4](shoulder-s4.md) | s4c 已上 joint 预览（现行） | d9275ad2（#40，经 ol-s4c-deploy） | 体检 #13 截面保持 corrSF：s4a/s4b/s4c |
+| shoulder | [shoulder-s4](shoulder-s4.md) | s4c 已上 joint 预览 → 过程版 | d9275ad2（#40，经 ol-s4c-deploy） | 体检 #13 截面保持 corrSF：s4a/s4b/s4c |
 | shoulder | [stand-s2](stand-s2.md) | 归因分析（未部署） | — | 站姿肩顶/腋下/腰侧 + 肘外折 + 描边碎线归因 |
 | hip | [hip-h1](hip-h1.md) | 已上 joint 预览 → 过程版 | bc7e629a（#35） | 髋 H1 corrA a18：外展凹陷修正 30 槽 |
 | hip | [hip-h2](hip-h2.md) | 失败停止（未部署） | — | 髋 h2a/b/c：corrHF 12 槽，变差 79/71/16 |
@@ -36,7 +36,7 @@
 | merge | [merge-sk2](merge-sk2.md) | 合并过程目录 | — | s1a + k2b 合并中间稿 |
 | merge | [merge-sk2h](merge-sk2h.md) | 已部署 → 过程版 | bc7e629a（#35） | s1a + k2b + h1 a18 合并部署 |
 | merge | [merge-w2](merge-w2.md) | 合并过程目录 | — | w-build → w2-corr 合并中间稿 |
-| merge | [ol-s4c-deploy](ol-s4c-deploy.md) | **现行 joint 预览** | d9275ad2（#40） | 描边辅助层修复 + 肩 s4c |
+| merge | [ol-s4c-deploy](ol-s4c-deploy.md) | 已部署 → 过程版 | d9275ad2（#40） | 描边辅助层修复 + 肩 s4c |
 | merge | [seam-shoe-deploy](seam-shoe-deploy.md) | 已部署 → 过程版 | 4015cf3c（#38） | 腰缝 + 鞋口部署 |
 | audit | [audit-a1](audit-a1.md) | 体检报告 | — | 全身关节体检 a1：扫描判定、问题清单 |
 | offload | [offload](offload.md) | 扫描包 | — | 渲染机离线扫描包（r3 初版） |
@@ -44,9 +44,16 @@
 | offload | [offload-next2](offload-next2.md) | 扫描包 | — | 候选 r3h19 扫描包（da9b8faa #31） |
 | offload | [offload-next3](offload-next3.md) | 扫描包 | — | 候选 r3c15 扫描包（a65151f3 #32） |
 | common | [common-tools](common-tools.md) | r3 早期构建/扫描 | da9b8faa（#31）、a65151f3（#32） | 版本根 tools/：build-v6j、c2-*、sweep*（r3h19/r3c15） |
+| neck | [neck-yaw](neck-yaw.md) | 已部署 → 过程版 | d735c8d7（nt1 单独上预览）；现行 c887cb34（#41）含之 | 站姿转头颈糖纸：nt1 头扭转往下沿颈链分摊（颈代理骨） |
+| spine | [spine-twist](spine-twist.md) | 并入 rom-r2 上预览 → 过程版 | 84d2f2eb（#42 前置）；现行 c887cb34 | 躯干扭转糖纸：st1 腰椎/胸椎下段代理骨沿脊柱链分摊 |
+| rom | [rom-r2](rom-r2.md) | 已部署 → 过程版 | 84d2f2eb（#42 前置）；现行 c887cb34 | 生理限位 rom.js（swing-twist 判定、自动夹回、训练者档）+ nt1 + st1 |
+| twist | [twist-audit](twist-audit.md) | nt2 已上 joint 预览（现行） | c887cb34（#41） | 全关节扭转体检（分级表）+ 候选 nt2：颈自身扭转双向分摊 |
+| twist | [twist-fix2](twist-fix2.md) | at1+ft1b 已上 joint 预览（现行）；tf1/sh1 未成 | c887cb34（#42） | 扭转第二轮：踝 at1、前臂 ft1b；躯干门 tf1 两次失败停、肩 sh1 未过 |
+| merge | [merge-r3](merge-r3.md) | **现行 joint 预览** | c887cb34（#41/#42） | rom-r2 快照 + nt2 + at1 + ft1b 合并部署 |
 
 ## 补充
 
 | 项 | 状态 | 说明 |
 |---|---|---|
 | ol 描边修复 | 已上线 | 只改 `site/ssoutline.js`，见 [ol-s4c-deploy](ol-s4c-deploy.md) |
+| 本轮汇报 | 2026-12-07 | [REPORT-2026-12-07](REPORT-2026-12-07.md)：体检分级、已上线修复、未做成项、待定项、测试、部署、提交 |

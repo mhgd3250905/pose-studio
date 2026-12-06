@@ -62,4 +62,4 @@
 
 ## 后续各轮（#33–#40）
 
-各原版本目录（手腕、肘、膝、肩、髋、腰、腋下、胸前屈、颈、手指、合并/部署、扫描包）的说明汇总见 [INDEX.md](INDEX.md)；现行 joint 预览为 d9275ad2（[ol-s4c-deploy.md](ol-s4c-deploy.md)）。
+各原版本目录（手腕、肘、膝、肩、髋、腰、腋下、胸前屈、颈、手指、合并/部署、扫描包）的说明汇总见 [INDEX.md](INDEX.md)；现行 joint 预览为 c887cb34（[merge-r3.md](merge-r3.md)，生理限位 + 颈/躯干/踝/前臂扭转分摊；本轮汇报 [REPORT-2026-12-07.md](REPORT-2026-12-07.md)）；上一版 d9275ad2（[ol-s4c-deploy.md](ol-s4c-deploy.md)）。
