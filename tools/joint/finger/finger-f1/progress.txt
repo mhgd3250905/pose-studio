@@ -1,0 +1,80 @@
+2026-12-06T06:44:18Z init: lib<-merge-a5f2/lib, site->../merge-a5f2/site (ro), glb 1ec689a1
+2026-12-06T06:49:36Z fscan 静止参考：L self 0 ct 172 loc 172；R self 0 ct 215 loc 215
+2026-12-06T06:49:36Z fscan 等待 /tmp/pose-browser-test.busy
+2026-12-06T06:50:42Z fscan 静止参考：L self 0 ct 172 loc 172；R self 0 ct 215 loc 215
+2026-12-06T06:50:52Z fscan 等待 /tmp/pose-browser-test.busy
+2026-12-06T06:51:22Z fscan 等待 /tmp/pose-browser-test.busy
+2026-12-06T06:51:52Z fscan 等待 /tmp/pose-browser-test.busy
+2026-12-06T06:52:22Z fscan 等待 /tmp/pose-browser-test.busy
+2026-12-06T06:52:52Z fscan 等待 /tmp/pose-browser-test.busy
+2026-12-06T06:53:23Z fscan 等待 /tmp/pose-browser-test.busy
+2026-12-06T06:53:53Z fscan 等待 /tmp/pose-browser-test.busy
+2026-12-06T06:54:23Z fscan 等待 /tmp/pose-browser-test.busy
+2026-12-06T06:54:53Z fscan 等待 /tmp/pose-browser-test.busy
+2026-12-06T06:55:23Z fscan 等待 /tmp/pose-browser-test.busy
+2026-12-06T06:55:53Z fscan 等待 /tmp/pose-browser-test.busy
+2026-12-06T06:56:23Z fscan 等待 /tmp/pose-browser-test.busy
+2026-12-06T06:56:53Z fscan 等待 /tmp/pose-browser-test.busy
+2026-12-06T06:57:23Z fscan 等待 /tmp/pose-browser-test.busy
+2026-12-06T07:03:12Z 失败1：fscan 进程（pid 8171）在等待 busy 时被全机 OOM 杀（dmesg：chrome 占 ~4.7 GB，global_oom）。改为分批短进程 + runner 在批间等 busy/内存。
+2026-12-06T07:03:48Z fscan 静止参考：L self 0 ct 172 loc 172；R self 0 ct 215 loc 215
+2026-12-06T07:04:07Z fscan 4/6（19 s）
+2026-12-06T07:04:20Z fscan 完成 6/6（本次 6，31 s）
+2026-12-06T07:04:20Z run.sh end rc=0 out/smoke.json
+2026-12-06T07:06:46Z fscan 静止参考：L self 0 ct 0 loc 172；R self 0 ct 0 loc 215
+2026-12-06T07:06:46Z fscan busy 出现：落盘退出（runner 等它消失后续跑）
+2026-12-06T07:06:46Z fscan 完成 0/6（本次 0，0 s）busy
+2026-12-06T07:06:52Z 修正 rig 偏差用绑定空间 pos.arr、接触排除本侧腕口、Lw=hand×skin；chain.sh 起跑 smoke+全量 108 姿势
+2026-12-06T08:07:58Z fscan 静止参考：L self 0 ct 0 loc 172；R self 0 ct 0 loc 215
+2026-12-06T08:08:16Z fscan 4/6（19 s）
+2026-12-06T08:08:29Z fscan 完成 6/6（本次 6，31 s）
+2026-12-06T08:08:29Z run.sh end rc=0 out/smoke.json
+2026-12-06T08:08:35Z fscan 静止参考：L self 0 ct 0 loc 172；R self 0 ct 0 loc 215
+2026-12-06T08:08:54Z fscan 4/108（20 s）
+2026-12-06T08:09:14Z fscan 8/108（40 s）
+2026-12-06T08:09:20Z fscan busy 出现：落盘退出（runner 等它消失后续跑）
+2026-12-06T08:09:20Z fscan 完成 9/108（本次 9，45 s）busy
+2026-12-06T08:11:56Z fscan 静止参考：L self 0 ct 0 loc 172；R self 0 ct 0 loc 215
+2026-12-06T08:12:15Z fscan 13/108（19 s）
+2026-12-06T08:12:35Z fscan 17/108（39 s）
+2026-12-06T08:12:54Z fscan 21/108（59 s）
+2026-12-06T08:12:54Z fscan 完成 21/108（本次 12，59 s）batch
+2026-12-06T08:13:00Z fscan 静止参考：L self 0 ct 0 loc 172；R self 0 ct 0 loc 215
+2026-12-06T08:13:19Z fscan 25/108（19 s）
+2026-12-06T08:13:38Z fscan 29/108（39 s）
+2026-12-06T08:13:58Z fscan 33/108（58 s）
+2026-12-06T08:13:58Z fscan 完成 33/108（本次 12，58 s）batch
+2026-12-06T08:14:03Z fscan 静止参考：L self 0 ct 0 loc 172；R self 0 ct 0 loc 215
+2026-12-06T08:14:25Z fscan 37/108（21 s）
+2026-12-06T08:14:44Z fscan 41/108（40 s）
+2026-12-06T08:15:03Z fscan 45/108（60 s）
+2026-12-06T08:15:03Z fscan 完成 45/108（本次 12，60 s）batch
+2026-12-06T08:15:08Z fscan 静止参考：L self 0 ct 0 loc 172；R self 0 ct 0 loc 215
+2026-12-06T08:15:28Z fscan 49/108（19 s）
+2026-12-06T08:15:47Z fscan 53/108（39 s）
+2026-12-06T08:16:06Z fscan 57/108（57 s）
+2026-12-06T08:16:06Z fscan 完成 57/108（本次 12，57 s）batch
+2026-12-06T08:16:11Z fscan 静止参考：L self 0 ct 0 loc 172；R self 0 ct 0 loc 215
+2026-12-06T08:16:30Z fscan 61/108（19 s）
+2026-12-06T08:16:49Z fscan 65/108（37 s）
+2026-12-06T08:17:20Z fscan 69/108（69 s）
+2026-12-06T08:17:20Z fscan 完成 69/108（本次 12，69 s）batch
+2026-12-06T08:17:26Z fscan 静止参考：L self 0 ct 0 loc 172；R self 0 ct 0 loc 215
+2026-12-06T08:17:59Z fscan 73/108（33 s）
+2026-12-06T08:18:28Z fscan 77/108（62 s）
+2026-12-06T08:18:50Z fscan 81/108（84 s）
+2026-12-06T08:18:50Z fscan 完成 81/108（本次 12，84 s）batch
+2026-12-06T08:18:55Z fscan 静止参考：L self 0 ct 0 loc 172；R self 0 ct 0 loc 215
+2026-12-06T08:19:14Z fscan 85/108（19 s）
+2026-12-06T08:19:34Z fscan 89/108（39 s）
+2026-12-06T08:19:54Z fscan 93/108（59 s）
+2026-12-06T08:19:54Z fscan 完成 93/108（本次 12，59 s）batch
+2026-12-06T08:20:00Z fscan 静止参考：L self 0 ct 0 loc 172；R self 0 ct 0 loc 215
+2026-12-06T08:20:18Z fscan 97/108（18 s）
+2026-12-06T08:20:37Z fscan 101/108（37 s）
+2026-12-06T08:20:55Z fscan 105/108（56 s）
+2026-12-06T08:20:56Z fscan 完成 105/108（本次 12，56 s）batch
+2026-12-06T08:21:01Z fscan 静止参考：L self 0 ct 0 loc 172；R self 0 ct 0 loc 215
+2026-12-06T08:21:16Z fscan 完成 108/108（本次 3，15 s）
+2026-12-06T08:21:16Z run.sh end rc=0 out/scan.json
+2026-12-06T08:24:46Z 完成：scan 108/108，REPORT.md、qa/finger-f1-overview.png；无候选（见 REPORT §4）。失败计数：OOM 被杀 1 次（外因，已改分批）。
