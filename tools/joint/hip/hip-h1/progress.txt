@@ -1,0 +1,23 @@
+开始 16:40:04Z hip-h1 目录；底 = 现网 joint site glb 94547d22(k1b)
+16:46:24Z 诊断：凹陷指标 lib/hipdent.mjs；airchair 左 D V5 13.6 / r3h19 41.8 / k1b 41.9 mm（r3 过渡带拖拽，非 corr）；扫描 out/poses-abd.json 149
+17:06:08Z 根因：r3 髋宽过渡带凹侧材料落后 → 外轮廓沉进静止外形；外展组 D 均 V5 10.7 / k1b 24.5 mm。
+17:06:08Z 修：新 morph 组 corrA（site/jointcorr-hipabd.js，abd×flex×rot 帐篷）；builder tools/h1-build.mjs。a1 无扭转 D 9.3；a2 +rot D 4.3 但大外展负扭转 fold 变差 11 项；a3–a6 材料渐入/平滑 无效；a7 = a2 + 折缝松弛 relK20：节点 fold 回到底版，D 5.8/19.1，airchair 41.9→13.2
+17:23:31Z a7 原髋108 f120×a30/60 fold 变差 3（腹股沟贴肚子）；a9 外侧半圈限制 D 变差；a10 flex 末端 90 覆盖不足；a11 = flex 末零结点 110 → f120 回底版、D 同 a7。off-grid 24 变差 0。开始 a11 全量
+17:35:29Z a11 静止腿 corrA 权重 0.001（d0 自带 0.06° 外展）→ a12 = abd 首结点 2°（死区），其余同 a11
+17:49:39Z a12 全量：外展组/原髋108/fit/off-grid 变差项 0；非髋组顶点差 0
+17:52:10Z a12 自查图：airchair 裤腰侧被推出盖住衬衫下摆（裤穿衬衫）→ 加材料渐入 mt；a13/a14/a15（mt 下摆下 −7.5…−4.5 cm）大外展负扭转 fold 边缘超；a16 = mt [−5,−1] cm + relK40：结点 fold 回底版、下摆干净，D 7.1/19.7，airchair 15.4/15.6。开始 a16 全量
+17:58:48Z 续跑（新子代理）：核 a16 产物，重建对比 md5
+17:58:59Z a16.glb 重建 md5 一致 fbc96bd0（产物完整）
+18:00:27Z a16 abdg 续扫 66/149（/tmp 中间件续）
+18:03:55Z a16 abdg 完成 149/149
+18:04:08Z a16 abd 组：D 均 24.6→7.3 最大 46.1→32.4；fold 均 7.2→7.3；变差 1 姿势 A-f0-a90-r-90 isect/local 5→15（a12 该姿势 5/5，无变差）。续扫 h108g
+18:06:37Z a16 h108：变差 8（H1-f90-a90 isect 5→15；H2-f90-a90 isect 32→44；fold: H2-f90-a60 3→10, H2-f120-a60 9→19, H3-L0_60-R90_60 7→16, H3-L90_60-R90_60 3→10）；fit 变差 0
+18:07:08Z 诊断探针（只扫 out/poses-probe.json 9 姿势）：p1=a12+relK40 无 mt；p2=a12+mt[-5,-1] relK20 —— 分辨变差来自 mt 还是 relK40
+18:09:20Z 探针结论：isect +10（H1-f90-a90/H2-f90-a90/A-f0-a90-r-90）只在 mt+relK40 同时出现（p1、p2 都没有）→ a16 的 relK40 在 mt 边界上把折缝顶点拉穿；p2(mt+relK20)：isect 全回底版、xs=底版（下摆干净）、D 优于 a16，但 fold H3-L0_60-R90_60 7→14（阈 13.4，擦边）。下一步探 p3 mt[-6,0] relK20 / p4 p2+sm10 / p5 mt[-5,-1] relK30
+18:10:49Z 探针 p3 最优（9 姿势全在阈内，H3-L0_60-R90_60 fold 13 擦边；airchair 13.7/13.9；xs=底版）→ 定为 a18 = mt[-6,0] cm + relK20（其余同 a12），开始 a18 全量（abdg/h108g/fitg/offg/regress）
+18:16:21Z a18 abdg 149/149：变差 0；D 均 24.6→6.1 最大 46.1→32.3；fold 均 7.2→6.6 最大 64→68；xs 均同底版。续 h108g
+18:20:55Z a18 h108g 108/108：变差 0（fold 均 19.8→19.6，isect 均 325.1→325.4）。续 fit/off
+18:22:43Z a18 fit 8 变差 0、off-grid 24 变差 0。开始 regress（逐组 GROUPS=，结果追加 out/regress-a18.txt）
+18:23:17Z a18 regress：非髋组（S1+S2/W1/W2-W4/W5/elbow/knee/squat）顶点差 0；髋区 30cm 外变化顶点 0；骨位置差 0 → out/regress-a18.txt。a18 全量变差 0 → 定 a18 为最终版，开始做 h1-final 快照
+18:24:05Z 试建：h1-build a18 参数叠在 sk2 c2bf6303 上 → corrA offset 84、targets 30、原 BIN 一致（/tmp/h1-on-sk2.glb，只验证槽偏移，不入快照）。开始写 h1-final
+18:24:44Z h1-final 快照完成（a18 glb 40d31875、jointfix a962d6ff、jointcorr-hipabd 941f2da3、README、MD5SUMS）。任务结束

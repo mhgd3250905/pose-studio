@@ -1,0 +1,55 @@
+{
+ "version": "f2a-A",
+ "thr": 1e-05,
+ "mbits": 10,
+ "normals": false,
+ "note": "corrST \u53ea\u6539\u886c\u886b\uff1b\u53bb NORMAL\uff1b\u53bb\u5168\u90e8 8 \u89d2\u70b9\uff08x15 \u5f31\u89d2 + x30 \u89d2\uff09\uff1bx30 y\u00b125 g0.7",
+ "groups": [
+  {
+   "key": "corrST",
+   "src": "torso",
+   "prims": [
+    1
+   ],
+   "ymask": [
+    1.1,
+    1.39
+   ],
+   "xs": [
+    -20,
+    0,
+    15,
+    30
+   ],
+   "ys": [
+    -25,
+    0,
+    25
+   ],
+   "zs": [
+    -20,
+    0,
+    20
+   ],
+   "fade": {
+    "x": [
+     70,
+     100
+    ],
+    "y": [
+     50,
+     80
+    ],
+    "z": [
+     60,
+     90
+    ]
+   },
+   "gainDefault": 1,
+   "gain": {
+    "30,25,0": 0.7,
+    "30,-25,0": 0.7
+   }
+  }
+ ]
+}

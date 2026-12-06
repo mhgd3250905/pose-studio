@@ -1,0 +1,9 @@
+// 肩胛前伸 0/12.5/25(UI 上限)/46.7(码值) 时右侧各区平均位移（现网 vs k1b vs V5）
+import fs from 'node:fs'; import { loadModel, skinAll, T, WA } from '../lib/rig.mjs'; WA.on = true; WA.mode = 'sepa';
+const V = `${process.env.PS_JOINT}`; const MODELS = { v5: `${process.env.PS_WORK}/versions/v5-2026-11-18/model/coach-v3r3-wristfix.glb`, k1b: V + '/joint-k1b/site/model/coach-v6j.glb', cur: V + '/merge-s2/site/model/coach-v6j.glb' };
+const code = JSON.parse(fs.readFileSync('out/pose-crossarm-raw.json', 'utf8').trim().split('\n').pop()); const PEL = [0, 0.9633286653284275, 0.0082285];
+const REG = { postAxR: (x, y, z) => -x > 0.09 && -x < 0.20 && y > 1.18 && y < 1.30 && z < -0.02, scapR: (x, y, z) => -x > 0.03 && -x < 0.15 && y > 1.20 && y < 1.42 && z < -0.05, clavR: (x, y, z) => -x > 0.03 && -x < 0.17 && y > 1.37 && y < 1.46 && z > -0.01, sideChestR: (x, y, z) => -x > 0.12 && -x < 0.185 && y > 1.12 && y < 1.27 && Math.abs(z) < 0.05 };
+for (const [mn, f] of Object.entries(MODELS)) { const M = await loadModel(f); const sel = {}; for (const [k, g] of Object.entries(REG)) { sel[k] = []; for (const pi of [0, 1]) { const X = M.P[pi].X; for (let i = 0; i < X.length / 3; i++) if (g(X[3*i], X[3*i+1], X[3*i+2])) sel[k].push([pi, i]); } }
+  const row = []; for (const deg of [0, 12.5, 25, 46.7]) { const L = {}; for (const [k, v] of Object.entries(code.q)) L[k] = new T.Quaternion(...v).normalize(); L.rightScapula = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), deg * Math.PI / 180);
+    const { out: O } = skinAll(M, L, PEL, { mask: M.dqsMask, prims: [0, 1] }); row.push(`${deg}°: ` + Object.entries(sel).map(([k, S]) => { let s = [0, 0, 0], m = 0; for (const [pi, i] of S) { const d = [0, 1, 2].map(c => O[pi][3*i+c] - M.P[pi].X[3*i+c]); s = s.map((v, c) => v + d[c]); m += Math.hypot(...d); } return `${k} ${(m / S.length * 1000).toFixed(0)}(z${(s[2] / S.length * 1000).toFixed(0)})`; }).join(' ')); }
+  console.log(mn, '\n  ' + row.join('\n  ')); }

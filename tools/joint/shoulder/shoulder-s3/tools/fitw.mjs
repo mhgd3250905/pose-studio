@@ -1,0 +1,6 @@
+import fs from 'node:fs'; import { loadModel, T } from '../lib/rig.mjs'; import { scapPE } from '../site/jointcorr-scap.js';
+const V = `${process.env.PS_JOINT}`; const J = f => JSON.parse(fs.readFileSync(f, 'utf8')); const M = await loadModel(process.argv[2]);
+const qE = e => new T.Quaternion().setFromEuler(new T.Euler(...e.map(x => x * Math.PI / 180), 'XYZ')).toArray();
+const fit = J(V + '/qa/jobs-final-c15.json').filter(j => j.pose || j.base).map(j => { const base = j.base ? J(V + '/wrist-wb/site/anim/' + j.base + '-v3r3.json') : null; const q = { ...(base ? base.frames[0].q : {}) }; for (const [k, v] of Object.entries(j.pose?.q || {})) q[k] = v; for (const [k, v] of Object.entries(j.pose?.e || {})) q[k] = qE(v); return { id: j.id, q }; });
+const kg = J('out/poses-kaige.json').filter(p => p.id !== 'REST');
+for (const P of [...fit, ...kg]) { const Q = P.q; const ws = M.XG.map(X => X.k + ':' + X.fn(X.cfg, Q).map((w, i) => w > 1e-6 ? X.cfg.targets[i].name.replace(/ShS3./, '') + '=' + w.toFixed(2) : '').filter(Boolean).join(',')); console.log(P.id, 'scapPE L', Q.leftScapula ? scapPE(Q.leftScapula, 1).map(v => v.toFixed(1)) : '-', 'R', Q.rightScapula ? scapPE(Q.rightScapula, -1).map(v => v.toFixed(1)) : '-', ws.join(' | ')); }

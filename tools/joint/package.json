@@ -1,0 +1,11 @@
+{
+  "name": "pose-studio-joint-tools",
+  "private": true,
+  "type": "module",
+  "description": "关节优化 r3 的构建 / 扫描 / 验证脚本（归档）。依赖版本取自开发沙箱实际使用的版本。",
+  "devDependencies": {
+    "three": "0.170.0",
+    "playwright": "1.48.2",
+    "meshoptimizer": "0.22.0"
+  }
+}

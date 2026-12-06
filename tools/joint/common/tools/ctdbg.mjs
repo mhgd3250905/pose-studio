@@ -1,0 +1,13 @@
+import fs from 'node:fs';
+import { loadModel, skinAll, T } from './rig.mjs';
+import { ctSetup, ctApply, CT_DEFAULT } from './jointcontact.mjs';
+const M = await loadModel(process.argv[2]); const CTP=[0,1,2];
+const CT = ctSetup({ meshes: CTP.map(pi => ({ rest: M.P[pi].X, skinIndex: M.P[pi].J.arr, skinWeight: M.P[pi].W.arr, n: M.P[pi].pos.n, layerId: pi })), bones: M.R.names, bonePos: n => M.restW[n].toArray() });
+const j=CT.J[0]; console.log('table x rows (theta avg cm):', Array.from({length:j.P.nx},(_,ix)=>(j.R.slice(ix*j.P.nt,(ix+1)*j.P.nt).reduce((a,b)=>a+b,0)/j.P.nt*100).toFixed(1)).join(' '));
+console.log('pen0 stats', CT.work.map(w=>{let mn=9,mx=-9; for(const v of w.pen0){mn=Math.min(mn,v);mx=Math.max(mx,v);} return [w.idx.length,mn.toFixed(3),mx.toFixed(3)];}));
+const P = JSON.parse(fs.readFileSync('../qa/sweep-poses.json','utf8')).find(p=>p.id===process.argv[3]);
+const L={}; for(const[k,v] of Object.entries(P.q)) L[k]=new T.Quaternion(...v);
+const {out,W}=skinAll(M,L,[0,0.9633,0.0082],{mask:M.dqsMask,prims:CTP});
+const m12 = nm => { const e = W[nm].clone().multiply(new T.Matrix4().makeTranslation(M.restW[nm].clone().negate())).elements; return [e[0], e[1], e[2], e[4], e[5], e[6], e[8], e[9], e[10], e[12], e[13], e[14]]; }; const fr = CT.J.map(j => ({ c: m12(j.child), p: m12(j.parent) }));
+console.log('frame0', fr[0].map(v=>v.toFixed(3)).join(','));
+const D = CTP.map(pi => new Float64Array(out[pi].length)); const st={n:0,max:0}; ctApply(CT, fr, CTP.map(pi => out[pi]), D, st); console.log('pushes',st);

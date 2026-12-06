@@ -1,0 +1,6 @@
+开始 2026-12-04T14:14:46Z E1 目录建立，库复制自 wrist-wb/lib（rig 36db0cd0）、site/jointcorr.js 477101e7、jointfix.js 4492d215
+14:15:13Z elbow coach-v6j.glb: 78/78（本次 78 个，22 s）
+14:26:11Z 提示：22:1x 另一任务 pkill chrome —— 本任务全程只用 Node CPU 扫描、未开 Chromium，无中断运行。试验 a–w（build/exp/）：DQS 外侧/松弛/接触压扁；l（DQS 外侧 + 60° 全带 DQS）纯屈无变差，但 φ≠0 高屈曲大幅变差 → 需 φ 维
+14:30:21Z e1a = x4 参数（φ 网格 ±90/±45/0，屈 60/90/120 三档非零，30 形状）建成 e1a/site/model/coach-v6j.glb；开始腕组 geoscan
+14:34:14Z 页面核对 pagecheck（无头 Chromium 1 个，端口 8965）
+14:37:52Z e1a 快照完成（MD5SUMS）；腕组 0 变差、髋/fit 顶点差 0、开哥码肘区外 0、页面=CPU。完成。

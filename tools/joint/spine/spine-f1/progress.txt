@@ -1,0 +1,17 @@
+12:14:27Z 开始 spine-f1；site=seam-shoe-deploy/site(4015cf3c) 拷贝；lib=seam-shoe/lib
+12:25:20Z 诊断：v6j 相对 V5 把腰带（y0.85–1.0）权重 spineLower→pelvis、胸带（1.15–1.30）spineUpper→torso(S1)。oracle（每姿势精确 V5 权重目标）复现 V5 数字；纯 V5 在后伸/x50/侧屈 F 变多 → 结点增益搜索 tools/gsearch.sh
+12:37:02Z f1a：corrSL 7 槽（x25 结点 g1、x0 侧屈 g0.5，后伸/x50 g0）+ corrST 19 槽（g1）；glb c23d9af9 12.09MB；SL/ST 接近 V5，x50/SF-max 未改善（任何 V5 份额都使 Cr 超 base×1.2+5）。快照 snap/f1a.tar.gz。下一步：x50 结点做压缩区松弛目标
+12:44:08Z 压缩区松弛（lib/sprelax.mjs：拉普拉斯 10 + 面积恢复外鼓 10 + 互穿推开 6，参数 out/R6.json）：x50-y0 g0.75 L181→133 Cr≤base；搜索 g∈{0,.5,1}+R6 于 G1 全结点（tools/rsearch.sh）
+12:55:27Z f1b 构建（corrSL 14 槽：x25 g1；x0 侧屈/右扭、x-15 右扭、x50 y-30/0/30 松弛 R6；corrST 19 槽 g1），13.22 MB；跑回归 tools/regall.sh
+13:06:19Z f1b sns111：Th 基本解决、Lu 均值降，但变差 43 项（y×z 交互、x50 组合）→ f1c 加角点槽（三线性补全）：腰角点按搜索选（V5/松弛/0），胸 x15/30 角点 V5
+13:14:11Z f1c sns111 变差 8（Th sec 3 项为 >1 鼓包回到 ~1、x25 内部 Cr、x50 组合）→ f1d：x25 角点 2 个改 V5+松弛、x25 内部 4 个层级加密帽（V5）、胸 x30 y±25 及角点 g0.7
+13:19:32Z f1d sns111 变差 4（Th sec 2 项 >1→~1、SF-max-max-min Cr、SL-x50-y30-z12.5 n）；快照 snap/f1d.tar.gz（不含 glb，可由 params 重放）。f1e：胸 x30 角点 g0.4、腰角点 (50,30,-25)=0、(50,30,25)=松弛 g0、mbits 10
+13:28:13Z f1f（胸 x30 角点 g0.25、腰 (50,30,±25)=0）sns111 变差 1（SL-x50-y30-z12.5 Lu.n 328→466）→ f1g 加 (50,30,12.5) 加密帽（松弛 g0.5）
+13:32:37Z 续跑（新子代理）：f1g sns111 变差 1（SL-x50-y30-z12.5 Lu.n 447，其余指标均改善；剩 pants下前×shirt中前 非局部 279）→ f1h 搜帽增益 h0/h25/h25n
+13:37:48Z 帽增益单姿势：h0 n327 L112（≈现网 328/113）；h25 n438、h25n n474 → 选 h0（(50,30,12.5) g0 不松弛，该姿势回到现网）= f1h（params version 改名，glb 与 f1h-h0 同 builder 输出）
+13:41:42Z f1h sns111 变差 0（✓）。但 ST 审计角点（x35 ±30 ±20）Th.L 均 23.6（f1b 3.5，V5 0.5）因 f1e 起胸角点 g0.25 → f1i 搜胸角点 s1/s2/s3（只扫 ST/SF 子集）
+13:59:25Z f1i：胸角点 s1（(30,-25,20)(30,25,-20)=1）tf 变差 0、ST 审计 Th.L 均 17.9；s2（另两角 0.5）ST 均 6.3、tf 仅 2 项 Th sec 鼓包回落（1.036→1.010、1.026→1.000）；s3（全 1）ST 均 0.6≈V5、sec 1.026→0.982。选 s2。另发现 f1h 回归缺口：xs3 衬衫×裤 9 姿势 >+6（衬衫前腹 y1.05–1.10 折进裤前）、开哥 air chair 裤 isect 4→31 / fold 19→75、撕腿 local 122→188（corrSL 在屈髋 112° 下叠加）→ f1j：+ hipFade（大腿总角 30→60° 渐退）+ guard（lib/spguard.mjs 衬衫在裤外守护）
+14:04:20Z f1j（guard 盲推版）xs3 大幅变差（SF-max-min-0 19→1070，总 1664→5395/28 姿势）→ 第一次失败；第二版 guardIsect（只推相交衬衫点、自证不变差）在底形结点上几乎无效（x50y0 165→150，其余回退）→ 第二次失败，按规则停止 xs3 修正。最终候选 f1k = f1h + 胸角点 s2 + hipFade（无 guard）
+14:14:25Z f1k 回归：sns111 变差 2（仅 Th sec 鼓包 1.036→1.010、1.026→1.000）；xs3 9 姿势 >+6（同 f1h，按规则不再修）；腰缝 0；开哥 3 姿势逐值=现网。site/model 换为 f1k glb，底版另存 build/base-098b646d.glb
+14:31:14Z 同机位出图（qa/compare-f1k-a/b.png）：候选裤后腰/臀部大片暗斑与碎描边线、侧面裤前上沿鼓包，观感明显差于现网与 V5 → 停测试（full 跑到一半，已只杀本任务进程），先诊断是否为 NORMAL 槽（toon-r6 toonN+Δn，armpit-a5 同一现象）
+14:36:39Z 收尾：README.md、MD5SUMS、snap/f1k.tar.gz；f1k 不建议上预览（裤子观感瑕疵 + xs3 9 姿势）；merge-a5f1 已建（061bf255）并核对数字，未跑测试；无本任务进程残留

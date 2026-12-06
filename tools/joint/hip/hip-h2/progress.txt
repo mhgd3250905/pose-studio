@@ -1,0 +1,6 @@
+18:20:25Z 开始 hip-h2（体检 #12）；底 1ec689a1（merge-a5f2 site 副本，jointfix e74106d4）；lib/site/tools 复制自 merge-a5f2 + seam-shoe(auditscan/w2-dscan/xs2/seamscan) + hip-h1 h1-build
+18:2x–18:35Z（时间为补记，原写 19:05 有误）诊断：H2-f120 / H1-f120 前腹股沟——裤子静止 y 0.85–0.95 前侧（髋线折缝带）压扁（Cr）+ 大腿前面（静止 y 0.70–0.80）穿进下腹衬衫（非局部 n）；大腿局部半径剖面 t 9–15 cm 前侧 6–7 cm（静止 10 cm）；H3-L135_-30 的局部相交 L 集中在耻骨前中线（x≈−0.03, y 0.95, z 0.07，左腿内收越过中线）。tools/diag.mjs、diag2.mjs、fldiag.mjs、slice.mjs、rq.mjs
+18:35–18:50Z builder tools/hf-build.mjs（新组 corrHF，prim2，驱动 corrWeights，每侧 f×a 帐篷）。探针（out/poses-q.json 5 姿势，tools/probe.sh）：h2a(全开) 变差 79；p1 大腿截面外推（Cr、截面大降，但折缝带 Fl ×3、H2 n/L 升）；p2 接触压平（150 处 L/Cr 升）；p3 拉普拉斯松弛（折痕降、Cr 升）；p6 不推折缝带（无效果）；p7 离枢轴距离保持（150 处 L 升）；p8 切向松弛；p9 面积摊开；p10 摊开+Taubin（小改善，变差 7）；p11/p12 外推+Taubin/调和延拓（同 p1）→ 均不合格
+18:45Z 对照：V5（coach-v3r3-wristfix）在这 5 姿势截面 0.91、Lu Cr ≈ 0，但 HpL n/Fl 更差；去掉髋 corr（诊断开关 NOCORR）H3 HpL L 282→219、截面 0.546，但 Lu 变差；corr 组合形状按两腿差衰减（诊断开关 PAIRDIFF=20,60,20,60）H3 HpL L 282→176，但 HpR/Lu 变差 → 都是此消彼长
+18:50Z 同一问题（移动髋线折缝带 → 折缝带翻面 Fl ×2–3、H2 双腿 n/L 升）在 p1/p4/p11/p12/p15 上第二次及以后仍失败 → 按规则停止探索。快照 h2a(017d00aa)/h2b(323dcdd1)/h2c(1c8ae0f8)，各重放两次 md5 同；降采样 14 姿势表 out/ds-table.md；全量未跑（降采样已不过门槛）
+18:55:05Z 写 README/MD5SUMS；无浏览器进程、无后台进程

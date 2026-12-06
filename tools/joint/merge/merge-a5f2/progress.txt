@@ -1,0 +1,12 @@
+15:46:45Z 开始 merge-a5f2（a5e + f2a-C）；lib/tools 复制自 spine-f1/merge-a5f1
+15:47:41Z 步骤1 重放两次 merge md5 1ec689a1 相同（10357644 B）；slotcmp：corrST 对 f2aC、corrSA 对 a5e、其它组 最大差 0，cfg 仅 corrSA offset 175→196；站点建好 diff 3 项
+15:49:05Z 步骤1 vdiff 对 a5e：stand/h108/abd149/S211/scap85/ga101/kaigeX3/N151 全 0；胸组 scans 运行中；步骤3 pagecheck 31 姿势启动
+15:53:45Z 步骤3 pagecheck 31 姿势完成：衬衫/裤 minusREST 全 0（kaige 衬衫 0.034 同底版），皮肤 prim0 toon 静止偏移值与 f2a-C/a5e 单独版逐值相同；XG 权重 cpu−page 最大 1.4e-16；errs []
+16:02:57Z 步骤1 胸组集合（同工具重跑）sp42/sns111/seam/kaige dscan/xs3 merge 与 f2a-C 逐字节相同
+16:02:57Z 步骤4 测试开始，loadavg 0.35 1.15 1.84
+16:20:59Z full 43/44 只挂 T2 hover（起跑 load 0.35），D4 通过
+16:34:47Z heap / 峰 36.1 终 8.0 MB morph 240 errs 0；jointr3 17/17；jointr1 13/1（12 根辅助骨）；smoke errs 0；jointfab 运行中
+16:51:44Z jointfab 18/18；side 运行中
+16:54:44Z side1 12/0、side2 4/0；全部在基线。步骤5 部署 joint
+16:55:32Z 步骤5 部署 6bd86583-8bde-4858-8bf4-9cb448d2ec48（joint，latest_stage deploy success，62 文件新传 3）；回读 62/62 一致；x-robots-tag noindex, nofollow；robots Disallow /；deploy-MD5SUMS 已写。步骤6 出对比图
+16:57:47Z 步骤6 对比图 qa/compare-a5f2-{armpit-stand,chest}.png、zoom ×2，自审无新瑕疵；README/MD5SUMS/snap 写好。完成；无本任务进程残留（pgrep chrome 空）

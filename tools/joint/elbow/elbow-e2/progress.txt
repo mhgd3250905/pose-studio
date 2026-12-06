@@ -1,0 +1,5 @@
+开始 2026-12-04 14:43:54 UTC E2 目录建立；基础 e1a 已核对 md5：glb 5da4fcd8 jointfix ab6e5095 jointcorr 288bd782 wristfix-r3 be2e2b85（site-full）；wb3 glb 76f60519
+14:58:09Z e2a：ua-build N6 t0.1 t1.9 e0 0 e1 90（施加轴 u、量取轴 uh）+ 肘修正形状改为只按屈肘（6 个，φ 无关）；肘组 L 32.5→31.7、屈135×旋−30 118/106→48/43；快照 e2a/
+15:01:19Z 页面核对 e2-page（无头 Chromium 1 个，端口 8965）
+15:08:09Z e2b 页面核对（Chromium 1 个，8965）
+15:13:54Z e2b 快照完成（MD5SUMS、README、VERSIONS.md）。完成。

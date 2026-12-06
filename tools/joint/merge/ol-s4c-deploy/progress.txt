@@ -1,0 +1,12 @@
+06:46:06 start gizmo repro
+06:50:47 gizmo run2 (G-pass fix) started
+06:58:37 start node $PS_JOINT/ol-s4c-deploy/tools/nogz.mjs $PS_JOINT/ol-s4c-deploy/qa/nogz-detach old=$PS_JOINT/s4c-deploy/site:8971 new=$PS_JOINT/ol-s4c-deploy/site:8972 load 0.82 1.52 1.08
+07:00:00 end rc=137 node $PS_JOINT/ol-s4c-deploy/tools/nogz.mjs $PS_JOINT/ol-s4c-deploy/qa/nogz-detach old=$PS_JOINT/s4c-deploy/site:8971 new=$PS_JOINT/ol-s4c-deploy/site:8972
+07:00:48 start node $PS_JOINT/ol-s4c-deploy/tools/nogz.mjs $PS_JOINT/ol-s4c-deploy/qa/nogz-detach old=$PS_JOINT/s4c-deploy/site:8971 new=$PS_JOINT/ol-s4c-deploy/site:8972 load 0.91 1.43 1.11
+07:03:38 end rc=0 node $PS_JOINT/ol-s4c-deploy/tools/nogz.mjs $PS_JOINT/ol-s4c-deploy/qa/nogz-detach old=$PS_JOINT/s4c-deploy/site:8971 new=$PS_JOINT/ol-s4c-deploy/site:8972
+07:04:19 launched all.sh (pc → full fullg heap×3 jointr3 jointr1 smoke jointfab side1 side2)
+07:04:19 start bash $PS_JOINT/ol-s4c-deploy/tools/pc.sh load 1.76 1.71 1.29
+07:05:03 end rc=0 bash $PS_JOINT/ol-s4c-deploy/tools/pc.sh
+08:09:14 start node $PS_JOINT/ol-s4c-deploy/tools/postcmp.mjs $PS_JOINT/ol-s4c-deploy/qa/postcmp old6bd=https://6bd86583.pose-studio.pages.dev newd92=https://d9275ad2.pose-studio.pages.dev load 1.65 2.13 2.27
+08:11:49 end rc=0 node $PS_JOINT/ol-s4c-deploy/tools/postcmp.mjs $PS_JOINT/ol-s4c-deploy/qa/postcmp old6bd=https://6bd86583.pose-studio.pages.dev newd92=https://d9275ad2.pose-studio.pages.dev
+08:13:11 DONE deployed d9275ad2; README written

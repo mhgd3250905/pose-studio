@@ -1,0 +1,7 @@
+15:18:01Z merge-e2k 目录建立；lib=elbow-e2/lib(+corrK)；site js=k1 jointfix 041cd529/jointcorr 288bd782/jointcorr-knee 23d09bca + e2b wristfix ad3b862e
+15:18:51Z ua-build → 3db0d36d ✓
+15:18:57Z e1-build(e2b params) → a99dd08b ✓（offset 18、6 个）
+15:21:02Z k1-build → m1.glb 08c05de8（膝 offset 24、30 个）；corrK 数据/cfg 与 k1b 逐值相同，corrE 与 e2b 相同，corr 相同
+15:25:28Z 肘组 154 与 e2b 逐值相同(差 0)、膝组 220 与 k1b 逐值相同(差 0)；回归 qa/regress-m1.txt：所有组区外 0
+15:26:00Z 页面核对开始（无头 Chromium 1 个，端口 8965，swiftshader）
+15:28:30Z 页面核对完成（8 姿势 0.000，开哥码 prim0 44.587/prim1 0.010 与 e2b/e1a/wb3 相同）；快照 m1/、README 完成

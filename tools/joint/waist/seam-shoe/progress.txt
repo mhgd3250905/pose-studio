@@ -1,0 +1,10 @@
+10:29:10Z 开始：建 seam-shoe，复制底版 site（c99cbe3e）与 merge-s3w2/lib
+10:32:13Z SS-A：hs-corr.mjs 建 corrHS（18 槽 offset 157，衬衫 48 缝点）→ build/ss-a/6-hs.glb 098b646d；jointfix 90b1f83e；缝扫描 auditH/h108/D/A 完成
+10:36:45Z dscan h108-base
+10:41:24Z dscan h108/abd base+ssa 完成
+10:50:28Z xs2（衬衫×裤 raw/adj）base+ssa 完成
+10:58:00Z SS-B：toon-r6 鞋材质 shoeMat（DoubleSide + SHOEIN 背面暗色，只 v6j）
+11:09:57Z SS-B 改为只鞋帮（静止最高的鞋图元，9414 顶点）双面：试验 p5/p6/p7 单独双面，p6 即可让鞋口透空归零（qa/shots-prim）
+11:17:53Z 出图完成 qa/shots qa/final；shoe-metrics.txt
+11:20:39Z 测试启动（tools/run.sh full jointr3 jointr1 smoke jointfab side1 side2，端口 8963–8965，bash pid 9435）
+11:21:37Z 快照 snap/ss-b.tar.gz（toon-r6 鞋帮版 cbbf2f95）

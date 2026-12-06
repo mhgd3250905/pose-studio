@@ -1,0 +1,9 @@
+18:00:35Z 开始 shoulder-s4（体检 #13）；底 1ec689a1（merge-a5f2 site 副本，jointfix e74106d4）；lib/site/tools 复制自 merge-a5f2
+18:15:13Z 快照 s4a = f1（corrSF 2 槽 offset 198：θ[55,83.1,110]×φ[-65,-44.7,-25,90] 结点 (83.1,-44.7) ψ tw0 19.6 tw[20,45]；截面保持外推 h 7 mm × sin²(a−60)，s[-.05,.05,.35,.55] r[.06,.09] lat[-.03,0] sm5）efc20e90；s4b = e1（同，h 8 mm、c 80）5dd03e14；各重放两次 md5 同。试过：切向松弛 relax（F/Fl 升）、压扁侧外推 hf（贴胸穿插 n 0→53–177）→ 弃。开始 full 扫描
+18:19:09Z full base done
+18:24:33Z full s4a done
+18:29:29Z full s4b done
+18:34:57Z full s4a/s4b 完成：s4a 变差 0（最接近门槛 S-P25-E30-cross R n 24→33、目标 R F90 5→11 = 门槛）；s4b scap S-P25-E30-cross R n 24→34 超门槛 → s4b 不过。追加 c1–c7（窄 s 窗、c、sm、r）：快照 s4c = c5（s[-.05,.05,.28,.40]、h 7 mm、c 70、r[.06,.09]、sm5）2fb5df84，重放两次同；开始 s4c full
+18:40:31Z full s4c done
+S4CDONE
+18:52:53Z s4c 全量：变差 0（最近门槛：目标 R F90 5→8，用了余量 0.5）；目标 secMin 0.858/0.864、Cr 253/183；vdiff 站姿/kaigeX/ca/sns111/N151/h108/abd 全 0；xs3 ss 只有 S-P46.7-E0-cross 2122→2134（超限 46.7° 原有塌陷区内 +370/−438），其余 30 姿势不变；s4a 有 S-x-45-y-135-z-33 ss 0→1（右袖口缝）。pagecheck s4a/b/c corrSF cpu−page 0、minusREST ≤0.001 mm（S-KAIGE 0.023 = 底版同值）。出图 qa/compare-s4.png、cmp-a..d、zoom-*：无可见瑕疵。README 完成（未部署、未提交、未推送）

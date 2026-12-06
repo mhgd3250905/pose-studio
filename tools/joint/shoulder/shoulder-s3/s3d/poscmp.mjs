@@ -1,0 +1,10 @@
+// 两个 glb 的位置/法线等价核对：node tools/poscmp.mjs a.glb b.glb → 每图元底 POSITION/NORMAL 与每个 morph 槽 POSITION/NORMAL（稀疏展开后）逐值差的最大绝对值、不同值个数
+import { readGlb, acc } from '../lib/glb.mjs';
+const [A, B] = process.argv.slice(2); const ga = await readGlb(A), gb = await readGlb(B);
+const rd = (g, ai) => { if (ai == null) return null; const a = g.json.accessors[ai]; const o = new Float64Array(a.count * 3); if (a.bufferView != null) o.set(acc(g, ai).arr); if (a.sparse) { const s = a.sparse; const iv = g.views[s.indices.bufferView], vv = g.views[s.values.bufferView];
+  const I = new Uint32Array(iv.buffer.slice(iv.byteOffset, iv.byteOffset + 4 * s.count)), V = new Float32Array(vv.buffer.slice(vv.byteOffset, vv.byteOffset + 12 * s.count)); for (let j = 0; j < s.count; j++) for (let c = 0; c < 3; c++) o[3 * I[j] + c] += V[3 * j + c]; } return o; };
+const cmp = (x, y) => { if (!x && !y) return [0, 0]; if (!x || !y) return [Infinity, -1]; let m = 0, n = 0; for (let i = 0; i < x.length; i++) { const d = Math.abs(x[i] - y[i]); if (d > 0) n++; if (d > m) m = d; } return [m, n]; };
+const PA = ga.json.meshes[0].primitives, PB = gb.json.meshes[0].primitives; const R = { pos: [0, 0], nrm: [0, 0], slotsA: PA[0].targets.length, slotsB: PB[0].targets.length, bad: [] };
+for (let k = 0; k < PA.length; k++) { for (const [key, at] of [['pos', 'POSITION'], ['nrm', 'NORMAL']]) { const c = cmp(rd(ga, PA[k].attributes[at]), rd(gb, PB[k].attributes[at])); R[key][0] = Math.max(R[key][0], c[0]); R[key][1] += c[1]; if (c[1]) R.bad.push(`p${k} base ${at} ${c}`); }
+  const n = Math.min(PA[k].targets.length, PB[k].targets.length); for (let t = 0; t < n; t++) for (const [key, at] of [['pos', 'POSITION'], ['nrm', 'NORMAL']]) { const c = cmp(rd(ga, PA[k].targets[t][at]), rd(gb, PB[k].targets[t][at])); R[key][0] = Math.max(R[key][0], c[0]); R[key][1] += c[1]; if (c[1] && R.bad.length < 40) R.bad.push(`p${k} slot ${t} ${at} max ${c[0].toExponential(2)} n ${c[1]}`); } }
+console.log(JSON.stringify({ pos: R.pos, nrm: R.nrm, slotsA: R.slotsA, slotsB: R.slotsB })); for (const b of R.bad) console.log('  ', b);

@@ -1,0 +1,1 @@
+{"smooth": {"shoulder": 0.02, "hip": 0.02}, "delt": {"amp": 0.008, "d0": 0.035, "sd": 0.045, "upPow": 1, "cutUnder": -0.25, "latBoost": 0}, "dqs": {"shoulder": [0.15, 0.2], "hip": [0.22, 0.3], "famLo": 0, "famHi": 0.15, "medial": [0.2, 0.7, 0.9]}, "diffuse": {"2": {"K": 150, "lambda": 0.5, "dil": 4, "soft": 6}}}

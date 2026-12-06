@@ -1,0 +1,4 @@
+<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig><dir>/usr/share/fonts</dir><dir>@PS_FONTS_DIR@</dir><cachedir>@PS_FC_CACHE@</cachedir>
+<alias><family>sans-serif</family><prefer><family>Noto Sans SC</family></prefer></alias>
+<alias><family>PingFang SC</family><prefer><family>Noto Sans SC</family></prefer></alias></fontconfig>
