@@ -28,6 +28,13 @@ rig[0].inverseBindMatrices=accessor(bind.array,bind.count,'MAT4',5126);
 const materials=parts.map(({name,color})=>({name,doubleSided:name==='sneaker-upper',
   pbrMetallicRoughness:{baseColorFactor:[...new T.Color(color).toArray(),1],metallicFactor:0,roughnessFactor:.86}}));
 const primitives=[], tmp=new T.Vector3();
+const ease=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t)};
+// Only the padded tongue rises above the laces in front of the ankle.
+// Keep both faces of its rolled top together; the heel and sole stay foot-driven.
+function tongue(p) {
+  const center=1-ease((Math.abs(Math.abs(p.x)-.084)-.024)/.017);
+  return center*ease((p.z+.002)/.019)*ease((p.y-.087)/.024);
+}
 for(const [part,{pi}] of parts.entries()) {
   const m=meshes.get(pi);assert.equal(m.material.name,'shoe');
   const g=m.geometry, a=g.attributes, count=a.position.count;
@@ -39,7 +46,14 @@ for(const [part,{pi}] of parts.entries()) {
   function shell(i) {
     const p=world[i].clone(), cx=Math.sign(p.x)*.083;
     p.x=cx+(p.x-cx)*1.04;p.z=.055+(p.z-.055)*1.013;
-    if (pi===7) p.y-=.004;
+    if (pi===6) {
+      const t=tongue(world[i]);
+      p.z+=.018*t;
+      p.y+=.003*t;
+    }
+    // At grazing angles the scanned 3.2 mm grooves cast a separate ink line
+    // for every row. Keep shallow relief without moving the contact plane.
+    if (pi===7) p.y=.002+(p.y-.006)*.10;
     return p;
   }
   function vert(i,p,n){sourceIDs.push(i);vertices.push(...p.clone().applyMatrix4(inv).toArray());normals.push(...n.toArray());return sourceIDs.length-1}
@@ -65,7 +79,9 @@ for(const [part,{pi}] of parts.entries()) {
       const p=shell(i),q=shell(h), radial=new T.Vector3((p.x+q.x)/2-Math.sign(p.x)*.083,0,(p.z+q.z)/2-.06);
       const out=new T.Vector3(q.z-p.z,0,p.x-q.x).normalize();
       if(out.dot(radial)<0)out.negate();
-      const profile=[[.0,.0],[.0025,.002],[.0025,.012],[.0005,.016],[-.008,.0165]];
+      // The rolled white midsole extends about 4 mm past the contact patch.
+      // Give the gum wall a clean overlap instead of letting the two faces cross.
+      const profile=[[0,0],[.0052,.0045],[.0052,.012],[.0048,.013],[-.006,.0135]];
       for(let k=1;k<profile.length;k++){
         const [d0,y0]=profile[k-1],[d1,y1]=profile[k];
         const n=out.clone().multiplyScalar(y1-y0);n.y=d0-d1;n.normalize();
@@ -81,6 +97,18 @@ for(const [part,{pi}] of parts.entries()) {
   const A=(x,type='VEC3',extra={})=>accessor(Float32Array.from(x),N,type,5126,extra,34962);
   const packed=(attr,scale=1)=>Uint8Array.from(sourceIDs.flatMap(i=>[0,1,2,3].map(k=>Math.round(attr.getComponent(i,k)*scale))));
   const weights=packed(a.skinWeight,255),joints=packed(a.skinIndex);
+  if(pi===6) {
+    const boneIndex=name=>m.skeleton.bones.findIndex(b=>b.name===name);
+    for(let i=0;i<N;i++) {
+      const p=world[sourceIDs[i]], shin=Math.round(255*.59*tongue(p));
+      if(!shin)continue;
+      const side=p.x>0?'left':'right';
+      assert.equal(joints[i*4],boneIndex(side+'Foot'));
+      assert.equal(weights[i*4],255);
+      joints[i*4+1]=boneIndex(side+'Shin');
+      weights[i*4]=255-shin;weights[i*4+1]=shin;
+    }
+  }
   const toeCounts=[0,0];const toes=['leftToe','rightToe'].map(name=>m.skeleton.bones.findIndex(b=>b.name===name));
   for(let i=0;i<N;i++) {assert.equal(weights.subarray(i*4,i*4+4).reduce((n,w)=>n+w,0),255);
     for(let k=0;k<4;k++)if(weights[4*i+k]){const t=toes.indexOf(joints[4*i+k]);if(t>=0)toeCounts[t]++;}}

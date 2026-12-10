@@ -181,33 +181,51 @@ function boxTeeEase(p) {
   const { x, y, z } = p, width = Math.abs(x);
   const atHem = 1 - ease((y - 1.01) / .21);
   const body = jerseyEase(p);
-  body.x += Math.tanh(x / .105) * (.008 + .009 * atHem);
-  body.z += Math.tanh((z + .016) / .085) * .006 * atHem;
+  // Keep a finger's ease over the fitted block. Leave the rear hem roomy so
+  // it clears the waistband in a seated or folded pose.
+  const trim = 1 - ease((y - 1.24) / .105);
+  body.x -= Math.tanh(x / .087) * .015 * trim;
+  body.z -= Math.tanh((z + .016) / .075) * (.010 + .003 * atHem) * trim *
+    (1 - atHem * (1 - ease((z + .05) / .08)));
+  // Give the back of the waistband room without flaring the entire shirt.
+  body.z -= .019 * (1 - ease((z + .062) / .056)) *
+    (1 - ease((y - 1.015) / .102)) * (1 - ease((width - .035) / .075));
   body.y += .017 * atHem;
   // Ease the front neckline up slightly and drop the underarm into a broad sleeve.
   body.y += .025 * ease((z - .035) / .05) * (1 - ease((width - .055) / .063))
     * ease((y - 1.325) / .055) * (1 - ease((y - 1.408) / .04));
   const u = ease((width - .22) / .195);
-  const cy = 1.367 - .011 * u, cz = -.006 - .015 * u;
+  const cy = 1.367 - .013 * u, cz = -.006 - .006 * u;
   const yy = y - cy, zz = z - cz, angle = Math.atan2(zz, yy);
-  const sleeve = new T.Vector3(0, Math.cos(angle) * (.078 - .005 * u) - yy - .008 * u,
-    Math.sin(angle) * (.074 - .003 * u) - zz);
-  return body.lerp(sleeve, ease((width - .172) / .138));
+  const sleeve = new T.Vector3(0, Math.cos(angle) * (.059 - .007 * u) - yy - .002 * u,
+    Math.sin(angle) * (.064 - .008 * u) - zz);
+  const cut = body.lerp(sleeve, ease((width - .172) / .138));
+  // Allow the scapula to slide under the back panel in a forward reach.
+  // Only release the shoulder blade, leaving the waist and cuff unchanged.
+  const blade = ease((width - .024) / .062) * (1 - ease((width - .190) / .096))
+    * ease((y - 1.215) / .076) * (1 - ease((y - 1.386) / .055))
+    * (1 - ease((z + .071) / .065));
+  cut.z -= .017 * blade;
+  cut.x += Math.sign(x) * .005 * blade;
+  return cut;
 }
 
 function barrelPantsEase(p) {
   const { x, y, z } = p, width = Math.abs(x);
   const hip = widePantsEase(p);
-  const barrel = Math.sin(Math.PI * Math.min(1, Math.max(0, (y - .194) / .63)));
-  const thigh = ease((y - .42) / .29);
-  const leg = sectionOffset(width, z, .089, -.011 + .029 * ease((y - .32) / .42),
-    .046 + .021 * barrel + .010 * thigh, .056 + .029 * barrel + .021 * thigh,
-    .061 + .023 * barrel + .020 * thigh, .063 + .022 * barrel + .021 * thigh);
-  // Shift volume toward the outside while preserving space between the legs.
-  leg.x = Math.sign(x) * (leg.x + .005 * barrel * ease(width / .07));
-  // The full-length block has already been fitted through the crotch, thighs
-  // and knees. Blend only the lower leg into the cropped, rounded silhouette.
-  return leg.lerp(hip, ease((y - .33) / .24));
+  const calf = ease((y - .20) / .18), thigh = ease((y - .46) / .27);
+  const leg = sectionOffset(width, z, .086, -.018 + .031 * ease((y - .32) / .37),
+    .043 + .014 * calf + .014 * thigh, .049 + .015 * calf + .012 * thigh,
+    .049 + .016 * calf + .031 * thigh, .052 + .017 * calf + .027 * thigh);
+  leg.x *= Math.sign(x);
+  // Leave room at the calf, keep the knee readable and retain the fitted rise.
+  return leg.lerp(hip, ease((y - .60) / .14));
+}
+
+function croppedKneeScale(flex) {
+  // The source correction rebuilds the volume of a fitted knee. Applied in
+  // full on top of the loose shell it creates a second bulge on deep flexion.
+  return 1 - .72 * ease((flex - 45) / 75) - .17 * ease((flex - 120) / 45);
 }
 
 function sectionOffset(x, z, centerX, centerZ, inner, outer, back, front) {
@@ -497,6 +515,16 @@ function buildShell(spec, mesh, vertices, indices) {
     for (let i = 0; i < vertices.length; i++) vertices[i].binding = binding[i];
   }
   const knit = ['tee', 'box-tee'].includes(spec.id) ? prepareKnitFinish(T, spec, world, edges, slack) : null;
+  // The sleeve uses both shirt and arm correctives. Smooth their displacement
+  // across the welded seam, propagating the same delta to both sides of a hem.
+  let sleeveFit = null;
+  if (spec.id === 'box-tee') {
+    sleeveFit = surfaceNeighbors(world, indices);
+    sleeveFit.mask = sleeveFit.points.map(({x, y}) =>
+      ease((Math.abs(x) - .08) / .075) * ease((y - 1.14) / .12) *
+      (1 - ease((Math.abs(x) - .34) / .06)));
+    vertices.forEach((v, i) => { v.sleeveNode = sleeveFit.welded[i]; });
+  }
   const fitSurface = spec.trouserFit ? surfaceNeighbors(world, indices) : null;
   if (fitSurface) softenTrouserRise(fitSurface, slack);
   const eased = world.map((point, i) => point.clone().add(slack[i]));
@@ -548,7 +576,59 @@ function buildShell(spec, mesh, vertices, indices) {
     indices.push(b, a, rim.get(a), b, rim.get(a), rim.get(b));
   }
   knit?.extend(vertices, indices, rim, eased, inv, localNormal);
-  return { hems: edges.length, inverse: inv, fitSurface };
+  return { hems: edges.length, inverse: inv, fitSurface, sleeveFit };
+}
+
+function softenSleeveMotion(deltas, vertices, { representatives, neighbors, mask }) {
+  const field = representatives.map(i => new T.Vector3().fromArray(deltas, 3 * i));
+  if (!field.some((v, i) => mask[i] && v.lengthSq() > 1e-12)) return;
+  const changes = relaxationDelta(field, neighbors, mask, 56, .025);
+  vertices.forEach(({sleeveNode}, i) => {
+    const d = changes[sleeveNode];
+    deltas[i*3] += d.x;
+    deltas[i*3 + 1] += d.y;
+    deltas[i*3 + 2] += d.z;
+  });
+}
+
+function blendSleeveWeights(vertices, { representatives, neighbors, mask }, joints, weights) {
+  // Avoid a hard change in joint ownership where the original shirt meets the
+  // arm extension. Diffuse across welded vertices, then restore four weights.
+  const bones = [...new Set(joints)];
+  const blended = representatives.map(() => []);
+  for (const bone of bones) {
+    let a = Float64Array.from(representatives, i => {
+      let sum = 0;
+      for (let k = i * 4; k < i * 4 + 4; k++) if (joints[k] === bone) sum += weights[k];
+      return sum;
+    });
+    let b = a.slice();
+    for (let pass = 0; pass < 18; pass++) {
+      for (let i = 0; i < mask.length; i++) {
+        if (!mask[i] || !neighbors[i].size) continue;
+        let sum = 0;
+        for (const j of neighbors[i]) sum += a[j];
+        b[i] = a[i] + .52 * mask[i] * (sum / neighbors[i].size - a[i]);
+      }
+      [a, b] = [b, a];
+    }
+    a.forEach((weight, i) => { if (weight > 0) blended[i].push([bone, weight]); });
+  }
+  const packed = blended.map(row => {
+    const used = row.sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const sum = used.reduce((s, p) => s + p[1], 0);
+    for (const p of used) p[1] = Math.round(255 * p[1] / sum);
+    used[0][1] += 255 - used.reduce((s, p) => s + p[1], 0);
+    return used;
+  });
+  vertices.forEach(({ sleeveNode }, i) => {
+    if (!mask[sleeveNode]) return;
+    const row = packed[sleeveNode];
+    for (let k = 0; k < 4; k++) {
+      joints[4*i+k] = row[k]?.[0] ?? 0;
+      weights[4*i+k] = row[k]?.[1] ?? 0;
+    }
+  });
 }
 
 function attributes(mesh, vertices) {
@@ -638,6 +718,7 @@ function packageGarment(spec, originalMesh, squatFit = null) {
   const n = new T.Vector3();
   for (let i = 0; i < normals.length; i += 3) n.fromArray(normals, i).normalize().toArray(normals, i);
   const { joints, weights } = attributes(mesh, vertices);
+  if (shell.sleeveFit) blendSleeveWeights(vertices, shell.sleeveFit, joints, weights);
   const attrs = {
     POSITION: full(positions, 5126, 'VEC3', 34962, { min, max }),
     NORMAL: full(normals, 5126, 'VEC3', 34962),
@@ -674,15 +755,18 @@ function packageGarment(spec, originalMesh, squatFit = null) {
     if (fit || sculpt || hasSource) {
       const deltas = fit || hasSource ? floats(mesh.geometry.morphAttributes[kind.toLowerCase()][k], 3) : new Float32Array(vertices.length * 3);
       if (kneeTarget) softenTrouserKnee(deltas, shell.fitSurface);
+      if (kind === 'POSITION' && shell.sleeveFit) softenSleeveMotion(deltas, vertices, shell.sleeveFit);
+      const croppedBend = kneeTarget && spec.id === 'barrel-pants'
+        ? croppedKneeScale(knees.flex[kneeTarget.fi]) : 1;
       const changed = [], sampleValues = [];
       for (let i = 0; i < deltas.length; i += 3) {
         const vertex = vertices[i / 3];
         const sign = kind === 'NORMAL' && vertex.inside ? -1 : 1;
         const adjust = hipTarget ? bentThighEase(vertex.fitPoint, hipTarget, shell.inverse)
           : kneeTarget ? bentKneeEase(vertex.fitPoint, kneeTarget, knees.flex[kneeTarget.fi], shell.inverse) : null;
-        const a = (deltas[i] + (sculpt?.[i] ?? 0)) * sign + (adjust?.x ?? 0);
-        const b = (deltas[i + 1] + (sculpt?.[i + 1] ?? 0)) * sign + (adjust?.y ?? 0);
-        const c = (deltas[i + 2] + (sculpt?.[i + 2] ?? 0)) * sign + (adjust?.z ?? 0);
+        const a = ((deltas[i] + (sculpt?.[i] ?? 0)) * sign + (adjust?.x ?? 0)) * croppedBend;
+        const b = ((deltas[i + 1] + (sculpt?.[i + 1] ?? 0)) * sign + (adjust?.y ?? 0)) * croppedBend;
+        const c = ((deltas[i + 2] + (sculpt?.[i + 2] ?? 0)) * sign + (adjust?.z ?? 0)) * croppedBend;
         if (Math.max(Math.abs(a), Math.abs(b), Math.abs(c)) < 1e-7) continue;
         changed.push(i / 3); sampleValues.push(a, b, c);
         if (kind === 'POSITION') for (const [k, v] of [a, b, c].entries()) {

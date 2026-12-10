@@ -18,6 +18,9 @@ function render() {
     : (loading ? '正在加载服装…' : '');
 
   for (const view of views) {
+    const contact = window.__poseStudio?.armContact;
+    view.contact.hidden = !contact?.applicable;
+    view.contact.firstElementChild.checked = !!contact?.enabled;
     view.fields.hidden = !catalog;
     view.fields.setAttribute('aria-busy', String(loading));
     view.status.classList.toggle('is-error', failed);
@@ -63,10 +66,13 @@ export function mountWardrobe(panel) {
       <label><span>${slotLabels.bottom}</span><select data-slot="bottom"></select></label>
       <label><span>${slotLabels.footwear}</span><select data-slot="footwear"></select></label>
     </div>
+    <label class="arm-contact-option" title="允许衣袖与手臂贴近，仅在骨骼中心过近时微调姿势" hidden><input type="checkbox"> 手臂防穿（允许贴合）</label>
     <p class="wardrobe-status" role="status"></p>`;
   const fields = panel.querySelector('.wardrobe-fields');
   fields.addEventListener('change', changeGarment);
-  views.push({ fields, status: panel.querySelector('.wardrobe-status') });
+  const contact = panel.querySelector('.arm-contact-option');
+  contact.addEventListener('change', e => window.__poseStudio?.armContact?.setEnabled(e.target.checked));
+  views.push({ fields, contact, status: panel.querySelector('.wardrobe-status') });
   panel.hidden = false;
   render();
 }

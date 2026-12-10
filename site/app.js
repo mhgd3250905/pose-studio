@@ -226,6 +226,7 @@ const emit = (k, ...a) => { for (const f of listeners[k] || []) try { f(...a); }
 const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
 const wardrobeRequested = BODY === 'v6j' && QS.get('wardrobe') === '1';
 let wardrobe = null, wardrobeError = null;
+let armContact = null;
 let toonCtrl = null;
 const ART_STORE = 'ps4-art-style';
 const ART_MODES = ['cel', 'watercolor', 'oil', 'gouache'];
@@ -342,12 +343,35 @@ async function initModel(gltf, apparel) {
   }
   setupPicking();
   setupSampling();
+  if (wardrobe) {
+    const { createArmContact } = await import('./arm-contact.js');
+    const palms = supportAvailable().filter(a => a.end.endsWith('Hand'));
+    const pad = new THREE.Vector3();
+    armContact = createArmContact(bones, {
+      enabled: QS.get('armVolume') !== '0',
+      applicable: () => wardrobe.selection.top === 'box-tee',
+      locks: () => {
+        const pinned = side => pin === side+'Hand' || (supportEnabled && supportAnchors.some(a => a.end === side+'Hand'));
+        return +pinned('left') | (+pinned('right') << 1);
+      },
+      grounded: () => {
+        let bits = 0;
+        for (const a of palms) {
+          pad.fromArray(a.offset);
+          bones[a.end].localToWorld(pad);
+          if (Math.abs(pad.y) < .045) bits |= a.end === 'leftHand' ? 1 : 2;
+        }
+        return bits;
+      },
+      changed: () => { refreshUI(); scheduleAnalysis(true); window.dispatchEvent(new Event('pose-wardrobe')); },
+    });
+  }
   setBaseRest();
   await animP; anim = await animP; await staticP;
   buildBaseBar(); buildNewMenu();
   buildTimeline();
   if (toon && anim && !anim.static && QS.get('fx') !== '0') { try { const { applyFx } = await import('./fx.js'); window.__fxInfo = applyFx({ scene, root, bones, skinned, renderer, anim, getFrame: () => curFrame, getFrames: () => curFrames(), jointIds: JOINTS.map(j => j.id) }); } catch (e) { console.error('fx failed', e); } }
-  if (wardrobe) root.visible = true;
+  if (wardrobe) { apparel.applyCoverage(); root.visible = true; }
   document.getElementById('loading').remove();
   floor.userData.light = [floor.material.color.getHex(), floor.material.opacity]; applySceneTheme(); applyRefLayer();
   buildJointList();
@@ -371,7 +395,7 @@ async function loadModel() {
   if (wardrobeRequested) {
     try {
       const { prepareWardrobe } = await import('./wardrobe.js');
-      apparel = await prepareWardrobe({ loader, onChange: () => scheduleAnalysis(true) });
+      apparel = await prepareWardrobe({ loader, onChange: () => { armContact?.update(); scheduleAnalysis(true); } });
     } catch (error) {
       console.warn('wardrobe load failed', error);
       wardrobeError = '换装资源暂时无法加载，已显示原版人体';
@@ -710,8 +734,9 @@ function restoreForefoot(q) {
     }
   }
 }
-function getState() {
+function getState(authored = false) {
   const q = Object.fromEntries(JOINTS.map(j => [j.id, bones[j.id].quaternion.toArray()]));
+  if (authored === true) armContact?.copyAuthored(q);
   for (const id of Object.keys(FOREFOOT)) if (!J[id]) q[id] = parkedForefoot[id]?.slice() ?? [0, 0, 0, 1];
   return {
     b: ANIM_NAME,
@@ -725,6 +750,7 @@ function getState() {
   };
 }
 function setState(s) {
+  armContact?.reset();
   for (const k in eulC) delete eulC[k];   // v4r5：整姿势替换后欧拉缓存作废
   if (s.b && s.b !== ANIM_NAME && staticCache[s.b] && anim?.static) switchBaseSync(s.b, { keepPose: true });
   if (anim && s.f != null) { curFrame = s.f; setBaseFrame(s.f); } else { curFrame = null; setBaseRest(); }
@@ -871,6 +897,7 @@ $('jointNote').addEventListener('change', () => {
 });
 function refreshUI(live) {
   if (!selected || !bones.pelvis) return;
+  armContact?.update();
   const j = J[selected], e = jointEuler(selected);
   const handShape = $('handShape'), handSide = handSideForJoint(selected);
   if (handShape) {
@@ -1065,6 +1092,7 @@ function setupSampling() {
 }
 const _v = new V3();
 function sampleBody() {
+  armContact?.update();
   for (const f of preSkin) try { f(); } catch (e) { }
   bones.pelvis.updateWorldMatrix(true, true);
   let n = 0; for (const s of samples) n += s.idx.length;
@@ -1716,6 +1744,7 @@ function importObj(o, undoable = true) {
   if (o.f != null) { if (!anim) throw new Error('动画数据未加载'); curFrame = Math.max(0, Math.min(anim.count - 1, o.f | 0)); setBaseFrame(curFrame); }
   else { curFrame = null; setBaseRest(); }
   updateTimeline();
+  armContact?.reset();
   for (const j of JOINTS) bones[j.id].quaternion.identity();
   restoreForefoot(o.q || {});
   for (const [id, q] of Object.entries(o.q || {})) if (bones[id] && (!isForefoot(id) || J[id])) bones[id].quaternion.fromArray(q).normalize();
@@ -1824,6 +1853,7 @@ function makeCam(dir, w, h, { ortho: isO = camera === ortho } = {}) {
   return cam;
 }
 function renderView({ w = 1024, h = 1024, dir = null, view = null, transparent = true, anno = true, cam = null } = {}) {
+  armContact?.update();
   bones.pelvis.updateWorldMatrix(true, true);
   const d = dir || (view && view !== 'video' ? new V3(...VIEW_DIR[view]) : camera.position.clone().sub(orbit.target));
   if (!cam) cam = view === 'video' && anim?.cams?.v0 ? (() => { const c = new THREE.PerspectiveCamera(anim.cams.v0.f || 32, w / h, 0.05, 50); c.position.fromArray(anim.cams.v0.p); c.lookAt(new V3(...anim.cams.v0.t)); c.updateMatrixWorld(); return c; })() : makeCam(d, w, h);
@@ -2248,7 +2278,7 @@ addEventListener('keydown', e => {
 
 /* ---------- 渲染循环 ---------- */
 renderer.setAnimationLoop(ts => {
-  tickPlay(ts); orbit.update();
+  tickPlay(ts); armContact?.update(); orbit.update();
   if (arrows.length) updateArrows(); if (hoverJ) updateHl();
   if (gizmo.object === sideProxy && !gizmo.dragging) syncProxy();
   if (tintGroup.visible || tintUntil) { if (tintUntil && performance.now() > tintUntil) tintUntil = 0; updateSideTint(); }
@@ -2466,7 +2496,7 @@ const PS = {
   on(k, f) { listeners[k] ??= []; listeners[k].push(f); }, emit,
   snapThumb(size = 256) { return renderView({ w: size, h: size, transparent: false, anno: false }).canvas.toDataURL('image/webp', 0.86); },
   withCode(code, fn) { // 临时载入某个分享码做事（如生成缩略图），之后恢复当前状态
-    const st = JSON.stringify(getState()), cam = camState(), r0 = ref, lim0 = limitsOn, lt0 = romTemp;
+    const st = JSON.stringify(getState(true)), cam = camState(), r0 = ref, lim0 = limitsOn, lt0 = romTemp;
     try { const P = parseCode(code), b = codeBase(P.pose); if (b && b !== ANIM_NAME) { if (!(staticCache[b] && anim?.static)) return null; switchBaseSync(b, { keepPose: true }); } importObj(P.pose, false); return fn(); }
     finally { limitsOn = lim0; romTemp = lt0; $('limitToggle').checked = lim0; setState(JSON.parse(st)); applyCamState(cam); if (r0 !== ref) setRef(r0, { silent: true }); }
   },
@@ -2480,6 +2510,7 @@ window.__poseStudio = { ready: false, PS, setOutline: v => window.__setOutline?.
   handShapes,
   support,
   get wardrobe() { return wardrobe; },
+  get armContact() { return armContact; },
   get wardrobeError() { return wardrobeError; },
   snap(w, h) { return renderView({ w, h, transparent: false, anno: false, cam: (() => { const c = camera.clone(); if (c.isPerspectiveCamera) { c.aspect = w / h; } c.updateProjectionMatrix(); return c; })() }).canvas.toDataURL('image/png'); } };
 // v4r4 手机模式（mobile.js）用的内部接口：只调用现有函数，不改电脑端逻辑

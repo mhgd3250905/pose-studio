@@ -92,6 +92,44 @@ try {
   assert.ok(initial.clothes.filter(m => m.slot === 'footwear' && m.id === SNEAKERS).length > 1,
     'The sneakers contain multiple skinned primitives');
   assert.ok(initial.clothes.every(mesh => mesh.skeleton === initial.skeleton && mesh.boneCount === 56 && mesh.pickable && mesh.shaded && mesh.outline));
+  const contactCheck = await page.evaluate(async () => {
+    const S = window.__poseStudio, W = S.wardrobe, contact = S.armContact;
+    const orig = S.getState();
+    await W.setGarment('top','box-tee');
+    contact.setEnabled(false);
+    const T = S.mob.THREE, pose = { ...orig, q: { ...orig.q } };
+    for (const [id,angle] of Object.entries({leftScapula:-25,rightScapula:25,leftUpperArm:-130,
+      rightUpperArm:130,leftForearm:-20,rightForearm:20})) {
+      pose.q[id] = new T.Quaternion().setFromEuler(new T.Euler(0,angle*Math.PI/180,0)).toArray();
+    }
+    S.setState(pose);
+    const before = contact.measure().maxDepth;
+    const input = S.getState().q;
+    contact.setEnabled(true);
+    const after = contact.measure().maxDepth, solved = S.getState().q;
+    for (let i=0;i<10;i++) contact.update();
+    const stable = JSON.stringify(solved) === JSON.stringify(S.getState().q);
+    await W.setGarment('top','tank');
+    const restored = JSON.stringify(input) === JSON.stringify(S.getState().q);
+    await W.setGarment('top','box-tee');
+    contact.setEnabled(false);
+    const close = {...orig, q: Object.fromEntries(Object.keys(orig.q).map(id => [id,[0,0,0,1]]))};
+    for (const [id,e] of Object.entries({leftUpperArm:[0,-83,3.25],rightUpperArm:[0,83,3.25],
+      leftForearm:[0,-97,0],rightForearm:[0,97,0]})) {
+      close.q[id] = new T.Quaternion().setFromEuler(new T.Euler(...e.map(x => x*Math.PI/180))).toArray();
+    }
+    S.setState(close);
+    const nearBefore = S.getState().q, contactDepth = contact.measure();
+    contact.setEnabled(true);
+    const nearUnchanged = JSON.stringify(nearBefore) === JSON.stringify(S.getState().q);
+    await W.setGarment('top','tank');
+    S.setState(orig);
+    return {before, after, stable, restored, nearUnchanged, contactDepth};
+  });
+  assert.ok(contactCheck.before > .005 && contactCheck.after < .002, JSON.stringify(contactCheck));
+  assert.ok(contactCheck.stable && contactCheck.restored, 'Contact must neither drift nor overwrite the source pose on undress');
+  assert.ok(contactCheck.nearUnchanged && contactCheck.contactDepth.maxDepth < .001
+    && contactCheck.contactDepth.soft.maxDepth > .01, 'Soft contact alone must preserve every joint angle');
   for (const id of ['tee', 'box-tee']) {
     const shirt = initial.clothes.find(mesh => mesh.id === id);
     assert.ok(shirt.finishChannels === 2 && shirt.sewnEdges, id + ' needs independent collar and cuff distances');

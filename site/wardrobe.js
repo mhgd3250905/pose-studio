@@ -1,4 +1,4 @@
-import { Float32BufferAttribute, SkinnedMesh } from 'three';
+import { BufferAttribute, Float32BufferAttribute, SkinnedMesh, Vector3 } from 'three';
 
 const catalogUrl = new URL('./model/wardrobe/index.json', import.meta.url);
 const slots = { top: { label: '上衣', region: 1 }, bottom: { label: '下装', region: 2 }, footwear: { label: '鞋', region: 3 } };
@@ -82,7 +82,27 @@ function bindGarment(source, body, slot, entry) {
   return mesh;
 }
 
-function makeWardrobe(catalog, variants, onChange) {
+// Only the covered side-chest panels, measured on the independent body's
+// reconstructed torso in bind pose. Do not cut around the neck, arms or hem.
+function boxTeeCoverage(body, meshes) {
+  const prim = body.parser.json.extras?.wardrobeBody?.reconstructed;
+  const torso = Number.isInteger(prim) && meshes.find(m => body.parser.associations.get(m)?.primitives === prim);
+  if (!torso?.geometry?.index) return () => {};
+  const g = torso.geometry, original = g.index, p = new Vector3();
+  const covered = new Uint8Array(g.attributes.position.count);
+  for (let i=0; i<covered.length; i++) {
+    torso.getVertexPosition(i,p).applyMatrix4(torso.matrixWorld);
+    covered[i] = Math.abs(p.x) > .082 && Math.abs(p.x) < .19 && p.y > 1.157 && p.y < 1.299;
+  }
+  const ix = original.array, retained = [];
+  for (let i=0; i<ix.length; i+=3) {
+    if (!(covered[ix[i]] && covered[ix[i+1]] && covered[ix[i+2]])) retained.push(ix[i], ix[i+1], ix[i+2]);
+  }
+  const dressed = new BufferAttribute(new ix.constructor(retained), 1);
+  return top => g.setIndex(top === 'box-tee' ? dressed : original);
+}
+
+function makeWardrobe(catalog, variants, onChange, coverage) {
   const selection = { ...catalog.defaults };
   const query = new URLSearchParams(location.search);
   for (const [slot, options] of Object.entries(variants)) {
@@ -100,6 +120,7 @@ function makeWardrobe(catalog, variants, onChange) {
       for (const mesh of options.get(selection[slot])) mesh.visible = false;
       for (const mesh of options.get(id)) mesh.visible = true;
       selection[slot] = id;
+      if (slot === 'top') coverage(id);
       onChange?.();
       reportWardrobe();
       return true;
@@ -136,7 +157,8 @@ export async function prepareWardrobe({ loader, onChange }) {
     });
     variants[slot].set(entry.id, bound);
   }
-  const controller = makeWardrobe(catalog, variants, onChange);
+  const coverage = boxTeeCoverage(body, baseMeshes);
+  const controller = makeWardrobe(catalog, variants, onChange, coverage);
   body.scene.add(...allMeshes);
-  return { body, controller, meshCorrectives };
+  return { body, controller, meshCorrectives, applyCoverage: () => coverage(controller.selection.top) };
 }

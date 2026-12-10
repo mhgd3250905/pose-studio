@@ -16,6 +16,9 @@ import * as THREE from 'three';
 
 const G_VS = /* glsl */`
 attribute float olW; attribute vec4 toonW;
+#ifdef SLEEVE_OVERLAP
+varying float vRestX;
+#endif
 #ifdef CLOTH_BINDING
 attribute float _binding;
 varying float vBinding;
@@ -25,6 +28,9 @@ varying vec3 vN; varying vec4 vW; varying float vWid;
 #include <common>
 #include <skinning_pars_vertex>
 void main() {
+  #ifdef SLEEVE_OVERLAP
+  vRestX = position.x;
+  #endif
   #include <beginnormal_vertex>
   #include <skinbase_vertex>
   #include <skinnormal_vertex>
@@ -43,6 +49,9 @@ void main() {
   vWid = frac / (uF * 3.0);
 }`;
 const G_FS = /* glsl */`
+#ifdef SLEEVE_OVERLAP
+varying float vRestX;
+#endif
 #ifdef CLOTH_BINDING
 varying float vBinding;
 #endif
@@ -55,7 +64,12 @@ void main() {
   if (vBinding > 0.12) id = 7.0;
   #endif
   vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
-  gl_FragColor = vec4(n.xy * 0.5 + 0.5, id / 8.0, clamp(vWid, 0.0, 1.0));
+  // The blue byte stores IDs 0..7 directly. For this shirt encode a rest-space
+  // strip plus the binding flag. Adjacent strips never draw a seam by themselves.
+  #ifdef SLEEVE_OVERLAP
+  id = 8.0 + 2.0 * floor(clamp(vRestX + 0.5, 0.0, 0.9999) * 124.0) + (id == 7.0 ? 1.0 : 0.0);
+  #endif
+  gl_FragColor = vec4(n.xy * 0.5 + 0.5, id / 255.0, clamp(vWid, 0.0, 1.0));
 }`;
 const Q_VS = /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 const COMMON = /* glsl */`
@@ -64,18 +78,26 @@ vec3 viewPos(vec2 px, float d) { vec4 c = vec4((px + 0.5) / uRes * 2.0 - 1.0, d 
 vec3 rayPt(vec2 px, float ndcZ) { vec4 v = uPInv * vec4((px + 0.5) / uRes * 2.0 - 1.0, ndcZ, 1.0); return v.xyz / v.w; }
 float dAt(vec2 px) { return texture2D(tD, (px + 0.5) / uRes).x; }
 vec4 gAt(vec2 px) { return texture2D(tG, (px + 0.5) / uRes); }
+float tag(vec4 g) { return floor(g.z * 255.0 + 0.5); }
+float region(float t) { return t < 8.0 ? t : (mod(t, 2.0) > 0.5 ? 7.0 : 2.0); }
+bool separatePanels(float a, float b) {
+  // A jump of six strips (~4 cm of this garment) across a single screen
+  // neighbour means different parts of the cloth overlap in this view.
+  return min(a, b) >= 8.0 && abs(floor(a * 0.5) - floor(b * 0.5)) >= 6.0;
+}
 vec2 enc16(float v) { return vec2(mod(v, 256.0), floor(v / 256.0)) / 255.0; }
 float dec16(vec2 e) { return floor(e.x * 255.0 + 0.5) + 256.0 * floor(e.y * 255.0 + 0.5); }
 `;
 const SEED_FS = /* glsl */`
 ${COMMON}
 varying vec2 vUv;
-bool disc(vec2 q, vec3 Pq, vec3 Nq, float idq, vec2 off) {
+bool disc(vec2 q, vec3 Pq, vec3 Nq, float tq, vec2 off) {
   vec2 n = q + off; if (n.x < 0.0 || n.y < 0.0 || n.x >= uRes.x || n.y >= uRes.y) return true;
   float dn = dAt(n); if (dn >= 1.0) return true;                        // 邻居是背景 → 外轮廓
   vec3 Pn = viewPos(n, dn);
   float thr = uPush * (-Pq.z / 4.95);
-  vec4 gn = gAt(n); float idn = floor(gn.z * 8.0 + 0.5);
+  vec4 gn = gAt(n); float tn = tag(gn), idq = region(tq), idn = region(tn);
+  if (separatePanels(tq, tn) && Pq.z > Pn.z) return true;
   // A fitted binding often touches the skin without a depth discontinuity.
   if (idq == 7.0 && idn == 1.0) return true;
   bool objEdge = (idq > 4.5 && idq < 6.5) != (idn > 4.5 && idn < 6.5);
@@ -95,8 +117,8 @@ void main() {
   vec2 q = floor(vUv * uRes); float d = dAt(q);
   if (d >= 1.0) { gl_FragColor = vec4(1.0); return; }
   vec4 g = gAt(q); vec3 Pq = viewPos(q, d); vec3 Nq = vec3(g.xy * 2.0 - 1.0, 0.0); Nq.z = sqrt(max(0.0, 1.0 - dot(Nq.xy, Nq.xy)));
-  float idq = floor(g.z * 8.0 + 0.5);
-  bool s = disc(q, Pq, Nq, idq, vec2(1.0, 0.0)) || disc(q, Pq, Nq, idq, vec2(-1.0, 0.0)) || disc(q, Pq, Nq, idq, vec2(0.0, 1.0)) || disc(q, Pq, Nq, idq, vec2(0.0, -1.0));
+  float tq = tag(g);
+  bool s = disc(q, Pq, Nq, tq, vec2(1.0, 0.0)) || disc(q, Pq, Nq, tq, vec2(-1.0, 0.0)) || disc(q, Pq, Nq, tq, vec2(0.0, 1.0)) || disc(q, Pq, Nq, tq, vec2(0.0, -1.0));
   gl_FragColor = s ? vec4(enc16(q.x), enc16(q.y)) : vec4(1.0);
 }`;
 const JFA_FS = /* glsl */`
@@ -122,6 +144,22 @@ void main() {
   vec2 p = floor(vUv * uRes); vec4 e = texture2D(tS, (p + 0.5) / uRes); vec2 s = vec2(dec16(e.xy), dec16(e.zw));
   if (s.x > 65000.0) discard;
   float ds = dAt(s); vec4 gs = gAt(s); float w = gs.w * uWmax; float l = length(p - s);
+  float sourceTag = tag(gs), destTag = sourceTag >= 8.0 || sourceTag == 7.0 ? tag(gAt(p)) : 0.0;
+  // Center the fine stroke on the actual transition. A purely rear-facing
+  // stroke loses most of its MSAA coverage when the sleeve touches the chest.
+  bool overlap = false;
+  if (sourceTag >= 8.0 && destTag >= 8.0 && l < w + 1.0) {
+    vec2 edge = vec2(0.0);
+    for (int i = 0; i < 4; ++i) {
+      vec2 off = i < 2 ? vec2(i == 0 ? 1.0 : -1.0, 0.0) : vec2(0.0, i == 2 ? 1.0 : -1.0);
+      if (separatePanels(sourceTag, tag(gAt(s + off))) && ds < dAt(s + off)) edge += off;
+    }
+    overlap = dot(edge, edge) > 0.0;
+    if (overlap) {
+      l = length(p - s - 0.5 * normalize(edge));
+      w = max(0.83, w * 0.3);
+    }
+  }
   float nLine = 0.5, nTooth = 0.5, found = 1.0;
   if (uArt > 0.5) {
     nLine = vn2(p * 0.11);
@@ -147,11 +185,15 @@ void main() {
   if (uCore > 0.5) { if (a < 0.5) discard; a = 1.0; }   // 前一遍：线芯不透明、写深度；后一遍：带抗锯齿外沿，叠在主画面上
   // 线画在种子表面之后 thr 处（与外壳后推同量）；之后再画身体，比这更近的表面自然盖住线 → 与反向外壳同一遮挡关系，身体轮廓的 MSAA 抗锯齿压在线上
   vec3 Ps = viewPos(s, ds); float thr = uPush * (-Ps.z / 4.95); vec4 c4 = uP * vec4(Ps.xy, Ps.z - thr * uPushK, 1.0);
-  int id = int(floor(gs.z * 8.0 + 0.5)); vec3 c = uCol[0];
+  int id = int(region(sourceTag)); vec3 c = uCol[0];
+  if (overlap) {
+    float z = viewPos(p, dAt(p)).z;
+    c4 = uP * vec4(Ps.xy, max(Ps.z, z) + 0.004, 1.0);
+  }
   // A thin back rim can project flecks onto its own near-coplanar front panel.
   // Keep ink against skin/background and across visibly deeper garment folds.
-  if (id == 7) {
-    float dest = floor(gAt(p).z * 8.0 + 0.5);
+  if (id == 7 && !overlap) {
+    float dest = region(destTag);
     float destZ = viewPos(p, dAt(p)).z;
     if ((dest == 2.0 || dest == 7.0) && abs(Ps.z - destZ) < 0.035) discard;
     if (dest == 1.0 && abs(Ps.z - destZ) < 0.006) {
@@ -202,6 +244,8 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
   const bodyG = gMat(true, 1, 1), hairG = gMat(false, 5, OL2.hair);
   const bindingG = gMat(true, 1, 1);
   bindingG.defines = { CLOTH_BINDING: '' };
+  const sleeveG = gMat(true, 1, 1);
+  sleeveG.defines = { CLOTH_BINDING: '', SLEEVE_OVERLAP: '' };
   const inkCol = c => new THREE.Color(c).multiplyScalar(0.42).lerp(new THREE.Color(OL2.ink), 0.38);
   const cols = [...shade.map(inkCol), new THREE.Color(OL2.hairInk), new THREE.Color(OL2.hairInk)];
   let gRT = null, sA = null, sB = null; const sz = new THREE.Vector2();
@@ -229,7 +273,16 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
   const AUX = 1 << 31;
   const noDT = m => Array.isArray(m) ? m.length > 0 && m.every(x => x && x.depthTest === false) : !!m && m.depthTest === false;
   function isAux(o) { if (noDT(o.material)) return true; for (let a = o; a; a = a.parent) if (a.isTransformControlsRoot || a.isTransformControlsGizmo || a.isTransformControlsPlane) return true; return false; }
-  function gSet() { const s = new Map(); for (const m of meshes) s.set(m, m.geometry.hasAttribute('_binding') ? bindingG : bodyG); for (const m of hairMeshes()) s.set(m, hairG); return s; }
+  function gSet() {
+    const s = new Map();
+    for (const m of meshes) {
+      const binding = m.geometry.hasAttribute('_binding');
+      const sleeve = binding && m.userData.wardrobe?.id === 'box-tee';
+      s.set(m, sleeve ? sleeveG : binding ? bindingG : bodyG);
+    }
+    for (const m of hairMeshes()) s.set(m, hairG);
+    return s;
+  }
   renderer.render = function (sc, cam) {
     if (sc !== scene || !st.enabled || sc.overrideMaterial || !cam) return inner(sc, cam);
     const t0 = performance.now();
