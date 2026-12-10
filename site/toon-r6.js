@@ -25,6 +25,14 @@ const OUTFITS = {
   mono: { base: ['#f7d9c4', '#f2f0ec', '#26242c', '#2a2830'], shade: ['#d99a8e', '#b6b0c2', '#121016', '#141219'], sock: ['#f2f0ec', '#b6b0c2'], cap: ['#2a2830', '#141219'] },
   redblack: { base: ['#f7d9c4', '#d8343a', '#26242c', '#d8343a'], shade: ['#d99a8e', '#8e1d2c', '#121016', '#8e1d2c'], sock: ['#26242c', '#121016'], cap: ['#26242c', '#121016'] },
 };
+// Solid fabrics for the independent wardrobe. Keep preset outfits unchanged.
+const FABRIC = {
+  tee: [1, '#fafafa', '#c8c9cb'],
+  tank: [1, '#fafafa', '#c8c9cb'],
+  shorts: [2, '#374256', '#242b3a'],
+  joggers: [2, '#48576a', '#303b49'],
+  'wide-pants': [2, '#706860', '#514a44'],
+};
 const HAIRC = { black: ['#363044', '#18141f', '#6f6c8e'], brown: ['#5a3a2c', '#2c1a16', '#a77a5e'] };   // 亮 暗 高光
 const HAIR = ['spiky', 'mid', 'beanie'].includes(QS.get('hair')) ? QS.get('hair') : 'none';
 const OUTFIT = OUTFITS[QS.get('outfit')] ? QS.get('outfit') : 'default';
@@ -166,18 +174,11 @@ varying vec4 vW;
 varying vec3 vN;
 varying vec3 vV;
 varying vec3 vObjPos;
-#ifdef COURT_KIT
-uniform mat4 uClothRest;
-varying vec3 vClothRest;
-#endif
 #include <common>
 #include <skinning_pars_vertex>
 void main() {
   vW = toonW;
   vObjPos = position;
-  #ifdef COURT_KIT
-  vClothRest = (uClothRest * vec4(position, 1.0)).xyz;
-  #endif
   #include <beginnormal_vertex>
   #ifdef TOONN
   objectNormal = toonN;   // r4：明暗用更平滑的法线（描边仍用原法线）→ 暗部形状干净
@@ -206,10 +207,6 @@ varying vec4 vW;
 varying vec3 vN;
 varying vec3 vV;
 varying vec3 vObjPos;
-#ifdef COURT_KIT
-varying vec3 vClothRest;
-uniform vec3 uPanel, uPiping;
-#endif
 ${ART_NOISE}
 void main() {
   // 部位：取插值后权重最大的那一项，边界落在三角形中线上，不会糊
@@ -221,22 +218,6 @@ void main() {
   if (r == 1) { alb = uBase[1]; shc = uShade[1]; }
   else if (r == 2) { alb = uBase[2]; shc = uShade[2]; }
   else if (r == 3) { alb = uBase[3]; shc = uShade[3]; }
-  #ifdef COURT_KIT
-  // Cut the side panels in rest space so the piping follows the cloth as it bends.
-  vec3 p = vClothRest;
-  float edge;
-  if (r == 1) {
-    float sweep = smoothstep(1.01, 1.36, p.y);
-    edge = abs(p.x) - mix(0.107, 0.161, sweep) - 0.012 * smoothstep(1.35, 1.42, p.y);
-  } else {
-    edge = abs(p.x) - mix(0.136, 0.159, smoothstep(0.61, 0.91, p.y));
-  }
-  float aa = max(fwidth(edge), 0.0004);
-  float panel = smoothstep(-aa, aa, edge);
-  float piping = 1.0 - smoothstep(0.0027-aa, 0.0027+aa, abs(edge));
-  alb = mix(mix(alb, uPanel, panel), uPiping, piping);
-  shc = mix(mix(shc, uPanel * 0.61, panel), uPiping * 0.68, piping);
-  #endif
   vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
   vec3 v = normalize(vV);
   float nl = dot(n, normalize(uLight));
@@ -511,6 +492,8 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
   { const m = meshes[5]; if (m) { const R = restMatrix(m, 'torso'), P = m.geometry.attributes.position, v = new THREE.Vector3(), pts = [];
     for (let i = 0; i < P.count; i++) pts.push(v.fromBufferAttribute(P, i).applyMatrix4(R).clone()); collar = collarProfile(pts); } }
   const OF = OUTFITS[OUTFIT];
+  const outlineShade = OUTFIT === 'default' && meshes.some(m => m.userData.wardrobe)
+    ? [OF.shade[0], '#68686a', '#40434a', OF.shade[3]] : OF.shade;
   const artUni = { value: ART_IDX(ART_INIT) };
   let curArt = ART_INIT;
   const toonMat = makeToonMaterial(OF, artUni), ribMat = makeToonMaterial(OF, artUni); ribMat.defines = { ...(ribMat.defines || {}), INFLATE: '0.0015' };
@@ -536,18 +519,14 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
     smoothNormals(g);
     const srcName = m.material && m.material.name;
     m.material = (!g.attributes._region && (prim === 5 || prim === 6)) ? ribMat : (sockMat && srcName === 'sock') ? sockMat : (shoeMat && m === shoeUpper) ? shoeMat : toonMat;
-    const kit = m.userData.wardrobe?.id;
-    if (OUTFIT === 'default' && (kit === 'tank' || kit === 'shorts')) {
-      const cloth = makeToonMaterial({
-        base: [OF.base[0], '#eee7d4', '#243e40', OF.base[3]],
-        shade: [OF.shade[0], '#b4ae9c', '#172e31', OF.shade[3]],
-      }, artUni);
-      cloth.name = 'court-' + kit;
-      cloth.defines = { ...cloth.defines, COURT_KIT: '' };
-      cloth.uniforms.uClothRest = { value: R };
-      cloth.uniforms.uPanel = { value: new THREE.Color(kit === 'tank' ? '#427568' : '#38665d') };
-      cloth.uniforms.uPiping = { value: new THREE.Color(kit === 'tank' ? '#cc8248' : '#dbd7bf') };
-      m.material = cloth;
+    const garment = m.userData.wardrobe?.id;
+    const fabric = OUTFIT === 'default' && FABRIC[garment];
+    if (fabric) {
+      const [region, light, shadow] = fabric;
+      const base = [...OF.base], shade = [...OF.shade];
+      base[region] = light; shade[region] = shadow;
+      m.material = makeToonMaterial({ base, shade }, artUni);
+      m.material.name = 'fabric-' + garment;
     }
     info.prims.push({ prim, name: PRIM[prim], verts: P.count });
   }
@@ -569,7 +548,7 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
   info.toonN = { iters: STYLE2 && !RIM ? TSM : 0, ms: +(performance.now() - tN0).toFixed(0) };
   // 描边：每个蒙皮网格挂一个反向外壳
   const olMat = STYLE2
-    ? new THREE.ShaderMaterial({ name: 'toon-outline-r2', uniforms: { ...ol2Uniforms(), uShade: { value: OF.shade.map(c => new THREE.Color(c)) }, uInk: { value: new THREE.Color(OL2.ink) } }, vertexShader: outline2VS, fragmentShader: outline2FS, side: THREE.BackSide })
+    ? new THREE.ShaderMaterial({ name: 'toon-outline-r2', uniforms: { ...ol2Uniforms(), uShade: { value: outlineShade.map(c => new THREE.Color(c)) }, uInk: { value: new THREE.Color(OL2.ink) } }, vertexShader: outline2VS, fragmentShader: outline2FS, side: THREE.BackSide })
     : new THREE.ShaderMaterial({ name: 'toon3r2-outline', uniforms: { uColor: { value: new THREE.Color(LINE) } }, vertexShader: outlineVS, fragmentShader: outlineFS, side: THREE.BackSide });
   if (STYLE2) for (const m of meshes) {   // 每顶点粗细系数：手 / 头 / 鞋按骨骼权重插值
     const g = m.geometry, J = g.attributes.skinIndex, Wt = g.attributes.skinWeight, RA = g.attributes._region, n = J.count, w = new Float32Array(n), names = m.skeleton.bones.map(b => b.name);
@@ -618,7 +597,7 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
     return curArt;
   };
   info.outlineReady = (STYLE2 && QS.get('ssol') !== '0') ? import('./ssoutline.js').then(({ installSSOutline }) => {
-    ss = installSSOutline({ renderer, scene, meshes, hairMeshes: () => hulls().filter(h => !h.isSkinnedMesh).map(h => h.parent), OL2, shade: OF.shade, hullMeshes: hulls });
+    ss = installSSOutline({ renderer, scene, meshes, hairMeshes: () => hulls().filter(h => !h.isSkinnedMesh).map(h => h.parent), OL2, shade: outlineShade, hullMeshes: hulls });
     info.ss = window.__ssOutline = ss.info; ss.setEnabled(olOn); if (ss.setArtStyle) ss.setArtStyle(artUni.value); for (const h of hulls()) h.visible = false; return 'ss';
   }).catch(e => { console.error('ssoutline failed', e); return 'hull'; }) : Promise.resolve('hull');
   info.setOutline = v => { olOn = !!v; if (ss) { ss.setEnabled(olOn); for (const h of hulls()) h.visible = false; } else for (const h of hulls()) h.visible = olOn; };

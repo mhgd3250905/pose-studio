@@ -34,7 +34,8 @@ const options = [
     shape: jerseyEase, cut: v => .155 + .062 * (1 - ease((v.y - 1.230) / .163)) - Math.abs(v.x) },
   { id: 'sweatshirt', name: '落肩长袖卫衣', slot: 'top', source: 1, material: 'shirt', region: 1, thickness: .0032,
     sleeves: true, rimOnly: true, shape: sweatshirtEase },
-  { id: 'joggers', name: '运动长裤', slot: 'bottom', source: 2, material: 'pants', region: 2, ease: true },
+  { id: 'joggers', name: '运动长裤', slot: 'bottom', source: 2, material: 'pants', region: 2, thickness: .0024,
+    rimOnly: true, shape: joggerEase },
   { id: 'shorts', name: '宽松运动短裤', slot: 'bottom', source: 2, material: 'pants', region: 2, thickness: .003,
     shape: courtShortsEase,
     cut: v => v.y - .595 - .012 * ease((Math.abs(v.x) - .132) / .042) + v.z * .018 },
@@ -168,15 +169,36 @@ function sectionOffset(x, z, centerX, centerZ, inner, outer, back, front) {
   return new T.Vector3(dx * scale, 0, dz * scale);
 }
 
+function joggerEase(p) {
+  const { x, y, z } = p, side = Math.sign(x);
+  const calf = ease((y - .20) / .17), thigh = ease((y - .49) / .26);
+  // A short, straight ankle cuff with an easy transition into the tapered leg.
+  const cuff = ease((y - .189) / .034);
+  const centerZ = -.020 + .032 * ease((y - .36) / .22);
+  const leg = sectionOffset(Math.abs(x), z, .084, centerZ,
+    .035 + .014 * cuff + .014 * calf + .008 * thigh,
+    .037 + .016 * cuff + .012 * calf + .017 * thigh,
+    .040 + .014 * cuff + .015 * calf + .018 * thigh,
+    .040 + .013 * cuff + .018 * calf + .022 * thigh);
+  leg.x *= side;
+  leg.y = -.018 * (1 - ease((y - .20) / .19));
+  // Keep the original seated fit through the seat and inseam.
+  return leg.lerp(addEase(p, 'bottom'), ease((y - .67) / .115));
+}
+
 function widePantsEase({ x, y, z }) {
   const side = Math.sign(x), width = Math.abs(x);
   const thigh = ease((y - .49) / .30);
   const centerX = .087 + .003 * thigh;
   const centerZ = -.011 + .028 * ease((y - .36) / .40);
   const ankle = 1 - ease((y - .17) / .16);
+  const flare = 1 - ease((y - .19) / .37);
   const leg = sectionOffset(width, z, centerX, centerZ,
-    .062 + .017 * thigh, .074 + .007 * thigh,
-    .069 + .033 * thigh, .071 + .032 * thigh + .009 * ankle);
+    .062 + .017 * thigh + .003 * flare, .074 + .007 * thigh + .010 * flare,
+    .069 + .033 * thigh + .006 * flare, .071 + .032 * thigh + .009 * ankle);
+  // A shallow pressed front crease runs from the hem to the lower thigh.
+  const crease = Math.exp(-(((width - centerX) / .016) ** 2));
+  leg.z += .0045 * crease * ease((z - centerZ - .028) / .022) * (1 - ease((y - .64) / .09));
 
   const waist = ease((y - .86) / .16);
   const seatWidth = .172 - .028 * waist;
