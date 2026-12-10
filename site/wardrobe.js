@@ -1,7 +1,7 @@
 import { Float32BufferAttribute, SkinnedMesh } from 'three';
 
 const catalogUrl = new URL('./model/wardrobe/index.json', import.meta.url);
-const slots = { top: { label: '上衣', region: 1 }, bottom: { label: '下装', region: 2 } };
+const slots = { top: { label: '上衣', region: 1 }, bottom: { label: '下装', region: 2 }, footwear: { label: '鞋', region: 3 } };
 const none = Object.freeze({ id: 'none', name: '无' });
 
 export function reportWardrobe(error = null) {
@@ -84,7 +84,9 @@ function bindGarment(source, body, slot, entry) {
 
 function makeWardrobe(catalog, variants, onChange) {
   const selection = { ...catalog.defaults };
+  const query = new URLSearchParams(location.search);
   for (const [slot, options] of Object.entries(variants)) {
+    if (options.has(query.get(slot))) selection[slot] = query.get(slot);
     for (const [id, meshes] of options) for (const mesh of meshes) mesh.visible = id === selection[slot];
   }
   return Object.freeze({

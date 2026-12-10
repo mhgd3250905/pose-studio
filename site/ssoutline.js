@@ -16,6 +16,10 @@ import * as THREE from 'three';
 
 const G_VS = /* glsl */`
 attribute float olW; attribute vec4 toonW;
+#ifdef CLOTH_BINDING
+attribute float _binding;
+varying float vBinding;
+#endif
 uniform float uF; uniform float uW0; uniform float uK; uniform float uMult; uniform float uHasW; uniform float uId;
 varying vec3 vN; varying vec4 vW; varying float vWid;
 #include <common>
@@ -30,17 +34,26 @@ void main() {
   gl_Position = projectionMatrix * mv;
   vN = normalize(normalMatrix * objectNormal);
   vW = uHasW > 0.5 ? toonW : vec4(0.0);
+  #ifdef CLOTH_BINDING
+  vBinding = _binding;
+  #endif
   float z = max(0.05, -mv.z);
   float wf = uW0 * projectionMatrix[1][1] / (2.0 * z);
   float frac = clamp(uF * pow(wf / uF, uK), uF * 0.4, uF * 3.0) * (uHasW > 0.5 ? olW : uMult);
   vWid = frac / (uF * 3.0);
 }`;
 const G_FS = /* glsl */`
+#ifdef CLOTH_BINDING
+varying float vBinding;
+#endif
 uniform float uId; uniform float uHasW;
 varying vec3 vN; varying vec4 vW; varying float vWid;
 void main() {
   float id = uId;
   if (uHasW > 0.5) { int r = 0; float m = vW.x; if (vW.y > m) { m = vW.y; r = 1; } if (vW.z > m) { m = vW.z; r = 2; } if (vW.w > m) { m = vW.w; r = 3; } id = float(r + 1); }
+  #ifdef CLOTH_BINDING
+  if (vBinding > 0.12) id = 7.0;
+  #endif
   vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
   gl_FragColor = vec4(n.xy * 0.5 + 0.5, id / 8.0, clamp(vWid, 0.0, 1.0));
 }`;
@@ -63,7 +76,9 @@ bool disc(vec2 q, vec3 Pq, vec3 Nq, float idq, vec2 off) {
   vec3 Pn = viewPos(n, dn);
   float thr = uPush * (-Pq.z / 4.95);
   vec4 gn = gAt(n); float idn = floor(gn.z * 8.0 + 0.5);
-  bool objEdge = (idq > 4.5) != (idn > 4.5);
+  // A fitted binding often touches the skin without a depth discontinuity.
+  if (idq == 7.0 && idn == 1.0) return true;
+  bool objEdge = (idq > 4.5 && idq < 6.5) != (idn > 4.5 && idn < 6.5);
   // q 的切平面沿 n 的视线求交，得到「连续表面上 n 应有的深度」
   vec3 A = rayPt(n, -1.0), B = rayPt(n, 1.0), D = B - A; float den = dot(Nq, D);
   float zp = -1e9; if (abs(den) > 1e-6) { float t = dot(Nq, Pq - A) / den; zp = (A + t * D).z; }
@@ -133,7 +148,17 @@ void main() {
   // 线画在种子表面之后 thr 处（与外壳后推同量）；之后再画身体，比这更近的表面自然盖住线 → 与反向外壳同一遮挡关系，身体轮廓的 MSAA 抗锯齿压在线上
   vec3 Ps = viewPos(s, ds); float thr = uPush * (-Ps.z / 4.95); vec4 c4 = uP * vec4(Ps.xy, Ps.z - thr * uPushK, 1.0);
   int id = int(floor(gs.z * 8.0 + 0.5)); vec3 c = uCol[0];
-  if (id == 2) c = uCol[1]; else if (id == 3) c = uCol[2]; else if (id == 4) c = uCol[3]; else if (id == 5) c = uCol[4];
+  // A thin back rim can project flecks onto its own near-coplanar front panel.
+  // Keep ink against skin/background and across visibly deeper garment folds.
+  if (id == 7) {
+    float dest = floor(gAt(p).z * 8.0 + 0.5);
+    float destZ = viewPos(p, dAt(p)).z;
+    if ((dest == 2.0 || dest == 7.0) && abs(Ps.z - destZ) < 0.035) discard;
+    if (dest == 1.0 && abs(Ps.z - destZ) < 0.006) {
+      c4 = uP * vec4(Ps.xy, destZ + 0.0001, 1.0);
+    }
+  }
+  if (id == 2 || id == 7) c = uCol[1]; else if (id == 3) c = uCol[2]; else if (id == 4) c = uCol[3]; else if (id == 5) c = uCol[4];
   if (uArt > 0.5) {
     if (uArt < 1.5) c = mix(c, vec3(0.06, 0.04, 0.055), 0.35);
     else if (uArt < 2.5) c *= 0.82;
@@ -175,6 +200,8 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
   const uni = { uF: { value: OL2.frac }, uW0: { value: OL2.frac / (OL2.refP11 / (2 * OL2.refZ)) }, uK: { value: OL2.k } };
   const gMat = (hasW, id, mult) => new THREE.ShaderMaterial({ name: 'ssol-g', uniforms: { ...uni, uMult: { value: mult }, uHasW: { value: hasW ? 1 : 0 }, uId: { value: id } }, vertexShader: G_VS, fragmentShader: G_FS });
   const bodyG = gMat(true, 1, 1), hairG = gMat(false, 5, OL2.hair);
+  const bindingG = gMat(true, 1, 1);
+  bindingG.defines = { CLOTH_BINDING: '' };
   const inkCol = c => new THREE.Color(c).multiplyScalar(0.42).lerp(new THREE.Color(OL2.ink), 0.38);
   const cols = [...shade.map(inkCol), new THREE.Color(OL2.hairInk), new THREE.Color(OL2.hairInk)];
   let gRT = null, sA = null, sB = null; const sz = new THREE.Vector2();
@@ -202,7 +229,7 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
   const AUX = 1 << 31;
   const noDT = m => Array.isArray(m) ? m.length > 0 && m.every(x => x && x.depthTest === false) : !!m && m.depthTest === false;
   function isAux(o) { if (noDT(o.material)) return true; for (let a = o; a; a = a.parent) if (a.isTransformControlsRoot || a.isTransformControlsGizmo || a.isTransformControlsPlane) return true; return false; }
-  function gSet() { const s = new Map(); for (const m of meshes) s.set(m, bodyG); for (const m of hairMeshes()) s.set(m, hairG); return s; }
+  function gSet() { const s = new Map(); for (const m of meshes) s.set(m, m.geometry.hasAttribute('_binding') ? bindingG : bodyG); for (const m of hairMeshes()) s.set(m, hairG); return s; }
   renderer.render = function (sc, cam) {
     if (sc !== scene || !st.enabled || sc.overrideMaterial || !cam) return inner(sc, cam);
     const t0 = performance.now();

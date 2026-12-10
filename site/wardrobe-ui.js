@@ -1,7 +1,7 @@
 const requested = new URLSearchParams(location.search).get('wardrobe') === '1';
 const views = [];
 const pending = new Map();
-const slotLabels = { top: '上装', bottom: '下装' };
+const slotLabels = { top: '上装', bottom: '下装', footwear: '鞋' };
 let failed = false;
 
 export function hasWardrobeEntry(studio) {
@@ -61,6 +61,7 @@ export function mountWardrobe(panel) {
     <div class="wardrobe-fields" hidden>
       <label><span>${slotLabels.top}</span><select data-slot="top"></select></label>
       <label><span>${slotLabels.bottom}</span><select data-slot="bottom"></select></label>
+      <label><span>${slotLabels.footwear}</span><select data-slot="footwear"></select></label>
     </div>
     <p class="wardrobe-status" role="status"></p>`;
   const fields = panel.querySelector('.wardrobe-fields');

@@ -28,10 +28,17 @@ const OUTFITS = {
 // Solid fabrics for the independent wardrobe. Keep preset outfits unchanged.
 const FABRIC = {
   tee: [1, '#fafafa', '#c8c9cb'],
+  'box-tee': [1, '#fafafa', '#c8c9cb'],
   tank: [1, '#fafafa', '#c8c9cb'],
   shorts: [2, '#374256', '#242b3a'],
   joggers: [2, '#48576a', '#303b49'],
   'wide-pants': [2, '#706860', '#514a44'],
+  'barrel-pants': [2, '#435369', '#2c394a'],
+};
+const SNEAKER_FABRIC = {
+  'sneaker-upper': [3, '#ede9dd', '#c1bbae'],
+  'sneaker-trim': [3, '#47586a', '#2e3845'],
+  'sneaker-sole': [3, '#bd9364', '#85664c'],
 };
 const HAIRC = { black: ['#363044', '#18141f', '#6f6c8e'], brown: ['#5a3a2c', '#2c1a16', '#a77a5e'] };   // 亮 暗 高光
 const HAIR = ['spiky', 'mid', 'beanie'].includes(QS.get('hair')) ? QS.get('hair') : 'none';
@@ -167,6 +174,10 @@ vec3 applyArtShading(vec3 alb, vec3 shc, vec3 n, vec3 v, float nl, vec3 objPos, 
 `;
 const toonVS = /* glsl */`
 attribute vec4 toonW;
+#ifdef SEWN_EDGES
+attribute vec2 _finish;
+varying vec2 vEdgeDistance;
+#endif
 #ifdef TOONN
 attribute vec3 toonN;
 #endif
@@ -178,6 +189,9 @@ varying vec3 vObjPos;
 #include <skinning_pars_vertex>
 void main() {
   vW = toonW;
+  #ifdef SEWN_EDGES
+  vEdgeDistance = _finish;
+  #endif
   vObjPos = position;
   #include <beginnormal_vertex>
   #ifdef TOONN
@@ -200,6 +214,14 @@ uniform vec3 uBase[4];
 uniform vec3 uShade[4];
 uniform vec3 uLight;
 uniform float uArt;
+#ifdef SEWN_EDGES
+varying vec2 vEdgeDistance;
+uniform vec2 uBandWidth;
+float threadLine(float d, float center, float halfWidth, float aa) {
+  return smoothstep(center-halfWidth-aa, center-halfWidth+aa, d)
+       - smoothstep(center+halfWidth-aa, center+halfWidth+aa, d);
+}
+#endif
 #ifdef SHOEIN
 uniform vec3 uInk;
 #endif
@@ -218,6 +240,17 @@ void main() {
   if (r == 1) { alb = uBase[1]; shc = uShade[1]; }
   else if (r == 2) { alb = uBase[2]; shc = uShade[2]; }
   else if (r == 3) { alb = uBase[3]; shc = uShade[3]; }
+  #ifdef SEWN_EDGES
+  vec2 aa = max(vec2(0.00035), fwidth(vEdgeDistance) * 0.65);
+  vec2 band = 1.0 - smoothstep(uBandWidth-aa, uBandWidth+aa, vEdgeDistance);
+  // Binding on the neck, a double-needle finish on the folded sleeve.
+  float neckSeam = threadLine(vEdgeDistance.x, uBandWidth.x, 0.0009, aa.x);
+  float cuffSeam = threadLine(vEdgeDistance.y, uBandWidth.y-0.0015, 0.00065, aa.y)
+                 + threadLine(vEdgeDistance.y, uBandWidth.y-0.0046, 0.00065, aa.y);
+  float fabricTone = 1.0 - 0.105 * band.x - 0.058 * band.y
+                         - 0.25 * neckSeam - 0.20 * cuffSeam;
+  alb *= fabricTone; shc *= fabricTone;
+  #endif
   vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
   vec3 v = normalize(vV);
   float nl = dot(n, normalize(uLight));
@@ -520,12 +553,18 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
     const srcName = m.material && m.material.name;
     m.material = (!g.attributes._region && (prim === 5 || prim === 6)) ? ribMat : (sockMat && srcName === 'sock') ? sockMat : (shoeMat && m === shoeUpper) ? shoeMat : toonMat;
     const garment = m.userData.wardrobe?.id;
-    const fabric = OUTFIT === 'default' && FABRIC[garment];
+    const fabric = garment === 'low-sneakers' ? SNEAKER_FABRIC[srcName] : OUTFIT === 'default' && FABRIC[garment];
     if (fabric) {
       const [region, light, shadow] = fabric;
       const base = [...OF.base], shade = [...OF.shade];
       base[region] = light; shade[region] = shadow;
       m.material = makeToonMaterial({ base, shade }, artUni);
+      if (g.hasAttribute('_finish') && (garment === 'tee' || garment === 'box-tee')) {
+        m.material.defines = { ...m.material.defines, SEWN_EDGES: '' };
+        m.material.uniforms.uBandWidth = { value: garment === 'tee'
+          ? new THREE.Vector2(0.014, 0.021) : new THREE.Vector2(0.018, 0.030) };
+      }
+      if (srcName === 'sneaker-upper') m.material.side = THREE.DoubleSide;
       m.material.name = 'fabric-' + garment;
     }
     info.prims.push({ prim, name: PRIM[prim], verts: P.count });

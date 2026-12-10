@@ -16,6 +16,11 @@
         "id": "sweatshirt",
         "name": "落肩长袖卫衣",
         "file": "sweatshirt.glb"
+      },
+      {
+        "id": "box-tee",
+        "name": "落肩五分袖",
+        "file": "box-tee.glb"
       }
     ],
     "bottom": [
@@ -33,11 +38,24 @@
         "id": "wide-pants",
         "name": "全长宽松阔腿裤",
         "file": "wide-pants.glb"
+      },
+      {
+        "id": "barrel-pants",
+        "name": "九分弧形裤",
+        "file": "barrel-pants.glb"
+      }
+    ],
+    "footwear": [
+      {
+        "id": "low-sneakers",
+        "name": "复古低帮运动鞋",
+        "file": "low-sneakers.glb"
       }
     ]
   },
   "defaults": {
     "top": "tank",
-    "bottom": "shorts"
+    "bottom": "shorts",
+    "footwear": "none"
   }
 }

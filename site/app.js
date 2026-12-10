@@ -306,7 +306,10 @@ function bindHandShapes() {
 
 async function initModel(gltf, apparel) {
   wardrobe = apparel?.controller ?? null;
-  const root = gltf.scene; scene.add(root); root.updateMatrixWorld(true);
+  const root = gltf.scene;
+  // Keep the GLB offscreen while the independent garments' padded morph arrays are compacted.
+  if (wardrobe) root.visible = false;
+  scene.add(root); root.updateMatrixWorld(true);
   root.traverse(o => {
     if (o.isBone) bones[o.name] = o;
     if (o.isSkinnedMesh) { skinned.push(o); o.frustumCulled = false; }
@@ -344,6 +347,7 @@ async function initModel(gltf, apparel) {
   buildBaseBar(); buildNewMenu();
   buildTimeline();
   if (toon && anim && !anim.static && QS.get('fx') !== '0') { try { const { applyFx } = await import('./fx.js'); window.__fxInfo = applyFx({ scene, root, bones, skinned, renderer, anim, getFrame: () => curFrame, getFrames: () => curFrames(), jointIds: JOINTS.map(j => j.id) }); } catch (e) { console.error('fx failed', e); } }
+  if (wardrobe) root.visible = true;
   document.getElementById('loading').remove();
   floor.userData.light = [floor.material.color.getHex(), floor.material.opacity]; applySceneTheme(); applyRefLayer();
   buildJointList();

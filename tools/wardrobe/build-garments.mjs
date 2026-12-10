@@ -1,5 +1,6 @@
 // From the project root: node tools/wardrobe/build-garments.mjs SOURCE.glb OUTPUT_DIR [GARMENT_ID ...]
 import assert from 'node:assert/strict';
+import { prepareKnitFinish } from './knit-finish.mjs';
 import fs from 'node:fs';
 import { registerHooks } from 'node:module';
 import path from 'node:path';
@@ -31,7 +32,8 @@ const ease = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t);
 const options = [
   { id: 'tee', name: '运动短袖', slot: 'top', source: 1, material: 'shirt', region: 1, thickness: .0028 },
   { id: 'tank', name: '宽松运动背心', slot: 'top', source: 1, material: 'shirt', region: 1, thickness: .004,
-    shape: jerseyEase, cut: v => .155 + .062 * (1 - ease((v.y - 1.230) / .163)) - Math.abs(v.x) },
+    shape: tankEase, rimOnly: true,
+    cut: v => .146 + .082 * (1 - ease((v.y - 1.27) / .116)) - .009 * ease(Math.abs(v.z + .016) / .085) - Math.abs(v.x) },
   { id: 'sweatshirt', name: '落肩长袖卫衣', slot: 'top', source: 1, material: 'shirt', region: 1, thickness: .0032,
     sleeves: true, rimOnly: true, shape: sweatshirtEase },
   { id: 'joggers', name: '运动长裤', slot: 'bottom', source: 2, material: 'pants', region: 2, thickness: .0024,
@@ -40,7 +42,11 @@ const options = [
     shape: courtShortsEase,
     cut: v => v.y - .595 - .012 * ease((Math.abs(v.x) - .132) / .042) + v.z * .018 },
   { id: 'wide-pants', name: '全长宽松阔腿裤', slot: 'bottom', source: 2, material: 'pants', region: 2, thickness: .0028,
-    rimOnly: true, shape: widePantsEase },
+    rimOnly: true, trouserFit: true, shape: widePantsEase },
+  { id: 'box-tee', name: '落肩五分袖', slot: 'top', source: 1, material: 'shirt', region: 1, thickness: .0032,
+    sleeves: true, sleeveEnd: .411, rimOnly: true, shape: boxTeeEase },
+  { id: 'barrel-pants', name: '九分弧形裤', slot: 'bottom', source: 2, material: 'pants', region: 2, thickness: .003,
+    rimOnly: true, trouserFit: true, shape: barrelPantsEase, cut: v => v.y - .198 },
 ];
 
 function topology(mesh, cut) {
@@ -121,6 +127,16 @@ function jerseyEase(p) {
   return v;
 }
 
+function tankEase(p) {
+  const v = jerseyEase(p);
+  const cap = ease((p.y - 1.374) / .055) * ease((Math.abs(p.x) - .055) / .045);
+  // Settle the upper straps against the deltoid rather than floating a second rim above it.
+  v.x -= Math.tanh(p.x / .085) * .003 * cap;
+  v.y -= .0028 * cap;
+  v.z -= Math.tanh((p.z + .018) / .055) * .0018 * cap;
+  return v;
+}
+
 function courtShortsEase(p) {
   const { x, y, z } = p;
   const v = addEase(p, 'bottom');
@@ -159,6 +175,39 @@ function sweatshirtEase({ x, y, z }) {
   const arm = new T.Vector3(0, .88 * (Math.cos(a) * radiusY - yy) - .004 * (1 - cuff) + .014 * shoulder,
     .88 * (Math.sin(a) * radiusZ - zz));
   return torso.lerp(arm, ease((reach - .173) / .129));
+}
+
+function boxTeeEase(p) {
+  const { x, y, z } = p, width = Math.abs(x);
+  const atHem = 1 - ease((y - 1.01) / .21);
+  const body = jerseyEase(p);
+  body.x += Math.tanh(x / .105) * (.008 + .009 * atHem);
+  body.z += Math.tanh((z + .016) / .085) * .006 * atHem;
+  body.y += .017 * atHem;
+  // Ease the front neckline up slightly and drop the underarm into a broad sleeve.
+  body.y += .025 * ease((z - .035) / .05) * (1 - ease((width - .055) / .063))
+    * ease((y - 1.325) / .055) * (1 - ease((y - 1.408) / .04));
+  const u = ease((width - .22) / .195);
+  const cy = 1.367 - .011 * u, cz = -.006 - .015 * u;
+  const yy = y - cy, zz = z - cz, angle = Math.atan2(zz, yy);
+  const sleeve = new T.Vector3(0, Math.cos(angle) * (.078 - .005 * u) - yy - .008 * u,
+    Math.sin(angle) * (.074 - .003 * u) - zz);
+  return body.lerp(sleeve, ease((width - .172) / .138));
+}
+
+function barrelPantsEase(p) {
+  const { x, y, z } = p, width = Math.abs(x);
+  const hip = widePantsEase(p);
+  const barrel = Math.sin(Math.PI * Math.min(1, Math.max(0, (y - .194) / .63)));
+  const thigh = ease((y - .42) / .29);
+  const leg = sectionOffset(width, z, .089, -.011 + .029 * ease((y - .32) / .42),
+    .046 + .021 * barrel + .010 * thigh, .056 + .029 * barrel + .021 * thigh,
+    .061 + .023 * barrel + .020 * thigh, .063 + .022 * barrel + .021 * thigh);
+  // Shift volume toward the outside while preserving space between the legs.
+  leg.x = Math.sign(x) * (leg.x + .005 * barrel * ease(width / .07));
+  // The full-length block has already been fitted through the crotch, thighs
+  // and knees. Blend only the lower leg into the cropped, rounded silhouette.
+  return leg.lerp(hip, ease((y - .33) / .24));
 }
 
 function sectionOffset(x, z, centerX, centerZ, inner, outer, back, front) {
@@ -342,8 +391,8 @@ async function bakeTrouserSquat(data) {
     if (node.isBone) bones[node.name] = node;
     if (node.isSkinnedMesh) mesh = node;
   });
-  assert.ok(mesh, 'Wide pants corrective requires its skinned shell');
-  mesh.userData.wardrobe = { slot: 'bottom', id: 'wide-pants' };
+  assert.ok(mesh, 'Trouser corrective requires its skinned shell');
+  mesh.userData.wardrobe = { slot: 'bottom', id: clothing.parser.json.extras.wardrobe.id };
   root.updateMatrixWorld(true);
   for (const side of ['left', 'right']) {
     const thigh = bones[`${side}Thigh`], shin = bones[`${side}Shin`];
@@ -401,6 +450,35 @@ async function bakeTrouserSquat(data) {
   return { POSITION: position, NORMAL: normal };
 }
 
+// Relax the armhole and strap after clipping: sliding along the two boundary
+// neighbours keeps the opening intact, including where UV vertices are split.
+function smoothTankStraps(world, indices, edges, slack) {
+  const { points, welded, neighbors } = surfaceNeighbors(world, indices);
+  const rim = new Map();
+  for (const { a, b } of edges) for (const [from, to] of [[a, b], [b, a]]) {
+    const i = welded[from];
+    if (!rim.has(i)) rim.set(i, new Set());
+    rim.get(i).add(welded[to]);
+  }
+  const rings = neighbors.map((n, i) => rim.get(i) || n);
+  const mask = points.map(p => ease((p.y - 1.275) / .075) * ease((Math.abs(p.x) - .062) / .044));
+  const delta = relaxationDelta(points, rings, mask, 25, .006);
+  for (let i = 0; i < slack.length; i++) slack[i].add(delta[welded[i]]);
+  // Mark only the narrow fabric strip next to the collar and armholes.
+  const binding = new Float32Array(points.length);
+  const distance = new Float32Array(points.length).fill(Infinity), queue = [];
+  for (const i of rim.keys()) if (points[i].y > 1.245) { distance[i] = 0; queue.push(i); }
+  for (let h = 0; h < queue.length; h++) {
+    const i = queue[h];
+    for (const j of neighbors[i]) {
+      const d = distance[i] + points[i].distanceTo(points[j]);
+      if (d < .014 && d + 1e-6 < distance[j]) { distance[j] = d; queue.push(j); }
+    }
+    binding[i] = 1 - ease(distance[i] / .014);
+  }
+  return welded.map(i => binding[i]);
+}
+
 function buildShell(spec, mesh, vertices, indices) {
   if (!spec.thickness && !spec.ease && !spec.shape) return 0;
   const pos = mesh.geometry.attributes.position, normal = mesh.geometry.attributes.normal;
@@ -414,7 +492,12 @@ function buildShell(spec, mesh, vertices, indices) {
     if (drape) offset.add(drape[i]);
     return offset;
   });
-  const fitSurface = spec.id === 'wide-pants' ? surfaceNeighbors(world, indices) : null;
+  if (spec.id === 'tank') {
+    const binding = smoothTankStraps(world, indices, edges, slack);
+    for (let i = 0; i < vertices.length; i++) vertices[i].binding = binding[i];
+  }
+  const knit = ['tee', 'box-tee'].includes(spec.id) ? prepareKnitFinish(T, spec, world, edges, slack) : null;
+  const fitSurface = spec.trouserFit ? surfaceNeighbors(world, indices) : null;
   if (fitSurface) softenTrouserRise(fitSurface, slack);
   const eased = world.map((point, i) => point.clone().add(slack[i]));
   const map = v => mesh.applyBoneTransform(0, v).applyMatrix4(mesh.matrixWorld);
@@ -441,13 +524,14 @@ function buildShell(spec, mesh, vertices, indices) {
     if (direction.lengthSq() < 1e-18) direction.set(...[0, 1, 2].map(k => sample(normal, vertices[i], k))).applyMatrix3(nrm);
     direction.normalize();
     const tangentNormal = direction.clone().applyMatrix3(localNormal).normalize().toArray();
-    if (spec.id === 'wide-pants') vertices[i].fitPoint = world[i];
+    if (spec.trouserFit) vertices[i].fitPoint = world[i];
     if (!spec.thickness) {
       vertices[i].shift = extra.applyMatrix3(inv).toArray();
       vertices[i].tangentNormal = tangentNormal;
       continue;
     }
-    const outer = extra.clone().addScaledVector(direction, spec.thickness);
+    const gauge = spec.id === 'tank' ? spec.thickness * (1 - .60 * ease((world[i].y - 1.32) / .09)) : spec.thickness;
+    const outer = extra.clone().addScaledVector(direction, gauge);
     const inner = { ...vertices[i], inside: true, shift: extra.applyMatrix3(inv).toArray(), tangentNormal };
     vertices[i].shift = outer.applyMatrix3(inv).toArray();
     vertices[i].tangentNormal = tangentNormal;
@@ -458,7 +542,12 @@ function buildShell(spec, mesh, vertices, indices) {
   if (!spec.thickness) return 0;
   // Join real openings around each hem, excluding coincident UV seams.
   if (!spec.rimOnly) for (let i = 0; i < faces; i += 3) indices.push(indices[i] + count, indices[i + 2] + count, indices[i + 1] + count);
-  for (const { a, b } of edges) indices.push(b, a, rim.get(a), b, rim.get(a), rim.get(b));
+  for (const edge of edges) {
+    if (knit?.trim.has(edge)) continue;
+    const { a, b } = edge;
+    indices.push(b, a, rim.get(a), b, rim.get(a), rim.get(b));
+  }
+  knit?.extend(vertices, indices, rim, eased, inv, localNormal);
   return { hems: edges.length, inverse: inv, fitSurface };
 }
 
@@ -506,7 +595,7 @@ function makeSleeveSource(shirt, arms) {
 
 function packageGarment(spec, originalMesh, squatFit = null) {
   const mesh = spec.sleeves ? makeSleeveSource(originalMesh, baked.get(0)) : originalMesh;
-  const cut = spec.sleeves ? (v, i) => i < mesh.shirtCount ? 1 : Math.min(Math.abs(v.x) - .23, .632 - Math.abs(v.x)) : spec.cut;
+  const cut = spec.sleeves ? (v, i) => i < mesh.shirtCount ? 1 : Math.min(Math.abs(v.x) - .23, (spec.sleeveEnd ?? .632) - Math.abs(v.x)) : spec.cut;
   const { vertices, indices } = topology(mesh, cut);
   const shell = buildShell(spec, mesh, vertices, indices);
   const hems = shell?.hems ?? 0;
@@ -556,6 +645,14 @@ function packageGarment(spec, originalMesh, squatFit = null) {
     WEIGHTS_0: full(weights, 5121, 'VEC4', 34962, { normalized: true }),
     _REGION: full(new Float32Array(vertices.length).fill(spec.region), 5126, 'SCALAR', 34962),
   };
+  if (spec.id === 'tank') attrs._BINDING = full(Float32Array.from(vertices, v => v.binding), 5126, 'SCALAR', 34962);
+  if (['tee', 'box-tee'].includes(spec.id)) {
+    attrs._FINISH = full(Float32Array.from(vertices.flatMap(v => v.finish ?? [1, 1])), 5126, 'VEC2', 34962);
+    // Restrict contact outlines to the rolled edge. The flat side of each band
+    // already has its own stitch line, which stays visible on the white fabric.
+    attrs._BINDING = full(Float32Array.from(vertices, v =>
+      v.finish ? 1 - ease(Math.min(...v.finish) / .008) : 0), 5126, 'SCALAR', 34962);
+  }
   const sourceDqs = mesh.geometry.getAttribute('_dqs');
   if (sourceDqs) attrs._DQS = full(floats(sourceDqs, 1), 5126, 'SCALAR', 34962);
   const idx = full(Index.from(indices), indexComponent, 'SCALAR', 34963, {}, indices.length);
@@ -564,7 +661,7 @@ function packageGarment(spec, originalMesh, squatFit = null) {
   const deltaIds = new Map();
   const morphAccess = (kind, k, sourceIds) => {
     const { corr: hips, corrK: knees } = source.extras.jointFix;
-    const pantsFit = spec.id === 'wide-pants' && kind === 'POSITION';
+    const pantsFit = spec.trouserFit && kind === 'POSITION';
     const hipTarget = pantsFit ? hips.targets[k - (hips.offset ?? 0)] : null;
     const kneeTarget = pantsFit ? knees.targets[k - knees.offset] : null;
     const sculpt = squatFit && squatSlot(hips.targets[k - (hips.offset ?? 0)]) ? squatFit[kind] : null;
@@ -645,11 +742,12 @@ for (const spec of options.filter(spec => !only.length || only.includes(spec.id)
   const mesh = baked.get(spec.source);
   assert.equal(mesh?.material.name, spec.material);
   const first = packageGarment(spec, mesh);
-  const result = spec.id === 'wide-pants' ? packageGarment(spec, mesh, await bakeTrouserSquat(first.data)) : first;
+  const result = spec.trouserFit ? packageGarment(spec, mesh, await bakeTrouserSquat(first.data)) : first;
   const { data, ...report } = result;
   fs.writeFileSync(report.file, data);
   console.log(JSON.stringify(report));
 }
 const slots = Object.fromEntries(['top', 'bottom'].map(slot => [slot, options.filter(x => x.slot === slot)
   .map(({ id, name }) => ({ id, name, file: id + '.glb' }))]));
-fs.writeFileSync(path.join(directory, 'index.json'), JSON.stringify({ body: 'body.glb', slots, defaults: { top: 'tank', bottom: 'shorts' } }, null, 2) + '\n');
+slots.footwear = [{ id: 'low-sneakers', name: '复古低帮运动鞋', file: 'low-sneakers.glb' }];
+fs.writeFileSync(path.join(directory, 'index.json'), JSON.stringify({ body: 'body.glb', slots, defaults: { top: 'tank', bottom: 'shorts', footwear: 'none' } }, null, 2) + '\n');
