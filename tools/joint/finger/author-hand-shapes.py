@@ -123,6 +123,66 @@ def lower_pinky_root(points, sign):
     return delta
 
 
+def pinky_edge_sections(points, triangles, sign):
+    x = points[:, 0] * sign
+    side = triangles[((x[triangles] > .719) & (x[triangles] < .781)).all(axis=1)]
+    edges = side[:, [(0, 1), (1, 2), (2, 0)]].reshape(-1, 2)
+    edges = np.unique(np.sort(edges, axis=1), axis=0)
+    start, end = x[edges].T
+    stations = np.linspace(.724, .776, 53)
+    bounds = []
+    for station in stations:
+        crossed = ((start < station) & (end >= station)) | ((end < station) & (start >= station))
+        first, last = points[edges[crossed]].transpose(1, 0, 2)
+        t = (station - start[crossed]) / (end[crossed] - start[crossed])
+        cut = first + t[:, None] * (last - first)
+        outer = cut[cut[:, 2] < cut[:, 2].min() + .008, 1]
+        bounds.append((outer.min(), outer.max()))
+    return stations, np.asarray(bounds)
+
+
+def fit_pinky_attachment(points, triangles, sign):
+    # The little finger is still joined to the palm here. Fit the dorsal and
+    # palmar envelopes independently so the web tapers into the free finger.
+    stations, bounds = pinky_edge_sections(points, triangles, sign)
+
+    def anchor(x):
+        span = np.abs(stations - x) < .0031
+        offsets = stations[span] - x
+        basis = np.column_stack([np.ones(offsets.size), offsets])
+        center, slope = np.linalg.lstsq(basis, bounds[span], rcond=None)[0]
+        return center, np.clip(slope, -.55, .55)
+
+    start, end = .731, .763
+    palm, palm_slope = anchor(start)
+    digit, digit_slope = anchor(end)
+    # Keep the fitted envelopes between the two anchors. An unconstrained
+    # tangent can create a hollow just behind the knuckle.
+    slope_limit = 2 * (digit - palm) / (end - start)
+    min_slope, max_slope = np.minimum(0, slope_limit), np.maximum(0, slope_limit)
+    palm_slope = np.clip(palm_slope, min_slope, max_slope)
+    digit_slope = np.clip(digit_slope, min_slope, max_slope)
+    x = points[:, 0] * sign
+    active = (x > start) & (x < end)
+    x = x[active]
+    sample = points[active]
+    t = (x - start) / (end - start)
+    blend = smooth(t)[:, None]
+    tangent = ((end - start) * t * (1 - t))[:, None]
+    profile = (1 - blend) * palm + blend * digit
+    profile += tangent * ((1 - t[:, None]) * palm_slope - t[:, None] * digit_slope)
+    low, high = [np.interp(x, stations, bound) for bound in bounds.T]
+    height = np.clip((sample[:, 1] - low) / np.maximum(high - low, .003), 0, 1)
+    shift = (1 - height) * (profile[:, 0] - low) + height * (profile[:, 1] - high)
+
+    web = (digit_lane(x, *DIGITS[3][:2]) + digit_lane(x, *DIGITS[4][:2])) * .5
+    lateral = smooth((web - sample[:, 2]) / .007)
+    feather = smooth((x - start) / .005) * smooth((end - x) / .005)
+    delta = np.zeros_like(points)
+    delta[active, 1] = shift * lateral * feather
+    return delta
+
+
 def curl(points, base, tip, knuckles, degrees, widths, thumb):
     along = tip - base
     length = np.linalg.norm(along)
@@ -215,7 +275,9 @@ def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     straightened = points + straighten_digits(points, 1) + straighten_digits(points, -1)
     pinky_offsets = {sign: lower_pinky_root(straightened, sign) for sign in (1, -1)}
-    proposed = straightened + pinky_offsets[1] + pinky_offsets[-1]
+    seated = straightened + pinky_offsets[1] + pinky_offsets[-1]
+    attachment = {sign: fit_pinky_attachment(seated, triangles, sign) for sign in (1, -1)}
+    proposed = seated + attachment[1] + attachment[-1]
     mesh = bpy.data.meshes.new('v6j hand surfaces')
     mesh.from_pydata(to_blender(proposed).tolist(), [], triangles.tolist())
     mesh.update()
@@ -246,7 +308,10 @@ def main():
             delta = shape_delta(straightened, preset, sign)
             if preset == 'Fist':
                 # Keep the existing clearance between the folded pinky and the palm.
-                delta -= pinky_offsets[sign]
+                delta -= pinky_offsets[sign] + attachment[sign]
+            else:
+                posed = seated + delta
+                delta += fit_pinky_attachment(posed, triangles, sign) - attachment[sign]
             coords = to_blender(opened + delta)
             key = obj.shape_key_add(name=name)
             key.data.foreach_set('co', np.asarray(coords, dtype=np.float32).ravel())
