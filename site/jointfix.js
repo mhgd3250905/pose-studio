@@ -17,6 +17,7 @@ import { corrWeightsK } from './jointcorr-knee.js';
 import { corrWeightsA } from './jointcorr-hipabd.js';
 import { corrWeightsS } from './jointcorr-shoulder.js';
 import { corrWeightsS3, corrWeightsP, scapPE } from './jointcorr-scap.js';
+import { makeCrossbodyCorrection } from './jointcorr-crossbody.js';
 import { corrWeightsW } from './jointcorr-waist.js';
 import { corrWeightsSP, eulerXYZ } from './jointcorr-spine.js';
 import { neckTwistAngle } from './jointtwist-neck.js';
@@ -187,6 +188,14 @@ export function installJointFix({ bones, renderer, skinned, json }) {
       if (MA.normal) { let z = null; MA.normal = MA.normal.map(a => a === G.attributes.normal ? (z ??= new THREE.BufferAttribute(new Float32Array(a.count * a.itemSize), a.itemSize)) : a); } }
     else { delete G.morphAttributes.position; delete G.morphAttributes.normal; G.morphTargetsRelative = false; m.morphTargetInfluences = undefined; m.morphTargetDictionary = undefined; } }
   for (const g of GROUPS) for (const m of skinned) if (m.geometry === g.geom) g.meshes.add(m);
+  const chest = GROUPS.find(g => g.C === cfg.corrP && g.mat === 'shirt' && g.geom);
+  const chestMesh = chest?.meshes.values().next().value;
+  const chestBind = chestMesh?.skeleton.bones.indexOf(bones.pelvis) ?? -1;
+  if (chestBind >= 0) {
+    const restMatrix = new THREE.Matrix4().multiplyMatrices(bones.pelvis.matrixWorld, chestMesh.skeleton.boneInverses[chestBind]).multiply(chestMesh.bindMatrix);
+    const correction = makeCrossbodyCorrection(chest, restMatrix);
+    if (correction) GROUPS.push(correction);
+  }
   // 2026-12-09 胸椎拱背 / 含胸拔背（猫式顶脊柱）程序化修正 morph：
   //   底版上背脊柱中线（x=0, y=1.15..1.43）自带 ~1.8cm 脊柱凹沟，原 corrST/corrP 只推前侧（+Z），导致拱背或双肩胛前伸时脊柱依然凹陷。
   //   按胸椎前屈（torso/spineUpper/spineLower +X）与双肩胛前伸（left/rightScapula protraction）连续驱动，填平脊柱沟并圆润向后顶起（-Z）+ 同步修正法线。
