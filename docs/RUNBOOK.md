@@ -1,6 +1,6 @@
 # RUNBOOK：Pose Studio 关节优化的开发与验收
 
-适用于分支 `model-joint-r1`（joint 预览）。部署细节见 `docs/DEPLOY.md`，版本与部署号见 `docs/VERSIONS.md`，台账 `docs/CHANGELOG.md`，各版本目录说明 `docs/joint-r3/INDEX.md`，脚本 `tools/joint/README.md`，大文件 `docs/ARTIFACTS.md`。
+适用于从 `main` 开始的关节 r3（`body=v6j`）人体建模。部署细节见 `docs/DEPLOY.md`，版本与部署号见 `docs/VERSIONS.md`，台账 `docs/CHANGELOG.md`，各版本目录说明 `docs/joint-r3/INDEX.md`，脚本 `tools/joint/README.md`，大文件 `docs/ARTIFACTS.md`。
 
 ## 1. 环境
 
@@ -24,7 +24,7 @@
 ## 2. 验收口径
 
 - **退化判定**：任一扫描项 `new > base × 1.2 + 5`，或截面保持比下降 `> 0.02`，记为变差；候选上预览的门槛是变差数 **0**（逐项列出、不合并口径）。
-- 基线 = 当前 joint 预览版本（现为 c887cb34）；同时报 V5 作参照。
+- 建模与同姿势对照以 `main` 的 r3 为基线，记录实际比较的提交号。需要核对老姿势兼容性或历史改进时，补充 V5 对照。
 - **降采样与全量分开报**：先跑降采样（如 sns111）筛候选，上预览前必须跑全量（如 276 / 808 / 151 姿势组）；报告里两者分列，不用降采样数代替全量。
 - 页面 = CPU：用 `pagecheck.mjs`（pc.sh）核对页面蒙皮结果与 CPU 复现（`lib/rig.mjs`）逐值一致（差 0）。
 - 本地测试（断言不改；改断言须开哥同意）：`full`（44 项；软件渲染下 T2 悬停提示 400 ms 常挂，属已知）、`full-d4guard`（只放宽 D4 toast 点击超时，断言不变）、`jointr3` 17/17、`jointr1` 13/1（只挂 r1 专属「12 根辅助骨」）、`smoke` 0 报错、`jointfab` 18/18、`side` 11/12 + 4（生理限位上线后 side1 的 N8 起点胸椎 (25,0,5) 超新限位，挂 N8 属测试前提冲突，见待决 #13）、`rom` 17/17（`tests/rom.mjs`，页面；CPU 20 项同文件）；默认页堆峰取 3 次中位（现 42.2 MB，c887cb34）。
@@ -33,7 +33,7 @@
 
 ## 3. 开发流程
 
-1. **Git 基线**：`git fetch`，确认分支基于最新 `origin/model-joint-r1`、本地与远端一致，再动手。
+1. **Git 基线**：从最新 `origin/main` 开出开发分支。人体形变改动检查 r3 默认模型；涉及裸身网格、手脚或换装时，也检查 r3 的独立底模和代表性服装。
 2. **候选**：在版本目录下新建 `<部位>-<轮次>/`，写 builder 与 `params.json`；产物 glb 记 md5，重放两次逐字节一致。
 3. **快照**：每个可用中间版另存（`snap/*.tar.gz`、progress），阶段成果打包上传 Drive（`docs/ARTIFACTS.md` 登记），防工作区重置。
 4. **测试**：降采样扫描 → 全量扫描 → 页面 = CPU → 本地测试套件（按第 2 节口径）。
@@ -65,7 +65,7 @@
 | 8 | 左腋顶钩 | 真实几何问题，未处理 |
 | 9 | 肩胛转轴 | 现在肩关节；改到胸锁关节会让手位前移 3–6 cm，待拍板 |
 | 10 | full 测试 D4 时序 | 原版 D4 toast 点击在慢机上超时（上版同样崩）；是否正式采用 d4guard 时序 / 换机跑 |
-| 11 | 合 main、tag、生产 | joint 系列都未合 main、无 tag；生产仍 v3r7（dda405b3） |
+| 11 | 合 main、tag、生产 | r3 是当前建模主线。源码与生产部署分别记录，见 `docs/DEPLOY.md` 与 `docs/VERSIONS.md`。 |
 | 12 | 手指 finger-f1 | 体检完成，无候选（见 `docs/joint-r3/finger-f1.md`） |
 | 13 | side1 N8 测试前提 | 起点胸椎 (25,0,5) 超生理限位，开限位先被收回，「下身动 > 0.5°」只剩 0.05°；起点改 X10 即通过。改测试需开哥同意 |
 | 14 | 颈「转头 + 低头/仰头」、颈 45 + 头 45 | 代理骨分摊已到上限；需加宽颈→头权重带（现约 2 cm）或加颈中段扭转骨（改模型数据） |

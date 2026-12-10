@@ -131,7 +131,7 @@ const isStaticId = id => id.startsWith('bboy-') || id.startsWith('base-');
 const BASE_NAME = Object.fromEntries(BASES.map(([id, lab]) => [id, lab]));
 const STATIC_IDS = BASES.filter(b => isStaticId(b[0])).map(b => b[0]);
 const MODEL = __M().replace(/[^a-z0-9-]/g, '');
-const BODY_DEFAULT = 'v6j';   // 本分支（model-joint-r1）默认新模型；回 V5 用 ?body=v5 或界面「模型」按钮
+const BODY_DEFAULT = 'v6j';   // 主线人体为关节 r3；V5 对照用 ?body=v5 或界面「模型」按钮
 const BODIES = { v6j: { glb: 'coach-v6j', wf: true, wa: true, jf: true, name: '关节优化 r3' }, v5: { glb: 'coach-v3r3-wristfix', wf: true, name: 'V5' }, v3r3: { glb: 'coach-v3r3', name: 'v3r3（v3r7 线上）' } };
 const BODY = MODEL === 'v3r3' ? (BODIES[QS.get('body')] ? QS.get('body') : BODY_DEFAULT) : null;
 const BODY_CFG = BODY ? BODIES[BODY] : {};

@@ -4,13 +4,13 @@
 
 > **交接入口（2026-12-07）**：接手本项目先读 [`docs/handoff/hark-sk/README.md`](docs/handoff/hark-sk/README.md)——范围与时间线、当前状态快照、代码架构、人体建模与关节优化（总原则、验收口径、逐关节方案）、踩坑、测试与部署、授权边界与待决事项。交接标记 tag `handoff/hark-sk-20261207`。
 
-| | 版本 | 地址 | Cloudflare 部署 | 本仓库 |
-|---|---|---|---|---|
-| **生产** | v3r7（2026-11-16 定版） | https://pose.uuugk.win | dda405b3 | tag `v3r7-production` |
-| **预览** | v4r6-jointfab（2026-12-03） | https://v4.pose-studio.pages.dev | 7d995509 | `main` = tag `v4r6-preview` |
-| **预览（候选）** | 关节优化 r3 = v4r6 + 新人体模型 coach-v6j + 修正层 + 扭转分摊 + 生理限位（2026-12-07） | https://joint.pose-studio.pages.dev | c887cb34 | 分支 `model-joint-r1`（未合 main），说明见 `docs/handoff/hark-sk/`、`docs/joint-r3/INDEX.md` |
+## 人体建模主线
 
-`main` 上的 `site/` 与预览部署 7d995509 逐文件一致（49 个文件 md5 核对过）；tag `v3r7-production` 的 `site/` 与生产 dda405b3 的定版目录逐文件一致（38 个文件）。
+默认人体是 **关节 r3（`body=v6j`）**。后续人体网格、关节形变、手脚和服饰适配从 `main` 的 r3 继续开发。默认人体资源为 `site/model/coach-v6j.glb`。加上 `?body=v6j&wardrobe=1` 会使用独立底模和换装资源，目录由 `site/model/wardrobe/index.json` 定义。
+
+V5 通过 `?body=v5` 或顶部「模型」切换，可用于旧姿势兼容核对和同姿势视觉对照。改动共用骨架或姿势格式时，复查 V5 的旧分享码与导出。
+
+线上与预览部署号见 [版本总索引](docs/VERSIONS.md)，上传和回滚见 [部署说明](docs/DEPLOY.md)。
 
 ## 功能概览（v4r6）
 
@@ -36,8 +36,8 @@ site/            应用源码，直接静态托管（上传目录）
   index.html  app.js（主逻辑） lib.js（姿势库/草稿/备份） store.js（IndexedDB） ui.js（界面组件） mobile.js（触屏模式）
   toon*.js（日漫描边平涂着色） fx.js（特效） style.css  seed-assets.json（种子姿势）
   anim/          底版动画 JSON（托马斯全旋各版本、Breaking 定格）
-  model/         人体模型 GLB（分支 model-joint-r1：coach-v6j 为默认 = 关节优化 r1，coach-v3r3-wristfix = V5，coach-v3r3 = v3r7 线上，coach.glb = r17）与发型 hair-v3r5.glb
-  jointfix.js wristfix-r2.js toon-r6.js   关节优化 r1 运行时（肩髋辅助骨 + 按顶点 DQS）、V5 腕修复驱动、腕辅助骨描边折算
+  model/         人体模型 GLB（coach-v6j 为默认 r3，coach-v3r3-wristfix 为 V5），独立换装在 wardrobe/，发型在 hair-v3r5.glb
+  jointfix.js wristfix-r3.js wristfix-r2.js toon-r6.js   r3 关节与手腕驱动、V5 腕修复、卡通着色
   vendor/        three.js r170 + addons、lz-string
   _headers robots.txt   noindex
 docs/            handoff/hark-sk/（交接文档入口）、CHANGELOG.md（唯一台账）、VERSIONS.md（版本索引 + 部署 md5 表）、DEPLOY.md（部署/校验/回滚）、RUNBOOK.md（环境、验收口径、开发流程、待决事项）、ARTIFACTS.md（Drive 大文件存档）、joint-r3/（关节优化 r3 各版本目录说明，INDEX.md）、v4/、v3r7/、v3r5/
@@ -60,7 +60,7 @@ python3 -m http.server 8000 -d site
 
 注意：必须用 http 服务打开（ES 模块与 GLB 不能 file:// 直接打开）。姿势库存在**当前浏览器 + 当前网址**下，换端口/域名就是另一个库，需要「导出库文件 → 导入库文件」搬过去。
 
-常用 URL 参数：`?mobile=1|0`（强制手机/电脑模式）、`?clean=1`（干净启动：不弹说明、不读写本地托马斯关键帧，测试常用）、`?anim=flare-arm8legs`/`?anim=bboy-handstand`（指定底版）、`?model=r17`、`?fx=0&ol=0`、`?welcome=1`（再看一次新版说明）、`?body=v6j|v5|v3r3`（人体模型，分支 model-joint-r1）。
+常用 URL 参数：`?mobile=1|0`（强制手机/电脑模式）、`?clean=1`（干净启动：不弹说明、不读写本地托马斯关键帧，测试常用）、`?anim=flare-arm8legs`/`?anim=bboy-handstand`（指定底版）、`?model=r17`、`?fx=0&ol=0`、`?welcome=1`（再看一次新版说明）、`?body=v6j|v5|v3r3`（人体模型，默认 r3）。
 
 ## 测试
 
@@ -101,15 +101,15 @@ npm test                             # 全套回归 = bash tests/run-local.sh si
 
 项目 `pose-studio`，生产分支 `main` → https://pose.uuugk.win （备用 pose-studio.pages.dev）。**分支约定**：
 
-| Pages 分支 | 地址 | 当前内容 |
+| Pages 分支 | 地址 | 用途 |
 |---|---|---|
-| `main`（生产） | pose.uuugk.win | v3r7（dda405b3）。**上生产须开哥同意** |
-| `joint`（预览） | joint.pose-studio.pages.dev | 关节优化 r3（c887cb34：生理限位 + 扭转分摊，分支 model-joint-r1 的 `site/`） |
-| `v4`（预览） | v4.pose-studio.pages.dev | v4r6（7d995509），新功能都先发这里 |
-| `bboy`（预览） | bboy.pose-studio.pages.dev | v3r8-bboy（5539574c），已被 v4 取代 |
+| `main`（生产） | pose.uuugk.win | 正式部署，须开哥放行 |
+| `joint`（预览） | joint.pose-studio.pages.dev | 关节与人体模型预览 |
+| `v4`（预览） | v4.pose-studio.pages.dev | 工具界面历史预览 |
+| `bboy`（预览） | bboy.pose-studio.pages.dev | Breaking 底版历史预览 |
 | `v3r7` 等（预览） | v3r7.pose-studio.pages.dev | 各定版固定预览 |
 
-注意 Pages 分支名与本 git 仓库分支无关：git `main` 现在放的是 v4 预览版源码，部署时由命令行参数决定发到哪个 Pages 分支。
+Git 的 `main` 是 r3 建模源码主线。Cloudflare Pages 使用 Direct Upload，线上版本由最近一次上传决定。部署号见 [版本总索引](docs/VERSIONS.md)。
 
 推荐用 `tools/deploy/deploy.sh`（全流程校验，见 `docs/DEPLOY.md`）。另有两种基础方式（都只上传 `site/` 目录）：
 
