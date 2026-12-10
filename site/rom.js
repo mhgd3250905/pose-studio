@@ -75,11 +75,13 @@ const ell = (a, an, ap, b, bn, bp) => Math.hypot(a / Math.max(a >= 0 ? ap : an, 
 
 /* ---------- ROM 表（ROM.md §2「采用（被动）」列；左侧/中轴；度） ---------- */
 export const PROFILES = { guard: '防反折', trainer: '训练者', normal: '严格医学' };
+export const forefootLimit = [[-90, 40], [0, 0], [0, 0]];
 const SHOULDER = {
   cone: [[170, -90], [160, 180], [125, 150], [90, 140], [50, 175], [35, -150], [70, -90], [90, -50], [150, -60]], center: [90, 45],
   twistAnchors: [[0, 0, 70, 90], [90, 0, 100, 80], [90, 90, 90, 110], [60, -90, 60, 100], [90, 135, 60, 100], [170, 90, 80, 120], [45, 45, 85, 95]],
 };
 export function makeTable({ prof = 'normal', ham = true } = {}) {
+  const forefoot = { kind: 'box', lim: forefootLimit.map(range => range.slice()) };
   if (prof === 'guard') {
     // 防反折档（推荐默认）：核心拦住肘/膝反折与侧断、头颈/躯干/腕/踝/髋的绝对反人类角度，其余高张力动作（街舞定格、劈叉、倒立）不误报红点
     return {
@@ -96,6 +98,7 @@ export function makeTable({ prof = 'normal', ham = true } = {}) {
       leftThigh: { kind: 'hip', flex: 170, flexKneeStraight: 170, ext: 75, abd: 135, add: 130, ER: 110, IR: 110 },
       leftShin: { kind: 'knee', flexMin: -10, flex: 170, ER90: 65, IR90: 55, rot0: 20, vv0: 12, vv30: 22 },
       leftFoot: { kind: 'ankle', pf: 90, dfKneeStraight: 55, dfKneeBent: 65, abd: 45, add: 50, inv: 65, ev: 55 },
+      leftToe: forefoot,
     };
   }
   return {
@@ -113,10 +116,15 @@ export function makeTable({ prof = 'normal', ham = true } = {}) {
     leftThigh: { kind: 'hip', flex: 135, flexKneeStraight: ham ? 110 : 135, ext: 30, abd: prof === 'trainer' ? 90 : 50, add: 30, ER: 50, IR: 45 },
     leftShin: { kind: 'knee', flexMin: -5, flex: 155, ER90: 35, IR90: 20, rot0: 2, vv0: 2, vv30: 8 },
     leftFoot: { kind: 'ankle', pf: 60, dfKneeStraight: 20, dfKneeBent: 30, abd: 15, add: 25, inv: 35, ev: 20 },
+    leftToe: forefoot,
   };
 }
 export const LIMITED = ['spineLower', 'spineUpper', 'torso', 'neck', 'head', 'leftScapula', 'leftUpperArm', 'leftForearm', 'leftHand', 'rightScapula', 'rightUpperArm', 'rightForearm', 'rightHand', 'leftThigh', 'leftShin', 'leftFoot', 'rightThigh', 'rightShin', 'rightFoot'];
-const LIMSET = new Set(LIMITED);
+// 前脚掌是可选关节。原骨架的姿势继续使用原有列表，缺单侧时仍按单位四元数计算。
+const TOES = ['leftToe', 'rightToe'];
+const WITH_TOES = [...LIMITED, ...TOES];
+const jointsOfPose = P => TOES.some(id => P[id] != null) ? WITH_TOES : LIMITED;
+const LIMSET = new Set(WITH_TOES);
 export const isLimited = id => LIMSET.has(id);
 // 改关节 id 会改变哪些关节的判定（它们的上限读 id 的角度）：拖 id 时这些关节必须保持合规（id 让步）
 const DEPS = { leftShin: ['leftThigh', 'leftFoot'], rightShin: ['rightThigh', 'rightFoot'], leftScapula: ['leftUpperArm'], rightScapula: ['rightUpperArm'], leftHand: ['leftForearm'], rightHand: ['rightForearm'] };
@@ -209,8 +217,8 @@ export function measureJoint(id, P, T) {
   if (!LIMSET.has(id)) return null;
   const m = measureL(leftId(id), getL(P, id), ctxOf(id, P), T); m.worst = Math.max(0, ...m.items.map(i => i.over)); return m;
 }
-export function checkPose(P, T) { const out = {}; for (const id of LIMITED) out[id] = measureJoint(id, P, T); return out; }
-export function poseOver(P, T, tol = TOL_SHOW) { const r = []; for (const id of LIMITED) { const m = measureJoint(id, P, T); if (m.worst > tol) r.push({ id, worst: m.worst, items: m.items.filter(i => i.over > tol) }); } return r; }
+export function checkPose(P, T) { const out = {}; for (const id of jointsOfPose(P)) out[id] = measureJoint(id, P, T); return out; }
+export function poseOver(P, T, tol = TOL_SHOW) { const r = []; for (const id of jointsOfPose(P)) { const m = measureJoint(id, P, T); if (m.worst > tol) r.push({ id, worst: m.worst, items: m.items.filter(i => i.over > tol) }); } return r; }
 
 /* ---------- 单关节夹回（投影到边界；在范围内返回 null = 不回写） ---------- */
 // mode：'active' = 用户正在改这个关节（联动按邻关节当前值，这个关节让步）；'pose' = 全身夹回（前臂旋前合计超限时不动前臂 τ，由随后夹的手收回）
@@ -272,7 +280,7 @@ const baseOf = (id, P, T) => { const b = { [id]: worstOf(id, P, T) }; for (const
  *  返回 { q, items, changed, fixDeps:[依赖关节需另夹] } */
 export function clampActive(id, P, T, prev) {
   if (!LIMSET.has(id)) return { q: P[id], items: [], changed: false };
-  const r = clampJoint(id, P, T, 'active'); let q = r ? r.q : qcopy(P[id]); const items = r ? r.items : []; let changed = !!r;
+  const r = clampJoint(id, P, T, 'active'); let q = r ? r.q : qcopy(P[id] || Q()); const items = r ? r.items : []; let changed = !!r;
   const deps = dependents(id); if (!deps.length) return { q, items, changed };
   const Pp = prev ? { ...P, [id]: prev } : null, base = Pp ? baseOf(id, Pp, T) : null;
   const depOK = qq => { const P2 = { ...P, [id]: qq }; return deps.every(d => worstOf(d, P2, T) <= Math.max(TOL, base?.[d] ?? 0) + 1e-6); };
@@ -334,7 +342,7 @@ export function repairPose(P, T) {
   for (const sd of ['left', 'right']) for (const kind of ['arm', 'leg']) { const r = repairLimb(sd, kind, P2, T); if (r) { const { a, b, dev0, dev, ...qs } = r; P2 = { ...P2, ...qs }; done.push({ sd, kind, a, b, dev0, dev }); } }
   return { P: P2, done };
 }
-const POSE_ORDER = ['spineLower', 'spineUpper', 'torso', 'neck', 'head', 'leftScapula', 'leftUpperArm', 'leftForearm', 'leftHand', 'rightScapula', 'rightUpperArm', 'rightForearm', 'rightHand', 'leftShin', 'leftThigh', 'leftFoot', 'rightShin', 'rightThigh', 'rightFoot'];
+const POSE_ORDER = ['spineLower', 'spineUpper', 'torso', 'neck', 'head', 'leftScapula', 'leftUpperArm', 'leftForearm', 'leftHand', 'rightScapula', 'rightUpperArm', 'rightForearm', 'rightHand', 'leftShin', 'leftThigh', 'leftFoot', 'rightShin', 'rightThigh', 'rightFoot', ...TOES];
 /** 全身夹回：先无损改写，再按顺序逐关节夹（联动关节让步：先膝，后髋/踝；先前臂，后手）。返回 { P, items:[{id, k, over}], repaired } */
 export function clampPose(P, T, { repair = true } = {}) {
   const before = poseOver(P, T, TOL);
@@ -342,6 +350,6 @@ export function clampPose(P, T, { repair = true } = {}) {
   if (repair) { const r = repairPose(P2, T); P2 = r.P; repaired = r.done; }
   const mid = poseOver(P2, T, TOL);
   for (let pass = 0; pass < 2; pass++) for (const id of POSE_ORDER) { const r = clampJoint(id, P2, T, 'pose'); if (r) P2[id] = r.q; }
-  const changed = LIMITED.filter(id => qangle(P2[id] || Q(), P[id] || Q()) > 1e-4);
+  const changed = jointsOfPose(P).filter(id => qangle(P2[id] || Q(), P[id] || Q()) > 1e-4);
   return { P: P2, before, mid, after: poseOver(P2, T, TOL), changed, repaired };
 }

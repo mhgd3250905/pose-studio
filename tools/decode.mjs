@@ -31,6 +31,8 @@ const JOINT_NAMES = {
   rightScapula: '右锁骨/肩胛', rightUpperArm: '右肩', rightForearm: '右肘', rightHand: '右腕/手',
   leftThigh: '左髋', leftShin: '左膝', leftFoot: '左踝', rightThigh: '右髋', rightShin: '右膝', rightFoot: '右踝',
 };
+const FOREFOOT_NAMES = { leftToe: '左前脚掌', rightToe: '右前脚掌' };
+const jointName = id => JOINT_NAMES[id] || FOREFOOT_NAMES[id] || id;
 
 // 四元数 → 欧拉 XYZ（与 three.js Euler.setFromRotationMatrix 'XYZ' 相同）
 function quatToEulerXYZ([x, y, z, w]) {
@@ -83,7 +85,7 @@ const ANIMS = {}; const loadAnim = (b = 'flare') => { b = String(b).replace(/[^a
 // v3 系分享码（m=v3-armfix-r2，v3 与 v3r3 共用）：底版优先 <b>-v3r3.json（线上默认入口），其次 <b>-v3.json，最后 <b>.json
 const animFor = (b, isV3) => { b = String(b || 'flare').replace(/[^a-z0-9-]/g, ''); if (isV3) for (const s of ['-v3r3', '-v3']) if (animPath(b + s)) return b + s; return b; };
 
-// 工程码 PSK1.：{v,m,a,b,R,G,k:{帧号:{q:{骨骼:[x,y,z,w]}（绝对局部四元数，只含与底版该帧不同的关节）, p?:[骨盆世界位置]}}}
+// 工程码 PSK1.：k 存旧骨架的局部旋转和骨盆位置，forefoot 按帧存可选的前脚掌旋转。
 export function decodeProjectCode(code) {
   code = String(code).trim().replace(/\s+/g, '');
   if (!code.startsWith('PSK1.')) throw new Error('不是工程码（应以 PSK1. 开头）');
@@ -92,9 +94,11 @@ export function decodeProjectCode(code) {
   const isV3 = /^v3/.test(raw.m || ''), A = loadAnim(animFor(raw.b, isV3));
   const keys = Object.keys(raw.k).map(Number).sort((a, b) => a - b).map(f => {
     const fr = A.frames[f], k = raw.k[f];
-    const changes = Object.entries(k.q || {}).map(([id, q1]) => { const q0 = fr.q[id] || [0, 0, 0, 1];
-      return { joint: id, name: JOINT_NAMES[id] || id, rotatedDeg: Math.round(qangle(q0, q1) * 10) / 10, eulerBefore: quatToEulerXYZ(q0), eulerAfter: quatToEulerXYZ(q1), quatAfter: q1 }; });
-    const Q = { ...fr.q, ...(k.q || {}) }, P1 = k.p || fr.p;
+    const toe = Object.entries(raw.forefoot?.[f] || {}).filter(([id, q]) => Object.hasOwn(FOREFOOT_NAMES, id) && Array.isArray(q) && q.length === 4 && q.every(Number.isFinite));
+    const edits = { ...k.q, ...Object.fromEntries(toe) };
+    const changes = Object.entries(edits).map(([id, q1]) => { const q0 = fr.q[id] || [0, 0, 0, 1];
+      return { joint: id, name: jointName(id), rotatedDeg: Math.round(qangle(q0, q1) * 10) / 10, eulerBefore: quatToEulerXYZ(q0), eulerAfter: quatToEulerXYZ(q1), quatAfter: q1 }; });
+    const Q = { ...fr.q, ...edits }, P1 = k.p || fr.p;
     return { frame: f, changedJoints: changes, pelvisMovedCm: k.p ? k.p.map((x, i) => Math.round((x - fr.p[i]) * 1000) / 10) : null,
       anglesBefore: limbAngles(fk(fr.q, fr.p)), anglesAfter: limbAngles(fk(Q, P1)), fullPoseQuat: Q, pelvisPos: P1 };
   });
@@ -125,9 +129,11 @@ export function decodeLibrary(obj) {
 }
 export function decodePoseObj(raw) {
   const bones = {};
-  for (const id of Object.keys(JOINT_NAMES)) {
+  // 不给旧分享码凭空补脚掌骨，避免改变旧版解码结果的骨架结构。
+  const ids = [...Object.keys(JOINT_NAMES), ...Object.keys(FOREFOOT_NAMES).filter(id => raw.q?.[id])];
+  for (const id of ids) {
     const q = raw.q?.[id] || [0, 0, 0, 1];
-    bones[id] = { name: JOINT_NAMES[id], quaternion: q, eulerXYZdeg: quatToEulerXYZ(q), changed: !!raw.q?.[id] };
+    bones[id] = { name: jointName(id), quaternion: q, eulerXYZdeg: quatToEulerXYZ(q), changed: !!raw.q?.[id] };
   }
   const isV3 = /^v3/.test(raw.m || '');
   // v3 分享码：骨盆偏移相对 v3 静止骨盆，基准帧取 <动画>-v3.json（否则会把重定向的骨盆位移误报成“用户改动”）
@@ -139,9 +145,9 @@ export function decodePoseObj(raw) {
     const A = loadAnim(animFor(raw.b, isV3)), fr = A.frames[raw.f];
     const ph = A.phases.filter(p => p.f === raw.f).map(p => p.n);
     const changes = [];
-    for (const id of Object.keys(JOINT_NAMES)) {
+    for (const id of ids) {
       const b0 = fr.q[id] || [0, 0, 0, 1], b1 = raw.q?.[id] || [0, 0, 0, 1], d = qangle(b0, b1);
-      if (d > 0.5) changes.push({ joint: id, name: JOINT_NAMES[id], rotatedDeg: Math.round(d * 10) / 10, eulerBefore: quatToEulerXYZ(b0), eulerAfter: quatToEulerXYZ(b1), quatAfter: b1 });
+      if (d > 0.5) changes.push({ joint: id, name: jointName(id), rotatedDeg: Math.round(d * 10) / 10, eulerBefore: quatToEulerXYZ(b0), eulerAfter: quatToEulerXYZ(b1), quatAfter: b1 });
     }
     const pd = fr.p.map((x, i) => Math.round((pelvisPos[i] - x) * 1000) / 10);
     const before = limbAngles(fk(fr.q, fr.p));
@@ -153,9 +159,9 @@ export function decodePoseObj(raw) {
     format: 'pose-studio-share@1', model: raw.m, anatomicalLimits: !!raw.lim, animation, limbAngles: after,
     pelvisOffsetMetres: raw.p || [0, 0, 0],
     camera: raw.c ? { position: raw.c.p, target: raw.c.t, fov: raw.c.f } : null,
-    notes: (raw.n || []).map((n, i) => ({ index: i + 1, bone: n.b, boneName: JOINT_NAMES[n.b] || n.b, localPosition: n.p, text: n.t })),
-    annotations: { arrows: (raw.ar || []).map((a, i) => ({ index: i + 1, from: { bone: a.a.b, boneName: JOINT_NAMES[a.a.b] || a.a.b, localPosition: a.a.p }, to: { bone: a.z.b, boneName: JOINT_NAMES[a.z.b] || a.z.b, localPosition: a.z.p }, text: a.t || '' })),
-      jointComments: Object.entries(raw.jc || {}).map(([b, t]) => ({ bone: b, boneName: JOINT_NAMES[b] || b, text: t })) },
+    notes: (raw.n || []).map((n, i) => ({ index: i + 1, bone: n.b, boneName: jointName(n.b), localPosition: n.p, text: n.t })),
+    annotations: { arrows: (raw.ar || []).map((a, i) => ({ index: i + 1, from: { bone: a.a.b, boneName: jointName(a.a.b), localPosition: a.a.p }, to: { bone: a.z.b, boneName: jointName(a.z.b), localPosition: a.z.p }, text: a.t || '' })),
+      jointComments: Object.entries(raw.jc || {}).map(([b, t]) => ({ bone: b, boneName: jointName(b), text: t })) },
     bones, raw,
   };
 }

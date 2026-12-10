@@ -56,8 +56,16 @@ const JOINTS = [
   { g: '右腿', id: 'rightShin', name: '右膝', s: '右膝', mirror: 'leftShin' },
   { g: '右腿', id: 'rightFoot', name: '右踝', s: '右脚', mirror: 'leftFoot' },
 ];
+const LEGACY_JOINTS = JOINTS.slice();
+const FOREFOOT = {
+  leftToe: { g: '左腿', name: '左前脚掌', foot: 'leftFoot' },
+  rightToe: { g: '右腿', name: '右前脚掌', foot: 'rightFoot' },
+};
+const isForefoot = id => Object.hasOwn(FOREFOOT, id);
+let parkedForefoot = {};   // A legacy model can retain angles for the next switch back to v6j.
 const J = Object.fromEntries(JOINTS.map(j => [j.id, j]));
 const JIDX = Object.fromEntries(JOINTS.map((j, i) => [j.id, i]));
+const jointName = id => J[id]?.name ?? FOREFOOT[id]?.name ?? id;
 const flipSign = t => t.replace(/\(\+\)/g, '(#)').replace(/\(-\)/g, '(+)').replace(/\(#\)/g, '(-)');
 for (const j of JOINTS) if (j.mirror) { const s = J[j.mirror]; j.ax = s.ax.map((t, i) => i === 0 ? t : flipSign(t)); j.lim = s.lim.map((r, i) => i === 0 ? r : [-r[1], -r[0]]); }
 const otherSide = id => id.startsWith('left') ? 'right' + id.slice(4) : id.startsWith('right') ? 'left' + id.slice(5) : null;
@@ -81,6 +89,24 @@ const SKIN_ALIAS = { leftPatella: 'leftShin', rightPatella: 'rightShin' };
 const PIN_OFF = { leftHand: [0.07, -0.01, 0], rightHand: [-0.07, -0.01, 0], leftFoot: [0, -0.07, 0.05], rightFoot: [0, -0.07, 0.05], head: [0, 0.2, 0] };
 const PART = { pelvis: '臀', spineLower: '腰', spineUpper: '背', torso: '胸背', neck: '颈', head: '头', leftScapula: '左肩', rightScapula: '右肩', leftUpperArm: '左上臂', rightUpperArm: '右上臂', leftForearm: '左前臂', rightForearm: '右前臂', leftHand: '左手', rightHand: '右手', leftThigh: '左大腿', rightThigh: '右大腿', leftShin: '左小腿', rightShin: '右小腿', leftFoot: '左脚', rightFoot: '右脚' };
 const PIN_NAME = { leftHand: '左手', rightHand: '右手', leftFoot: '左脚', rightFoot: '右脚', head: '头顶' };
+
+function registerForefoot(metadata) {
+  const point = p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite);
+  for (const [id, { g, name, foot }] of Object.entries(FOREFOOT)) {
+    const support = metadata?.[id];
+    if (!bones[id] || !bones[foot] || !point(support?.pin) || !point(support?.tip)) continue;
+    const joint = { g, id, name, s: name, hinge: true, lim: ROMJ.forefootLimit, ax: ['上翘(-)/下扣(+)'] };
+    JIDX[id] = JOINTS.length; J[id] = joint; JOINTS.push(joint);
+    PARENT[id] = foot; CHILD[foot] = id; TIP[id] = support.tip;
+    PIN_NAME[id] = PART[id] = name; PIN_OFF[id] = support.pin;
+    LIMBS[foot === 'leftFoot' ? 'leftLeg' : 'rightLeg'].push(id);
+    const segment = GHOST_SEG.findIndex(([a, b]) => a === foot && b === `TIP:${foot}`);
+    if (segment >= 0) GHOST_SEG.splice(segment, 1, [foot, id], [id, `TIP:${id}`]);
+    const select = $('pinSel');
+    select.add(new Option(name, id), select.querySelector('[value=head]'));
+  }
+}
+
 const IKCH = { leftHand: ['leftUpperArm', 'leftForearm', 'leftHand'], rightHand: ['rightUpperArm', 'rightForearm', 'rightHand'], leftFoot: ['leftThigh', 'leftShin', 'leftFoot'], rightFoot: ['rightThigh', 'rightShin', 'rightFoot'] };
 const IK_NAME = { leftHand: '左手', rightHand: '右手', leftFoot: '左脚', rightFoot: '右脚', torso: '胸背（顶背/沉胸）' };
 const FLEX_AX = { leftForearm: [0, -1, 0], rightForearm: [0, 1, 0], leftShin: [1, 0, 0], rightShin: [1, 0, 0] };
@@ -226,6 +252,7 @@ loader.load(BODY ? './model/' + BODY_CFG.glb + '.glb' : MODEL ? './model/coach-'
     if (o.isBone) bones[o.name] = o;
     if (o.isSkinnedMesh) { skinned.push(o); o.frustumCulled = false; }
   });
+  registerForefoot(gltf.parser.json.extras?.forefoot);
   if (!MODEL) for (const [id, p] of Object.entries(PIVOT_FIX)) {
     const b = bones[id]; if (!b) continue;
     const W = b.matrixWorld.clone();
@@ -327,7 +354,7 @@ function romSnap() { for (const j of JOINTS) if (bones[j.id]) romLast[j.id] = bo
 const romSetQ = (id, q) => { bones[id].quaternion.set(q.x, q.y, q.z, q.w).normalize(); };
 const _romSaid = {};
 function romItemText(id, it) {
-  if (it.k === 'pin') return `${PIN_NAME[id] || J[id].name}${/Hand/.test(id) ? '手腕' : '脚踝'}到生理极限，撑地朝向保持不住`;
+  if (it.k === 'pin') return `${J[id].name}到生理极限，撑地朝向保持不住`;
   if (it.k === 'ik') return `${J[id].name}已到生理极限：拖手脚够不到的地方停在最近点`;
   const n = ROMJ.ITEM_NAME[it.k] || '范围';
   if (it.dep) return `${J[id].name}：再转会让相邻关节超限（${n}），已停在边界`;
@@ -352,6 +379,7 @@ function romRanges(id, e) { const P = poseQ(); return [0, 1, 2].map(i => ROMJ.ax
 function setJointEuler(id, deg) {
   const lim = limitsOn && ROMJ.isLimited(id);
   const e = deg.map(v => THREE.MathUtils.clamp(+v || 0, -180, 180));
+  if (J[id].hinge) { e[1] = 0; e[2] = 0; }
   let said = null;
   if (lim) {
     const c = jointEuler(id), ch = [0, 1, 2].filter(i => Math.abs(_wrap(e[i] - c[i])) > 1e-9);
@@ -366,14 +394,18 @@ function setJointEuler(id, deg) {
 const isMoved = id => bones[id].quaternion.angleTo(base.q[id] || new THREE.Quaternion()) > 1e-3 || (id === 'pelvis' && bones.pelvis.position.distanceTo(base.p) > 1e-4);
 function setBaseRest() { for (const j of JOINTS) base.q[j.id] = new THREE.Quaternion(); base.p.copy(pelvisRest); }
 function setBaseFrame(f) { const fr = curFrames()[f]; for (const j of JOINTS) base.q[j.id] = new THREE.Quaternion().fromArray(fr.q[j.id] || [0, 0, 0, 1]).normalize(); base.p.fromArray(fr.p); }
-function applyBase() { for (const j of JOINTS) bones[j.id].quaternion.copy(base.q[j.id]); bones.pelvis.position.copy(base.p); }
+function applyBase({ preview = false } = {}) {
+  if (!preview) parkedForefoot = {};
+  for (const j of JOINTS) bones[j.id].quaternion.copy(base.q[j.id]);
+  bones.pelvis.position.copy(base.p);
+}
 const anyEdited = () => JOINTS.some(j => isMoved(j.id));
 const r4 = x => Math.round(x * 1e4) / 1e4;
 
 /* ---------- 编辑过程：撤销点 + 固定支撑点 + 自动贴地 ---------- */
 let editing = false;
 function beginEdit() { pushUndo(); pinBegin(); romSnap(); editing = true; }
-function endEdit() { editing = false; if (autoGround) groundNow(true); refreshUI(); scheduleAnalysis(true); }
+function endEdit() { editing = false; if (autoGround && !isForefoot(pin)) groundNow(true); refreshUI(); scheduleAnalysis(true); }
 let pinRef = null;
 function pinWorld() { bones.pelvis.updateWorldMatrix(true, true); return new V3(...PIN_OFF[pin]).applyMatrix4(bones[pin].matrixWorld); }
 let pinQ = null;
@@ -381,8 +413,19 @@ function pinBegin() { pinRef = pin ? pinWorld() : null; pinQ = pin && pin !== 'h
 function pinFix() {
   if (!pin || !pinRef || (tool === 'ik' && ikEnd === pin)) return;
   if (tool === 'rotate' && invOn()) return;   // 转下身：固定的是上身，支撑点在上身一侧时本来就不动
-  if (pinQ && selected !== pin && !(tool === 'ik' && ikEnd === pin)) { setWorldQ(pin, pinQ);   // 撑地的手/脚：掌面朝向也保持不动（手腕/脚踝自动补偿）
-    if (limitsOn && applyLimit(pin, { quiet: true })) { bones[pin].updateWorldMatrix(false, true); romNotify(pin, [{ k: 'pin', lim: null }]); } }   // rom-r2：补偿后的腕/踝也按生理限位夹（夹了的话撑地朝向会略变）
+  if (pinQ && selected !== pin) {
+    const joint = bones[pin];
+    const before = isForefoot(pin) ? joint.quaternion.clone() : null;
+    setWorldQ(pin, pinQ);
+    if (before) {
+      // A planted forefoot can compensate for ankle pitch around its hinge.
+      const q = joint.quaternion, length = Math.hypot(q.x, q.w);
+      if (length > 1e-9) q.set(q.x / length, 0, 0, q.w / length);
+      else q.copy(before);
+    }
+    if (limitsOn && applyLimit(pin, { quiet: true })) romNotify(pin, [{ k: 'pin', lim: null }]);
+    joint.updateWorldMatrix(false, true);
+  }
   const d = pinRef.clone().sub(pinWorld()); if (d.lengthSq() < 1e-12) return;
   const P = bones.pelvis, w = P.getWorldPosition(new V3()).add(d); P.position.copy(P.parent.worldToLocal(w)); P.updateWorldMatrix(false, true);
 }
@@ -401,6 +444,7 @@ function sideNames(id) {   // [默认会动的一侧, 反向时会动的一侧]
   if (TRUNK_IDS.includes(id)) return ['上身', '下身'];
   if (id === 'neck' || id === 'head') return ['头', '身体'];
   if (/Scapula|UpperArm|Forearm|Hand/.test(id)) return ['手臂', '身体'];
+  if (isForefoot(id)) return ['前脚掌', '身体'];
   return ['腿', '身体'];
 }
 function movingSet(id = selected, inv = invOn()) {
@@ -431,6 +475,9 @@ function invDragChange() {
 function invPinWarn() { if (pin && movingSet().has(pin)) toast(`固定支撑点「${PIN_NAME[pin]}」在会动的一侧，转${sideNames(selected)[1]}时不保持它`); }
 function attachGizmo() {
   if (!selected || !(tool === 'rotate' || tool === 'note' || tool === 'arrow')) return;
+  const hinge = !!J[selected].hinge;
+  gizmo.setSpace(hinge ? 'local' : $('spaceSel').value);
+  gizmo.showY = gizmo.showZ = !hinge;
   if (invOn()) { syncProxy(); if (gizmo.object !== sideProxy) gizmo.attach(sideProxy); } else if (gizmo.object !== bones[selected]) gizmo.attach(bones[selected]);
 }
 function setInv(v, { temp } = {}) {
@@ -463,10 +510,23 @@ function updateSideTint() {
 }
 
 /* ---------- 撤销/重做 ---------- */
+function restoreForefoot(q) {
+  parkedForefoot = {};
+  for (const id of Object.keys(FOREFOOT)) {
+    const angle = q[id];
+    if (J[id]) {
+      if (!angle) bones[id].quaternion.identity();
+    } else if (Array.isArray(angle) && angle.length === 4 && angle.every(Number.isFinite) && Math.hypot(...angle.slice(0, 3)) > 1e-6) {
+      parkedForefoot[id] = angle.slice();
+    }
+  }
+}
 function getState() {
+  const q = Object.fromEntries(JOINTS.map(j => [j.id, bones[j.id].quaternion.toArray()]));
+  for (const id of Object.keys(FOREFOOT)) if (!J[id]) q[id] = parkedForefoot[id]?.slice() ?? [0, 0, 0, 1];
   return {
     b: ANIM_NAME,
-    q: Object.fromEntries(JOINTS.map(j => [j.id, bones[j.id].quaternion.toArray()])),
+    q,
     p: bones.pelvis.position.toArray(), f: curFrame,
     n: notes.map(n => ({ b: n.bone, p: n.p.toArray(), t: n.text })),
     ar: arrows.map(a => ({ a: { b: a.a.b, p: a.a.p.toArray() }, z: { b: a.z.b, p: a.z.p.toArray() }, t: a.t })),
@@ -479,7 +539,8 @@ function setState(s) {
   if (s.b && s.b !== ANIM_NAME && staticCache[s.b] && anim?.static) switchBaseSync(s.b, { keepPose: true });
   if (anim && s.f != null) { curFrame = s.f; setBaseFrame(s.f); } else { curFrame = null; setBaseRest(); }
   updateTimeline();
-  for (const [id, q] of Object.entries(s.q)) if (bones[id]) bones[id].quaternion.fromArray(q);
+  restoreForefoot(s.q);
+  for (const [id, q] of Object.entries(s.q)) if (bones[id] && (!isForefoot(id) || J[id])) bones[id].quaternion.fromArray(q);
   bones.pelvis.position.fromArray(s.p);
   clearNotes(); for (const n of s.n || []) addNote(n.b, new V3(...n.p), n.t);
   clearArrows(); for (const a of s.ar || []) addArrow(a.a.b, new V3(...a.a.p), a.z.b, new V3(...a.z.p), a.t);
@@ -502,6 +563,7 @@ const BM_POS = {
   leftScapula: [198, 51], leftUpperArm: [226, 56], leftForearm: [266, 68], leftHand: [306, 80],
   rightThigh: [148, 128], rightShin: [141, 158], rightFoot: [134, 187],
   leftThigh: [192, 128], leftShin: [199, 158], leftFoot: [206, 187],
+  rightToe: [118, 191], leftToe: [222, 191],
 };
 const BM_SEGS = [
   ['head', 'neck', 'head'], ['neck', 'torso', 'neck'], ['torso', 'spineUpper', 'torso'],
@@ -509,7 +571,7 @@ const BM_SEGS = [
   ...['right', 'left'].flatMap(s => [
     ['torso', s + 'Scapula', s + 'Scapula'], [s + 'Scapula', s + 'UpperArm', s + 'Scapula'],
     [s + 'UpperArm', s + 'Forearm', s + 'UpperArm'], [s + 'Forearm', s + 'Hand', s + 'Forearm'],
-    ['pelvis', s + 'Thigh', s + 'Thigh'], [s + 'Thigh', s + 'Shin', s + 'Thigh'], [s + 'Shin', s + 'Foot', s + 'Shin'],
+    ['pelvis', s + 'Thigh', s + 'Thigh'], [s + 'Thigh', s + 'Shin', s + 'Thigh'], [s + 'Shin', s + 'Foot', s + 'Shin'], [s + 'Foot', s + 'Toe', s + 'Foot'],
   ]),
 ];
 const BM_SIL = 'M163 34 C156 39 149 41 140 42 C127 43 116 44 109 47 L71 59 L32 71 C24 74 17 77 17 81 C17 85 24 88 35 87 L76 77 L115 67 C124 65 131 66 135 69 C137 78 139 89 141 101 C138 111 132 119 132 129 L128 158 L124 184 C121 186 113 188 114 192 C115 196 126 196 136 195 C142 194 145 191 146 185 L153 158 L161 134 C164 130 167 129 170 129 C173 129 176 130 179 134 L187 158 L194 185 C195 191 198 194 204 195 C214 196 225 196 226 192 C227 188 219 186 216 184 L212 158 L208 129 C208 119 202 111 199 101 C201 89 203 78 205 69 C209 66 216 65 225 67 L264 77 L305 87 C316 88 323 85 323 81 C323 77 316 74 308 71 L269 59 L231 47 C224 44 213 43 200 42 C191 41 184 39 177 34 Z';
@@ -518,7 +580,7 @@ function buildJointList() {
   const card = document.createElement('div'); card.className = 'bm-card';
   const bm = document.createElement('div'); bm.className = 'bm';
   const P = BM_POS;
-  const lines = BM_SEGS.map(([a, b, seg]) => {
+  const lines = BM_SEGS.filter(([a, b]) => J[a] && J[b]).map(([a, b, seg]) => {
     const p = P[a], q = P[b], spine = a === 'head' || a === 'neck' || a === 'torso' || a === 'spineUpper' || a === 'spineLower';
     return `<line class="bone${spine ? ' spine' : ''}" data-seg="${seg}" x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}"/>`;
   }).join('');
@@ -530,7 +592,7 @@ function buildJointList() {
   </svg><span class="side r" title="模型的右侧（正面看在左边）">右</span><span class="side l" title="模型的左侧（正面看在右边）">左</span>`;
   for (const j of JOINTS) {
     const [x, y] = P[j.id], b = document.createElement('button');
-    b.className = 'jp' + (/Scapula|neck/.test(j.id) ? ' sm' : ''); b.dataset.id = j.id; b.title = j.name; b.setAttribute('aria-label', j.name);
+    b.className = 'jp' + (/Scapula|neck/.test(j.id) || j.hinge ? ' sm' : ''); b.dataset.id = j.id; b.title = j.name; b.setAttribute('aria-label', j.name);
     b.style.left = (x / BM_W * 100) + '%'; b.style.top = (y / BM_H * 100) + '%';
     b.onclick = () => select(j.id); bm.appendChild(b); j.btn = b;
   }
@@ -550,10 +612,11 @@ function select(id) {
 const axSet = [];   // v4r6：当前选中关节三轴的写入函数（手机滑条用）
 function buildSliders() {
   const j = J[selected]; $('selName').textContent = j.name;
-  $('axisHint').textContent = j.lim ? (/Forearm/.test(selected) ? '屈着肘时 X 轴会把前臂绕上臂甩出铰链平面（生理限位只放 ±8°）；旋前/旋后请用「腕/手」的 X 轴，或先伸直肘。' : '') : '骨盆整体：转动整个身体；用「平移」工具或下面的滑块移动位置。';
+  $('axisHint').textContent = j.hinge ? '脚踝抬起脚跟，前脚掌上翘贴地。可在「固定支撑点」选前脚掌。' : j.lim ? (/Forearm/.test(selected) ? '屈着肘时 X 轴会把前臂绕上臂甩出铰链平面（生理限位只放 ±8°）；旋前/旋后请用「腕/手」的 X 轴，或先伸直肘。' : '') : '骨盆整体：转动整个身体；用「平移」工具或下面的滑块移动位置。';
   $('copySide').hidden = !otherSide(selected);
-  const box = $('sliders'); box.innerHTML = '';
-  ['X', 'Y', 'Z'].forEach((a, i) => {
+  const box = $('sliders'); box.innerHTML = ''; axSet.length = 0;
+  j.ax.forEach((_, i) => {
+    const a = 'XYZ'[i];
     const row = document.createElement('div'); row.className = 'sl ax-' + a.toLowerCase();
     row.innerHTML = `<div class="sl-top"><label title="${j.ax[i]}"><b>${a}</b>${j.ax[i]}</label><div class="stepper"><button class="nud" title="减（吸附角度，没开吸附时 5°）" aria-label="减">−</button><input type="number" aria-label="${a} ${j.ax[i]}"><span class="unit">°</span><button class="nud" title="加" aria-label="加">+</button></div></div><input type="range" aria-label="${a} ${j.ax[i]}">`;
     const rng = row.querySelector('input[type=range]'), num = row.querySelector('input[type=number]'), [minus, plus] = row.querySelectorAll('button'); let ed = false;
@@ -749,9 +812,9 @@ $('limitToggle').checked = limitsOn;
 const setMarkers = on => { for (const j of JOINTS) j.marker.visible = on; $('tgMarkers').classList.toggle('on', on); };
 $('tgMarkers').onclick = () => setMarkers(!$('tgMarkers').classList.contains('on'));
 $('snapSel').onchange = e => { snapDeg = +e.target.value; gizmo.setRotationSnap(snapDeg ? snapDeg * R : null); refreshUI(); toast(snapDeg ? `角度吸附 ${snapDeg}°` : '角度吸附：关'); };
-$('spaceSel').onchange = e => { if (tool === 'rotate') gizmo.setSpace(e.target.value); };
+$('spaceSel').onchange = () => { if (tool === 'rotate') attachGizmo(); };
 $('pinSel').onchange = e => { pin = e.target.value; toast(pin ? `已固定「${PIN_NAME[pin]}」：转关节时它不动，身体绕它转` : '支撑点：不固定'); scheduleAnalysis(true); };
-$('autoGround').onchange = e => { autoGround = e.target.checked; if (autoGround) { pushUndo(); groundNow(true); refreshUI(); } };
+$('autoGround').onchange = e => { autoGround = e.target.checked; if (autoGround && !isForefoot(pin)) { pushUndo(); groundNow(true); refreshUI(); } };
 $('ikKeep').onchange = () => { };
 function mirror(mode) {
   poseOp(() => {
@@ -920,7 +983,7 @@ ghost.renderOrder = 996; ghost.frustumCulled = false; ghost.visible = false; sce
 function drawGhost() {
   if (!ghost.visible || !bones.pelvis) return;
   const save = JOINTS.map(j => bones[j.id].quaternion.clone()), pp = bones.pelvis.position.clone();
-  applyBase(); const P = jointPts();
+  applyBase({ preview: true }); const P = jointPts();
   JOINTS.forEach((j, i) => bones[j.id].quaternion.copy(save[i])); bones.pelvis.position.copy(pp); bones.pelvis.updateWorldMatrix(true, true);
   const arr = []; for (const [a, b] of GHOST_SEG) arr.push(P[a], P[b]); ghost.geometry.setFromPoints(arr);
 }
@@ -1388,7 +1451,7 @@ function applyCamState(c) { if (!c) return; setOrtho(false, true); persp.positio
  *                   ar?:[{a:{b,p},z:{b,p},t}]（v4 箭头）, jc?:{骨骼:文字}（v4 关节备注） }
  * PSA1.<lz(JSON)>：{ v:1, kind:'asset', name, tags, note, base, created, updated, pose:<PS1 内层对象> } */
 function poseObj() {
-  const q = {};
+  const q = { ...parkedForefoot };
   for (const j of JOINTS) { const b = bones[j.id]; if (b.quaternion.angleTo(new THREE.Quaternion()) > 1e-4) q[j.id] = b.quaternion.toArray().map(r4); }
   const d = bones.pelvis.position.clone().sub(pelvisRest);
   const o = { v: 1, m: MODEL_ID, ...(curFrame != null ? { a: anim.id, b: ANIM_NAME, f: curFrame } : {}), lim: limitsOn ? 1 : 0, rom: 1, q, p: d.toArray().map(r4), c: camState(), n: notes.map(n => ({ b: n.bone, p: n.p.toArray().map(r4), t: n.text })) };
@@ -1428,7 +1491,8 @@ function importObj(o, undoable = true) {
   else { curFrame = null; setBaseRest(); }
   updateTimeline();
   for (const j of JOINTS) bones[j.id].quaternion.identity();
-  for (const [id, q] of Object.entries(o.q || {})) if (bones[id]) bones[id].quaternion.fromArray(q).normalize();
+  restoreForefoot(o.q || {});
+  for (const [id, q] of Object.entries(o.q || {})) if (bones[id] && (!isForefoot(id) || J[id])) bones[id].quaternion.fromArray(q).normalize();
   bones.pelvis.position.copy(pelvisRest).add(new V3(...(o.p || [0, 0, 0])));
   if (o.c) applyCamState(o.c);
   clearNotes(); for (const n of o.n || []) if (bones[n.b]) addNote(n.b, new V3(...n.p), n.t);
@@ -1583,7 +1647,7 @@ function contactSheet(meta = {}) {
   const a = analyze(), A = a.angles, r = Math.round, fy = head + rows * (C + 40) + 6;
   g.font = F(16); g.fillStyle = '#2a1d33';
   g.fillText(`肘 左${r(A.leftElbow)}° 右${r(A.rightElbow)}°   膝 左${r(A.leftKnee)}° 右${r(A.rightKnee)}°   髋 左${r(A.leftHip)}° 右${r(A.rightHip)}°   肩 左${r(A.leftShoulder)}° 右${r(A.rightShoulder)}°   ` + (a.floating ? `悬空 ${(a.minY * 100).toFixed(1)} cm` : (a.inside ? '重心在支撑面内' : `重心偏出 ${(-a.margin * 100).toFixed(1)} cm`) + `（触地：${a.contacts.join('、')}）`), 16, fy);
-  const lines = []; if (meta.note) lines.push(...meta.note.split('\n')); notes.forEach((n, i) => lines.push(`标签${i + 1}：${n.text}`)); arrows.forEach(x => x.t && lines.push(`箭头：${x.t}`)); for (const [k, v] of Object.entries(jc)) lines.push(`${J[k].name}：${v}`);
+  const lines = []; if (meta.note) lines.push(...meta.note.split('\n')); notes.forEach((n, i) => lines.push(`标签${i + 1}：${n.text}`)); arrows.forEach(x => x.t && lines.push(`箭头：${x.t}`)); for (const [k, v] of Object.entries(jc)) lines.push(`${jointName(k)}：${v}`);
   g.fillStyle = '#4a3f52'; g.font = F(15); let yy = fy + 30;
   for (const ln of lines) { let s = ln; while (s && yy < H - 18) { let n = s.length; while (g.measureText(s.slice(0, n)).width > W - 32 && n > 1) n--; g.fillText(s.slice(0, n), 16, yy); s = s.slice(n); yy += 22; } }
   return c;
@@ -1598,13 +1662,14 @@ function keypoints2D(w = EXPORT_SIZE, h = EXPORT_SIZE) {
 function v5Pose(meta = {}) {
   bones.pelvis.updateWorldMatrix(true, true);
   const local = {}, eul = {}, world = {};
-  for (const j of JOINTS) { local[j.id] = bones[j.id].quaternion.toArray().map(x => +x.toFixed(6)); eul[j.id] = jointEuler(j.id).map(x => +x.toFixed(3)); world[j.id] = { pos: wp(j.id).toArray().map(x => +x.toFixed(5)), quat: wq(j.id).toArray().map(x => +x.toFixed(6)) }; }
+  for (const j of LEGACY_JOINTS) { local[j.id] = bones[j.id].quaternion.toArray().map(x => +x.toFixed(6)); eul[j.id] = jointEuler(j.id).map(x => +x.toFixed(3)); world[j.id] = { pos: wp(j.id).toArray().map(x => +x.toFixed(5)), quat: wq(j.id).toArray().map(x => +x.toFixed(6)) }; }
   const a = analyze();
+  const joints = LEGACY_JOINTS.map(j => j.id);
   return { format: 'pose-studio-v5pose@1', name: meta.name || '', tags: meta.tags || [], note: meta.note || '', base: ANIM_NAME, baseName: BASE_NAME[ANIM_NAME] || ANIM_NAME, frame: curFrame,
-    rig: { model: 'coach-v3r3（= V5 coach-v3r3-wristfix 的 20 关节静止骨架，逐值相同，可 1:1 写入 Pose-Hub V5 spec）', joints: JOINTS.map(j => j.id), parent: Object.fromEntries(JOINTS.filter(j => PARENT[j.id]).map(j => [j.id, PARENT[j.id]])), restWorld, restPose: '所有关节静止局部旋转 = 单位四元数（T 字站姿）', axes: '+Z 面朝前，+X 模型左侧，+Y 向上，单位米', quatOrder: '[x,y,z,w]', euler: 'XYZ（three.js），度' },
+    rig: { model: 'coach-v3r3（= V5 coach-v3r3-wristfix 的 20 关节静止骨架，逐值相同，可 1:1 写入 Pose-Hub V5 spec）', joints, parent: Object.fromEntries(joints.filter(id => PARENT[id]).map(id => [id, PARENT[id]])), restWorld: Object.fromEntries(joints.map(id => [id, restWorld[id]])), restPose: '所有关节静止局部旋转 = 单位四元数（T 字站姿）', axes: '+Z 面朝前，+X 模型左侧，+Y 向上，单位米', quatOrder: '[x,y,z,w]', euler: 'XYZ（three.js），度' },
     pose: { pelvisWorld: bones.pelvis.position.toArray().map(x => +x.toFixed(5)), pelvisOffsetFromRest: bones.pelvis.position.clone().sub(pelvisRest).toArray().map(x => +x.toFixed(5)), local, eulerXYZdeg: eul, world },
     analysis: { centerOfMass: a.com, lowestPointY: a.minY, contacts: a.contacts, comInsideSupport: a.inside, comMarginM: a.margin == null ? null : +a.margin.toFixed(4), angles: Object.fromEntries(Object.entries(a.angles).map(([k, v]) => [k, +v.toFixed(1)])) },
-    annotations: { notes: notes.map(n => ({ joint: n.bone, local: n.p.toArray().map(r4), text: n.text })), arrows: arrows.map(x => ({ from: { joint: x.a.b, local: x.a.p.toArray().map(r4) }, to: { joint: x.z.b, local: x.z.p.toArray().map(r4) }, text: x.t })), jointComments: { ...jc } },
+    annotations: { notes: notes.filter(n => !isForefoot(n.bone)).map(n => ({ joint: n.bone, local: n.p.toArray().map(r4), text: n.text })), arrows: arrows.filter(x => !isForefoot(x.a.b) && !isForefoot(x.z.b)).map(x => ({ from: { joint: x.a.b, local: x.a.p.toArray().map(r4) }, to: { joint: x.z.b, local: x.z.p.toArray().map(r4) }, text: x.t })), jointComments: Object.fromEntries(Object.entries(jc).filter(([id]) => !isForefoot(id))) },
     code: exportCode(), exported: new Date().toISOString() };
 }
 function assetCode(meta = {}) { return ASSET_PREFIX + LZString.compressToEncodedURIComponent(JSON.stringify({ v: 1, kind: 'asset', name: meta.name || '', tags: meta.tags || [], note: meta.note || '', base: ANIM_NAME, created: meta.created || null, updated: meta.updated || null, pose: poseObj() })); }
@@ -1614,7 +1679,7 @@ function harkText(meta = {}) {
   if (meta.note) lines.push('备注：' + meta.note.replace(/\n+/g, ' / '));
   if (notes.length) lines.push('标签标注：' + notes.map((n, i) => `${i + 1}.${n.text}（${J[n.bone].name}）`).join('；'));
   if (arrows.length) lines.push('箭头：' + arrows.map(x => `${J[x.a.b].s}→${J[x.z.b].s}${x.t ? ' ' + x.t : ''}`).join('；'));
-  if (Object.keys(jc).length) lines.push('关节备注：' + Object.entries(jc).map(([k, v]) => `${J[k].name}：${v}`).join('；'));
+  if (Object.keys(jc).length) lines.push('关节备注：' + Object.entries(jc).map(([k, v]) => `${jointName(k)}：${v}`).join('；'));
   lines.push(a.floating ? '状态：悬空' : `重心：${a.inside ? '在支撑面内' : '偏出 ' + (-a.margin * 100).toFixed(1) + ' cm'}，触地 ${a.contacts.join('、')}`);
   lines.push('资产码：' + assetCode(meta));
   return lines.join('\n');
@@ -2105,13 +2170,27 @@ function delKey() {
   dialog({ title: `删除第 ${curFrame} 帧的关键帧？`, buttons: [{ label: '取消' }, { label: '删除', danger: true, fn: () => { delete keys[curFrame]; keysChanged(`已删除第 ${curFrame} 帧关键帧`); } }] });
 }
 function setShowEdited(v) { showEdited = v; if (curFrame != null) { setBaseFrame(curFrame); if (!playing) applyBase(); } updateKeyUI(); refreshUI(); }
-function exportProject() { return PROJ_PREFIX + LZString.compressToEncodedURIComponent(JSON.stringify({ v: 1, m: MODEL_ID, a: anim.id, b: ANIM_NAME, R: blendR, G: linkGap, k: keys })); }
+function exportProject() {
+  const k = {}, forefoot = {};
+  for (const [frame, key] of Object.entries(keys)) {
+    const entries = Object.entries(key.q || {});
+    const toe = entries.filter(([id]) => isForefoot(id));
+    k[frame] = toe.length ? { ...key, q: Object.fromEntries(entries.filter(([id]) => !isForefoot(id))) } : key;
+    if (toe.length) forefoot[frame] = Object.fromEntries(toe);
+  }
+  return PROJ_PREFIX + LZString.compressToEncodedURIComponent(JSON.stringify({ v: 1, m: MODEL_ID, a: anim.id, b: ANIM_NAME, R: blendR, G: linkGap, k, ...(Object.keys(forefoot).length ? { forefoot } : {}) }));
+}
 function importProject(code) {
   code = code.trim().replace(/\s+/g, '');
   if (code.startsWith(CODE_PREFIX)) { const o = importCode(code); if (o.f == null) throw new Error('这个分享码不带帧号，不能当关键帧'); saveKey(); return '已把分享码存为第 ' + o.f + ' 帧关键帧'; }
   if (!code.startsWith(PROJ_PREFIX)) throw new Error('应以 PSK1.（工程码）或 PS1.（单帧分享码）开头');
   const o = JSON.parse(LZString.decompressFromEncodedURIComponent(code.slice(PROJ_PREFIX.length)) || 'null');
   if (!o || o.v !== 1 || !o.k) throw new Error('工程码无法解析');
+  for (const [frame, q] of Object.entries(o.forefoot || {})) {
+    if (!Object.hasOwn(o.k, frame)) continue;
+    const toe = Object.entries(q || {}).filter(([id, v]) => isForefoot(id) && Array.isArray(v) && v.length === 4 && v.every(Number.isFinite));
+    o.k[frame].q = { ...o.k[frame].q, ...Object.fromEntries(toe) };
+  }
   keys = o.k; blendR = o.R || 8; linkGap = o.G || 24; if ($('kfR')) { $('kfR').value = blendR; $('kfG').value = linkGap; } showEdited = true;
   keysChanged(); return `已导入 ${Object.keys(keys).length} 个关键帧`;
 }
@@ -2146,7 +2225,7 @@ function updateKeyUI() {
   const m = $('kfMarks'); m.innerHTML = '';
   for (const f of kfs) { const s = document.createElement('i'); s.style.left = (f / ((anim.count - 1) || 1) * 100) + '%'; s.title = '关键帧 ' + f; if (f === curFrame) s.className = 'on'; m.appendChild(s); }
   const c = $('kfChips'); c.innerHTML = kfs.length ? '<span class="lab">关键帧：</span>' : '<span class="lab">还没有关键帧：选一帧 → 摆姿势 → 点「◆ 存为关键帧」（快捷键 K）。</span>';
-  for (const f of kfs) { const b = document.createElement('button'); b.textContent = f; b.title = Object.keys(keys[f].q || {}).map(id => J[id].name).join('、'); if (f === curFrame) b.className = 'on'; b.onclick = () => { pause(); if (!showEdited) setShowEdited(true); goFrame(f); }; c.appendChild(b); }
+  for (const f of kfs) { const b = document.createElement('button'); b.textContent = f; b.title = Object.keys(keys[f].q || {}).map(jointName).join('、'); if (f === curFrame) b.className = 'on'; b.onclick = () => { pause(); if (!showEdited) setShowEdited(true); goFrame(f); }; c.appendChild(b); }
 }
 
 /* ---------- 供姿势库模块与测试使用的接口 ---------- */

@@ -16,7 +16,7 @@ const ORBIT_K = 0.0085;     // 单指转视角 rad/px
 const TAP_PX = 9;   // 没移动就算点（不限时长：慢机器上按下/抬起间隔可能很长，长按也当点选）
 const RAD = { pelvis: .13, spineLower: .12, spineUpper: .12, torso: .13, neck: .06, head: .11, leftScapula: .06, rightScapula: .06,
   leftUpperArm: .06, rightUpperArm: .06, leftForearm: .052, rightForearm: .052, leftHand: .06, rightHand: .06,
-  leftThigh: .085, rightThigh: .085, leftShin: .065, rightShin: .065, leftFoot: .065, rightFoot: .065 };
+  leftThigh: .085, rightThigh: .085, leftShin: .065, rightShin: .065, leftFoot: .065, rightFoot: .065, leftToe: .043, rightToe: .043 };
 
 function autoWant() { return innerWidth < 820 || (matchMedia('(pointer:coarse)').matches && innerWidth < 1024); }
 function forced() { const q = QS.get('mobile'); if (q === '1') return true; if (q === '0') return false; const p = LS.get('ps4-mobile'); if (p === '1') return true; if (p === '0') return false; return null; }
@@ -99,7 +99,7 @@ function buildDom() {
           <button id="mResetAll">${ICO('reset')}<span>重置</span></button>
         </div>
         <div class="m-card m-rows">
-          <label class="m-field"><span>固定支撑点</span><span class="m-selbox" id="mPinBox"><span id="mPinTxt">不固定</span>${ICO('chevron-down')}<select id="mPin"><option value="">不固定</option><option value="rightHand">右手</option><option value="leftHand">左手</option><option value="rightFoot">右脚</option><option value="leftFoot">左脚</option><option value="head">头顶</option></select></span></label>
+          <label class="m-field"><span>固定支撑点</span><span class="m-selbox" id="mPinBox"><span id="mPinTxt">不固定</span>${ICO('chevron-down')}<select id="mPin"></select></span></label>
           <div class="m-switch-row">
             <div class="m-sw-lbl"><span>生理限位</span><button type="button" id="mRomProf" class="m-rom-pill" aria-label="切换限位档位">防反折</button></div>
             <label class="m-switch-ctrl" aria-label="开关生理限位"><input type="checkbox" id="mLimit"><i></i></label>
@@ -175,8 +175,8 @@ const RIG_POS = {
   head: [170, 19], neck: [170, 38], torso: [170, 56], spineUpper: [170, 76], spineLower: [170, 96], pelvis: [170, 116],
   rightScapula: [142, 51], rightUpperArm: [114, 56], rightForearm: [74, 68], rightHand: [34, 80],
   leftScapula: [198, 51], leftUpperArm: [226, 56], leftForearm: [266, 68], leftHand: [306, 80],
-  rightThigh: [148, 128], rightShin: [141, 158], rightFoot: [134, 187],
-  leftThigh: [192, 128], leftShin: [199, 158], leftFoot: [206, 187],
+  rightThigh: [148, 128], rightShin: [141, 158], rightFoot: [134, 187], rightToe: [118, 191],
+  leftThigh: [192, 128], leftShin: [199, 158], leftFoot: [206, 187], leftToe: [222, 191],
 };
 const RIG_SEGS = [
   ['head', 'neck', 'head'], ['neck', 'torso', 'neck'], ['torso', 'spineUpper', 'torso'],
@@ -185,6 +185,7 @@ const RIG_SEGS = [
     ['torso', s + 'Scapula', s + 'Scapula'], [s + 'Scapula', s + 'UpperArm', s + 'Scapula'],
     [s + 'UpperArm', s + 'Forearm', s + 'UpperArm'], [s + 'Forearm', s + 'Hand', s + 'Forearm'],
     ['pelvis', s + 'Thigh', s + 'Thigh'], [s + 'Thigh', s + 'Shin', s + 'Thigh'], [s + 'Shin', s + 'Foot', s + 'Shin'],
+    [s + 'Foot', s + 'Toe', s + 'Toe'],
   ]),
 ];
 // 平滑对称人体剪影轮廓（与 RIG_POS 解剖对齐）
@@ -192,6 +193,7 @@ const RIG_SIL = 'M163 34 C156 39 149 41 140 42 C127 43 116 44 109 47 L71 59 L32 
 function buildRigMap() {
   const bm = document.createElement('div'); bm.className = 'bm m-rig';
   const lines = RIG_SEGS.map(([a, b, seg]) => {
+    if (!M.J[a] || !M.J[b]) return '';
     const p = RIG_POS[a], q = RIG_POS[b];
     const spine = a === 'head' || a === 'neck' || a === 'torso' || a === 'spineUpper' || a === 'spineLower';
     return `<line class="bone${spine ? ' spine' : ''}" data-seg="${seg}" x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}"/>`;
@@ -205,7 +207,7 @@ function buildRigMap() {
   for (const j of M.JOINTS) {
     const [x, y] = RIG_POS[j.id];
     const b = document.createElement('button');
-    b.className = 'jp' + (/Scapula|neck/.test(j.id) ? ' sm' : '');
+    b.className = 'jp' + (/Scapula|neck|Toe/.test(j.id) ? ' sm' : '');
     b.dataset.id = j.id; b.tabIndex = -1; b.setAttribute('aria-label', j.name);
     b.style.left = (x / RIG_W * 100) + '%'; b.style.top = (y / RIG_H * 100) + '%';
     bm.appendChild(b);
@@ -325,7 +327,11 @@ function syncNow() {
   app.classList.toggle('m-has-sel', !!sel);
   $('mSelDot').classList.toggle('on', !!sel);
   $('mSelName').textContent = sel ? M.J[sel].name : (ik ? '拖手脚' : '未选中部位');
-  $('mSelHint').textContent = ik ? '拖手/脚移动，或上下拖胸背点顶背/沉胸' : sel ? (M.invOn ? `拖画面 = 转${M.sideNames(sel)[1]}（黄色部分）` : '单指拖画面转它 · 双指拧自转') : '点骨架或画面身体选部位';
+  const hint = $('mSelHint');
+  if (ik) hint.textContent = '拖手/脚移动，或上下拖胸背点顶背/沉胸';
+  else if (!sel) hint.textContent = '点骨架或画面身体选部位';
+  else if (M.invOn) hint.textContent = `拖画面 = 转${M.sideNames(sel)[1]}（黄色部分）`;
+  else hint.textContent = hingeSel() ? '单指上下拖画面弯曲' : '单指拖画面转它 · 双指拧自转';
   { const mc = $('mChestCard'); if (mc) mc.hidden = !(sel === 'torso' || sel === 'spineUpper'); }
   const side = $('mSide'); side.hidden = !sel || ik;
   if (sel) { const [a, b] = M.sideNames(sel); side.children[0].textContent = '转' + a; side.children[1].textContent = '转' + b; side.children[0].classList.toggle('on', !M.invOn); side.children[1].classList.toggle('on', M.invOn); side.classList.toggle('inv', M.invOn); }
@@ -386,6 +392,10 @@ function pickAt(x, y) {
  * 单指：垂直于肢体（画面上）的分量 = 在画面平面里摆（末端跟着手指走）；顺着肢体的分量 = 往屏幕里压（往外推）/ 朝你抬（往回拉）。
  * 双指拧：绕肢体自身的轴转。限位、固定支撑点、转上身/转下身都走原来的解算。 */
 let rot = null;
+function hingeSel() {
+  const joint = M.J[MOB.sel];
+  return joint?.hinge || joint?.ax?.length === 1;
+}
 function rotSeg() {
   const id = MOB.sel; M.bones.pelvis.updateWorldMatrix(true, true);
   if (M.invOn) {
@@ -408,6 +418,13 @@ function rotApply(dq) {
 }
 function rotDrag(dx, dy) {
   const sens = (MOB.fine || MOB.fineLatch) ? FINE : 1;
+  if (hingeSel()) {
+    if (dy) {
+      const axis = new V3(1, 0, 0).applyQuaternion(M.wq(MOB.sel));
+      rotApply(new THREE.Quaternion().setFromAxisAngle(axis, dy * sens / 70));
+    }
+    return;
+  }
   const [piv, tip] = rotSeg(), A = camAxes(), pp = toPx(piv), pt = toPx(tip);
   let sx = pt[0] - pp[0], sy = pt[1] - pp[1], L = Math.hypot(sx, sy);
   const Lfull = piv.distanceTo(tip) * pxPerM(piv);
@@ -517,7 +534,7 @@ function onMove(e) {
     const t = two(), L = G.last; let da = t.a - L.a; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
     if (G.k === 'two') {
       let ta = t.a - G.a0; if (ta > Math.PI) ta -= 2 * Math.PI; if (ta < -Math.PI) ta += 2 * Math.PI;
-      if (MOB.sel && M.tool !== 'ik' && Math.abs(ta) > 0.12 && Math.abs(Math.log(t.d / G.d0)) < 0.12) { G.k = 'twist'; rotBegin(); gestureLabel(`拧${M.J[MOB.sel].name}（绕自身转）`); rotTwist(ta); G.last = t; return; }
+      if (MOB.sel && !hingeSel() && M.tool !== 'ik' && Math.abs(ta) > 0.12 && Math.abs(Math.log(t.d / G.d0)) < 0.12) { G.k = 'twist'; rotBegin(); gestureLabel(`拧${M.J[MOB.sel].name}（绕自身转）`); rotTwist(ta); G.last = t; return; }
       if (!MOB.sel || M.tool === 'ik' || Math.abs(Math.log(t.d / G.d0)) > 0.06 || Math.hypot(t.cx - G.c0[0], t.cy - G.c0[1]) > 16) { G.k = 'cam'; gestureLabel(''); }
       else return;
     }
@@ -744,7 +761,14 @@ function wire() {
   $('mPhotoTool').onclick = () => M.doExport('photo');
   $('mGround').onclick = () => $('groundBtn').click(); $('mResetAll').onclick = () => $('resetAll').click();
   $('mMirror').onclick = () => M.dialog({ title: '镜像', desc: '整个姿势的左右两侧。', buttons: [{ label: '左 → 右', fn: () => $('mirrorLR').click() }, { label: '右 → 左', fn: () => $('mirrorRL').click() }, { label: '左右互换', primary: true, fn: () => $('mirrorAll').click() }] });
-  $('mPin').onchange = e => { $('pinSel').value = e.target.value; $('pinSel').dispatchEvent(new Event('change')); sync(); };
+  const pinSel = $('pinSel'), mPin = $('mPin');
+  const syncPinOptions = () => {
+    mPin.replaceChildren(...Array.from(pinSel.options, option => option.cloneNode(true)));
+    mPin.value = pinSel.value;
+    sync();
+  };
+  syncPinOptions();
+  mPin.onchange = e => { pinSel.value = e.target.value; pinSel.dispatchEvent(new Event('change')); sync(); };
   $('mLimit').onchange = e => { $('limitToggle').checked = e.target.checked; $('limitToggle').dispatchEvent(new Event('change')); };
   $('mRomProf').onclick = () => {
     const rm = window.__poseStudio?.rom; if (!rm) return;
@@ -789,7 +813,8 @@ function wire() {
   // 姿势库：点卡片打开后回到画面
   $('libGrid').addEventListener('click', e => { if (MOB.on && e.target.closest('.card') && !e.target.closest('.more, .cardmenu') && !document.getElementById('lib').classList.contains('trash')) setTimeout(() => { if ($('modal').hidden) { closeSheets(); deselect(); } }, 60); });
   PS.on('change', sync); PS.on('base', () => { deselect(); });
-  new MutationObserver(sync).observe($('pinSel'), { attributes: true }); $('pinSel').addEventListener('change', sync); $('limitToggle').addEventListener('change', sync);
+  new MutationObserver(syncPinOptions).observe(pinSel, { childList: true, subtree: true, attributes: true, characterData: true });
+  pinSel.addEventListener('change', sync); $('limitToggle').addEventListener('change', sync);
   new MutationObserver(() => { $('mMenu').querySelector('[data-mm2=theme] b').textContent = root.dataset.theme === 'dark' ? '切到浅色界面' : '切到深色界面'; }).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
   $('mMenu').querySelector('[data-mm2=theme] b').textContent = root.dataset.theme === 'dark' ? '切到浅色界面' : '切到深色界面';
 }
