@@ -24,8 +24,8 @@ DIGITS = (
 # Local flexion at the base, middle and last joint. The thumb moves across
 # the palm; the four fingers flex toward the lower side of the hand.
 PRESETS = {
-    'Relaxed': ((9, 7, 2), (11, 19, 11), (15, 22, 13), (20, 24, 14), (24, 27, 16)),
-    'Support': ((-3, 1, 0), (9, 3, -2), (12, 4, -2), (14, 5, -3), (19, 5, -3)),
+    'Relaxed': ((7, 3, 1), (8, 7, 3), (10, 8, 4), (12, 10, 5), (12, 8, 4)),
+    'Support': ((-2, 0, 0), (3, 1, 0), (6, 2, 0), (9, 2, 0), (7, 1, 0)),
     'Fist': ((21, 12, 4), (69, 72, 48), (73, 75, 47), (76, 74, 46), (78, 75, 43)),
 }
 HOLD_WIDTHS = (.009, .011, .008)
@@ -34,6 +34,75 @@ HOLD_WIDTHS = (.009, .011, .008)
 def smooth(t):
     t = np.clip(t, 0, 1)
     return t * t * (3 - 2 * t)
+
+
+def digit_weights(sample):
+    distance = []
+    for base, tip, _ in DIGITS:
+        slope = (tip[2] - base[2]) / (tip[0] - base[0])
+        lane = base[2] + (sample[:, 0] - base[0]) * slope
+        distance.append(np.abs(sample[:, 2] - lane))
+    distance = np.asarray(distance)
+    weights = smooth((.0045 - distance + distance.min(axis=0)) / .0045)
+    return weights / weights.sum(axis=0)
+
+
+def straighten_digits(points, sign):
+    use = points[:, 0] * sign > .697
+    sample = points[use].copy()
+    sample[:, 0] *= sign
+    weights = digit_weights(sample)
+    delta = np.zeros_like(sample)
+    for i, (base, tip, _) in enumerate(DIGITS):
+        base, tip = np.array(base), np.array(tip)
+        length = np.linalg.norm(tip - base)
+        along = (tip - base) / length
+        lateral = np.cross(along, np.array([0., -1., 0.]))
+        lateral /= np.linalg.norm(lateral)
+        vertical = np.cross(lateral, along)
+        distance = (sample - base) @ along
+        section = (sample - base) @ np.array([vertical, lateral]).T
+        rows = (weights[i] > .84) & (distance > length * .14)
+        little = i == 4
+        steps = np.linspace((.16 if little else .23) * length, .91 * length, 49)
+        section_bounds = []
+        for s in steps:
+            nearby = section[rows & (np.abs(distance - s) < .0021)]
+            if len(nearby) < 8:
+                nearest = np.flatnonzero(rows)
+                nearby = section[nearest[np.argsort(np.abs(distance[nearest] - s))[:18]]]
+            section_bounds.append(np.quantile(nearby, [.025, .975], axis=0))
+        low, high = np.moveaxis(np.asarray(section_bounds), 1, 0)
+        centers = (low + high) * .5
+        radii = (high - low) * .5
+        axis = np.column_stack([np.ones(steps.size), steps / length])
+        # Fit from the visible digit, leaving the web and palm attachments in place.
+        fit = steps / length >= .28 if little else np.ones(steps.size, dtype=bool)
+        linear_centers = axis @ np.linalg.lstsq(axis[fit], centers[fit], rcond=None)[0]
+        first, transition = (.10, .22) if little else (.18, .29)
+        blend = smooth((distance / length - first) / transition) * weights[i]
+        radius_blend = blend * (1 - smooth((distance / length - .76) / .19))
+        for j, direction in enumerate((vertical, lateral)):
+            center = np.interp(distance, steps, centers[:, j])
+            target = np.interp(distance, steps, linear_centers[:, j])
+            radius = np.interp(distance, steps, radii[:, j])
+            padded = np.pad(radii[:, j], 7, mode='edge')
+            kernel = np.exp(-.5 * (np.arange(-7, 8) / (5 if little else 3.6)) ** 2)
+            average = np.convolve(padded, kernel / kernel.sum(), mode='valid')
+            if little:
+                # Retain the fingertip and reduce the abrupt proximal knuckle step.
+                taper = axis @ np.linalg.lstsq(axis[fit], average[fit], rcond=None)[0]
+                average = .55 * average + .45 * taper
+            target_radius = np.interp(distance, steps, average)
+            ratio = np.clip(target_radius / np.maximum(radius, .003), .85, 1.14)
+            center_gain = 1. if little else .70 if i == 0 else .90
+            offset = (target - center) * blend * center_gain
+            offset += (section[:, j] - center) * (ratio - 1) * radius_blend * (.9 if little else .72)
+            delta += np.outer(offset, direction)
+    delta[:, 0] *= sign
+    result = np.zeros_like(points)
+    result[use] = delta
+    return result
 
 
 def curl(points, base, tip, knuckles, degrees, widths, thumb):
@@ -71,19 +140,12 @@ def shape_delta(points, preset, sign):
     use = points[:, 0] * sign > .697
     sample = points[use].copy()
     sample[:, 0] *= sign
-    offsets, distance = [], []
+    offsets = []
     for i, (base, tip, knuckles) in enumerate(DIGITS):
         base, tip = np.array(base), np.array(tip)
-        # Classify along the outline from above. Blend near digit webs;
-        # on the separated finger portions the nearest digit is dominant.
-        slope = (tip[2] - base[2]) / (tip[0] - base[0])
-        lane = base[2] + (sample[:, 0] - base[0]) * slope
-        distance.append(np.abs(sample[:, 2] - lane))
-        widths = HOLD_WIDTHS if preset == 'Fist' else (.006, .006, .004)
+        widths = HOLD_WIDTHS if preset == 'Fist' else (.009, .010, .008)
         offsets.append(curl(sample, base, tip, knuckles, PRESETS[preset][i], widths, i == 0))
-    distance = np.asarray(distance)
-    weights = smooth((.0045 - distance + distance.min(axis=0)) / .0045)
-    weights /= weights.sum(axis=0)
+    weights = digit_weights(sample)
     local = np.einsum('ij,ijk->jk', weights, offsets)
     local[:, 0] *= sign
     delta = np.zeros_like(points)
@@ -121,40 +183,55 @@ def main():
     n_groups = int(weld.max()) + 1
     rest_normals = geometric_normals(points, triangles, weld, n_groups)
 
+    def bind_normals(posed):
+        target = geometric_normals(posed, triangles, weld, n_groups)
+        result = normal.copy()
+        for i in np.flatnonzero(np.linalg.norm(target - rest_normals, axis=1) > 1e-10):
+            before, after = Vector(rest_normals[i]), Vector(target[i])
+            if min(before.length, after.length) > 1e-10:
+                change = before.rotation_difference(after)
+                n = fwd[i].T @ (change @ Vector(world_normal[i]))
+                result[i] = n / np.linalg.norm(n)
+        return result
+
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    proposed = points + straighten_digits(points, 1) + straighten_digits(points, -1)
     mesh = bpy.data.meshes.new('v6j hand surfaces')
-    mesh.from_pydata(to_blender(points).tolist(), [], triangles.tolist())
+    mesh.from_pydata(to_blender(proposed).tolist(), [], triangles.tolist())
     mesh.update()
     mesh.polygons.foreach_set('use_smooth', np.ones(len(mesh.polygons), dtype=bool))
     obj = bpy.data.objects.new('v6j hand poses', mesh)
     bpy.context.collection.objects.link(obj)
     bpy.context.view_layer.objects.active = obj
     obj.select_set(True)
-    obj.shape_key_add(name='Basis')
+    basis_key = obj.shape_key_add(name='Basis')
+    prior = obj.shape_key_add(name='PreviousOpen')
+    prior.data.foreach_set('co', to_blender(points).astype(np.float32).ravel())
 
-    output_arrays = {'hash': basis['hash'], 'prim': basis['primitive']}
+    def read_shape(key):
+        saved = np.empty(points.size, dtype=np.float32)
+        key.data.foreach_get('co', saved)
+        return from_blender(saved.reshape(-1, 3)).astype(np.float64)
+
+    opened = read_shape(basis_key)
+    open_delta = np.where((np.linalg.norm(proposed - points, axis=1) > .000002)[:, None], opened - points, 0)
+    opened = points + open_delta
+    open_normal = bind_normals(opened)
+    output_arrays = {'hash': basis['hash'], 'prim': basis['primitive'],
+                     'open_position': np.einsum('nij,nj->ni', inv, open_delta), 'open_normal': open_normal - normal}
+
     for side, sign in [('left', 1), ('right', -1)]:
         for preset in PRESETS:
             name = side + 'Hand' + preset
-            delta = shape_delta(points, preset, sign)
-            coords = to_blender(points + delta)
+            delta = shape_delta(opened, preset, sign)
+            coords = to_blender(opened + delta)
             key = obj.shape_key_add(name=name)
             key.data.foreach_set('co', np.asarray(coords, dtype=np.float32).ravel())
-            saved = np.empty(points.size, dtype=np.float32)
-            key.data.foreach_get('co', saved)
-            posed = from_blender(saved.reshape(-1, 3)).astype(np.float64)
             affected = np.linalg.norm(delta, axis=1) > .000002
-            delta = np.where(affected[:, None], posed - points, 0)
-            target_normals = geometric_normals(posed, triangles, weld, n_groups)
-            normal_delta = np.zeros_like(normal)
-            for i in np.flatnonzero(affected):
-                before, after = Vector(rest_normals[i]), Vector(target_normals[i])
-                if min(before.length, after.length) > 1e-10:
-                    change = before.rotation_difference(after)
-                    n = fwd[i].T @ (change @ Vector(world_normal[i]))
-                    normal_delta[i] = n / np.linalg.norm(n) * np.linalg.norm(normal[i]) - normal[i]
+            delta = np.where(affected[:, None], read_shape(key) - opened, 0)
             output_arrays[name + '_position'] = np.einsum('nij,nj->ni', inv, delta)
-            output_arrays[name + '_normal'] = normal_delta
+            normal_delta = bind_normals(opened + delta) - open_normal
+            output_arrays[name + '_normal'] = np.where(affected[:, None], normal_delta, 0)
             print(name, int(affected.sum()), 'vertices, max move mm', round(np.linalg.norm(delta, axis=1).max() * 1000, 1), flush=True)
     np.savez_compressed(output, **output_arrays)
     if blend:

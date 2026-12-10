@@ -27,13 +27,15 @@ gltf.scene.traverse(mesh => {
 assert.equal(candidates.length, 1, 'Expected one v6j hand primitive');
 const mesh = candidates[0], geometry = mesh.geometry;
 const primitive = gltf.parser.associations.get(mesh).primitives;
-const count = geometry.attributes.position.count, normal = geometry.attributes.normal;
-const positions = [], normals = [], bindFromWorld = [];
+const { position, normal } = geometry.attributes;
+const count = position.count;
+const positions = [], bindPositions = [], normals = [], bindFromWorld = [];
 const v = new T.Vector3(), o = new T.Vector3(), x = new T.Vector3(), y = new T.Vector3(), z = new T.Vector3();
 const matrix = new T.Matrix3();
 const toWorld = (i, v) => mesh.applyBoneTransform(i, v).applyMatrix4(mesh.matrixWorld);
 for (let i = 0; i < count; i++) {
   mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld).toArray(positions, 3 * i);
+  v.fromBufferAttribute(position, i).toArray(bindPositions, 3 * i);
   v.fromBufferAttribute(normal, i).toArray(normals, 3 * i);
   toWorld(i, o.set(0, 0, 0));
   toWorld(i, x.set(1, 0, 0)).sub(o);
@@ -45,4 +47,4 @@ for (let i = 0; i < count; i++) {
   for (let row = 0; row < 3; row++) for (let col = 0; col < 3; col++) bindFromWorld.push(matrix.elements[col * 3 + row]);
 }
 const hash = createHash('sha256').update(source).digest('hex');
-fs.writeFileSync(output, JSON.stringify({ hash, primitive, count, positions, normals, bindFromWorld, triangles: Array.from(geometry.index.array) }));
+fs.writeFileSync(output, JSON.stringify({ hash, primitive, count, positions, bindPositions, normals, bindFromWorld, triangles: Array.from(geometry.index.array) }));
