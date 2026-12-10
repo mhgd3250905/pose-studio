@@ -166,11 +166,18 @@ varying vec4 vW;
 varying vec3 vN;
 varying vec3 vV;
 varying vec3 vObjPos;
+#ifdef COURT_KIT
+uniform mat4 uClothRest;
+varying vec3 vClothRest;
+#endif
 #include <common>
 #include <skinning_pars_vertex>
 void main() {
   vW = toonW;
   vObjPos = position;
+  #ifdef COURT_KIT
+  vClothRest = (uClothRest * vec4(position, 1.0)).xyz;
+  #endif
   #include <beginnormal_vertex>
   #ifdef TOONN
   objectNormal = toonN;   // r4：明暗用更平滑的法线（描边仍用原法线）→ 暗部形状干净
@@ -199,6 +206,10 @@ varying vec4 vW;
 varying vec3 vN;
 varying vec3 vV;
 varying vec3 vObjPos;
+#ifdef COURT_KIT
+varying vec3 vClothRest;
+uniform vec3 uPanel, uPiping;
+#endif
 ${ART_NOISE}
 void main() {
   // 部位：取插值后权重最大的那一项，边界落在三角形中线上，不会糊
@@ -210,6 +221,22 @@ void main() {
   if (r == 1) { alb = uBase[1]; shc = uShade[1]; }
   else if (r == 2) { alb = uBase[2]; shc = uShade[2]; }
   else if (r == 3) { alb = uBase[3]; shc = uShade[3]; }
+  #ifdef COURT_KIT
+  // Cut the side panels in rest space so the piping follows the cloth as it bends.
+  vec3 p = vClothRest;
+  float edge;
+  if (r == 1) {
+    float sweep = smoothstep(1.01, 1.36, p.y);
+    edge = abs(p.x) - mix(0.107, 0.161, sweep) - 0.012 * smoothstep(1.35, 1.42, p.y);
+  } else {
+    edge = abs(p.x) - mix(0.136, 0.159, smoothstep(0.61, 0.91, p.y));
+  }
+  float aa = max(fwidth(edge), 0.0004);
+  float panel = smoothstep(-aa, aa, edge);
+  float piping = 1.0 - smoothstep(0.0027-aa, 0.0027+aa, abs(edge));
+  alb = mix(mix(alb, uPanel, panel), uPiping, piping);
+  shc = mix(mix(shc, uPanel * 0.61, panel), uPiping * 0.68, piping);
+  #endif
   vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
   vec3 v = normalize(vV);
   float nl = dot(n, normalize(uLight));
@@ -509,6 +536,19 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
     smoothNormals(g);
     const srcName = m.material && m.material.name;
     m.material = (!g.attributes._region && (prim === 5 || prim === 6)) ? ribMat : (sockMat && srcName === 'sock') ? sockMat : (shoeMat && m === shoeUpper) ? shoeMat : toonMat;
+    const kit = m.userData.wardrobe?.id;
+    if (OUTFIT === 'default' && (kit === 'tank' || kit === 'shorts')) {
+      const cloth = makeToonMaterial({
+        base: [OF.base[0], '#eee7d4', '#243e40', OF.base[3]],
+        shade: [OF.shade[0], '#b4ae9c', '#172e31', OF.shade[3]],
+      }, artUni);
+      cloth.name = 'court-' + kit;
+      cloth.defines = { ...cloth.defines, COURT_KIT: '' };
+      cloth.uniforms.uClothRest = { value: R };
+      cloth.uniforms.uPanel = { value: new THREE.Color(kit === 'tank' ? '#427568' : '#38665d') };
+      cloth.uniforms.uPiping = { value: new THREE.Color(kit === 'tank' ? '#cc8248' : '#dbd7bf') };
+      m.material = cloth;
+    }
     info.prims.push({ prim, name: PRIM[prim], verts: P.count });
   }
   // 脸（在描边之前改几何，描边共享几何）

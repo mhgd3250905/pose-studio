@@ -30,13 +30,14 @@ const inverseBind = await gltf.parser.getDependency('accessor', source.skins[0].
 const ease = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 const options = [
   { id: 'tee', name: '运动短袖', slot: 'top', source: 1, material: 'shirt', region: 1, thickness: .0028 },
-  { id: 'tank', name: '宽松运动背心', slot: 'top', source: 1, material: 'shirt', region: 1, thickness: .0038,
-    cut: v => .135 + .083 * (1 - ease((v.y - 1.208) / .180)) - Math.abs(v.x) },
+  { id: 'tank', name: '宽松运动背心', slot: 'top', source: 1, material: 'shirt', region: 1, thickness: .004,
+    shape: jerseyEase, cut: v => .155 + .062 * (1 - ease((v.y - 1.230) / .163)) - Math.abs(v.x) },
   { id: 'sweatshirt', name: '落肩长袖卫衣', slot: 'top', source: 1, material: 'shirt', region: 1, thickness: .0032,
     sleeves: true, rimOnly: true, shape: sweatshirtEase },
   { id: 'joggers', name: '运动长裤', slot: 'bottom', source: 2, material: 'pants', region: 2, ease: true },
-  { id: 'shorts', name: '宽松运动短裤', slot: 'bottom', source: 2, material: 'pants', region: 2, thickness: .0026,
-    cut: v => v.y - .666 + v.z * .018 },
+  { id: 'shorts', name: '宽松运动短裤', slot: 'bottom', source: 2, material: 'pants', region: 2, thickness: .003,
+    shape: courtShortsEase,
+    cut: v => v.y - .595 - .012 * ease((Math.abs(v.x) - .132) / .042) + v.z * .018 },
   { id: 'wide-pants', name: '全长宽松阔腿裤', slot: 'bottom', source: 2, material: 'pants', region: 2, thickness: .0028,
     rimOnly: true, shape: widePantsEase },
 ];
@@ -105,6 +106,29 @@ function addEase(point, slot) {
   const bridge = (1 - ease(Math.abs(point.x) / .039)) * (1 - ease(Math.abs(point.y - .846) / .059));
   return new T.Vector3(.010 * (1 - hip) * thigh + .008 * hip * cap(point.x / .158),
     -.014 * bridge, .008 * cap((point.z + .02) / .1));
+}
+
+function jerseyEase(p) {
+  const { x, y, z } = p;
+  const v = addEase(p, 'top');
+  const trunk = 1 - ease((y - 1.265) / .110);
+  const hem = 1 - ease((y - 1.01) / .18);
+  v.x += Math.tanh(x / .10) * (.014 + .012 * hem) * trunk;
+  v.z += Math.tanh((z + .018) / .065) * (.010 + .006 * hem) * trunk;
+  // A longer back and slightly raised sides keep the hem clear of the hip when folded.
+  v.y -= hem * (.012 + .013 * (1 - ease((z + .07) / .15)) - .010 * ease((Math.abs(x) - .105) / .054));
+  return v;
+}
+
+function courtShortsEase(p) {
+  const { x, y, z } = p;
+  const v = addEase(p, 'bottom');
+  const width = Math.abs(x), leg = 1 - ease((y - .740) / .108);
+  const outer = Math.tanh((width - .083) / .042);
+  // Put most of the extra width on the outseam so both legs can flex independently.
+  v.x += Math.sign(x) * (.022 * Math.max(0, outer) + .004 * Math.min(0, outer)) * leg * ease(width / .035);
+  v.z += Math.tanh((z + .012) / .061) * (.017 * leg + .006 * (1 - ease((y - .87) / .12)));
+  return v;
 }
 
 function sweatshirtEase({ x, y, z }) {
