@@ -104,7 +104,7 @@ function cpuPatch(mesh) {
     _p.applyMatrix4(this.bindMatrixInverse); return vector.copy(_l).lerp(_p, k);
   };
 }
-export function installJointFix({ bones, renderer, skinned, json }) {
+export function installJointFix({ bones, renderer, skinned, json, meshCorrectives }) {
   const cfg = json?.extras?.jointFix; if (!cfg) return null;
   const H = cfg.helpers.filter(h => bones[h.name] && bones[h.src] && bones[h.parent] && (!h.src2 || bones[h.src2]));
   for (const h of H) if (bones[h.name].parent !== bones[h.parent]) bones[h.parent].attach(bones[h.name]);
@@ -197,9 +197,25 @@ export function installJointFix({ bones, renderer, skinned, json }) {
     ...(cfg.corrToe?.prims ?? []).map(pi => ({ C: cfg.corrToe, fn: forefootCorrectionWeights, pi })),
   ].filter(Boolean).map(g => { const pr = json.meshes[0].primitives[g.pi ?? g.C.prim];
     return { ...g, off: g.C.offset || 0, n: g.C.targets.length, mat: json.materials[pr.material]?.name, cnt: json.accessors[pr.attributes.POSITION].count, geom: null, base: 0, meshes: new Set(), w: new Array(g.C.targets.length).fill(0), Q: {} }; });
+  if (meshCorrectives?.size) {
+    const drivers = {
+      corr: corrWeights, corrE: corrWeightsE, corrK: corrWeightsK, corrA: corrWeightsA,
+      corrS: corrWeightsS, corrS3: corrWeightsS3, corrP: corrWeightsP, corrW: corrWeightsW, corrHS: corrWeights,
+      corrSL: corrWeightsSP, corrST: corrWeightsSP, corrSA: corrWeightsS, corrSF: corrWeightsS,
+      corrDeep: (C, Q) => deepCrossbodyWeights(C, Q, chestFlex()), corrToe: forefootCorrectionWeights,
+    };
+    for (const [mesh, source] of meshCorrectives) for (const [name, fn] of Object.entries(drivers)) {
+      const C = source.cfg[name];
+      if (!C || (C.prim !== source.prim && !C.prims?.includes(source.prim)) || !C.sides || !Array.isArray(C.targets)) continue;
+      const off = C.offset ?? 0, n = C.targets.length;
+      if (!Number.isSafeInteger(off) || off < 0 || !n || (mesh.geometry.morphAttributes.position?.length ?? 0) < off + n) continue;
+      GROUPS.push({ C, fn, off, n, mesh, mat: mesh.material?.name, geom: null, base: 0, meshes: new Set(), w: new Array(n).fill(0), Q: {} });
+    }
+  }
   const kept = new Set();
   for (const m of skinned) { const G = m.geometry; const MA = G.morphAttributes; if (!MA?.position?.length || kept.has(G)) continue;
-    const gs = GROUPS.filter(g => !g.geom && m.material?.name === g.mat && G.attributes.position.count === g.cnt && MA.position.length >= g.off + g.n);
+    const gs = GROUPS.filter(g => !g.geom && MA.position.length >= g.off + g.n && (g.mesh
+      ? g.mesh === m : !m.userData.wardrobe && m.material?.name === g.mat && G.attributes.position.count === g.cnt));
     if (gs.length) { kept.add(G); let b = 0; for (const g of gs) { g.geom = G; g.base = b; b += g.n; g.meshes.add(m); }
       const keep = gs.length === 1 && !gs[0].off && MA.position.length === gs[0].n; if (!keep) { for (const k of Object.keys(MA)) MA[k] = gs.flatMap(g => MA[k].slice(g.off, g.off + g.n)); m.updateMorphTargets(); }
       // W2：GLTFLoader 对缺 NORMAL 的槽用底法线 attribute 本身充当（相对）法线增量 → 换成全零（只在该图元有任一槽带 NORMAL 时出现；位置不变）

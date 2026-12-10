@@ -224,6 +224,8 @@ const emit = (k, ...a) => { for (const f of listeners[k] || []) try { f(...a); }
 
 /* ---------- 加载模型 ---------- */
 const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+const wardrobeRequested = BODY === 'v6j' && QS.get('wardrobe') === '1';
+let wardrobe = null, wardrobeError = null;
 let toonCtrl = null;
 const ART_STORE = 'ps4-art-style';
 const ART_MODES = ['cel', 'watercolor', 'oil', 'gouache'];
@@ -302,7 +304,8 @@ function bindHandShapes() {
   restoreHandPose(handPose);
 }
 
-loader.load(BODY ? './model/' + BODY_CFG.glb + '.glb' : MODEL ? './model/coach-' + MODEL + '.glb' : './model/coach.glb', async gltf => {
+async function initModel(gltf, apparel) {
+  wardrobe = apparel?.controller ?? null;
   const root = gltf.scene; scene.add(root); root.updateMatrixWorld(true);
   root.traverse(o => {
     if (o.isBone) bones[o.name] = o;
@@ -324,9 +327,9 @@ loader.load(BODY ? './model/' + BODY_CFG.glb + '.glb' : MODEL ? './model/coach-'
   for (const j of JOINTS) restWorld[j.id] = bones[j.id].getWorldPosition(new V3()).toArray().map(r4);
   ROMJ.setBoneAxes({ upperArm: bones.leftForearm.position.toArray(), forearm: bones.leftHand.position.toArray(), thigh: bones.leftShin.position.toArray(), shin: bones.leftFoot.position.toArray() });   // rom-r2：无损改写绕真实骨轴转（肘/腕/膝/踝位置逐值不变）
   if (BODY_CFG.wf) { try { const { installWristFix } = await import(BODY_CFG.wa ? './wristfix-r3.js' : './wristfix-r2.js'); window.__wristFix = installWristFix({ bones, renderer }); if (window.__wristFix) preSkin.push(window.__wristFix.update); } catch (e) { console.error('wristfix failed', e); } }
-  if (BODY_CFG.jf) { try { const { installJointFix } = await import('./jointfix.js'); window.__jointFix = installJointFix({ bones, renderer, skinned, json: gltf.parser.json }); if (window.__jointFix) preSkin.push(window.__jointFix.update); } catch (e) { console.error('jointfix failed', e); } }
+  if (BODY_CFG.jf) { try { const { installJointFix } = await import('./jointfix.js'); window.__jointFix = installJointFix({ bones, renderer, skinned, json: gltf.parser.json, meshCorrectives: apparel?.meshCorrectives }); if (window.__jointFix) preSkin.push(window.__jointFix.update); } catch (e) { console.error('jointfix failed', e); } }
   let toon = null;
-  if (TOON) { try { const { applyToon } = await import((QS.get('model') === 'v3r3') ? (BODY_CFG.wf ? './toon-r6.js' : './toon-r5.js') : './toon.js'); toon = applyToon({ scene, root, bones, skinned, grid, floor, renderer, camera }); toonCtrl = toon; if (toon.hairReady) { try { await toon.hairReady; } catch (e) { console.error('hair failed', e); } } window.__toonInfo = { counts: toon.counts, prims: toon.prims, outlines: toon.outlines, hair: toon.hair, outfit: toon.outfit, hairInfo: toon.hairInfo }; if (toon.outlineReady) window.__toonInfo.outline = await toon.outlineReady; window.__setOutline = toon.setOutline; setArtStyle(artStyle, { silent: true }); } catch (e) { console.error('toon skin failed', e); } }
+  if (TOON || wardrobe) { try { const { applyToon } = await import((QS.get('model') === 'v3r3') ? (BODY_CFG.wf ? './toon-r6.js' : './toon-r5.js') : './toon.js'); toon = applyToon({ scene, root, bones, skinned, grid, floor, renderer, camera }); toonCtrl = toon; if (toon.hairReady) { try { await toon.hairReady; } catch (e) { console.error('hair failed', e); } } window.__toonInfo = { counts: toon.counts, prims: toon.prims, outlines: toon.outlines, hair: toon.hair, outfit: toon.outfit, hairInfo: toon.hairInfo }; if (toon.outlineReady) window.__toonInfo.outline = await toon.outlineReady; window.__setOutline = toon.setOutline; setArtStyle(artStyle, { silent: true }); } catch (e) { console.error('toon skin failed', e); } }
   bindHandShapes();
   pelvisRest.copy(bones.pelvis.position);
   for (const j of JOINTS) {
@@ -358,7 +361,28 @@ loader.load(BODY ? './model/' + BODY_CFG.glb + '.glb' : MODEL ? './model/coach-'
   window.__poseStudio.ready = true;
   if ((!localStorage.getItem('ps4-welcome') && !QS.has('clean') && !navigator.webdriver) || QS.get('welcome') === '1') { localStorage.setItem('ps4-welcome', '1'); showWelcome(); }
   else if (!localStorage.getItem('ps4-ui3') && !QS.has('clean') && !navigator.webdriver) { localStorage.setItem('ps4-ui3', '1'); setTimeout(() => toast('界面焕新：P 收起右侧面板 · \\ 专注模式 · 顶栏月亮切深色', { label: '看快捷键', fn: showHelp }), 1200); }
-}, undefined, err => { document.getElementById('loading').textContent = '模型加载失败：' + err.message; });
+}
+async function loadModel() {
+  let apparel = null;
+  if (wardrobeRequested) {
+    try {
+      const { prepareWardrobe } = await import('./wardrobe.js');
+      apparel = await prepareWardrobe({ loader, onChange: () => scheduleAnalysis(true) });
+    } catch (error) {
+      console.warn('wardrobe load failed', error);
+      wardrobeError = '换装资源暂时无法加载，已显示原版人体';
+      window.dispatchEvent(new CustomEvent('pose-wardrobe', { detail: { error: wardrobeError } }));
+    }
+  }
+  const legacy = BODY ? './model/' + BODY_CFG.glb + '.glb' : MODEL ? './model/coach-' + MODEL + '.glb' : './model/coach.glb';
+  await initModel(apparel?.body ?? await loader.loadAsync(legacy), apparel);
+  if (wardrobeRequested) window.dispatchEvent(new CustomEvent('pose-wardrobe', { detail: { error: wardrobeError } }));
+}
+loadModel().catch(err => {
+  const loading = $('loading');
+  if (loading) loading.textContent = '模型加载失败：' + err.message;
+  console.error('model setup failed', err);
+});
 
 /* ---------- 限位 ---------- */
 const _e = new THREE.Euler();
@@ -1356,8 +1380,13 @@ void main(){ vJ = pickJ;
 const pickRT = new THREE.WebGLRenderTarget(1, 1), pickBuf = new Uint8Array(4);
 function setupPicking() {
   for (const m of skinned) {
-    const g = m.geometry, Sk = g.attributes.skinIndex, Sw = g.attributes.skinWeight, names = m.skeleton.bones.map(b => b.name), arr = new Float32Array(Sk.count);
-    for (let i = 0; i < Sk.count; i++) { let bi = 0, bw = -1; for (let k = 0; k < 4; k++) { const w = Sw.getComponent(i, k); if (w > bw) { bw = w; bi = Sk.getComponent(i, k); } } const nm = jointOf(names[bi]); arr[i] = JIDX[nm] ?? 0; }
+    const g = m.geometry, Sk = g.attributes.skinIndex, Sw = g.attributes.skinWeight, arr = new Float32Array(Sk.count);
+    const boneJoints = m.skeleton.bones.map(b => {
+      let id = jointOf(b.name);
+      if (wardrobe) for (let parent = b.parent; !id && parent?.isBone; parent = parent.parent) id = jointOf(parent.name);
+      return JIDX[id] ?? 0;
+    });
+    for (let i = 0; i < Sk.count; i++) { let bi = 0, bw = -1; for (let k = 0; k < 4; k++) { const w = Sw.getComponent(i, k); if (w > bw) { bw = w; bi = Sk.getComponent(i, k); } } arr[i] = boneJoints[bi] ?? 0; }
     g.setAttribute('pickJ', new THREE.BufferAttribute(arr, 1)); pickSet.add(m);
   }
   bones.head.traverse(o => { if (o.isMesh && !o.isSkinnedMesh && !o.userData.__outline && !o.userData.helper && o.geometry?.attributes?.position) { const n = o.geometry.attributes.position.count; o.geometry.setAttribute('pickJ', new THREE.BufferAttribute(new Float32Array(n).fill(JIDX.head), 1)); pickSet.add(o); rigidPick.push(o); } });
@@ -1418,8 +1447,9 @@ cvs.addEventListener('pointerup', e => {
   if (gizmo.axis && tool !== 'note' && tool !== 'arrow') return;
   ndcFrom(e.clientX, e.clientY); ray.setFromCamera(ndc, camera);
   if (tool === 'note' || tool === 'arrow') {
-    for (const m of skinned) m.computeBoundingSphere();
-    const hits = ray.intersectObjects([...skinned, ...rigidPick], false); if (!hits.length) { toast('要点在身体上'); return; }
+    const visibleSkin = wardrobe ? skinned.filter(m => m.visible) : skinned;
+    for (const m of visibleSkin) m.computeBoundingSphere();
+    const hits = ray.intersectObjects([...visibleSkin, ...rigidPick], false); if (!hits.length) { toast('要点在身体上'); return; }
     const pt = hits[0].point, id = nearestJoint(pt), local = bones[id].worldToLocal(pt.clone());
     if (tool === 'note') {
       openModal('添加标签', `钉在「${J[id].name}」上，会跟着关节一起动。`, '', '例如：这里肘应该微弯', text => {
@@ -2445,6 +2475,8 @@ window.__poseStudio = { ready: false, PS, setOutline: v => window.__setOutline?.
   art: { get style() { return artStyle; }, set: setArtStyle, modes: ART_MODES, names: ART_NAMES },
   handShapes,
   support,
+  get wardrobe() { return wardrobe; },
+  get wardrobeError() { return wardrobeError; },
   snap(w, h) { return renderView({ w, h, transparent: false, anno: false, cam: (() => { const c = camera.clone(); if (c.isPerspectiveCamera) { c.aspect = w / h; } c.updateProjectionMatrix(); return c; })() }).canvas.toDataURL('image/png'); } };
 // v4r4 手机模式（mobile.js）用的内部接口：只调用现有函数，不改电脑端逻辑
 window.__poseStudio.mob = {

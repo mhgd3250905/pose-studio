@@ -4,6 +4,7 @@
 //   没选中时单指拖 = 转视角，双指 = 缩放/平移；点空白 = 取消选中。拖手脚模式下拖点在手指上方约 2 cm，带放大镜。
 // 只在 html.m-on 时生效；电脑端（m-off）不碰任何东西。所有新 DOM 带 .m-ui，电脑端 display:none。
 import * as THREE from 'three';
+import { hasWardrobeEntry, mountWardrobe } from './wardrobe-ui.js';
 
 const QS = new URLSearchParams(location.search);
 const root = document.documentElement, app = document.getElementById('app');
@@ -28,7 +29,7 @@ const ICO = n => `<svg class="i"><use href="#i-${n}"/></svg>`;
 
 /* ---------- DOM ---------- */
 function el(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
-function buildDom() {
+function buildDom(wardrobe) {
   const main = app.querySelector('main');
   app.insertBefore(el(`<header id="mTop" class="m-ui">
     <button id="mMenuBtn" class="mb" aria-label="菜单">${ICO('menu')}</button>
@@ -60,6 +61,7 @@ function buildDom() {
       <button role="tab" data-mtab="skel" aria-selected="true" class="on">${ICO('skel')}<span>骨架</span></button>
       <button role="tab" data-mtab="tune" aria-selected="false">${ICO('sliders')}<span>微调</span><i class="m-tbadge" id="mTuneBadge" hidden></i></button>
       <button role="tab" data-mtab="tool" aria-selected="false">${ICO('tools')}<span>工具</span></button>
+      ${wardrobe ? `<button id="mWardrobeTab" role="tab" data-mtab="wardrobe" aria-selected="false" aria-controls="mPaneWardrobe">${ICO('person')}<span>换装</span></button>` : ''}
     </nav>
     <div id="mBody">
       <div id="mPaneSkel" class="m-pane on">
@@ -133,6 +135,7 @@ function buildDom() {
           <button id="mPasteCode">${ICO('paste')}<span>粘贴分享码</span></button>
         </div>
       </div>
+      ${wardrobe ? '<div id="mPaneWardrobe" class="m-pane" role="tabpanel" aria-labelledby="mWardrobeTab" hidden><div id="mWardrobePanel" class="wardrobe-panel" hidden></div></div>' : ''}
     </div>
   </section>`));
   // 全屏副页：菜单、分享码
@@ -312,13 +315,21 @@ function syncSl() {
   });
 }
 function setTab(tab) {
-  if (!['skel', 'tune', 'tool'].includes(tab)) return;
+  const panes = new Map([
+    ['skel', $('mPaneSkel')], ['tune', $('mPaneTune')],
+    ['tool', $('mPaneTool')], ['wardrobe', $('mPaneWardrobe')],
+  ]);
+  if (!panes.get(tab)) return;
   MOB.tab = tab;
   $('mTabs').querySelectorAll('[data-mtab]').forEach(b => {
     const on = b.dataset.mtab === tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false');
   });
-  const map = { skel: 'mPaneSkel', tune: 'mPaneTune', tool: 'mPaneTool' };
-  for (const [k, id] of Object.entries(map)) { const p = $(id); const on = k === tab; p.hidden = !on; p.classList.toggle('on', on); }
+  for (const [k, pane] of panes) {
+    if (!pane) continue;
+    const on = k === tab;
+    pane.hidden = !on;
+    pane.classList.toggle('on', on);
+  }
   $('mBody').classList.toggle('no-scroll', tab === 'skel');
   $('mBody').scrollTop = 0;
 }
@@ -678,7 +689,11 @@ let lastTouchEnd = 0; document.addEventListener('touchend', e => { if (!MOB.on) 
 
 (function wait() {
   const S = window.__poseStudio; if (!S?.ready || !S.mob) { setTimeout(wait, 80); return; }
-  M = S.mob; PS = S.PS; buildDom(); wire(); MOB.ready = true;
+  M = S.mob; PS = S.PS;
+  const wardrobe = hasWardrobeEntry(S);
+  buildDom(wardrobe);
+  if (wardrobe) mountWardrobe($('mWardrobePanel'));
+  wire(); MOB.ready = true;
   { const bb = $('bodyBtn'), it = $('mBodyItem'); if (bb && it && !bb.hidden) { it.hidden = false; $('mBodyName').textContent = '人体' + $('bodyName').textContent; } }   // model-joint-r1：人体模型切换（同电脑端按钮）
   M.helpers.add(selMesh); M.MOBH.frame = frame;
   const on = want(); MOB.on = !on; apply(on);

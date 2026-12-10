@@ -311,6 +311,17 @@ html.m-on #artSeg button{height:28px;padding:0 10px;font-size:12.5px}
 /* ---------- 右侧检查器 ---------- */
 #panel{width:304px;flex:none;background:var(--surface);border-left:1px solid var(--border);display:flex;flex-direction:column;min-height:0}
 #app.panel-closed #panel,#app.focus #panel{display:none}
+.wardrobe-panel{padding:10px 12px;background:var(--surface-2);border:1px solid var(--border);border-radius:12px;flex:none}
+#wardrobePanel{margin:12px 16px 0}
+.wardrobe-title{margin:0 0 8px;font-size:13px;font-weight:600;color:var(--text)}
+.wardrobe-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.wardrobe-fields label{display:flex;flex-direction:column;gap:4px;min-width:0;color:var(--text-2);font-size:12px}
+.wardrobe-fields select{width:100%;min-width:0}
+.wardrobe-status{margin:0;color:var(--text-2);font-size:12px}
+.wardrobe-fields:not([hidden])+.wardrobe-status:not(:empty){margin-top:8px}
+.wardrobe-status.is-error{color:var(--danger)}
+html.m-on #wardrobePanel,html.m-on #mWardrobePanel .wardrobe-title{display:none}
+html.m-on #mWardrobePanel select{height:44px;min-height:44px;font-size:16px}
 #tabs{margin:12px 16px 4px;flex:none}
 #tabs button{height:28px;font-size:13px;gap:6px}
 #tabs button span{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:16px;font-size:10.5px;font-weight:600;background:var(--accent);color:#fff;border-radius:8px;padding:0 5px}
@@ -676,6 +687,7 @@ html.m-on .labels{pointer-events:none}
 #app.m-collapsed #mCollapse .i{transform:rotate(180deg)}
 /* 底部三类菜单分段栏 */
 #mTabs{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;margin:0 12px 8px;padding:3px;border-radius:11px;background:var(--surface-3);flex:none}
+#mTabs:has(#mWardrobeTab){grid-template-columns:repeat(4,minmax(0,1fr))}
 #mTabs button{position:relative;height:34px;padding:0 8px;border:0;border-radius:8px;background:transparent;color:var(--text-2);font-size:13px;font-weight:500;gap:5px;transition:background var(--t1) var(--ease),color var(--t1) var(--ease),box-shadow var(--t1) var(--ease)}
 #mTabs button::before{content:"";position:absolute;inset:-5px 0}
 #mTabs button .i{width:16px;height:16px;flex:none}

@@ -1,0 +1,33 @@
+{
+  "body": "body.glb",
+  "slots": {
+    "top": [
+      {
+        "id": "tee",
+        "name": "运动短袖",
+        "file": "tee.glb"
+      },
+      {
+        "id": "tank",
+        "name": "宽松运动背心",
+        "file": "tank.glb"
+      }
+    ],
+    "bottom": [
+      {
+        "id": "joggers",
+        "name": "运动长裤",
+        "file": "joggers.glb"
+      },
+      {
+        "id": "shorts",
+        "name": "宽松运动短裤",
+        "file": "shorts.glb"
+      }
+    ]
+  },
+  "defaults": {
+    "top": "tank",
+    "bottom": "shorts"
+  }
+}
