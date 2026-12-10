@@ -15,8 +15,9 @@ registerHooks({ resolve(name, context, next) {
 const [T, { GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
   import(three), import(vendor('addons/GLTFLoader.js')), import(vendor('addons/meshopt_decoder.module.js')),
 ]);
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const raw = fs.readFileSync(input);
-const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(new Uint8Array(raw).buffer, '');
+const gltf = await loader.parseAsync(new Uint8Array(raw).buffer, '');
 gltf.scene.updateMatrixWorld(true);
 const source = gltf.parser.json;
 const baked = new Map();
@@ -135,27 +136,38 @@ function sweatshirtEase({ x, y, z }) {
   return torso.lerp(arm, ease((reach - .173) / .129));
 }
 
+function sectionOffset(x, z, centerX, centerZ, inner, outer, back, front) {
+  const dx = x - centerX, dz = z - centerZ;
+  const radiusX = dx < 0 ? inner : outer;
+  const radiusZ = dz < 0 ? back : front;
+  const scale = 1 / Math.max(.25, Math.hypot(dx / radiusX, dz / radiusZ)) - 1;
+  return new T.Vector3(dx * scale, 0, dz * scale);
+}
+
 function widePantsEase({ x, y, z }) {
-  const side = Math.sign(x);
-  const leg = 1 - ease((y - .667) / .133);
-  const lower = 1 - ease((y - .165) / .38);
-  const centerX = .085 - .002 * lower, centerZ = -.021 + .040 * ease((y - .421) / .292);
-  const dx = Math.abs(x) - centerX, dz = z - centerZ;
-  const angle = Math.atan2(dz / .061, dx / .055);
-  const across = Math.cos(angle), forward = Math.sin(angle);
-  const pleat = .0037 * Math.exp(-(((across - .08) / .20) ** 2)) * Math.max(0, forward);
-  const folds = .0021 * Math.cos(angle * 4 + y * 3) * lower;
-  const radiusX = across < 0 ? .065 : .091;
-  const radiusZ = forward < 0 ? .073 : .093;
-  const bridge = (1 - ease(Math.abs(x) / .05)) * (1 - ease(Math.abs(y - .835) / .072));
-  const thigh = ease((y - .69) / .10) * (1 - ease((y - .898) / .104));
-  const looseX = across * (radiusX + folds) - dx;
-  const looseZ = forward * (radiusZ + folds + pleat) - dz;
-  return new T.Vector3(
-    side * (.95 * leg * looseX + (.011 + .006 * thigh) * Math.tanh(Math.abs(x) / .13) * (1 - leg)),
-    -.072 * (1 - ease((y - .149) / .240)) - .020 * bridge,
-    .95 * leg * looseZ + (.011 + .015 * thigh) * Math.tanh((z + .018) / .067) * (1 - leg),
-  );
+  const side = Math.sign(x), width = Math.abs(x);
+  const thigh = ease((y - .49) / .30);
+  const centerX = .087 + .003 * thigh;
+  const centerZ = -.011 + .028 * ease((y - .36) / .40);
+  const ankle = 1 - ease((y - .17) / .16);
+  const leg = sectionOffset(width, z, centerX, centerZ,
+    .062 + .017 * thigh, .074 + .007 * thigh,
+    .069 + .033 * thigh, .071 + .032 * thigh + .009 * ankle);
+
+  const waist = ease((y - .86) / .16);
+  const seatWidth = .172 - .028 * waist;
+  const seatZ = .012 + .011 * waist;
+  const seat = sectionOffset(width, z, 0, seatZ, seatWidth, seatWidth, .128 - .008 * waist, .106 - .008 * waist);
+
+  // Keep the joined crotch between the two leg sections from following either tube.
+  const bridge = (1 - ease((width - .012) / .043)) * (1 - ease((y - .827) / .052))
+    * (1 - ease((Math.abs(z - seatZ) - .037) / .045));
+  const joined = ease((y - .760) / .097);
+  const offset = leg.lerp(seat, joined).multiplyScalar(.94 * (1 - bridge));
+  offset.x *= side;
+  offset.y = -.066 * (1 - ease((y - .149) / .240))
+    - .011 * bridge * ease((y - .70) / .07);
+  return offset;
 }
 
 function bentThighEase(point, target, direction) {
@@ -171,18 +183,39 @@ function bentThighEase(point, target, direction) {
   return new T.Vector3(-.007 * Math.tanh(x / .023), -.008, -.011).multiplyScalar(clearance).applyMatrix3(direction);
 }
 
-function softenTorso(world, indices, edges) {
-  const ids = new Map(), points = [], neighbors = [];
-  const welded = world.map(p => {
+function bentKneeEase({ x, y, z }, target, flex, direction) {
+  const side = target.side === 'left' ? 1 : -1;
+  const band = ease((y - .34) / .12) * (1 - ease((y - .54) / .12));
+  const bend = ease((flex - 60) / 60);
+  const rear = 1 - ease((z + .054) / .055);
+  const lateral = ease((x * side - .10) / .044);
+  const leg = ease(x * side / .035);
+  return new T.Vector3(side * .019 * lateral, 0, -.027 * rear)
+    .multiplyScalar(band * bend * leg).applyMatrix3(direction);
+}
+
+function surfaceNeighbors(world, indices) {
+  const ids = new Map(), points = [], neighbors = [], representatives = [];
+  const welded = world.map((p, i) => {
     const key = weldKey(p);
-    if (!ids.has(key)) { ids.set(key, points.length); points.push(p); neighbors.push(new Set()); }
+    if (!ids.has(key)) {
+      ids.set(key, points.length);
+      points.push(p);
+      neighbors.push(new Set());
+      representatives.push(i);
+    }
     return ids.get(key);
   });
-  const rim = new Set(edges.flatMap(({ a, b }) => [welded[a], welded[b]]));
   for (let i = 0; i < indices.length; i += 3) for (let j = 0; j < 3; j++) {
     const a = welded[indices[i + j]], b = welded[indices[i + (j + 1) % 3]];
     if (a !== b) { neighbors[a].add(b); neighbors[b].add(a); }
   }
+  return { welded, points, neighbors, representatives };
+}
+
+function softenTorso(world, indices, edges) {
+  const { welded, points, neighbors } = surfaceNeighbors(world, indices);
+  const rim = new Set(edges.flatMap(({ a, b }) => [welded[a], welded[b]]));
   const radial = points.map(p => new T.Vector3(p.x, 0, p.z + .022));
   const radius = Float32Array.from(radial, p => p.length());
   const mask = points.map(({ y }, i) => rim.has(i) ? 0 : ease((y - .995) / .035) * (1 - ease((y - 1.304) / .068)));
@@ -201,6 +234,127 @@ function softenTorso(world, indices, edges) {
   return welded.map(i => offset[i]);
 }
 
+function relaxationDelta(values, neighbors, mask, passes, limit, strength = .52) {
+  const active = mask.map((weight, i) => weight && neighbors[i].size ? i : -1).filter(i => i !== -1);
+  let current = values.map(v => v.clone()), next = values.map(v => v.clone());
+  const average = new T.Vector3();
+  for (let pass = 0; pass < passes; pass++) {
+    for (const i of active) {
+      average.set(0, 0, 0);
+      for (const j of neighbors[i]) average.add(current[j]);
+      next[i].copy(current[i]).lerp(average.multiplyScalar(1 / neighbors[i].size), strength * mask[i]);
+    }
+    [current, next] = [next, current];
+  }
+  return current.map((v, i) => v.sub(values[i]).clampLength(0, limit));
+}
+
+function softenTrouserRise(surface, slack) {
+  const { welded, points, neighbors, representatives } = surface;
+  const eased = points.map((p, i) => p.clone().add(slack[representatives[i]]));
+  const mask = points.map(({ x, y }) => ease((y - .741) / .062) * (1 - ease((y - .877) / .071))
+    * (1 - ease((Math.abs(x) - .031) / .074)));
+  const adjustment = relaxationDelta(eased, neighbors, mask, 32, .008);
+  for (let i = 0; i < slack.length; i++) slack[i].add(adjustment[welded[i]]);
+}
+
+function softenTrouserKnee(deltas, surface) {
+  const { welded, points, neighbors, representatives } = surface;
+  const mask = points.map(({ x, y, z }) => ease((y - .408) / .070) * (1 - ease((y - .552) / .062))
+    * (1 - ease((Math.abs(x) - .035) / .036)) * (1 - ease((Math.abs(z + .022) - .031) / .035)));
+  const values = representatives.map(i => new T.Vector3().fromArray(deltas, i * 3));
+  const adjustment = relaxationDelta(values, neighbors, mask, 52, .020);
+  for (let i = 0; i < welded.length; i++) {
+    const change = adjustment[welded[i]];
+    deltas[i * 3] += change.x;
+    deltas[i * 3 + 1] += change.y;
+    deltas[i * 3 + 2] += change.z;
+  }
+}
+
+const squatSlot = target => target?.side === 'pair' && target.fi === 1 && target.ai === 1;
+
+function surfaceNormals(points, indices, welded) {
+  const result = points.map(() => new T.Vector3());
+  const u = new T.Vector3(), v = new T.Vector3();
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = welded[indices[i]], b = welded[indices[i + 1]], c = welded[indices[i + 2]];
+    const face = u.subVectors(points[b], points[a]).cross(v.subVectors(points[c], points[a]));
+    result[a].add(face); result[b].add(face); result[c].add(face);
+  }
+  return result.map(v => v.normalize());
+}
+
+async function bakeTrouserSquat(data) {
+  const [{ installJointFix }, { corrWeights }] = await Promise.all([
+    import('../../site/jointfix.js'), import('../../site/jointcorr.js'),
+  ]);
+  const clothing = await loader.parseAsync(new Uint8Array(data).buffer, '');
+  const root = clothing.scene, bones = {};
+  let mesh;
+  root.traverse(node => {
+    if (node.isBone) bones[node.name] = node;
+    if (node.isSkinnedMesh) mesh = node;
+  });
+  assert.ok(mesh, 'Wide pants corrective requires its skinned shell');
+  mesh.userData.wardrobe = { slot: 'bottom', id: 'wide-pants' };
+  root.updateMatrixWorld(true);
+  for (const side of ['left', 'right']) {
+    const thigh = bones[`${side}Thigh`], shin = bones[`${side}Shin`];
+    bones.pelvis.attach(thigh);
+    thigh.attach(shin);
+    for (const joint of ['Patella', 'Foot']) shin.attach(bones[side + joint]);
+  }
+  for (const bone of Object.values(bones)) bone.quaternion.identity();
+  root.updateMatrixWorld(true);
+  const fix = installJointFix({ bones, skinned: [mesh], json: source, renderer: { render() {} },
+    meshCorrectives: new Map([[mesh, { prim: 0, cfg: clothing.parser.json.extras.wardrobe.correctives }]]) });
+  const count = mesh.geometry.attributes.position.count, indices = mesh.geometry.index.array;
+  const sample = i => mesh.getVertexPosition(i, new T.Vector3()).applyMatrix4(mesh.matrixWorld);
+  const { points, welded, neighbors, representatives } = surfaceNeighbors(Array.from({ length: count }, (_, i) => sample(i)), indices);
+
+  // Bake the inner-thigh drape into the existing paired hip corrective.
+  const degrees = Math.PI / 180;
+  const squat = { pelvis: [-10, 0, 0], leftThigh: [-110, 0, 18], rightThigh: [-105, 0, -16],
+    leftShin: [102, 0, 0], rightShin: [102, 0, 0], leftFoot: [-12, 0, 0], rightFoot: [-12, 0, 0] };
+  for (const [name, e] of Object.entries(squat)) bones[name].quaternion.setFromEuler(new T.Euler(...e.map(v => v * degrees), 'XYZ'));
+  root.updateMatrixWorld(true);
+  fix.update(); root.updateMatrixWorld(true);
+  const hip = source.extras.jointFix.corr;
+  const strength = corrWeights(hip, Object.fromEntries(Object.values(hip.sides).map(({ src }) => [src, bones[src].quaternion.toArray()])))[hip.targets.findIndex(squatSlot)];
+  assert.ok(strength > .5, 'The reference squat must drive the paired hip shape');
+
+  const posed = representatives.map(sample);
+  const mask = points.map(({ x, y, z }) => ease((y - .583) / .071) * (1 - ease((y - .813) / .070))
+    * (1 - ease((Math.abs(x) - .056) / .052)) * (1 - ease((z + .012) / .057)));
+  const shade = surfaceNormals(posed, indices, welded);
+  const adjustment = relaxationDelta(posed, neighbors, mask, 60, .014, .58).map((delta, i) => {
+    const normal = shade[i], along = delta.dot(normal);
+    // Favor displacement across the surface and limit inward travel near the body.
+    return delta.multiplyScalar(.32).addScaledVector(normal, .46 * Math.max(along, -.004));
+  });
+  const softened = posed.map((p, i) => p.clone().add(adjustment[i]));
+  const softNormals = surfaceNormals(softened, indices, welded);
+  const position = new Float32Array(count * 3), normal = new Float32Array(count * 3);
+  const inverse = new T.Matrix3();
+  for (let i = 0; i < count; i++) {
+    const j = welded[i], change = adjustment[j];
+    const shadeChange = softNormals[j].clone().sub(shade[j]);
+    if (change.lengthSq() < 1e-12 && shadeChange.lengthSq() < 1e-10) continue;
+    const world = v => mesh.applyBoneTransform(i, v).applyMatrix4(mesh.matrixWorld);
+    const base = world(new T.Vector3());
+    const a = world(new T.Vector3(1, 0, 0)).sub(base);
+    const b = world(new T.Vector3(0, 1, 0)).sub(base);
+    const c = world(new T.Vector3(0, 0, 1)).sub(base);
+    inverse.set(a.x, b.x, c.x, a.y, b.y, c.y, a.z, b.z, c.z);
+    if (Math.abs(inverse.determinant()) < .001) continue;
+    inverse.invert();
+    change.clone().applyMatrix3(inverse).multiplyScalar(1 / strength).toArray(position, i * 3);
+    shadeChange.applyMatrix3(inverse).multiplyScalar(1 / strength).toArray(normal, i * 3);
+  }
+  return { POSITION: position, NORMAL: normal };
+}
+
 function buildShell(spec, mesh, vertices, indices) {
   if (!spec.thickness && !spec.ease && !spec.shape) return 0;
   const pos = mesh.geometry.attributes.position, normal = mesh.geometry.attributes.normal;
@@ -214,6 +368,8 @@ function buildShell(spec, mesh, vertices, indices) {
     if (drape) offset.add(drape[i]);
     return offset;
   });
+  const fitSurface = spec.id === 'wide-pants' ? surfaceNeighbors(world, indices) : null;
+  if (fitSurface) softenTrouserRise(fitSurface, slack);
   const eased = world.map((point, i) => point.clone().add(slack[i]));
   const map = v => mesh.applyBoneTransform(0, v).applyMatrix4(mesh.matrixWorld);
   const origin = map(new T.Vector3());
@@ -257,7 +413,7 @@ function buildShell(spec, mesh, vertices, indices) {
   // Join real openings around each hem, excluding coincident UV seams.
   if (!spec.rimOnly) for (let i = 0; i < faces; i += 3) indices.push(indices[i] + count, indices[i + 2] + count, indices[i + 1] + count);
   for (const { a, b } of edges) indices.push(b, a, rim.get(a), b, rim.get(a), rim.get(b));
-  return { hems: edges.length, inverse: inv };
+  return { hems: edges.length, inverse: inv, fitSurface };
 }
 
 function attributes(mesh, vertices) {
@@ -302,7 +458,7 @@ function makeSleeveSource(shirt, arms) {
   };
 }
 
-function packageGarment(spec, originalMesh) {
+function packageGarment(spec, originalMesh, squatFit = null) {
   const mesh = spec.sleeves ? makeSleeveSource(originalMesh, baked.get(0)) : originalMesh;
   const cut = spec.sleeves ? (v, i) => i < mesh.shirtCount ? 1 : Math.min(Math.abs(v.x) - .23, .632 - Math.abs(v.x)) : spec.cut;
   const { vertices, indices } = topology(mesh, cut);
@@ -361,20 +517,29 @@ function packageGarment(spec, originalMesh) {
 
   const deltaIds = new Map();
   const morphAccess = (kind, k, sourceIds) => {
-    const hips = source.extras.jointFix.corr;
-    const hipTarget = spec.id === 'wide-pants' && kind === 'POSITION' ? hips.targets[k - (hips.offset ?? 0)] : null;
-    const key = hipTarget ? `hip:${k}` : spec.sleeves ? `${kind}:${sourceIds.join(':')}` : sourceIds[0];
+    const { corr: hips, corrK: knees } = source.extras.jointFix;
+    const pantsFit = spec.id === 'wide-pants' && kind === 'POSITION';
+    const hipTarget = pantsFit ? hips.targets[k - (hips.offset ?? 0)] : null;
+    const kneeTarget = pantsFit ? knees.targets[k - knees.offset] : null;
+    const sculpt = squatFit && squatSlot(hips.targets[k - (hips.offset ?? 0)]) ? squatFit[kind] : null;
+    const fit = hipTarget || kneeTarget;
+    const key = fit || sculpt ? `pants:${kind}:${k}` : spec.sleeves ? `${kind}:${sourceIds.join(':')}` : sourceIds[0];
     if (deltaIds.has(key)) return deltaIds.get(key);
     const descriptor = { componentType: 5126, count: vertices.length, type: 'VEC3' };
     if (kind === 'POSITION') { descriptor.min = [0, 0, 0]; descriptor.max = [0, 0, 0]; }
-    if (hipTarget || sourceIds.some(id => source.accessors[id]?.bufferView != null || source.accessors[id]?.sparse)) {
-      const deltas = floats(mesh.geometry.morphAttributes[kind.toLowerCase()][k], 3);
+    const hasSource = sourceIds.some(id => source.accessors[id]?.bufferView != null || source.accessors[id]?.sparse);
+    if (fit || sculpt || hasSource) {
+      const deltas = fit || hasSource ? floats(mesh.geometry.morphAttributes[kind.toLowerCase()][k], 3) : new Float32Array(vertices.length * 3);
+      if (kneeTarget) softenTrouserKnee(deltas, shell.fitSurface);
       const changed = [], sampleValues = [];
       for (let i = 0; i < deltas.length; i += 3) {
         const vertex = vertices[i / 3];
         const sign = kind === 'NORMAL' && vertex.inside ? -1 : 1;
-        const adjust = hipTarget ? bentThighEase(vertex.fitPoint, hipTarget, shell.inverse) : null;
-        const a = deltas[i] * sign + (adjust?.x ?? 0), b = deltas[i + 1] * sign + (adjust?.y ?? 0), c = deltas[i + 2] * sign + (adjust?.z ?? 0);
+        const adjust = hipTarget ? bentThighEase(vertex.fitPoint, hipTarget, shell.inverse)
+          : kneeTarget ? bentKneeEase(vertex.fitPoint, kneeTarget, knees.flex[kneeTarget.fi], shell.inverse) : null;
+        const a = (deltas[i] + (sculpt?.[i] ?? 0)) * sign + (adjust?.x ?? 0);
+        const b = (deltas[i + 1] + (sculpt?.[i + 1] ?? 0)) * sign + (adjust?.y ?? 0);
+        const c = (deltas[i + 2] + (sculpt?.[i + 2] ?? 0)) * sign + (adjust?.z ?? 0);
         if (Math.max(Math.abs(a), Math.abs(b), Math.abs(c)) < 1e-7) continue;
         changed.push(i / 3); sampleValues.push(a, b, c);
         if (kind === 'POSITION') for (const [k, v] of [a, b, c].entries()) {
@@ -403,6 +568,7 @@ function packageGarment(spec, originalMesh) {
   const targets = original.targets.map((target, k) => {
     const sleeve = spec.sleeves ? source.meshes[0].primitives[0].targets[k] : null;
     const kinds = new Set([...Object.keys(target), ...Object.keys(sleeve || {})]);
+    if (squatFit && squatSlot(source.extras.jointFix.corr.targets[k])) kinds.add('NORMAL');
     return Object.fromEntries([...kinds].map(kind => [kind, morphAccess(kind, k, sleeve ? [target[kind], sleeve[kind]] : [target[kind]])]));
   });
   out.meshes.push({ name: spec.name, weights: new Array(targets.length).fill(0), extras: source.meshes[0].extras,
@@ -423,8 +589,8 @@ function packageGarment(spec, originalMesh) {
   head.writeUInt32LE(json.length + pad.length, 12); head.write('JSON', 16);
   bin.writeUInt32LE(length); bin.write('BIN\0', 4);
   const file = path.join(directory, spec.id + '.glb');
-  fs.writeFileSync(file, Buffer.concat([head, json, pad, bin, ...chunks]));
-  return { file, vertices: vertices.length, triangles: indices.length / 3, hems, bytes: fs.statSync(file).size };
+  const data = Buffer.concat([head, json, pad, bin, ...chunks]);
+  return { file, vertices: vertices.length, triangles: indices.length / 3, hems, bytes: data.length, data };
 }
 
 fs.mkdirSync(directory, { recursive: true });
@@ -432,7 +598,11 @@ for (const id of only) assert.ok(options.some(spec => spec.id === id), `Unknown 
 for (const spec of options.filter(spec => !only.length || only.includes(spec.id))) {
   const mesh = baked.get(spec.source);
   assert.equal(mesh?.material.name, spec.material);
-  console.log(JSON.stringify(packageGarment(spec, mesh)));
+  const first = packageGarment(spec, mesh);
+  const result = spec.id === 'wide-pants' ? packageGarment(spec, mesh, await bakeTrouserSquat(first.data)) : first;
+  const { data, ...report } = result;
+  fs.writeFileSync(report.file, data);
+  console.log(JSON.stringify(report));
 }
 const slots = Object.fromEntries(['top', 'bottom'].map(slot => [slot, options.filter(x => x.slot === slot)
   .map(({ id, name }) => ({ id, name, file: id + '.glb' }))]));
