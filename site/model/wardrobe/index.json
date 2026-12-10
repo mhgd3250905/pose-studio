@@ -11,6 +11,11 @@
         "id": "tank",
         "name": "宽松运动背心",
         "file": "tank.glb"
+      },
+      {
+        "id": "sweatshirt",
+        "name": "落肩长袖卫衣",
+        "file": "sweatshirt.glb"
       }
     ],
     "bottom": [
@@ -23,6 +28,11 @@
         "id": "shorts",
         "name": "宽松运动短裤",
         "file": "shorts.glb"
+      },
+      {
+        "id": "wide-pants",
+        "name": "全长宽松阔腿裤",
+        "file": "wide-pants.glb"
       }
     ]
   },

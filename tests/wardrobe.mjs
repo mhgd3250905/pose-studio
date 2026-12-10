@@ -9,6 +9,10 @@ const errors = [];
 const address = (wardrobe = true, mobile = false) =>
   `http://127.0.0.1:${port}/?clean=1&body=v6j&anim=base-tpose&ssol=0&mobile=${+mobile}${wardrobe ? '&wardrobe=1' : ''}`;
 const DEFAULT = { top: 'tank', bottom: 'shorts' };
+const STREETWEAR = { top: 'sweatshirt', bottom: 'wide-pants' };
+const TOPS = ['sweatshirt', 'tank', 'tee'];
+const BOTTOMS = ['joggers', 'shorts', 'wide-pants'];
+const GARMENTS = [...TOPS, ...BOTTOMS].sort();
 
 async function open(context, { wardrobe, mobile, blockCatalog } = {}) {
   const page = await context.newPage();
@@ -55,12 +59,12 @@ try {
   const top = page.locator('#wardrobePanel select[data-slot=top]');
   const bottom = page.locator('#wardrobePanel select[data-slot=bottom]');
   await top.waitFor({ state: 'visible' });
-  assert.deepEqual((await optionIds(top)).sort(), ['none', 'tank', 'tee']);
-  assert.deepEqual((await optionIds(bottom)).sort(), ['joggers', 'none', 'shorts']);
+  assert.deepEqual((await optionIds(top)).sort(), [...TOPS, 'none'].sort());
+  assert.deepEqual((await optionIds(bottom)).sort(), [...BOTTOMS, 'none'].sort());
   assert.equal(await top.inputValue(), 'tank');
   assert.equal(await bottom.inputValue(), 'shorts');
   assert.deepEqual(await page.evaluate(() => window.__poseStudio.wardrobe.selection), DEFAULT);
-  for (const name of ['index.json', 'body.glb', 'tank.glb', 'tee.glb', 'shorts.glb', 'joggers.glb']) {
+  for (const name of ['index.json', 'body.glb', ...GARMENTS.map(id => `${id}.glb`)]) {
     assert.ok(requests.has(`/model/wardrobe/${name}`), `Independently requested ${name}`);
   }
   assert.ok(!requests.has('/model/coach-v6j.glb'), 'Opt-in loads the independent complete body');
@@ -69,7 +73,7 @@ try {
   assert.ok(initial.bodyCount > 0);
   assert.equal(initial.skeletons, 1);
   assert.deepEqual(active(initial), [['bottom', 'shorts'], ['top', 'tank']]);
-  assert.deepEqual([...new Set(initial.clothes.map(mesh => mesh.id))].sort(), ['joggers', 'shorts', 'tank', 'tee']);
+  assert.deepEqual([...new Set(initial.clothes.map(mesh => mesh.id))].sort(), GARMENTS);
   assert.ok(initial.clothes.every(mesh => mesh.skeleton === initial.skeleton && mesh.boneCount === 56 && mesh.pickable && mesh.shaded && mesh.outline));
   assert.equal(await page.evaluate(() => window.__poseStudio.handShapes.available), true);
 
@@ -82,17 +86,17 @@ try {
   });
   const posed = await config(page);
   assert.notDeepEqual(posed.q, initial.q);
-  await top.selectOption('tee');
-  await bottom.selectOption('joggers');
+  await top.selectOption(STREETWEAR.top);
+  await bottom.selectOption(STREETWEAR.bottom);
   const swapped = await config(page);
-  assert.deepEqual(swapped.selection, { top: 'tee', bottom: 'joggers' });
-  assert.deepEqual(active(swapped), [['bottom', 'joggers'], ['top', 'tee']]);
+  assert.deepEqual(swapped.selection, STREETWEAR);
+  assert.deepEqual(active(swapped), [['bottom', STREETWEAR.bottom], ['top', STREETWEAR.top]]);
   assert.deepEqual({ q: swapped.q, p: swapped.p, camera: swapped.camera }, { q: posed.q, p: posed.p, camera: posed.camera });
   assert.equal(swapped.skeleton, posed.skeleton);
   await assert.rejects(page.evaluate(() => window.__poseStudio.wardrobe.setGarment('top', 'joggers')), /不属于/);
   await top.selectOption('none');
   const undressed = await config(page);
-  assert.deepEqual(active(undressed), [['bottom', 'joggers']]);
+  assert.deepEqual(active(undressed), [['bottom', STREETWEAR.bottom]]);
   assert.deepEqual(undressed.q, posed.q);
   await bottom.selectOption('none');
   const bare = await config(page);
@@ -135,10 +139,12 @@ try {
   const { page: phone } = await open(touch, { mobile: true });
   await phone.waitForFunction(() => window.__psMobile?.on);
   await phone.locator('#mWardrobeTab').tap();
-  await phone.locator('#mWardrobePanel select[data-slot=top]').selectOption('tee');
-  assert.deepEqual((await config(phone)).selection, { top: 'tee', bottom: 'shorts' });
+  await phone.locator('#mWardrobePanel select[data-slot=top]').selectOption(STREETWEAR.top);
+  assert.deepEqual((await config(phone)).selection, { top: STREETWEAR.top, bottom: 'shorts' });
+  await phone.locator('#mWardrobePanel select[data-slot=bottom]').selectOption(STREETWEAR.bottom);
+  assert.deepEqual((await config(phone)).selection, STREETWEAR);
   await phone.locator('#mWardrobePanel select[data-slot=bottom]').selectOption('none');
-  assert.deepEqual(active(await config(phone)), [['top', 'tee']]);
+  assert.deepEqual(active(await config(phone)), [['top', STREETWEAR.top]]);
   await touch.close();
   assert.deepEqual(errors, []);
   console.log('PASS phone selectors change only their own clothing slot');
