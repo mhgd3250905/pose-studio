@@ -74,12 +74,30 @@ const composeST = (sw, b, tau) => qm(fromRotvec(sw), qaa(b, tau));
 const ell = (a, an, ap, b, bn, bp) => Math.hypot(a / Math.max(a >= 0 ? ap : an, 1e-6), b / Math.max(b >= 0 ? bp : bn, 1e-6));
 
 /* ---------- ROM 表（ROM.md §2「采用（被动）」列；左侧/中轴；度） ---------- */
-export const PROFILES = { normal: '普通', trainer: '训练者' };
+export const PROFILES = { guard: '防反折', trainer: '训练者', normal: '严格医学' };
 const SHOULDER = {
   cone: [[170, -90], [160, 180], [125, 150], [90, 140], [50, 175], [35, -150], [70, -90], [90, -50], [150, -60]], center: [90, 45],
   twistAnchors: [[0, 0, 70, 90], [90, 0, 100, 80], [90, 90, 90, 110], [60, -90, 60, 100], [90, 135, 60, 100], [170, 90, 80, 120], [45, 45, 85, 95]],
 };
 export function makeTable({ prof = 'normal', ham = true } = {}) {
+  if (prof === 'guard') {
+    // 防反折档（推荐默认）：核心拦住肘/膝反折与侧断、头颈/躯干/腕/踝/髋的绝对反人类角度，其余高张力动作（街舞定格、劈叉、倒立）不误报红点
+    return {
+      prof, ham: false,
+      spineLower: { kind: 'spine', flex: 85, ext: 65, lat: 55, rot: 55 },
+      spineUpper: { kind: 'spine', flex: 65, ext: 55, lat: 45, rot: 55 },
+      torso: { kind: 'spine', flex: 55, ext: 45, lat: 40, rot: 55 },
+      neck: { kind: 'spine', flex: 75, ext: 75, lat: 65, rot: 85 },
+      head: { kind: 'spine', flex: 55, ext: 60, lat: 45, rot: 75 },
+      leftScapula: { kind: 'box', lim: [[-180, 180], [-180, 180], [-180, 180]] },
+      leftUpperArm: { kind: 'shoulder', loose: true, twistMax: 170 },
+      leftForearm: { kind: 'elbow', flexMin: -10, flex: 170, off: 22, pron: 180, sup: 180 },
+      leftHand: { kind: 'wrist', flex: 115, ext: 115, rad: 95, uln: 95 },
+      leftThigh: { kind: 'hip', flex: 170, flexKneeStraight: 170, ext: 75, abd: 135, add: 130, ER: 110, IR: 110 },
+      leftShin: { kind: 'knee', flexMin: -10, flex: 170, ER90: 65, IR90: 55, rot0: 20, vv0: 12, vv30: 22 },
+      leftFoot: { kind: 'ankle', pf: 90, dfKneeStraight: 55, dfKneeBent: 65, abd: 45, add: 50, inv: 65, ev: 55 },
+    };
+  }
   return {
     prof, ham,
     spineLower: { kind: 'spine', flex: 50, ext: 25, lat: 20, rot: 8 },
@@ -128,20 +146,25 @@ function coneBound(az) {
   return V[0].rho;
 }
 function twistRange(d) { let W = 0, lo = 0, hi = 0, o = 0; for (const a of cone().A) { const g = Math.acos(cl(vdot(a.d, d), -1, 1)) * D, w = 1 / (g * g + 25); W += w; lo += w * a.lo; hi += w * a.hi; o += w * a.o; } return { lo: lo / W, hi: hi / W, o: o / W }; }
-function shoulderParts(Qs) {   // Qs = q_scap · q_upperArm（左侧等价）
+function shoulderParts(Qs, S) {   // Qs = q_scap · q_upperArm（左侧等价）
   const C = cone(), d = vnorm(qrv(Qs, EX)), p = C.polar(d), rb = coneBound(p.az), tc = swingTwist(qm(qi(C.Nc(d)), Qs), EX).tau, tr = twistRange(d);
   const th = Math.acos(cl(vdot(d, DOWN), -1, 1)) * D, ph = Math.atan2(d[2], d[0]) * D;
+  if (S?.loose) {
+    const mx = S.twistMax || 165, lo = tr.o - mx, hi = tr.o + mx;
+    return { d, rho: p.rho, az: p.az, rb: 180, tc, lo, hi, o: tr.o, th, ph, swingOver: 0, twistOver: Math.max(0, tc - hi, lo - tc) };
+  }
   return { d, rho: p.rho, az: p.az, rb, tc, ...tr, th, ph, swingOver: Math.max(0, p.rho - rb), twistOver: Math.max(0, tc - tr.hi, tr.lo - tc) };
 }
-function shoulderClamp(Qs) {
-  const C = cone(), S = shoulderParts(Qs); let d = S.d; const items = [];
-  if (S.swingOver > TOL) {
+function shoulderClamp(Qs, S) {
+  const C = cone(), P = shoulderParts(Qs, S); let d = P.d; const items = [];
+  if (!S?.loose && P.swingOver > TOL) {
     const c = C.c, cd = vdot(c, d); let t = [d[0] - c[0] * cd, d[1] - c[1] * cd, d[2] - c[2] * cd]; t = vlen(t) < 1e-9 ? C.e1 : vnorm(t);
-    const r = S.rb * R; d = vnorm([c[0] * Math.cos(r) + t[0] * Math.sin(r), c[1] * Math.cos(r) + t[1] * Math.sin(r), c[2] * Math.cos(r) + t[2] * Math.sin(r)]);
-    items.push({ k: 'reach', over: S.swingOver });
+    const r = P.rb * R; d = vnorm([c[0] * Math.cos(r) + t[0] * Math.sin(r), c[1] * Math.cos(r) + t[1] * Math.sin(r), c[2] * Math.cos(r) + t[2] * Math.sin(r)]);
+    items.push({ k: 'reach', over: P.swingOver });
   }
-  const tr = twistRange(d), tc = cl(S.tc, tr.lo, tr.hi);
-  if (Math.abs(tc - S.tc) > TOL) items.push({ k: S.tc > tr.hi ? 'IR' : 'ER', over: Math.abs(tc - S.tc), lim: S.tc > tr.hi ? tr.hi - tr.o : tr.o - tr.lo });
+  const tr = twistRange(d), lo = S?.loose ? tr.o - (S.twistMax || 165) : tr.lo, hi = S?.loose ? tr.o + (S.twistMax || 165) : tr.hi;
+  const tc = cl(P.tc, lo, hi);
+  if (Math.abs(tc - P.tc) > TOL) items.push({ k: P.tc > hi ? 'IR' : 'ER', over: Math.abs(tc - P.tc), lim: P.tc > hi ? hi - tr.o : tr.o - lo });
   if (!items.length) return null;
   return { Q: qm(C.Nc(d), qaa(EX, tc)), items };
 }
@@ -155,7 +178,7 @@ function measureL(lid, q, ctx, T) {
       const os = e > 1 ? Math.hypot(sx, sz) * (1 - 1 / e) : 0, ot = Math.max(0, Math.abs(tau) - S.rot);
       return { v: { flex: sx, lat: sz, rot: tau }, items: [{ k: spineK(S, sx, sz), over: os }, { k: 'rot', over: ot }] }; }
     case 'box': { const a = qToEuler(q); return { v: { e: a }, items: a.map((v, i) => ({ k: 'box' + i, over: Math.max(0, S.lim[i][0] - v, v - S.lim[i][1]) })) }; }
-    case 'shoulder': { const P = shoulderParts(qm(ctx.scap || Q(), q)); return { v: { th: P.th, ph: P.ph, rot: P.tc - P.o, ER: P.o - P.lo, IR: P.hi - P.o }, items: [{ k: 'reach', over: P.swingOver }, { k: P.tc > P.hi ? 'IR' : 'ER', over: P.twistOver }] }; }
+    case 'shoulder': { const P = shoulderParts(qm(ctx.scap || Q(), q), S); return { v: { th: P.th, ph: P.ph, rot: P.tc - P.o, ER: P.o - P.lo, IR: P.hi - P.o }, items: [{ k: 'reach', over: P.swingOver }, { k: P.tc > P.hi ? 'IR' : 'ER', over: P.twistOver }] }; }
     case 'elbow': { const { tau, sw } = swingTwist(q, EX), flex = -sw[1], off = sw[2], tot = wrap(tau + (ctx.handTau || 0));
       return { v: { flex, off, pron: tau, pronTotal: tot }, items: [{ k: flex < S.flexMin ? 'hyper' : 'flex', over: Math.max(0, S.flexMin - flex, flex - S.flex) }, { k: 'off', over: Math.max(0, Math.abs(off) - S.off) }, { k: tot > 0 ? 'pron' : 'sup', over: Math.max(0, tot - S.pron, -S.sup - tot) }] }; }
     case 'wrist': { const { tau, sw } = swingTwist(q, EX), ext = sw[2], uln = sw[1], e = ell(ext, S.flex, S.ext, uln, S.rad, S.uln);
@@ -201,7 +224,7 @@ function clampL(lid, q, ctx, T, mode) {
     case 'box': { const a = qToEuler(q), b = a.map((v, i) => cl(v, S.lim[i][0], S.lim[i][1]));
       a.forEach((v, i) => { if (Math.abs(b[i] - v) > TOL) items.push({ k: 'box' + i, over: Math.abs(b[i] - v), lim: b[i] }); });
       return items.length ? { q: eulerToQ(b), items } : null; }
-    case 'shoulder': { const sc = ctx.scap || Q(), r = shoulderClamp(qm(sc, q)); return r ? { q: qm(qi(sc), r.Q), items: r.items } : null; }
+    case 'shoulder': { const sc = ctx.scap || Q(), r = shoulderClamp(qm(sc, q), S); return r ? { q: qm(qi(sc), r.Q), items: r.items } : null; }
     case 'elbow': { let { tau, sw } = swingTwist(q, EX); let flex = -sw[1], off = sw[2];
       const f2 = cl(flex, S.flexMin, S.flex); if (Math.abs(f2 - flex) > TOL) { items.push({ k: flex < S.flexMin ? 'hyper' : 'flex', over: Math.abs(f2 - flex), lim: flex < S.flexMin ? -S.flexMin : S.flex }); flex = f2; }
       const o2 = cl(off, -S.off, S.off); if (Math.abs(o2 - off) > TOL) { items.push({ k: 'off', over: Math.abs(o2 - off), lim: S.off }); off = o2; }

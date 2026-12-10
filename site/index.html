@@ -154,6 +154,15 @@
           <button id="orthoBtn" class="tg" title="正交视图：没有透视，方便对比例" data-kbd="O"><svg class="i"><use href="#i-box"/></svg><span>正交</span></button>
           <button id="fitBtn" class="tg" title="自动取景，把人放在画面中间" data-kbd="F"><svg class="i"><use href="#i-focus"/></svg><span>对准</span></button>
         </div>
+        <div id="artBar" class="ov" title="切换 2D 渲染画风质感（实时预览与拍照同步生效）">
+          <span class="art-lbl">画风</span>
+          <div class="seg" id="artSeg">
+            <button data-art="cel" class="on" title="原版日漫平涂">平涂</button>
+            <button data-art="watercolor" title="水彩插画：晕染边界 + 水痕积色 + 冷压纸纹">水彩</button>
+            <button data-art="oil" title="厚涂油画：方向宽笔触 + 冷暖块面 + 亚麻画布">油画</button>
+            <button data-art="gouache" title="绘本水粉：扁平哑光色块 + 干笔纸纹">水粉</button>
+          </div>
+        </div>
         <div id="dispbar" class="ov rail">
           <button id="tgMarkers" class="on" title="显示关节圆点" aria-label="关节点"><svg class="i"><use href="#i-joints"/></svg><em>关节点</em></button>
           <button id="tgBalance" class="on" title="显示重心与支撑面" data-kbd="B" aria-label="重心"><svg class="i"><use href="#i-target"/></svg><em>重心</em></button>
@@ -241,6 +250,11 @@
             <div class="sub-h">骨盆位置 <span>厘米，相对底版</span></div>
             <div id="moveSliders"></div>
           </div>
+          <div id="chestBox" hidden>
+            <div class="sub-h"><span>胸背 顶起 ↕ 下沉</span><button type="button" id="chestIkBtn" class="gb sm chest-ik-btn" title="切到 3D 画面单轴上下拖动胸背（双手双脚自动锁地）">3D 上下拖</button></div>
+            <div class="chest-note">联动脊柱三段 + 双肩胛前伸/后缩，支撑姿势自动锁定手脚贴地。</div>
+            <div id="chestSliders"></div>
+          </div>
           <div class="limbrow"><button id="copyLimb" class="sb sm" title="复制选中关节所在整条肢体（手臂/腿/躯干）的角度"><svg class="i"><use href="#i-copy"/></svg>复制肢体</button><button id="pasteLimb" class="sb sm" title="粘贴到选中关节所在肢体；选另一侧会自动镜像"><svg class="i"><use href="#i-paste"/></svg>粘贴肢体</button></div>
           <textarea id="jointNote" rows="2" placeholder="给这个关节写一句备注（例如：肘要再锁直一点）"></textarea>
         </section>
@@ -261,11 +275,11 @@
             <label title="圆环按关节自己的方向（局部）还是按世界方向"><span>圆环方向</span>
               <select id="spaceSel"><option value="local">局部</option><option value="world">世界</option></select></label>
           </div>
-          <label class="switch" title="开：按人体关节活动范围限制（膝不能反折、肘不能侧弯；拖动、滑块、拖手脚都会停在边界）；关：自由摆放。底版、动画、分享码按原样载入，超限的姿势会对它临时关闭并标红"><span>生理限位 <small id="romState" class="rom-st"></small></span><input type="checkbox" id="limitToggle" checked><i></i></label>
+          <label class="switch" title="开：默认「防反折」只拦肘/膝反折与绝对反人类角度，常规与街舞动作自由摆；可按需切换训练者或严格医学档"><span>生理限位 <small id="romState" class="rom-st"></small></span><input type="checkbox" id="limitToggle" checked><i></i></label>
           <div class="opt rom-opt">
-            <label title="普通：成人被动活动范围（ROM 表）；训练者：髋外展放到 90°（大分腿/托马斯类），其余同普通"><span>限位档位</span>
-              <select id="romProf"><option value="normal">普通</option><option value="trainer">训练者</option></select></label>
-            <label class="chk" title="伸直膝时屈髋最多 110°（腘绳肌），屈膝到 90° 时放到 135°；连续变化"><input type="checkbox" id="romHam" checked><span>直腿屈髋联动（110°）</span></label>
+            <label title="防反折（推荐）：只防肘/膝反折与反人类角度，高张力动作不误拦；训练者：较严生理范围（髋外展 90°）；严格医学：成人被动 ROM 表"><span>限位档位</span>
+              <select id="romProf"><option value="guard">防反折（推荐）</option><option value="trainer">训练者</option><option value="normal">严格医学</option></select></label>
+            <label class="chk" id="romHamRow" title="伸直膝时屈髋最多 110°（腘绳肌），屈膝到 90° 时放到 135°；连续变化"><input type="checkbox" id="romHam" checked><span>直腿屈髋联动（110°）</span></label>
           </div>
           <label class="switch" title="拖手脚时手掌/脚掌在空间里的朝向保持不变"><span>拖手脚时保持手掌/脚掌朝向</span><input type="checkbox" id="ikKeep" checked><i></i></label>
           <label class="switch" title="每次改完自动把最低点放到地面"><span>改完自动贴地</span><input type="checkbox" id="autoGround"><i></i></label>

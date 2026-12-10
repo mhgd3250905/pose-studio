@@ -16,9 +16,9 @@ import { corrWeights, corrWeightsE } from './jointcorr.js';
 import { corrWeightsK } from './jointcorr-knee.js';
 import { corrWeightsA } from './jointcorr-hipabd.js';
 import { corrWeightsS } from './jointcorr-shoulder.js';
-import { corrWeightsS3, corrWeightsP } from './jointcorr-scap.js';
+import { corrWeightsS3, corrWeightsP, scapPE } from './jointcorr-scap.js';
 import { corrWeightsW } from './jointcorr-waist.js';
-import { corrWeightsSP } from './jointcorr-spine.js';
+import { corrWeightsSP, eulerXYZ } from './jointcorr-spine.js';
 import { neckTwistAngle } from './jointtwist-neck.js';
 import { spineTwistAngles } from './jointtwist-spine.js';
 import { limbTwistAngle } from './jointtwist-limb.js';
@@ -125,7 +125,27 @@ export function installJointFix({ bones, renderer, skinned, json }) {
   const LTC = cfg.limbTwist ? { ...cfg.limbTwist, pairs: cfg.limbTwist.pairs.filter(p => bones[p.src] && bones[p.dst]) } : null; const ltPx = [], ltAx = [], ltPhi = [], ltQ = [[0, 0, 0, 1], [0, 0, 0, 1]]; let ltSk = 0;
   if (LTC) { const sks = new Set(skinned.map(m => m.skeleton).filter(Boolean)); for (const pr of LTC.pairs) { const rb = bones[pr.dst], px = new THREE.Bone(); px.name = rb.name; px.userData.limbTwistProxy = true; rb.add(px); px.updateMatrixWorld(true); ltPx.push(px); ltAx.push(new THREE.Vector3(...pr.axis)); ltPhi.push(0);
       for (const sk of sks) { const i = sk.bones.indexOf(rb); if (i >= 0) { sk.bones[i] = px; ltSk++; } } } }
+  // 2026-12-09 肩胛带锁骨弧滑移（scapGlide）：coach-v6j 的 xxScapula 枢轴位于肩头，纯旋转不移动肩关节。
+  //   按肩胛前伸/后缩角 p 与上提角 e（scapPE，连续函数）附加真实锁骨弧位移：
+  //   前伸(p>0) → 两肩向前(+Z)推出并向胸前中线内收(-side*X)；后缩(p<0) → 两肩向后(-Z)收紧夹背；p=e=0 时位移严格为 0。
+  const SCAP_GLIDE = [];
+  for (const [name, side] of [['leftScapula', 1], ['rightScapula', -1]]) {
+    if (bones[name]) SCAP_GLIDE.push({ b: bones[name], side, p0: bones[name].position.clone() });
+  }
   function update() {
+    for (const S of SCAP_GLIDE) {
+      const q = S.b.quaternion;
+      const [pDeg, eDeg] = scapPE([q.x, q.y, q.z, q.w], S.side);
+      const pRad = Math.max(-28, Math.min(35, pDeg)) * Math.PI / 180;
+      const eRad = Math.max(-18, Math.min(30, eDeg)) * Math.PI / 180;
+      // 非对称锁骨弧滑移：前伸时 corrP 本身已带大段肩壁前推，L 取克制值 0.032 避免叠加剪切折痕与领口拉扯；后缩（沉胸）保留 0.058 清晰下沉感
+      const L = pDeg >= 0 ? 0.032 : 0.058;
+      const dz = L * Math.sin(pRad);
+      const dx = -S.side * (L * (1 - Math.cos(pRad)) * 1.15);
+      const dy = 0.036 * Math.sin(eRad);
+      S.b.position.set(S.p0.x + dx, S.p0.y + dy, S.p0.z + dz);
+      S.b.updateMatrixWorld(true);
+    }
     if (LTC) LTC.pairs.forEach((pr, k) => { const a = bones[pr.dst].quaternion, b = bones[pr.src].quaternion; ltQ[0][0] = a.x; ltQ[0][1] = a.y; ltQ[0][2] = a.z; ltQ[0][3] = a.w; ltQ[1][0] = b.x; ltQ[1][1] = b.y; ltQ[1][2] = b.z; ltQ[1][3] = b.w;
       const f = limbTwistAngle(LTC, pr, ltQ[0], ltQ[1]); ltPhi[k] = f; const px = ltPx[k]; if (f === 0) px.quaternion.identity(); else px.quaternion.setFromAxisAngle(ltAx[k], f); px.updateMatrixWorld(true); });
     if (ntPx) { const a = bones[NT.src].quaternion, b = bones[NT.dst].quaternion; ntQ[0][0] = a.x; ntQ[0][1] = a.y; ntQ[0][2] = a.z; ntQ[0][3] = a.w; ntQ[1][0] = b.x; ntQ[1][1] = b.y; ntQ[1][2] = b.z; ntQ[1][3] = b.w;
@@ -167,18 +187,131 @@ export function installJointFix({ bones, renderer, skinned, json }) {
       if (MA.normal) { let z = null; MA.normal = MA.normal.map(a => a === G.attributes.normal ? (z ??= new THREE.BufferAttribute(new Float32Array(a.count * a.itemSize), a.itemSize)) : a); } }
     else { delete G.morphAttributes.position; delete G.morphAttributes.normal; G.morphTargetsRelative = false; m.morphTargetInfluences = undefined; m.morphTargetDictionary = undefined; } }
   for (const g of GROUPS) for (const m of skinned) if (m.geometry === g.geom) g.meshes.add(m);
-  const CG = GROUPS.filter(g => g.geom); if (CG.length) patchMorphChunks();
+  // 2026-12-09 胸椎拱背 / 含胸拔背（猫式顶脊柱）程序化修正 morph：
+  //   底版上背脊柱中线（x=0, y=1.15..1.43）自带 ~1.8cm 脊柱凹沟，原 corrST/corrP 只推前侧（+Z），导致拱背或双肩胛前伸时脊柱依然凹陷。
+  //   按胸椎前屈（torso/spineUpper/spineLower +X）与双肩胛前伸（left/rightScapula protraction）连续驱动，填平脊柱沟并圆润向后顶起（-Z）+ 同步修正法线。
+  //   中立站姿/T 字姿及后伸夹背（牛式）时权重为 0，逐位保持原样。
+  const BA_LIST = [];
+  {
+    const ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const archEval = (x, y, z) => {
+      const ym = ss(1.02, 1.22, y) * (1 - ss(1.36, 1.48, y));
+      if (ym < 1e-4) return null;
+      if (z < -0.01) {
+        const bm = ss(-0.01, -0.055, z);
+        const m = bm * ym;
+        if (m < 1e-4) return null;
+        // 宽平滑上背圆弧（填平脊柱沟 + 整体圆润微拱，无阶梯/无锐折线）
+        const eg = Math.exp(-((x / 0.052) ** 2));
+        const ed = Math.exp(-((x / 0.145) ** 2));
+        const dz = -(eg * 0.020 + ed * 0.011) * m;
+        const ddzdx = (2 * x / (0.052 * 0.052) * eg * 0.020 + 2 * x / (0.145 * 0.145) * ed * 0.011) * m;
+        return [dz, ddzdx, m, 1];
+      }
+      if (z > 0.02) {
+        // 前胸正中轻微内收（含胸），与前引双肩平滑衔接、消除胸前硬折
+        const fm = ss(0.02, 0.075, z);
+        const fy = ss(1.12, 1.26, y) * (1 - ss(1.34, 1.44, y));
+        const m = fm * fy;
+        if (m < 1e-4) return null;
+        const dz = -Math.exp(-((x / 0.105) ** 2)) * 0.011 * m;
+        return [dz, 0, m, 0];
+      }
+      return null;
+    };
+    const seenBA = new Set();
+    const pelvis = bones.pelvis;
+    if (pelvis) {
+      const v0 = new THREE.Vector3(), v1 = new THREE.Vector3(), n0 = new THREE.Vector3(), n1 = new THREE.Vector3();
+      for (const m of skinned) {
+        const G = m.geometry;
+        if (seenBA.has(G) || !G.morphAttributes?.position?.length) continue;
+        const mn = m.material?.name || '';
+        const cnt = G.attributes.position.count;
+        if (!(mn === 'shirt' || (mn === 'skin' && cnt > 20000))) continue;
+        const pi = m.skeleton?.bones?.indexOf(pelvis) ?? -1;
+        if (pi < 0) continue;
+        seenBA.add(G);
+        const restMat = new THREE.Matrix4().multiplyMatrices(pelvis.matrixWorld, m.skeleton.boneInverses[pi]).multiply(m.bindMatrix);
+        const restInv = restMat.clone().invert();
+        const normMat = new THREE.Matrix3().setFromMatrix4(restMat);
+        const normInv = new THREE.Matrix3().setFromMatrix4(restInv);
+        const P = G.attributes.position, N = G.attributes.normal;
+        const dPos = new Float32Array(cnt * 3);
+        const hasN = !!G.morphAttributes.normal;
+        const dNrm = hasN ? new Float32Array(cnt * 3) : null;
+        let touched = 0;
+        for (let i = 0; i < cnt; i++) {
+          v0.fromBufferAttribute(P, i).applyMatrix4(restMat);
+          const ev = archEval(v0.x, v0.y, v0.z);
+          if (!ev) continue;
+          const [dz, ddzdx, mask, isBack] = ev;
+          const wx = v0.x;
+          v1.set(wx, v0.y, v0.z + dz).applyMatrix4(restInv);
+          v0.applyMatrix4(restInv);
+          dPos[3 * i] = v1.x - v0.x; dPos[3 * i + 1] = v1.y - v0.y; dPos[3 * i + 2] = v1.z - v0.z;
+          if (hasN && N && isBack) {
+            n0.fromBufferAttribute(N, i).normalize();
+            n1.copy(n0).applyMatrix3(normMat).normalize();
+            const tx = ddzdx * 0.70, ty = n1.y * 0.78, tz = -1.0;
+            const tl = Math.hypot(tx, ty, tz) || 1;
+            const blend = mask * Math.exp(-((wx / 0.095) ** 2)) * 0.55;
+            n1.set(n1.x + (tx / tl - n1.x) * blend, n1.y + (ty / tl - n1.y) * blend, n1.z + (tz / tl - n1.z) * blend).normalize();
+            n1.applyMatrix3(normInv).normalize();
+            dNrm[3 * i] = n1.x - n0.x; dNrm[3 * i + 1] = n1.y - n0.y; dNrm[3 * i + 2] = n1.z - n0.z;
+          }
+          touched++;
+        }
+        if (touched > 0) {
+          const slot = G.morphAttributes.position.length;
+          G.morphAttributes.position.push(new THREE.BufferAttribute(dPos, 3));
+          if (hasN) G.morphAttributes.normal.push(new THREE.BufferAttribute(dNrm, 3));
+          const ms = new Set();
+          for (const sm of skinned) if (sm.geometry === G) { sm.updateMorphTargets(); ms.add(sm); }
+          BA_LIST.push({ geom: G, slot, meshes: ms, touched });
+        }
+      }
+    }
+  }
+  const baState = { w: 0, flexDeg: 0, protDeg: 0, bias: 0 };
+  function backArchWeight() {
+    const ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const qArr = b => { const q = bones[b]?.quaternion; return q ? [q.x, q.y, q.z, q.w] : [0, 0, 0, 1]; };
+    const tEx = eulerXYZ(qArr('torso'))[0];
+    const suEx = eulerXYZ(qArr('spineUpper'))[0];
+    const slEx = eulerXYZ(qArr('spineLower'))[0];
+    const flexEff = Math.max(0, tEx) + 0.85 * Math.max(0, suEx) + 0.35 * Math.max(0, slEx);
+    const pL = Math.max(0, scapPE(qArr('leftScapula'), 1)[0]);
+    const pR = Math.max(0, scapPE(qArr('rightScapula'), -1)[0]);
+    const protEff = 0.55 * Math.min(pL, pR) + 0.45 * 0.5 * (pL + pR);
+    const wFlex = ss(6, 42, flexEff);
+    const wProt = ss(4, 28, protEff);
+    const w = Math.max(0, Math.min(1.0, Math.max(wFlex, wProt) + 0.15 * Math.min(wFlex, wProt) + baState.bias));
+    baState.flexDeg = +flexEff.toFixed(1); baState.protDeg = +protEff.toFixed(1); baState.w = +w.toFixed(3);
+    return w;
+  }
+  const CG = GROUPS.filter(g => g.geom); if (CG.length || BA_LIST.length) patchMorphChunks();
   const CORR = CG.find(g => g.C === cfg.corr) || null;
-  function corrUpdate(scene) { for (const g of CG) { for (const S of Object.values(g.C.sides)) for (const src of [S.src, S.scap, S.arm?.src]) { const b = src && bones[src]; if (b) { const q = b.quaternion; g.Q[src] = [q.x, q.y, q.z, q.w]; } } // S3r：corrS3 读本侧肩胛（scap）、corrP 读本侧上臂（arm.src），见 jointcorr-scap.js ③④
+  function corrUpdate(scene) {
+    for (const g of CG) { for (const S of Object.values(g.C.sides)) for (const src of [S.src, S.scap, S.arm?.src]) { const b = src && bones[src]; if (b) { const q = b.quaternion; g.Q[src] = [q.x, q.y, q.z, q.w]; } } // S3r：corrS3 读本侧肩胛（scap）、corrP 读本侧上臂（arm.src），见 jointcorr-scap.js ③④
       g.w = g.fn(g.C, g.Q); if (scene) scene.traverse(o => { if (o.geometry === g.geom && o.morphTargetInfluences) g.meshes.add(o); });
-      const nTot = g.geom.morphAttributes.position.length; for (const m of g.meshes) { let inf = m.morphTargetInfluences; if (inf && inf.length !== nTot) { m.updateMorphTargets(); inf = m.morphTargetInfluences; } if (inf) for (let k = 0; k < g.n; k++) inf[g.base + k] = g.w[k]; } } }
+      const nTot = g.geom.morphAttributes.position.length; for (const m of g.meshes) { let inf = m.morphTargetInfluences; if (inf && inf.length !== nTot) { m.updateMorphTargets(); inf = m.morphTargetInfluences; } if (inf) for (let k = 0; k < g.n; k++) inf[g.base + k] = g.w[k]; } }
+    if (BA_LIST.length) {
+      const w = backArchWeight();
+      for (const ba of BA_LIST) {
+        if (scene) scene.traverse(o => { if (o.geometry === ba.geom && o.morphTargetInfluences) ba.meshes.add(o); });
+        const nTot = ba.geom.morphAttributes.position.length;
+        for (const m of ba.meshes) { let inf = m.morphTargetInfluences; if (inf && inf.length !== nTot) { m.updateMorphTargets(); inf = m.morphTargetInfluences; } if (inf) inf[ba.slot] = w; }
+      }
+    }
+  }
   let nDq = 0;
   if (cfg.dqsAttr) { patchChunks();
     for (const m of skinned) { const a = m.geometry.getAttribute(cfg.dqsAttr.toLowerCase()); if (!a) continue; m.geometry.setAttribute('dqsW', a); for (let i = 0; i < a.count; i++) if (a.getX(i) > 0) nDq++; cpuPatch(m); } }
   const render = renderer.render.bind(renderer);
   renderer.render = function (scene, camera) { update(); corrUpdate(scene); return render(scene, camera); };
   update(); corrUpdate(null);
-  const info = { version: cfg.version, limbTwist: LTC ? { skeletons: ltSk, share: LTC.share, rho: LTC.rho, phiDeg: () => Object.fromEntries(LTC.pairs.map((p, k) => [p.dst, +(ltPhi[k] * 180 / Math.PI).toFixed(2)])) } : null, spineTwist: STC ? { skeletons: stSk, share: STC.share, phiDeg: () => stPhi.map(v => +(v * 180 / Math.PI).toFixed(2)) } : null, neckTwist: NT ? { skeletons: ntSk, share: NT.share, mode: NT.mode || 'lin', phiDeg: () => +(ntPhi * 180 / Math.PI).toFixed(2) } : null, helpers: H.length, dqsVerts: nDq, segments: cfg.segments, corr: CORR ? { targets: CORR.n, meshes: CORR.meshes.size } : null, corrE: (g => g ? { targets: g.n, meshes: g.meshes.size } : null)(CG.find(g => g.C === cfg.corrE)), corrK: (g => g ? { targets: g.n, meshes: g.meshes.size, base: g.base } : null)(CG.find(g => g.C === cfg.corrK)), corrA: (g => g ? { targets: g.n, meshes: g.meshes.size, base: g.base } : null)(CG.find(g => g.C === cfg.corrA)), corrS: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrS)), corrS3: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrS3)), corrP: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrP)), corrW: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrW)), corrHS: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrHS)), corrSL: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrSL)), corrST: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrST)), corrSA: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrSA)), corrSF: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrSF)) };
+  const info = { version: cfg.version, backArch: BA_LIST.length ? { meshes: BA_LIST.length, verts: BA_LIST.reduce((a, b) => a + b.touched, 0), state: () => ({ ...baState }), setBias: v => { baState.bias = Math.max(-0.3, Math.min(1.3, Number(v) || 0)); } } : null, limbTwist: LTC ? { skeletons: ltSk, share: LTC.share, rho: LTC.rho, phiDeg: () => Object.fromEntries(LTC.pairs.map((p, k) => [p.dst, +(ltPhi[k] * 180 / Math.PI).toFixed(2)])) } : null, spineTwist: STC ? { skeletons: stSk, share: STC.share, phiDeg: () => stPhi.map(v => +(v * 180 / Math.PI).toFixed(2)) } : null, neckTwist: NT ? { skeletons: ntSk, share: NT.share, mode: NT.mode || 'lin', phiDeg: () => +(ntPhi * 180 / Math.PI).toFixed(2) } : null, helpers: H.length, dqsVerts: nDq, segments: cfg.segments, corr: CORR ? { targets: CORR.n, meshes: CORR.meshes.size } : null, corrE: (g => g ? { targets: g.n, meshes: g.meshes.size } : null)(CG.find(g => g.C === cfg.corrE)), corrK: (g => g ? { targets: g.n, meshes: g.meshes.size, base: g.base } : null)(CG.find(g => g.C === cfg.corrK)), corrA: (g => g ? { targets: g.n, meshes: g.meshes.size, base: g.base } : null)(CG.find(g => g.C === cfg.corrA)), corrS: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrS)), corrS3: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrS3)), corrP: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrP)), corrW: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrW)), corrHS: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrHS)), corrSL: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrSL)), corrST: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrST)), corrSA: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrSA)), corrSF: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrSF)) };
   const upd = () => { update(); corrUpdate(null); }; // preSkin（CPU 取样前）同样更新修正形状权重
   return { update: upd, info, cpuPatch, corrWeights: () => CORR ? CORR.w.slice() : null, corrWeightsE: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrE)), corrWeightsK: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrK)), corrWeightsA: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrA)), corrWeightsS: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrS)), corrWeightsS3: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrS3)), corrWeightsP: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrP)), corrWeightsW: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrW)), corrWeightsHS: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrHS)), corrWeightsSL: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrSL)), corrWeightsST: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrST)), corrWeightsSA: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrSA)), corrWeightsSF: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrSF)) };
 }

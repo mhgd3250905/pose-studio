@@ -82,9 +82,9 @@ const PIN_OFF = { leftHand: [0.07, -0.01, 0], rightHand: [-0.07, -0.01, 0], left
 const PART = { pelvis: '臀', spineLower: '腰', spineUpper: '背', torso: '胸背', neck: '颈', head: '头', leftScapula: '左肩', rightScapula: '右肩', leftUpperArm: '左上臂', rightUpperArm: '右上臂', leftForearm: '左前臂', rightForearm: '右前臂', leftHand: '左手', rightHand: '右手', leftThigh: '左大腿', rightThigh: '右大腿', leftShin: '左小腿', rightShin: '右小腿', leftFoot: '左脚', rightFoot: '右脚' };
 const PIN_NAME = { leftHand: '左手', rightHand: '右手', leftFoot: '左脚', rightFoot: '右脚', head: '头顶' };
 const IKCH = { leftHand: ['leftUpperArm', 'leftForearm', 'leftHand'], rightHand: ['rightUpperArm', 'rightForearm', 'rightHand'], leftFoot: ['leftThigh', 'leftShin', 'leftFoot'], rightFoot: ['rightThigh', 'rightShin', 'rightFoot'] };
-const IK_NAME = { leftHand: '左手', rightHand: '右手', leftFoot: '左脚', rightFoot: '右脚' };
+const IK_NAME = { leftHand: '左手', rightHand: '右手', leftFoot: '左脚', rightFoot: '右脚', torso: '胸背（顶背/沉胸）' };
 const FLEX_AX = { leftForearm: [0, -1, 0], rightForearm: [0, 1, 0], leftShin: [1, 0, 0], rightShin: [1, 0, 0] };
-const limbOf = id => Object.keys(IKCH).find(e => IKCH[e].includes(id)) || null;
+const limbOf = id => (id === 'torso' || id === 'spineUpper') ? 'torso' : (Object.keys(IKCH).find(e => IKCH[e].includes(id)) || null);
 
 /* ---------- 底版 ---------- */
 const BASES = [
@@ -154,7 +154,7 @@ scene.add(gizmo.getHelper());
 gizmo.addEventListener('dragging-changed', e => {
   orbit.enabled = !e.value;
   if (e.value) { pause(); beginEdit(); if (tool === 'ik') ikBegin(); if (gizmo.object === sideProxy) invDragBegin(); }
-  else { invSnap = null; endEdit(); }
+  else { invSnap = null; chestSnap = null; endEdit(); }
   updateSideTint();
 });
 gizmo.addEventListener('axis-changed', () => updateSideTint());
@@ -197,6 +197,29 @@ const emit = (k, ...a) => { for (const f of listeners[k] || []) try { f(...a); }
 
 /* ---------- 加载模型 ---------- */
 const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+let toonCtrl = null;
+const ART_STORE = 'ps4-art-style';
+const ART_MODES = ['cel', 'watercolor', 'oil', 'gouache'];
+const ART_NAMES = { cel: '原版平涂', watercolor: '水彩插画', oil: '厚涂油画', gouache: '绘本水粉' };
+let artStyle = (() => {
+  const q = QS.get('art'); if (ART_MODES.includes(q)) return q;
+  try { const s = localStorage.getItem(ART_STORE); if (ART_MODES.includes(s)) return s; } catch {}
+  return 'cel';
+})();
+function setArtStyle(mode, { silent = false } = {}) {
+  artStyle = ART_MODES.includes(mode) ? mode : 'cel';
+  stage.dataset.art = artStyle;
+  toonCtrl?.setArtStyle?.(artStyle);
+  document.querySelectorAll('#artSeg button').forEach(b => b.classList.toggle('on', b.dataset.art === artStyle));
+  try { localStorage.setItem(ART_STORE, artStyle); } catch {}
+  dispatchEvent(new Event('ps-art'));
+  if (!silent) toast('画风：' + (ART_NAMES[artStyle] || artStyle));
+  return artStyle;
+}
+document.querySelectorAll('#artSeg button').forEach(b => { b.onclick = () => setArtStyle(b.dataset.art); });
+stage.dataset.art = artStyle;
+document.querySelectorAll('#artSeg button').forEach(b => b.classList.toggle('on', b.dataset.art === artStyle));
+
 loader.load(BODY ? './model/' + BODY_CFG.glb + '.glb' : MODEL ? './model/coach-' + MODEL + '.glb' : './model/coach.glb', async gltf => {
   const root = gltf.scene; scene.add(root); root.updateMatrixWorld(true);
   root.traverse(o => {
@@ -220,7 +243,7 @@ loader.load(BODY ? './model/' + BODY_CFG.glb + '.glb' : MODEL ? './model/coach-'
   if (BODY_CFG.wf) { try { const { installWristFix } = await import(BODY_CFG.wa ? './wristfix-r3.js' : './wristfix-r2.js'); window.__wristFix = installWristFix({ bones, renderer }); if (window.__wristFix) preSkin.push(window.__wristFix.update); } catch (e) { console.error('wristfix failed', e); } }
   if (BODY_CFG.jf) { try { const { installJointFix } = await import('./jointfix.js'); window.__jointFix = installJointFix({ bones, renderer, skinned, json: gltf.parser.json }); if (window.__jointFix) preSkin.push(window.__jointFix.update); } catch (e) { console.error('jointfix failed', e); } }
   let toon = null;
-  if (TOON) { try { const { applyToon } = await import((QS.get('model') === 'v3r3') ? (BODY_CFG.wf ? './toon-r6.js' : './toon-r5.js') : './toon.js'); toon = applyToon({ scene, root, bones, skinned, grid, floor, renderer, camera }); if (toon.hairReady) { try { await toon.hairReady; } catch (e) { console.error('hair failed', e); } } window.__toonInfo = { counts: toon.counts, prims: toon.prims, outlines: toon.outlines, hair: toon.hair, outfit: toon.outfit, hairInfo: toon.hairInfo }; if (toon.outlineReady) window.__toonInfo.outline = await toon.outlineReady; window.__setOutline = toon.setOutline; } catch (e) { console.error('toon skin failed', e); } }
+  if (TOON) { try { const { applyToon } = await import((QS.get('model') === 'v3r3') ? (BODY_CFG.wf ? './toon-r6.js' : './toon-r5.js') : './toon.js'); toon = applyToon({ scene, root, bones, skinned, grid, floor, renderer, camera }); toonCtrl = toon; if (toon.hairReady) { try { await toon.hairReady; } catch (e) { console.error('hair failed', e); } } window.__toonInfo = { counts: toon.counts, prims: toon.prims, outlines: toon.outlines, hair: toon.hair, outfit: toon.outfit, hairInfo: toon.hairInfo }; if (toon.outlineReady) window.__toonInfo.outline = await toon.outlineReady; window.__setOutline = toon.setOutline; setArtStyle(artStyle, { silent: true }); } catch (e) { console.error('toon skin failed', e); } }
   pelvisRest.copy(bones.pelvis.position);
   for (const j of JOINTS) {
     j.restQ = bones[j.id].quaternion.clone();
@@ -291,8 +314,10 @@ function jointEuler(id) { const c = eulC[id]; if (c && _qSame(c.q, bones[id].qua
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } };
 const ROM_FORCE_OFF = QS.get('rom') === '0';
+const ROM_PROFS = ['guard', 'trainer', 'normal'];
 let romPref = !ROM_FORCE_OFF && lsGet('ps4-rom', '1') !== '0';
-let romProf = lsGet('ps4-rom-prof', 'normal') === 'trainer' ? 'trainer' : 'normal', romHam = lsGet('ps4-rom-ham', '1') !== '0';
+let romProf = (() => { const v = lsGet('ps4-rom-prof2', 'guard'); return ROM_PROFS.includes(v) ? v : 'guard'; })();
+let romHam = lsGet('ps4-rom-ham', '1') !== '0';
 let romTable = ROMJ.makeTable({ prof: romProf, ham: romHam });
 let romTemp = false;
 limitsOn = romPref;
@@ -556,6 +581,30 @@ function buildSliders() {
       mbox.appendChild(row);
     });
   }
+  const cb = $('chestBox');
+  if (cb) {
+    const showChest = selected === 'torso' || selected === 'spineUpper';
+    cb.hidden = !showChest;
+    if (showChest) {
+      const cbox = $('chestSliders'); cbox.innerHTML = '';
+      const row = document.createElement('div'); row.className = 'sl ax-z';
+      row.innerHTML = `<div class="sl-top"><label><b>↕</b>沉胸 (−) / 顶背 (+)</label><div class="stepper"><button class="nud" title="下沉 15%" aria-label="沉胸">−</button><input type="number" step="5" min="-100" max="100" value="0" aria-label="胸背顶起幅度"><span class="unit">%</span><button class="nud" title="顶起 15%" aria-label="顶背">+</button></div></div><input type="range" min="-100" max="100" step="1" value="0" aria-label="胸背顶起或下沉">`;
+      const rng = row.querySelector('input[type=range]'), num = row.querySelector('input[type=number]'), [minus, plus] = row.querySelectorAll('button');
+      let ed = false;
+      const start = () => { if (!ed) { pause(); beginEdit(); chestBegin(); ed = true; } };
+      const apply = v => { const cl = Math.max(-100, Math.min(100, +v || 0)); rng.value = cl; if (document.activeElement !== num) num.value = Math.round(cl); applyChestDelta(cl / 100); refreshUI(true); };
+      const done = () => { if (ed) { ed = false; chestSnap = null; endEdit(); rng.value = 0; num.value = 0; } };
+      rng.addEventListener('input', () => { start(); apply(rng.value); });
+      rng.addEventListener('change', done);
+      num.addEventListener('change', () => { start(); apply(num.value); done(); });
+      const nudge = dv => { pause(); beginEdit(); chestBegin(); applyChestDelta(dv / 100); chestSnap = null; endEdit(); refreshUI(true); rng.value = 0; num.value = 0; };
+      minus.onclick = () => nudge(-18);
+      plus.onclick = () => nudge(18);
+      cbox.appendChild(row);
+      const ikb = $('chestIkBtn');
+      if (ikb) ikb.onclick = () => { setTool('ik'); setIkEnd('torso'); };
+    }
+  }
   const jn = $('jointNote'); jn.value = jc[selected] || ''; jn.placeholder = `给「${j.name}」写一句备注（例如：肘要再锁直一点）`;
 }
 $('jointNote').addEventListener('focus', () => { $('jointNote')._before = JSON.stringify(getState()); });
@@ -595,9 +644,9 @@ function setTool(t) {
   const prev = tool; tool = t;
   document.querySelectorAll('#toolbar [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
   ikHandles.visible = t === 'ik';
-  if (t === 'move') { if (selected !== 'pelvis') { selected = 'pelvis'; for (const j of JOINTS) j.marker.material = j.id === 'pelvis' ? markerSelMat : markerMat; buildSliders(); refreshUI(); } gizmo.setMode('translate'); gizmo.setSpace('world'); gizmo.attach(bones.pelvis); }
-  else if (t === 'ik') { gizmo.setMode('translate'); gizmo.setSpace('world'); setIkEnd(limbOf(selected) || ikEnd || 'rightHand'); }
-  else { gizmo.setMode('rotate'); gizmo.setSpace($('spaceSel').value); if (selected) attachGizmo(); }
+  if (t === 'move') { gizmo.showX = gizmo.showY = gizmo.showZ = true; if (selected !== 'pelvis') { selected = 'pelvis'; for (const j of JOINTS) j.marker.material = j.id === 'pelvis' ? markerSelMat : markerMat; buildSliders(); refreshUI(); } gizmo.setMode('translate'); gizmo.setSpace('world'); gizmo.attach(bones.pelvis); }
+  else if (t === 'ik') { gizmo.setMode('translate'); setIkEnd(limbOf(selected) || ikEnd || 'rightHand'); }
+  else { gizmo.showX = gizmo.showY = gizmo.showZ = true; gizmo.setMode('rotate'); gizmo.setSpace($('spaceSel').value); if (selected) attachGizmo(); }
   updateSideUI(); updateSideTint();
   if (t !== 'arrow') arrowStart = null;
   tempDot.visible = false;
@@ -607,7 +656,7 @@ function setTool(t) {
 function setHint() {
   const H = {
     rotate: (selected && invOn()) ? `转${sideNames(selected)[1]}：黄色部分会动，其余在空间里不动 · Tab 切回转${sideNames(selected)[0]} · 按住 Alt 临时反过来` : '点身体选关节 · 拖彩色圆环旋转 · 拖空白处转视角 · 右键平移 · 滚轮缩放 · Tab 转上身/下身',
-    ik: `拖手脚：拖箭头移动「${IK_NAME[ikEnd] || ''}」，肩肘/髋膝自动跟随；点另一只手或脚切换`,
+    ik: ikEnd === 'torso' ? '拖胸背：沿蓝箭头上下拖即可顶背拱起或下沉夹背，支撑姿双手双脚自动贴地' : `拖手脚：拖箭头移动「${IK_NAME[ikEnd] || ''}」，肩肘/髋膝自动跟随；点手/脚或胸背切换`,
     move: '平移：拖箭头整体移动身体',
     note: '加标签：在身上点一下要标注的位置（Esc 取消）',
     arrow: arrowStart ? '加箭头：再点终点' : '加箭头：先点起点（Esc 取消）',
@@ -655,9 +704,9 @@ function setLimits(on, { user } = {}) {
   if (user && !ROM_FORCE_OFF) { romPref = on; lsSet('ps4-rom', on ? '1' : '0'); }
   if (on) {
     if (!limitsOn) { pushUndo(); limitsOn = true; romTemp = false; const r = romClampAll(); refreshUI(); updateTimeline(); scheduleAnalysis(true);
-      if (r.before.length) toast(`已按生理限位收回 ${r.before.length} 个关节：${r.before.slice(0, 3).map(romTxt).join('、')}${r.before.length > 3 ? '…' : ''}${r.repaired.length ? '（扭转先挪到肩/髋，手脚位置不变）' : ''}`, { label: '撤销', fn: undo });
-      else toast('生理限位：开（膝不能反折、肘不能侧弯，各关节按人体活动范围）'); }
-  } else { limitsOn = false; romTemp = false; refreshUI(); toast('生理限位：关（可以自由摆；超出生理范围的关节在人体图上标红点）'); }
+      if (r.before.length) toast(`已按${ROMJ.PROFILES[romProf]}限位收回 ${r.before.length} 个关节：${r.before.slice(0, 3).map(romTxt).join('、')}${r.before.length > 3 ? '…' : ''}${r.repaired.length ? '（扭转先挪到肩/髋，手脚位置不变）' : ''}`, { label: '撤销', fn: undo });
+      else toast(romProf === 'guard' ? '防反折限位：开（拦住肘/膝反折与反人类角度，其余动作自由摆）' : `生理限位：开（${ROMJ.PROFILES[romProf]}档）`); }
+  } else { limitsOn = false; romTemp = false; refreshUI(); toast('生理限位：关（完全自由摆；超限关节在人体图上标红点）'); }
   syncRomUI();
 }
 function romAfterLoad() {   // 底版/动画帧/预设/分享码/复位/撤销后：数据原样；偏好开且姿势超限 → 对这个姿势临时关
@@ -667,11 +716,13 @@ function romAfterLoad() {   // 底版/动画帧/预设/分享码/复位/撤销�
 }
 function syncRomUI(over) {
   $('limitToggle').checked = limitsOn;
+  if ($('romProf')) $('romProf').value = romProf;
+  if ($('romHamRow')) $('romHamRow').hidden = romProf === 'guard';
   const el = $('romNote'); if (!el || !bones.pelvis) return;
   over ??= limitsOn ? [] : romOverList();
   el.hidden = limitsOn || !over.length;
-  if (!el.hidden) { el.querySelector('.tx').textContent = (romTemp ? `这个姿势有 ${over.length} 个关节超出生理范围（红点），限位已对它临时关闭，数据保持原样` : `限位已关 · ${over.length} 个关节超出生理范围（红点）`); el.title = over.map(romTxt).join('\n'); }
-  const st = $('romState'); if (st) st.textContent = limitsOn ? (romProf === 'trainer' ? '训练者档' : '普通档') : romTemp ? '本姿势临时关' : '关';
+  if (!el.hidden) { el.querySelector('.tx').textContent = (romTemp ? `这个姿势有 ${over.length} 个关节超出「${ROMJ.PROFILES[romProf]}」范围（红点），限位已对它临时关闭，数据保持原样` : `限位已关 · ${over.length} 个关节超出「${ROMJ.PROFILES[romProf]}」范围（红点）`); el.title = over.map(romTxt).join('\n'); }
+  const st = $('romState'); if (st) st.textContent = limitsOn ? (ROMJ.PROFILES[romProf] + '档') : romTemp ? '本姿势临时关' : '关';
 }
 function romMarks() {   // 人体图红点 + 3D 关节球变红：只在限位关着（含临时关）时显示超限关节
   if (!bones.pelvis || !JOINTS[0].btn) return;
@@ -680,14 +731,19 @@ function romMarks() {   // 人体图红点 + 3D 关节球变红：只在限位�
   if (!limitsOn) syncRomUI();
 }
 function setRomTable({ prof = romProf, ham = romHam } = {}) {
-  romProf = prof; romHam = ham; lsSet('ps4-rom-prof', prof); lsSet('ps4-rom-ham', ham ? '1' : '0'); romTable = ROMJ.makeTable({ prof, ham }); romFramesDirty = true;
+  prof = ROM_PROFS.includes(prof) ? prof : 'guard';
+  romProf = prof; romHam = ham; lsSet('ps4-rom-prof2', prof); lsSet('ps4-rom-ham', ham ? '1' : '0'); romTable = ROMJ.makeTable({ prof, ham }); romFramesDirty = true;
   if ($('romProf')) $('romProf').value = prof; if ($('romHam')) $('romHam').checked = ham;
-  if (limitsOn) { const over = romOverList(); if (over.length) { pushUndo(); const r = romClampAll(); toast(`换成${prof === 'trainer' ? '训练者' : '普通'}档：已收回 ${r.before.length} 个关节（可撤销）`, { label: '撤销', fn: undo }); } else toast(`生理限位：${prof === 'trainer' ? '训练者档（髋外展到 90°）' : '普通档'}${ham ? '' : '，直腿屈髋不联动'}`); }
-  else if (romTemp && !romOverList().length) { limitsOn = true; romTemp = false; toast('这个姿势在新档位下不超限，限位已打开'); }
+  if ($('romHamRow')) $('romHamRow').hidden = prof === 'guard';
+  const pname = ROMJ.PROFILES[prof];
+  if (limitsOn) { const over = romOverList(); if (over.length) { pushUndo(); const r = romClampAll(); toast(`换成「${pname}」档：已收回 ${r.before.length} 个关节（可撤销）`, { label: '撤销', fn: undo }); } else toast(prof === 'guard' ? '已切到「防反折」档：只拦肘/膝反折与反人类角度' : `生理限位：「${pname}」档${ham ? '' : '，直腿屈髋不联动'}`); }
+  else if (romTemp && !romOverList().length) { limitsOn = true; romTemp = false; toast(`切到「${pname}」档后姿势合规，限位已自动打开`); }
+  else toast(`限位档位已切到「${pname}」`);
   refreshUI(); updateTimeline(); syncRomUI();
 }
-if ($('romProf')) { $('romProf').value = romProf; $('romProf').onchange = e => setRomTable({ prof: e.target.value === 'trainer' ? 'trainer' : 'normal' }); }
+if ($('romProf')) { $('romProf').value = romProf; $('romProf').onchange = e => setRomTable({ prof: e.target.value }); }
 if ($('romHam')) { $('romHam').checked = romHam; $('romHam').onchange = e => setRomTable({ ham: e.target.checked }); }
+if ($('romHamRow')) $('romHamRow').hidden = romProf === 'guard';
 if ($('romFix')) $('romFix').onclick = () => setLimits(true, { user: true });
 $('limitToggle').checked = limitsOn;
 const setMarkers = on => { for (const j of JOINTS) j.marker.visible = on; $('tgMarkers').classList.toggle('on', on); };
@@ -873,19 +929,123 @@ $('tgGhost').onclick = () => { ghost.visible = !ghost.visible; $('tgGhost').clas
 /* ---------- 拖手脚（两骨解析 IK） ---------- */
 const ikTarget = new THREE.Object3D(); scene.add(ikTarget);
 const ikHandles = new THREE.Group(); ikHandles.visible = false; helpers.add(ikHandles);
-const ikHandleMat = new THREE.MeshBasicMaterial({ color: 0x1fb57a, depthTest: false, transparent: true, opacity: .9 }), ikHandleSel = new THREE.MeshBasicMaterial({ color: 0xff7a1a, depthTest: false });
+const ikHandleMat = new THREE.MeshBasicMaterial({ color: 0x1fb57a, depthTest: false, transparent: true, opacity: .9 }), ikHandleSel = new THREE.MeshBasicMaterial({ color: 0xff7a1a, depthTest: false }), ikChestMat = new THREE.MeshBasicMaterial({ color: 0x3b82f6, depthTest: false, transparent: true, opacity: .92 });
 for (const e of Object.keys(IKCH)) { const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.035), ikHandleMat); m.renderOrder = 1002; m.userData.ik = e; ikHandles.add(m); }
-let ikEnd = null, ikEndQ0 = null;
+{ const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.044), ikChestMat); m.renderOrder = 1002; m.userData.ik = 'torso'; ikHandles.add(m); }
+let ikEnd = null, ikEndQ0 = null, chestSnap = null;
 function setIkEnd(e) {
   ikEnd = e;
-  if (!IKCH[e].includes(selected)) { selected = e; for (const j of JOINTS) j.marker.material = j.id === e ? markerSelMat : markerMat; buildSliders(); refreshUI(); } bones.pelvis.updateWorldMatrix(true, true); bones[e].getWorldPosition(ikTarget.position); gizmo.attach(ikTarget);
-  ikHandles.children.forEach(m => m.material = m.userData.ik === e ? ikHandleSel : ikHandleMat); setHint(); updateSideUI();
+  const inLimb = IKCH[e] ? IKCH[e].includes(selected) : (selected === e || (e === 'torso' && selected === 'spineUpper'));
+  if (!inLimb) { selected = e; for (const j of JOINTS) j.marker.material = j.id === e ? markerSelMat : markerMat; buildSliders(); refreshUI(); }
+  bones.pelvis.updateWorldMatrix(true, true); bones[e].getWorldPosition(ikTarget.position);
+  if (e === 'torso') {
+    bones.torso.getWorldQuaternion(ikTarget.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), Math.PI));
+    gizmo.setSpace('local'); gizmo.showX = false; gizmo.showY = false; gizmo.showZ = true;
+  } else {
+    ikTarget.quaternion.identity();
+    gizmo.setSpace('world'); gizmo.showX = true; gizmo.showY = true; gizmo.showZ = true;
+  }
+  gizmo.attach(ikTarget);
+  ikHandles.children.forEach(m => m.material = m.userData.ik === e ? ikHandleSel : (m.userData.ik === 'torso' ? ikChestMat : ikHandleMat));
+  setHint(); updateSideUI();
 }
-function ikBegin() { ikEndQ0 = bones[ikEnd].getWorldQuaternion(new THREE.Quaternion()); }
+function chestBegin() {
+  bones.pelvis.updateWorldMatrix(true, true);
+  const q0 = {}; for (const j of JOINTS) q0[j.id] = bones[j.id].quaternion.clone();
+  const torsoPos0 = wp('torso'), torsoQ0 = wq('torso');
+  // 局部 -Z 指向背部正外方向（俯卧撑/猫牛式里即竖直向上）
+  const backAxis0 = new V3(0, 0, -1).applyQuaternion(torsoQ0).normalize();
+  const ys = { leftHand: wp('leftHand').y, rightHand: wp('rightHand').y, leftFoot: wp('leftFoot').y, rightFoot: wp('rightFoot').y };
+  const minY = Math.min(ys.leftHand, ys.rightHand, ys.leftFoot, ys.rightFoot);
+  const handsBelow = Math.min(ys.leftHand, ys.rightHand) < torsoPos0.y - 0.14;
+  const feetBelow = Math.min(ys.leftFoot, ys.rightFoot) < wp('pelvis').y - 0.14;
+  const pins = [], T0 = {}, Q0 = {};
+  for (const e of ['leftHand', 'rightHand']) if (handsBelow && ys[e] < minY + 0.28) { pins.push(e); T0[e] = wp(e); Q0[e] = wq(e); }
+  for (const e of ['leftFoot', 'rightFoot']) if (feetBelow && ys[e] < minY + 0.28) { pins.push(e); T0[e] = wp(e); Q0[e] = wq(e); }
+  chestSnap = { pelvisPos0: bones.pelvis.position.clone(), q0, torsoPos0, torsoQ0, backAxis0, pins, T0, Q0, handsPinned: pins.some(e => e.endsWith('Hand')), feetPinned: pins.some(e => e.endsWith('Foot')) };
+}
+function mulLocalDeg(id, dx, dy, dz) {
+  const b = bones[id]; if (!b) return;
+  b.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(dx * R, dy * R, dz * R, 'XYZ'))).normalize();
+  if (limitsOn) applyLimit(id, { quiet: true });
+}
+function solveLimbIK(end, T, endQ0) {
+  const [u, m, e] = IKCH[end];
+  bones.pelvis.updateWorldMatrix(true, true);
+  const A = wp(u), a = A.distanceTo(wp(m)), b = wp(m).distanceTo(wp(e));
+  const d = THREE.MathUtils.clamp(A.distanceTo(T), Math.abs(a - b) + 1e-3, a + b - 1e-3);
+  const want = Math.acos(THREE.MathUtils.clamp((a * a + b * b - d * d) / (2 * a * b), -1, 1));
+  for (let it = 0; it < 4; it++) {
+    const B = wp(m), C = wp(e), cur = _p3[0].subVectors(A, B).angleTo(_p3[1].subVectors(C, B));
+    const diff = cur - want; if (Math.abs(diff) < 1e-4) break;
+    const ax = new V3(...FLEX_AX[m]).applyQuaternion(wq(m)).normalize();
+    setWorldQ(m, new THREE.Quaternion().setFromAxisAngle(ax, diff).multiply(wq(m)));
+  }
+  const C1 = wp(e); const sw = new THREE.Quaternion().setFromUnitVectors(C1.sub(A).normalize(), T.clone().sub(A).normalize());
+  setWorldQ(u, sw.multiply(wq(u)));
+  const prevQ0 = ikEndQ0; ikEndQ0 = endQ0;
+  if (limitsOn) romIK(end, T);
+  if ($('ikKeep').checked && endQ0) { setWorldQ(e, endQ0.clone()); if (limitsOn) applyLimit(e, { quiet: true }); } else if (limitsOn) applyLimit(e, { quiet: true });
+  ikEndQ0 = prevQ0;
+}
+function applyChestDelta(uRaw) {
+  if (!chestSnap) chestBegin();
+  const S = chestSnap;
+  const u = THREE.MathUtils.clamp(uRaw, -1.0, 1.0);
+  bones.pelvis.position.copy(S.pelvisPos0);
+  for (const j of JOINTS) bones[j.id].quaternion.copy(S.q0[j.id]);
+  const pos = u >= 0;
+  // 顶背：停在 corrP 最顺滑的 ±25° 甜点区 + 柔和三段脊柱圆弧（零胸前剪切折痕、零领口拉扯）；沉胸：保留清晰下沉夹背感
+  if (S.handsPinned) {
+    bones.pelvis.position.addScaledVector(S.backAxis0, (pos ? 0.022 : 0.028) * u * 0.7);
+    mulLocalDeg('pelvis', (pos ? -10 : -5) * u, 0, 0);
+    mulLocalDeg('spineLower', (pos ? 5 : 2) * u, 0, 0);
+    mulLocalDeg('spineUpper', (pos ? 9 : 4) * u, 0, 0);
+    mulLocalDeg('torso', (pos ? 10 : 5) * u, 0, 0);
+    mulLocalDeg('neck', (pos ? -7 : -3) * u, 0, 0);
+    mulLocalDeg('leftScapula', 0, (pos ? -25 : -24) * u, 0);
+    mulLocalDeg('rightScapula', 0, (pos ? 25 : 24) * u, 0);
+  } else {
+    mulLocalDeg('pelvis', (pos ? -3 : -2) * u, 0, 0);
+    mulLocalDeg('spineLower', (pos ? 5 : 3) * u, 0, 0);
+    mulLocalDeg('spineUpper', (pos ? 10 : 6) * u, 0, 0);
+    mulLocalDeg('torso', (pos ? 11 : 8) * u, 0, 0);
+    mulLocalDeg('neck', (pos ? -6 : -4) * u, 0, 0);
+    mulLocalDeg('leftScapula', 0, (pos ? -25 : -24) * u, 0);
+    mulLocalDeg('rightScapula', 0, (pos ? 25 : 24) * u, 0);
+  }
+  window.__jointFix?.update?.();
+  bones.pelvis.updateWorldMatrix(true, true);
+  if (S.pins.length) {
+    // 2 轮松弛投影：双肩向前推/向后收后，用 IK 把贴地手脚钉回原位，同时让平直的躯干顺势整体抬高或下沉
+    for (let pass = 0; pass < 2; pass++) {
+      for (const e of S.pins) solveLimbIK(e, S.T0[e], S.Q0[e]);
+      bones.pelvis.updateWorldMatrix(true, true);
+      const corr = new V3(); let cnt = 0;
+      for (const e of S.pins) {
+        const w = e.endsWith('Hand') ? 2.0 : 1.0;
+        corr.addScaledVector(S.T0[e].clone().sub(wp(e)), w); cnt += w;
+      }
+      if (cnt > 0 && corr.lengthSq() > 1e-7) {
+        bones.pelvis.position.addScaledVector(corr, 1 / cnt);
+        bones.pelvis.updateWorldMatrix(true, true);
+      } else break;
+    }
+    for (const e of S.pins) solveLimbIK(e, S.T0[e], S.Q0[e]);
+  }
+  if (pin) pinFix();
+}
+function ikBegin() { if (ikEnd === 'torso') { chestBegin(); ikEndQ0 = null; } else { chestSnap = null; ikEndQ0 = bones[ikEnd].getWorldQuaternion(new THREE.Quaternion()); } }
 const wq = id => bones[id].getWorldQuaternion(new THREE.Quaternion());
 const wp = id => bones[id].getWorldPosition(new V3());
 function setWorldQ(id, q) { const pq = bones[id].parent.getWorldQuaternion(new THREE.Quaternion()); bones[id].quaternion.copy(pq.invert().multiply(q)).normalize(); bones[id].updateWorldMatrix(false, true); }
 function solveIK(end, T) {
+  if (end === 'torso') {
+    if (!chestSnap) chestBegin();
+    const dist = T.clone().sub(chestSnap.torsoPos0).dot(chestSnap.backAxis0);
+    applyChestDelta(dist / 0.16);
+    return;
+  }
   const [u, m, e] = IKCH[end];
   bones.pelvis.updateWorldMatrix(true, true);
   const A = wp(u), a = A.distanceTo(wp(m)), b = wp(m).distanceTo(wp(e));
@@ -1596,8 +1756,31 @@ function renderPhoto({ theme = 'studio', ratio = '1:1', keepCam = false, shadow 
   // 4) 叠加 3D 人物
   g.drawImage(fg, 0, 0, w, renH);
   if (anno && annoOn) drawAnno(g, cam, w, renH);
-  // 5) 柔和暗角 + 极简美术馆海报脚签
+  // 5) 柔和暗角 + 绘画纸纹/画布肌理 + 极简美术馆海报脚签
   if (!transparent) {
+    if (artStyle !== 'cel') {
+      const tw = 128, tc = document.createElement('canvas'); tc.width = tw; tc.height = tw;
+      const tg = tc.getContext('2d'), img = tg.createImageData(tw, tw), d = img.data;
+      for (let y = 0; y < tw; y++) for (let x = 0; x < tw; x++) {
+        const i = (y * tw + x) * 4;
+        const h = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+        const n = h - Math.floor(h);
+        let v = 246 + (n - 0.5) * 18;
+        if (artStyle === 'oil') {
+          const wv = ((Math.sin(x * 1.15) * 0.5 + 0.5) * (Math.sin(y * 1.15) * 0.5 + 0.5) - 0.5) * 18;
+          v = 244 + wv + (n - 0.5) * 12;
+        } else if (artStyle === 'gouache') {
+          v = 247 + (n - 0.5) * 22;
+        }
+        d[i] = d[i + 1] = d[i + 2] = Math.max(210, Math.min(255, v)); d[i + 3] = theme === 'dark' ? 28 : 95;
+      }
+      tg.putImageData(img, 0, 0);
+      g.save();
+      g.globalCompositeOperation = theme === 'dark' ? 'soft-light' : 'multiply';
+      g.fillStyle = g.createPattern(tc, 'repeat');
+      g.fillRect(0, 0, w, renH);
+      g.restore();
+    }
     const vig = g.createRadialGradient(w * 0.5, renH * 0.48, Math.min(w, renH) * 0.42, w * 0.5, renH * 0.5, Math.max(w, h) * 0.78);
     vig.addColorStop(0, 'rgba(0,0,0,0)');
     vig.addColorStop(1, theme === 'dark' ? 'rgba(0,0,0,0.34)' : 'rgba(28,24,18,0.07)');
@@ -1776,7 +1959,7 @@ renderer.setAnimationLoop(ts => {
   if (arrows.length) updateArrows(); if (hoverJ) updateHl();
   if (gizmo.object === sideProxy && !gizmo.dragging) syncProxy();
   if (tintGroup.visible || tintUntil) { if (tintUntil && performance.now() > tintUntil) tintUntil = 0; updateSideTint(); }
-  if (tool === 'ik' && ikHandles.visible && bones.pelvis) { bones.pelvis.updateWorldMatrix(true, true); ikHandles.children.forEach(m => bones[m.userData.ik].getWorldPosition(m.position)); if (ikEnd && !gizmo.dragging) bones[ikEnd].getWorldPosition(ikTarget.position); }
+  if (tool === 'ik' && ikHandles.visible && bones.pelvis) { bones.pelvis.updateWorldMatrix(true, true); ikHandles.children.forEach(m => bones[m.userData.ik].getWorldPosition(m.position)); if (ikEnd && !gizmo.dragging) { bones[ikEnd].getWorldPosition(ikTarget.position); if (ikEnd === 'torso') bones.torso.getWorldQuaternion(ikTarget.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), Math.PI)); } }
   if (MOBH.on) { gizmo.getHelper().visible = false; MOBH.frame?.(); }   // v4r4 手机模式：不画圆环，由 mobile.js 接管触摸
   renderer.render(scene, camera); labelRenderer.render(scene, camera);
 });
@@ -1986,13 +2169,14 @@ window.__poseStudio = { ready: false, PS, setOutline: v => window.__setOutline?.
   setTool, solveIK, get ikTarget() { return ikTarget; }, setIkEnd, ikBegin, analyze, groundNow, setOrtho, fitView, gpuPick, pinSet(v) { $('pinSel').value = v; $('pinSel').onchange({ target: $('pinSel') }); }, beginEdit, endEdit, pinFix, addNote, addArrow, get notes() { return notes; }, get arrows() { return arrows; }, get jc() { return jc; }, setJc(id, t) { jc[id] = t; renderJc(); refreshUI(); }, renderView, contactSheet, keypoints2D, v5Pose, harkText, assetCode, get ref() { return ref; }, setRef, wp: id => wp(id).toArray(), pinPoint: () => pin ? pinWorld().toArray() : null, get camera() { return camera; }, mirror, switchBaseSync, changeBase, snapDeg: v => { $('snapSel').value = String(v); $('snapSel').onchange({ target: $('snapSel') }); }, applyCamState, camState,
   rom: { ROMJ, get on() { return limitsOn; }, get temp() { return romTemp; }, get pref() { return romPref; }, get prof() { return romProf; }, get ham() { return romHam; }, get table() { return romTable; },
     over: () => romOverList(), check: () => ROMJ.checkPose(poseQ(), romTable), set: (on, user = true) => setLimits(!!on, { user }), setTable: setRomTable, applyLimit, ranges: id => romRanges(id, jointEuler(id)), get frames() { return window.__romFrames || null; } },
+  art: { get style() { return artStyle; }, set: setArtStyle, modes: ART_MODES, names: ART_NAMES },
   snap(w, h) { return renderView({ w, h, transparent: false, anno: false, cam: (() => { const c = camera.clone(); if (c.isPerspectiveCamera) { c.aspect = w / h; } c.updateProjectionMatrix(); return c; })() }).canvas.toDataURL('image/png'); } };
 // v4r4 手机模式（mobile.js）用的内部接口：只调用现有函数，不改电脑端逻辑
 window.__poseStudio.mob = {
   MOBH, THREE, bones, JOINTS, J, IKCH, IK_NAME, markerMat, markerSelMat, helpers, renderer, stage, cvs, orbit, gizmo, sideProxy, ikTarget,
   get camera() { return camera; }, get selected() { return selected; }, get tool() { return tool; }, get ikEnd() { return ikEnd; }, get anim() { return anim; },
   get invOn() { return invOn(); }, get invMode() { return invMode; }, get limitsOn() { return limitsOn; },
-  select, setTool, setIkEnd, ikBegin, solveIK, segOf, wq, wp, setWorldQ, applyLimit, pinFix, jointEuler, beginEdit, endEdit, pause, refreshUI, updateSideTint, tintFlash,
+  select, setTool, setIkEnd, ikBegin, solveIK, chestBegin, applyChestDelta, chestEnd() { chestSnap = null; }, segOf, wq, wp, setWorldQ, applyLimit, pinFix, jointEuler, beginEdit, endEdit, pause, refreshUI, updateSideTint, tintFlash,
   sideNames, movingSet, invKey, invDragBegin, invApply(D) { if (!invSnap) return; setWorldQ('pelvis', D.clone().multiply(invSnap.Qp0)); invFromPelvis(invSnap); }, invEnd() { invSnap = null; },
   gpuPick, fitView, fitCurrent, setOrtho, updateOrthoFrustum, exportCode, loadCode, toast, openModal, dialog, copy, doExport, closeModal, undo, redo, attachGizmo,
   unmark() { for (const j of JOINTS) j.marker.material = markerMat; },
