@@ -23,6 +23,7 @@ import { corrWeightsSP, eulerXYZ } from './jointcorr-spine.js';
 import { neckTwistAngle } from './jointtwist-neck.js';
 import { spineTwistAngles } from './jointtwist-spine.js';
 import { limbTwistAngle } from './jointtwist-limb.js';
+import { forefootCorrectionWeights } from './jointcorr-forefoot.js';
 // S3 180° 缝：q 的部分旋转 q^f（q.w 可 < 0，即总转角 α' ∈ (180°, 360°)，绕同一轴转 f·α'）；q.w ≥ 0 时调用方仍用 slerp(I,q,f)（逐位同 s2）
 const powQ = (q, f, out) => { const v = Math.hypot(q.x, q.y, q.z); if (v < 1e-12) return out.identity(); const a = 2 * Math.atan2(v, q.w) * f, s = Math.sin(a / 2) / v; return out.set(q.x * s, q.y * s, q.z * s, Math.cos(a / 2)); };
 
@@ -181,8 +182,19 @@ export function installJointFix({ bones, renderer, skinned, json }) {
   const chestFlex = () => Math.max(0, eulerXYZ(qArr('torso'))[0])
     + 0.85 * Math.max(0, eulerXYZ(qArr('spineUpper'))[0])
     + 0.35 * Math.max(0, eulerXYZ(qArr('spineLower'))[0]);
+  const handMeta = json.extras?.handShapes;
+  const handNames = handMeta?.names;
+  const handPrim = json.meshes[0].primitives[handMeta?.prim];
+  const handTargets = Array.isArray(handNames) && handNames.length === 6 && new Set(handNames).size === 6
+    && handNames.every(name => /^(left|right)Hand(Relaxed|Support|Fist)$/.test(name))
+    && Number.isSafeInteger(handMeta.offset) && handMeta.offset >= 0
+    && handPrim?.targets?.length >= handMeta.offset + handNames.length
+    ? { prim: handMeta.prim, offset: handMeta.offset, targets: handNames.map(name => ({ name })) }
+    : null;
   const GROUPS = [cfg.corr && { C: cfg.corr, fn: corrWeights }, cfg.corrE && { C: cfg.corrE, fn: corrWeightsE }, cfg.corrK && { C: cfg.corrK, fn: corrWeightsK }, cfg.corrA && { C: cfg.corrA, fn: corrWeightsA }, ...(cfg.corrS ? cfg.corrS.prims.map(pi => ({ C: cfg.corrS, fn: corrWeightsS, pi })) : []), ...(cfg.corrS3 ? cfg.corrS3.prims.map(pi => ({ C: cfg.corrS3, fn: corrWeightsS3, pi })) : []), ...(cfg.corrP ? cfg.corrP.prims.map(pi => ({ C: cfg.corrP, fn: corrWeightsP, pi })) : []), ...(cfg.corrW ? cfg.corrW.prims.map(pi => ({ C: cfg.corrW, fn: corrWeightsW, pi })) : []), ...(cfg.corrHS ? cfg.corrHS.prims.map(pi => ({ C: cfg.corrHS, fn: corrWeights, pi })) : []), ...(cfg.corrSL ? cfg.corrSL.prims.map(pi => ({ C: cfg.corrSL, fn: corrWeightsSP, pi })) : []), ...(cfg.corrST ? cfg.corrST.prims.map(pi => ({ C: cfg.corrST, fn: corrWeightsSP, pi })) : []), ...(cfg.corrSA ? cfg.corrSA.prims.map(pi => ({ C: cfg.corrSA, fn: corrWeightsS, pi })) : []), ...(cfg.corrSF ? cfg.corrSF.prims.map(pi => ({ C: cfg.corrSF, fn: corrWeightsS, pi })) : []),
     cfg.corrDeep && { C: cfg.corrDeep, fn: (C, Q) => deepCrossbodyWeights(C, Q, chestFlex()) },
+    handTargets && { C: handTargets },
+    ...(cfg.corrToe?.prims ?? []).map(pi => ({ C: cfg.corrToe, fn: forefootCorrectionWeights, pi })),
   ].filter(Boolean).map(g => { const pr = json.meshes[0].primitives[g.pi ?? g.C.prim];
     return { ...g, off: g.C.offset || 0, n: g.C.targets.length, mat: json.materials[pr.material]?.name, cnt: json.accessors[pr.attributes.POSITION].count, geom: null, base: 0, meshes: new Set(), w: new Array(g.C.targets.length).fill(0), Q: {} }; });
   const kept = new Set();
@@ -195,9 +207,11 @@ export function installJointFix({ bones, renderer, skinned, json }) {
     else { delete G.morphAttributes.position; delete G.morphAttributes.normal; G.morphTargetsRelative = false; m.morphTargetInfluences = undefined; m.morphTargetDictionary = undefined; } }
   for (const g of GROUPS) for (const m of skinned) if (m.geometry === g.geom) g.meshes.add(m);
   const deep = GROUPS.find(g => g.C === cfg.corrDeep && g.geom);
-  if (deep) {
-    for (const [i, target] of deep.C.targets.entries()) deep.geom.morphAttributes.position[deep.base + i].name = target.name;
-    for (const mesh of deep.meshes) mesh.updateMorphTargets();
+  const hand = GROUPS.find(g => g.C === handTargets && g.geom);
+  for (const group of [deep, hand]) {
+    if (!group) continue;
+    for (const [i, target] of group.C.targets.entries()) group.geom.morphAttributes.position[group.base + i].name = target.name;
+    for (const mesh of group.meshes) mesh.updateMorphTargets();
   }
   const chest = GROUPS.find(g => g.C === cfg.corrP && g.mat === 'shirt' && g.geom);
   const chestMesh = chest?.meshes.values().next().value;
@@ -306,7 +320,7 @@ export function installJointFix({ bones, renderer, skinned, json }) {
     baState.flexDeg = +flexEff.toFixed(1); baState.protDeg = +protEff.toFixed(1); baState.w = +w.toFixed(3);
     return w;
   }
-  const CG = GROUPS.filter(g => g.geom); if (CG.length || BA_LIST.length) patchMorphChunks();
+  const CG = GROUPS.filter(g => g.geom && g.fn); if (CG.length || BA_LIST.length || hand) patchMorphChunks();
   const CORR = CG.find(g => g.C === cfg.corr) || null;
   function corrUpdate(scene) {
     for (const g of CG) { for (const S of Object.values(g.C.sides)) for (const src of [S.src, S.scap, S.arm?.src]) { const b = src && bones[src]; if (b) { const q = b.quaternion; g.Q[src] = [q.x, q.y, q.z, q.w]; } } // S3r：corrS3 读本侧肩胛（scap）、corrP 读本侧上臂（arm.src），见 jointcorr-scap.js ③④

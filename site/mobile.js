@@ -84,6 +84,9 @@ function buildDom() {
             <div class="m-chest-h"><b>胸背 顶起 ↕ 下沉</b><small>联动脊柱+肩胛 · 锁手脚</small></div>
             <div class="m-chest-bar"><button type="button" id="mChestDown">沉胸</button><input type="range" id="mChestRng" min="-100" max="100" step="1" value="0" aria-label="胸背顶起或下沉"><button type="button" id="mChestUp">顶背</button></div>
           </div>
+          <div id="mHandCard" class="m-card m-rows" hidden>
+            <label class="m-field"><span>手型</span><span class="m-selbox"><span id="mHandShapeTxt">张开</span>${ICO('chevron-down')}<select id="mHandShape"></select></span></label>
+          </div>
           <div id="mSl" class="m-card m-sl-card"></div>
           <div class="m-act-row" id="mActs">
             <button id="mReset">${ICO('reset')}<span>复位此关节</span></button>
@@ -100,6 +103,17 @@ function buildDom() {
         </div>
         <div class="m-card m-rows">
           <label class="m-field"><span>固定支撑点</span><span class="m-selbox" id="mPinBox"><span id="mPinTxt">不固定</span>${ICO('chevron-down')}<select id="mPin"></select></span></label>
+          <div class="m-switch-row">
+            <span>固定多个支撑点</span>
+            <label class="m-switch-ctrl"><input type="checkbox" id="mSupportToggle" aria-label="固定多个支撑点" aria-controls="mSupportChoices"><i></i></label>
+          </div>
+          <div id="mSupportChoices" class="support-choices" role="group" aria-label="固定的支撑点" hidden>
+            <label><input type="checkbox" value="leftHand">左手掌</label>
+            <label><input type="checkbox" value="rightHand">右手掌</label>
+            <label><input type="checkbox" value="leftToe">左前脚掌</label>
+            <label><input type="checkbox" value="rightToe">右前脚掌</label>
+            <p class="support-status" id="mSupportStatus" role="status"></p>
+          </div>
           <div class="m-switch-row">
             <div class="m-sw-lbl"><span>生理限位</span><button type="button" id="mRomProf" class="m-rom-pill" aria-label="切换限位档位">防反折</button></div>
             <label class="m-switch-ctrl" aria-label="开关生理限位"><input type="checkbox" id="mLimit"><i></i></label>
@@ -333,6 +347,13 @@ function syncNow() {
   else if (M.invOn) hint.textContent = `拖画面 = 转${M.sideNames(sel)[1]}（黄色部分）`;
   else hint.textContent = hingeSel() ? '单指上下拖画面弯曲' : '单指拖画面转它 · 双指拧自转';
   { const mc = $('mChestCard'); if (mc) mc.hidden = !(sel === 'torso' || sel === 'spineUpper'); }
+  const handSide = M.handShapes.sideForJoint(sel), handCard = $('mHandCard');
+  handCard.hidden = !M.handShapes.available || !handSide;
+  if (!handCard.hidden) {
+    const preset = M.handShapes.pose[handSide];
+    $('mHandShape').value = preset;
+    $('mHandShapeTxt').textContent = M.handShapes.presets[preset];
+  }
   const side = $('mSide'); side.hidden = !sel || ik;
   if (sel) { const [a, b] = M.sideNames(sel); side.children[0].textContent = '转' + a; side.children[1].textContent = '转' + b; side.children[0].classList.toggle('on', !M.invOn); side.children[1].classList.toggle('on', M.invOn); side.classList.toggle('inv', M.invOn); }
   $('mTuneBadge').hidden = !sel || MOB.tab === 'tune';
@@ -747,6 +768,9 @@ function wire() {
   $('mGoTune').onclick = () => { setTab('tune'); sync(); };
   $('mToSkel').onclick = () => { setTab('skel'); sync(); };
   $('mReset').onclick = () => $('resetOne').click(); $('mOther').onclick = () => $('copySide').click();
+  const handShape = $('mHandShape');
+  Object.entries(M.handShapes.presets).forEach(([key, title]) => handShape.add(new Option(title, key)));
+  handShape.onchange = () => M.handShapes.set(M.handShapes.sideForJoint(MOB.sel), handShape.value);
   {
     const rng = $('mChestRng'); let ed = false;
     const start = () => { if (!ed) { M.pause(); M.beginEdit(); M.chestBegin(); ed = true; } };
@@ -769,6 +793,26 @@ function wire() {
   };
   syncPinOptions();
   mPin.onchange = e => { pinSel.value = e.target.value; pinSel.dispatchEvent(new Event('change')); sync(); };
+  const supportChoices = $('mSupportChoices');
+  const syncMultiSupport = () => {
+    const state = M.support.state();
+    $('mSupportToggle').checked = state.enabled;
+    supportChoices.hidden = !state.enabled;
+    mPin.disabled = state.enabled;
+    for (const input of supportChoices.querySelectorAll('input')) {
+      input.checked = state.selected.includes(input.value);
+      input.closest('label').hidden = !state.options.some(o => o.id === input.value);
+    }
+    const status = $('mSupportStatus');
+    if (status.textContent !== state.text) status.textContent = state.text;
+    status.classList.toggle('warn', state.warn);
+  };
+  $('mSupportToggle').onchange = e => M.support.setEnabled(e.target.checked);
+  supportChoices.onchange = e => {
+    if (e.target.matches('input')) M.support.setSelected([...supportChoices.querySelectorAll('input:checked')].map(input => input.value));
+  };
+  syncMultiSupport();
+  addEventListener('pose-supports', syncMultiSupport);
   $('mLimit').onchange = e => { $('limitToggle').checked = e.target.checked; $('limitToggle').dispatchEvent(new Event('change')); };
   $('mRomProf').onclick = () => {
     const rm = window.__poseStudio?.rom; if (!rm) return;

@@ -270,6 +270,14 @@
           <div class="opt">
             <label title="转动任何关节时，这个点在空间里不动，身体绕它转（单手撑地的定格很好用）"><span>固定支撑点</span>
               <select id="pinSel"><option value="">不固定</option><option value="rightHand">右手</option><option value="leftHand">左手</option><option value="rightFoot">右脚</option><option value="leftFoot">左脚</option><option value="head">头顶</option></select></label>
+            <label class="switch"><span>固定多个支撑点</span><input type="checkbox" id="multiSupportToggle" aria-controls="multiSupportChoices"><i></i></label>
+            <div id="multiSupportChoices" class="support-choices" role="group" aria-label="固定的支撑点" hidden>
+              <label><input type="checkbox" value="leftHand">左手掌</label>
+              <label><input type="checkbox" value="rightHand">右手掌</label>
+              <label><input type="checkbox" value="leftToe">左前脚掌</label>
+              <label><input type="checkbox" value="rightToe">右前脚掌</label>
+              <p class="support-status" id="multiSupportStatus" role="status"></p>
+            </div>
             <label title="拖圆环、拖滑块时按这个角度跳"><span>角度吸附</span>
               <select id="snapSel"><option value="0">关</option><option value="1">1°</option><option value="5">5°</option><option value="15">15°</option></select></label>
             <label title="圆环按关节自己的方向（局部）还是按世界方向"><span>圆环方向</span>
