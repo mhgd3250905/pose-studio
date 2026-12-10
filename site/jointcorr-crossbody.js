@@ -25,6 +25,21 @@ function crossbodyWeights(config, rotations) {
   });
 }
 
+// Blender-authored shirt shapes at the deep cross-body / rounded chest anchor.
+export function deepCrossbodyWeights(config, rotations, flex) {
+  const arch = smoothstep(8, 18, flex);
+  return config.targets.map(({ side: name }) => {
+    const { src, side, arm } = config.sides[name];
+    const [protraction, elevation] = scapPE(rotations[src] || IDENTITY, side);
+    const [raise, azimuth, twist] = armSTP(rotations[arm.src] || IDENTITY, arm.d0, side, arm.r0);
+    return arch * band(protraction, 13, 24, 29, 40)
+      * band(elevation, -18, -6, 8, 22)
+      * band(raise, 62, 78, 95, 115)
+      * band(azimuth, -59, -45, -39, -27)
+      * band(twist, -8, 8, 30, 52);
+  });
+}
+
 // Derive a local counter-shape from the existing 25° protraction target.
 // The original shoulder correction still runs on the entire shoulder. The new
 // shape only subtracts its excess on the shirt, and only during a cross-body reach.

@@ -22,14 +22,19 @@ try {
     });
     if (!shirt) throw new Error('Cross-body morph is missing from the shirt');
     const slots = ['leftCrossbody', 'rightCrossbody'].map(name => shirt.morphTargetDictionary[name]);
+    const deepSlots = ['leftDeepCrossbody', 'rightDeepCrossbody'].map(name => shirt.morphTargetDictionary[name]);
+    if (deepSlots.some(slot => slot == null)) throw new Error('Deep cross-body morphs are missing from the shirt');
     const weights = () => slots.map(slot => shirt.morphTargetInfluences[slot]);
     const originalPose = studio.getState();
+    const applyPose = q => {
+      studio.setState({ ...originalPose, q: { ...originalPose.q, ...q } });
+      window.__jointFix.update();
+      root.updateMatrixWorld(true);
+    };
     const pose = (scapula, arm, side = 'left') => {
       const sign = side === 'left' ? -1 : 1;
       const rotation = degrees => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), sign * degrees * Math.PI / 180).toArray();
-      studio.setState({ ...originalPose, q: { ...originalPose.q, [side + 'Scapula']: rotation(scapula), [side + 'UpperArm']: rotation(arm) } });
-      window.__jointFix.update();
-      root.updateMatrixWorld(true);
+      applyPose({ [side + 'Scapula']: rotation(scapula), [side + 'UpperArm']: rotation(arm) });
       return weights();
     };
 
@@ -75,7 +80,31 @@ try {
     const before = folds();
     pose(0, 0);
     const right = pose(25, 100, 'right');
-    return { neutral, scapulaOnly, armOnly, left, right, before, after };
+    applyPose({});
+    const neutralVertices = Array.from({ length: pos.count }, (_, i) => shirt.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(shirt.matrixWorld));
+    const chestFaces = [];
+    const area = (a, b, c) => b.clone().sub(a).cross(c.clone().sub(a)).length();
+    for (let i = 0; i < index.length; i += 3) {
+      const [a, b, c] = index.subarray(i, i + 3);
+      const [A, B, C] = [neutralVertices[a], neutralVertices[b], neutralVertices[c]];
+      const center = A.clone().add(B).add(C).multiplyScalar(1 / 3);
+      if (Math.abs(center.x) < .13 || Math.abs(center.x) > .26 || center.y < 1.20 || center.y > 1.43 || center.z < .01 || center.z > .16) continue;
+      const bindArea = area(A, B, C);
+      if (bindArea > 2e-8) chestFaces.push([a, b, c, bindArea]);
+    }
+    const q = (x, y, z) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x * Math.PI / 180, y * Math.PI / 180, z * Math.PI / 180)).toArray();
+    const hug = { leftScapula: q(0, -25, 0), rightScapula: q(0, 25, 0), leftUpperArm: q(0, -130, 0),
+      rightUpperArm: q(0, 130, 0), leftForearm: q(0, -20, 0), rightForearm: q(0, 20, 0) };
+    applyPose(hug);
+    const withoutArch = deepSlots.map(slot => shirt.morphTargetInfluences[slot]);
+    applyPose({ ...hug, spineLower: q(5, 0, 0), spineUpper: q(9, 0, 0), torso: q(10, 0, 0) });
+    const deep = deepSlots.map(slot => shirt.morphTargetInfluences[slot]);
+    const sample = i => shirt.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(shirt.matrixWorld);
+    const countCompressed = () => chestFaces.filter(([a, b, c, bind]) => area(sample(a), sample(b), sample(c)) < .25 * bind).length;
+    const deepAfter = countCompressed();
+    for (const slot of deepSlots) shirt.morphTargetInfluences[slot] = 0;
+    const deepBefore = countCompressed();
+    return { neutral, scapulaOnly, armOnly, left, right, before, after, withoutArch, deep, deepBefore, deepAfter };
   });
 
   assert.deepEqual(errors, []);
@@ -83,6 +112,9 @@ try {
   assert.ok(result.left[0] > 0.9 && result.left[1] === 0, 'Left reach should only activate the left chest correction');
   assert.ok(result.right[0] === 0 && result.right[1] > 0.9, 'Right reach should only activate the right chest correction');
   assert.ok(result.before > 0 && result.after === 0, `Target shoulder crease: ${result.before} → ${result.after}`);
+  assert.deepEqual(result.withoutArch, [0, 0], 'Deep shapes should stay inactive without chest flexion');
+  assert.ok(result.deep.every(weight => weight > 0.9), 'Both deep shapes should activate at the Blender anchor');
+  assert.ok(result.deepBefore > 200 && result.deepAfter < result.deepBefore / 4, `Deep front-armpit triangles: ${result.deepBefore} → ${result.deepAfter}`);
   console.log('PASS cross-body correction', result);
 } finally {
   await chromium.close();

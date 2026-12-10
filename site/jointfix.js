@@ -17,7 +17,7 @@ import { corrWeightsK } from './jointcorr-knee.js';
 import { corrWeightsA } from './jointcorr-hipabd.js';
 import { corrWeightsS } from './jointcorr-shoulder.js';
 import { corrWeightsS3, corrWeightsP, scapPE } from './jointcorr-scap.js';
-import { makeCrossbodyCorrection } from './jointcorr-crossbody.js';
+import { deepCrossbodyWeights, makeCrossbodyCorrection } from './jointcorr-crossbody.js';
 import { corrWeightsW } from './jointcorr-waist.js';
 import { corrWeightsSP, eulerXYZ } from './jointcorr-spine.js';
 import { neckTwistAngle } from './jointtwist-neck.js';
@@ -177,7 +177,13 @@ export function installJointFix({ bones, renderer, skinned, json }) {
   // r3c2 修正形状（髋 corr，裤子）+ E1 肘部修正形状（corrE，皮肤图元 prim0）。glTF 要求同一 mesh 各图元 morph 数相同（模型里写的是全零 accessor）：
   //   安装时每组只给自己的图元几何保留自己那一段 morph（[offset, offset+n)，按材质名 + 顶点数认图元：两个皮肤图元同名，顶点数不同），其余图元的 morph 全部去掉，不占显存。
   //   K1：同一图元可有多组（髋 corr + 膝 corrK 都在裤子上）→ 每个几何保留属于它的所有组的段，按组顺序拼接；g.base = 该组在拼接后 morph 列表里的起点。
-  const GROUPS = [cfg.corr && { C: cfg.corr, fn: corrWeights }, cfg.corrE && { C: cfg.corrE, fn: corrWeightsE }, cfg.corrK && { C: cfg.corrK, fn: corrWeightsK }, cfg.corrA && { C: cfg.corrA, fn: corrWeightsA }, ...(cfg.corrS ? cfg.corrS.prims.map(pi => ({ C: cfg.corrS, fn: corrWeightsS, pi })) : []), ...(cfg.corrS3 ? cfg.corrS3.prims.map(pi => ({ C: cfg.corrS3, fn: corrWeightsS3, pi })) : []), ...(cfg.corrP ? cfg.corrP.prims.map(pi => ({ C: cfg.corrP, fn: corrWeightsP, pi })) : []), ...(cfg.corrW ? cfg.corrW.prims.map(pi => ({ C: cfg.corrW, fn: corrWeightsW, pi })) : []), ...(cfg.corrHS ? cfg.corrHS.prims.map(pi => ({ C: cfg.corrHS, fn: corrWeights, pi })) : []), ...(cfg.corrSL ? cfg.corrSL.prims.map(pi => ({ C: cfg.corrSL, fn: corrWeightsSP, pi })) : []), ...(cfg.corrST ? cfg.corrST.prims.map(pi => ({ C: cfg.corrST, fn: corrWeightsSP, pi })) : []), ...(cfg.corrSA ? cfg.corrSA.prims.map(pi => ({ C: cfg.corrSA, fn: corrWeightsS, pi })) : []), ...(cfg.corrSF ? cfg.corrSF.prims.map(pi => ({ C: cfg.corrSF, fn: corrWeightsS, pi })) : [])].filter(Boolean).map(g => { const pr = json.meshes[0].primitives[g.pi ?? g.C.prim];
+  const qArr = id => bones[id]?.quaternion.toArray() ?? [0, 0, 0, 1];
+  const chestFlex = () => Math.max(0, eulerXYZ(qArr('torso'))[0])
+    + 0.85 * Math.max(0, eulerXYZ(qArr('spineUpper'))[0])
+    + 0.35 * Math.max(0, eulerXYZ(qArr('spineLower'))[0]);
+  const GROUPS = [cfg.corr && { C: cfg.corr, fn: corrWeights }, cfg.corrE && { C: cfg.corrE, fn: corrWeightsE }, cfg.corrK && { C: cfg.corrK, fn: corrWeightsK }, cfg.corrA && { C: cfg.corrA, fn: corrWeightsA }, ...(cfg.corrS ? cfg.corrS.prims.map(pi => ({ C: cfg.corrS, fn: corrWeightsS, pi })) : []), ...(cfg.corrS3 ? cfg.corrS3.prims.map(pi => ({ C: cfg.corrS3, fn: corrWeightsS3, pi })) : []), ...(cfg.corrP ? cfg.corrP.prims.map(pi => ({ C: cfg.corrP, fn: corrWeightsP, pi })) : []), ...(cfg.corrW ? cfg.corrW.prims.map(pi => ({ C: cfg.corrW, fn: corrWeightsW, pi })) : []), ...(cfg.corrHS ? cfg.corrHS.prims.map(pi => ({ C: cfg.corrHS, fn: corrWeights, pi })) : []), ...(cfg.corrSL ? cfg.corrSL.prims.map(pi => ({ C: cfg.corrSL, fn: corrWeightsSP, pi })) : []), ...(cfg.corrST ? cfg.corrST.prims.map(pi => ({ C: cfg.corrST, fn: corrWeightsSP, pi })) : []), ...(cfg.corrSA ? cfg.corrSA.prims.map(pi => ({ C: cfg.corrSA, fn: corrWeightsS, pi })) : []), ...(cfg.corrSF ? cfg.corrSF.prims.map(pi => ({ C: cfg.corrSF, fn: corrWeightsS, pi })) : []),
+    cfg.corrDeep && { C: cfg.corrDeep, fn: (C, Q) => deepCrossbodyWeights(C, Q, chestFlex()) },
+  ].filter(Boolean).map(g => { const pr = json.meshes[0].primitives[g.pi ?? g.C.prim];
     return { ...g, off: g.C.offset || 0, n: g.C.targets.length, mat: json.materials[pr.material]?.name, cnt: json.accessors[pr.attributes.POSITION].count, geom: null, base: 0, meshes: new Set(), w: new Array(g.C.targets.length).fill(0), Q: {} }; });
   const kept = new Set();
   for (const m of skinned) { const G = m.geometry; const MA = G.morphAttributes; if (!MA?.position?.length || kept.has(G)) continue;
@@ -188,6 +194,11 @@ export function installJointFix({ bones, renderer, skinned, json }) {
       if (MA.normal) { let z = null; MA.normal = MA.normal.map(a => a === G.attributes.normal ? (z ??= new THREE.BufferAttribute(new Float32Array(a.count * a.itemSize), a.itemSize)) : a); } }
     else { delete G.morphAttributes.position; delete G.morphAttributes.normal; G.morphTargetsRelative = false; m.morphTargetInfluences = undefined; m.morphTargetDictionary = undefined; } }
   for (const g of GROUPS) for (const m of skinned) if (m.geometry === g.geom) g.meshes.add(m);
+  const deep = GROUPS.find(g => g.C === cfg.corrDeep && g.geom);
+  if (deep) {
+    for (const [i, target] of deep.C.targets.entries()) deep.geom.morphAttributes.position[deep.base + i].name = target.name;
+    for (const mesh of deep.meshes) mesh.updateMorphTargets();
+  }
   const chest = GROUPS.find(g => g.C === cfg.corrP && g.mat === 'shirt' && g.geom);
   const chestMesh = chest?.meshes.values().next().value;
   const chestBind = chestMesh?.skeleton.bones.indexOf(bones.pelvis) ?? -1;
@@ -285,11 +296,7 @@ export function installJointFix({ bones, renderer, skinned, json }) {
   const baState = { w: 0, flexDeg: 0, protDeg: 0, bias: 0 };
   function backArchWeight() {
     const ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-    const qArr = b => { const q = bones[b]?.quaternion; return q ? [q.x, q.y, q.z, q.w] : [0, 0, 0, 1]; };
-    const tEx = eulerXYZ(qArr('torso'))[0];
-    const suEx = eulerXYZ(qArr('spineUpper'))[0];
-    const slEx = eulerXYZ(qArr('spineLower'))[0];
-    const flexEff = Math.max(0, tEx) + 0.85 * Math.max(0, suEx) + 0.35 * Math.max(0, slEx);
+    const flexEff = chestFlex();
     const pL = Math.max(0, scapPE(qArr('leftScapula'), 1)[0]);
     const pR = Math.max(0, scapPE(qArr('rightScapula'), -1)[0]);
     const protEff = 0.55 * Math.min(pL, pR) + 0.45 * 0.5 * (pL + pR);
