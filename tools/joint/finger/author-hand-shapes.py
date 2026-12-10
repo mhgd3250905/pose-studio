@@ -36,11 +36,15 @@ def smooth(t):
     return t * t * (3 - 2 * t)
 
 
+def digit_lane(x, base, tip):
+    slope = (tip[2] - base[2]) / (tip[0] - base[0])
+    return base[2] + (x - base[0]) * slope
+
+
 def digit_weights(sample):
     distance = []
     for base, tip, _ in DIGITS:
-        slope = (tip[2] - base[2]) / (tip[0] - base[0])
-        lane = base[2] + (sample[:, 0] - base[0]) * slope
+        lane = digit_lane(sample[:, 0], base, tip)
         distance.append(np.abs(sample[:, 2] - lane))
     distance = np.asarray(distance)
     weights = smooth((.0045 - distance + distance.min(axis=0)) / .0045)
@@ -103,6 +107,20 @@ def straighten_digits(points, sign):
     result = np.zeros_like(points)
     result[use] = delta
     return result
+
+
+def lower_pinky_root(points, sign):
+    x = points[:, 0] * sign
+    ring_lane = digit_lane(x, *DIGITS[3][:2])
+    little_lane = digit_lane(x, *DIGITS[4][:2])
+    web = (ring_lane + little_lane) * .5
+    outer = smooth((web - points[:, 2]) / .009)
+    root = smooth((x - .736) / .014)
+    # Translate the proximal section, then ease out so the finger keeps its thickness.
+    offset = root * (.0064 - .0034 * smooth((x - .754) / .032))
+    delta = np.zeros_like(points)
+    delta[:, 1] = -offset * outer
+    return delta
 
 
 def curl(points, base, tip, knuckles, degrees, widths, thumb):
@@ -195,7 +213,9 @@ def main():
         return result
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    proposed = points + straighten_digits(points, 1) + straighten_digits(points, -1)
+    straightened = points + straighten_digits(points, 1) + straighten_digits(points, -1)
+    pinky_offsets = {sign: lower_pinky_root(straightened, sign) for sign in (1, -1)}
+    proposed = straightened + pinky_offsets[1] + pinky_offsets[-1]
     mesh = bpy.data.meshes.new('v6j hand surfaces')
     mesh.from_pydata(to_blender(proposed).tolist(), [], triangles.tolist())
     mesh.update()
@@ -223,7 +243,10 @@ def main():
     for side, sign in [('left', 1), ('right', -1)]:
         for preset in PRESETS:
             name = side + 'Hand' + preset
-            delta = shape_delta(opened, preset, sign)
+            delta = shape_delta(straightened, preset, sign)
+            if preset == 'Fist':
+                # Keep the existing clearance between the folded pinky and the palm.
+                delta -= pinky_offsets[sign]
             coords = to_blender(opened + delta)
             key = obj.shape_key_add(name=name)
             key.data.foreach_set('co', np.asarray(coords, dtype=np.float32).ravel())
