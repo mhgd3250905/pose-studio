@@ -55,7 +55,7 @@ tools/deploy/deploy.sh site --verify-only d9275ad2 --out /tmp/verify
 | 分支 | `joint`、`v4`、`bboy`、`v3r7` … | `main` |
 | 访问 | `https://<分支>.pose-studio.pages.dev`、`https://<部署号>.pose-studio.pages.dev` | `https://pose.uuugk.win`（自定义域名）与 `https://pose-studio.pages.dev` |
 | 谁能放行 | 按当期授权（关节优化期间我可自行上 joint 预览） | **必须开哥同意**；脚本要求显式确认 |
-| 现状（2026-12-07 23:36） | joint = c887cb34；v4 = 7d995509；bboy = 5539574c | 生产 = r3m（089ce487，内容同 c887cb34）；上一版 v3r7-final（dda405b3）为回滚点 |
+| 现状（2026-12-10） | joint = c887cb34；v4 = 7d995509；bboy = 5539574c | 生产 = r4（ae74e1ae，main 055da45）；上一版 r3m（089ce487）为回滚点 |
 
 所有站点都带 `noindex`（`site/_headers`）和 `robots.txt Disallow: /`，预览与生产都不让搜索引擎收录。
 
