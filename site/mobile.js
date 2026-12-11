@@ -152,7 +152,7 @@ function buildDom(wardrobe) {
       <div class="m-lh">Breaking 定格与动画</div><div class="m-list" id="mNewBboyList"></div>
       <div class="m-lh">拍照与导出</div>
       <div class="m-list">
-        <button data-mm2="photo">${ICO('camera')}<span><b>拍照出图（棚拍海报）</b><small>氛围背景、地面软影、画幅比例与脚签</small></span></button>
+        <button data-mm2="photo">${ICO('camera')}<span><b>实景棚拍出图</b><small>6 大 3D 物理场景、真实投影、4 种画风与海报脚签</small></span></button>
         <button data-mm2="png">${ICO('image')}<span><b>透明背景 PNG</b><small>当前视角，1600×1600</small></span></button>
         <button data-mm2="pngbg">${ICO('image')}<span><b>带背景 PNG</b><small>暖白底色</small></span></button>
         <button data-mm2="hark">${ICO('send')}<span><b>发给 Hark</b><small>复制名称、备注和资产码</small></span></button>

@@ -22,7 +22,7 @@ V5 通过 `?body=v5` 或顶部「模型」切换，可用于旧姿势兼容核�
 - **姿势库**：保存名称/标签/备注/缩略图/参考照片，搜索、筛选、排序，历史版本（最多 30），回收站，草稿自动恢复；库文件导出/导入，可绑定自动备份文件（Chrome/Edge）。
 - **标注**：画面标签、箭头（两端钉在身体上）、关节备注；进截图、分享码与导出。
 - **参考照片**：拖入/粘贴/选文件，透明度、缩放、位移、翻转、前后图层。
-- **导出**：透明 PNG、六视角 PNG、多视图拼图、2D 关键点 JSON、V5 姿势 JSON、分享码/链接（`PS1.`）、资产码（`PSA1.`，「发给 Hark」）。
+- **导出**：实景棚拍出图（6 套 3D 物理场景 + 接触硬化真实投影 + 4 种画风同步 + 画幅/脚签）、透明 PNG、六视角 PNG、多视图拼图、2D 关键点 JSON、V5 姿势 JSON、分享码/链接（`PS1.`）、资产码（`PSA1.`，「发给 Hark」）。
 - **界面**：v4r3 重设计（中性外框 + 单一橙色强调、深色主题、P/\\ 收起面板，规范见 `docs/v4/UI-REDESIGN.md`）。
 - **手机/触屏模式**（`pointer:coarse` 或宽 < 820 自动开，`?mobile=1/0` 强制）：单指拖转、双指拧自转、按住「细」1/4 精度、拖手脚放大镜、底部抽屉紧凑滑条（相对拖动、远离滑条越细）、右下角**关节快捷选择**悬浮按钮、横屏两栏。
 - **兼容**：旧 PS1 / PSK1 码、`#p=` 链接、`?anim=`、`?model=r17`（r17 模型）、`?fx=0&ol=0`（v3r6b 画法）照旧可用。
@@ -34,7 +34,7 @@ V5 通过 `?body=v5` 或顶部「模型」切换，可用于旧姿势兼容核�
 ```
 site/            应用源码，直接静态托管（上传目录）
   index.html  app.js（主逻辑） lib.js（姿势库/草稿/备份） store.js（IndexedDB） ui.js（界面组件） mobile.js（触屏模式）
-  toon*.js（日漫描边平涂着色） fx.js（特效） style.css  seed-assets.json（种子姿势）
+  toon*.js（日漫描边与平涂/水彩/油画/水粉着色） photo-scenes.js（3D 物理棚拍场景与实时投影） fx.js（特效） style.css  seed-assets.json（种子姿势）
   anim/          底版动画 JSON（托马斯全旋各版本、Breaking 定格）
   model/         人体模型 GLB（coach-v6j 为默认 r3，coach-v3r3-wristfix 为 V5），独立换装在 wardrobe/，发型在 hair-v3r5.glb
   jointfix.js wristfix-r3.js wristfix-r2.js toon-r6.js   r3 关节与手腕驱动、V5 腕修复、卡通着色
@@ -60,7 +60,7 @@ python3 -m http.server 8000 -d site
 
 注意：必须用 http 服务打开（ES 模块与 GLB 不能 file:// 直接打开）。姿势库存在**当前浏览器 + 当前网址**下，换端口/域名就是另一个库，需要「导出库文件 → 导入库文件」搬过去。
 
-常用 URL 参数：`?mobile=1|0`（强制手机/电脑模式）、`?clean=1`（干净启动：不弹说明、不读写本地托马斯关键帧，测试常用）、`?anim=flare-arm8legs`/`?anim=bboy-handstand`（指定底版）、`?model=r17`、`?fx=0&ol=0`、`?welcome=1`（再看一次新版说明）、`?body=v6j|v5|v3r3`（人体模型，默认 r3）。
+常用 URL 参数：`?mobile=1|0`（强制手机/电脑模式）、`?clean=1`（干净启动：不弹说明、不读写本地托马斯关键帧，测试常用）、`?anim=flare-arm8legs`/`?anim=bboy-handstand`（指定底版）、`?model=r17`、`?fx=0&ol=0`、`?welcome=1`（再看一次新版说明）、`?body=v6j|v5|v3r3`（人体模型，默认 r3）、`?wardrobe=1`（独立换装）、`?art=cel|watercolor|oil|gouache`（实时画风）、`?spinenorm=0`（关闭下胸椎中立化校正对照原版）。
 
 ## 测试
 

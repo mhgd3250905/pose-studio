@@ -136,7 +136,7 @@ void main() {
 }`;
 const COMP_FS = /* glsl */`
 ${COMMON}
-uniform sampler2D tS; uniform float uWmax; uniform vec3 uCol[6]; uniform mat4 uP; uniform float uCore; uniform float uPushK; uniform float uArt;
+uniform sampler2D tS; uniform float uWmax; uniform vec3 uCol[6]; uniform mat4 uP; uniform float uCore; uniform float uPushK; uniform float uArt; uniform vec3 uLight;
 varying vec2 vUv;
 float h21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float vn2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -162,24 +162,29 @@ void main() {
   }
   float nLine = 0.5, nTooth = 0.5, found = 1.0;
   if (uArt > 0.5) {
-    nLine = vn2(p * 0.11);
-    nTooth = vn2(p * 0.46) * 0.65 + vn2(p * 1.15) * 0.35;
+    nLine = vn2(p * 0.085);
+    nTooth = vn2(p * 0.38) * 0.65 + vn2(p * 0.95) * 0.35;
     vec3 Ns = vec3(gs.xy * 2.0 - 1.0, 0.0); Ns.z = sqrt(max(0.0, 1.0 - dot(Ns.xy, Ns.xy)));
-    float sNl = dot(Ns, normalize(vec3(-0.45, 0.75, 0.55)));
+    float sNl = dot(Ns, normalize(uLight));
     if (uArt < 1.5) {
-      w *= 0.68 * (0.72 + 0.56 * nLine);
+      // 水彩：纤细温润的淡彩铅/蘸水笔勾线，受光侧更轻透
+      found = mix(0.84, 0.42, smoothstep(0.15, 0.78, sNl));
+      w *= 0.56 * (0.76 + 0.46 * nLine) * (0.72 + 0.34 * found);
     } else if (uArt < 2.5) {
-      found = mix(0.88, 0.26, smoothstep(0.10, 0.72, sNl));
-      w *= 0.60 * (0.64 + 0.68 * nLine) * (0.55 + 0.55 * found);
+      // 油画：虚实相生（受光融于空气、背光沉稳压住体积）
+      found = mix(0.90, 0.14, smoothstep(0.08, 0.68, sNl));
+      w *= 0.58 * (0.64 + 0.66 * nLine) * (0.48 + 0.62 * found);
     } else {
-      w *= 0.84 * (0.76 + 0.48 * nLine);
+      // 水粉：柔和炭精彩铅线，克制温润、带微纸齿呼吸
+      found = mix(0.86, 0.54, smoothstep(0.20, 0.80, sNl));
+      w *= 0.72 * (0.80 + 0.40 * nLine);
     }
   }
   float a = clamp(w + 0.5 - l, 0.0, 1.0); if (a <= 0.0) discard;
   if (uArt > 0.5) {
-    if (uArt < 1.5) a *= mix(0.50, 0.86, nTooth);
-    else if (uArt < 2.5) a *= found * mix(0.52, 0.94, nTooth);
-    else a *= mix(0.56, 0.94, smoothstep(0.18, 0.82, nTooth));
+    if (uArt < 1.5) a *= found * mix(0.46, 0.82, nTooth);
+    else if (uArt < 2.5) a *= found * mix(0.48, 0.92, nTooth);
+    else a *= found * mix(0.56, 0.90, smoothstep(0.20, 0.82, nTooth));
     if (a <= 0.02) discard;
   }
   if (uCore > 0.5) { if (a < 0.5) discard; a = 1.0; }   // 前一遍：线芯不透明、写深度；后一遍：带抗锯齿外沿，叠在主画面上
@@ -202,9 +207,9 @@ void main() {
   }
   if (id == 2 || id == 7) c = uCol[1]; else if (id == 3) c = uCol[2]; else if (id == 4) c = uCol[3]; else if (id == 5) c = uCol[4];
   if (uArt > 0.5) {
-    if (uArt < 1.5) c = mix(c, vec3(0.06, 0.04, 0.055), 0.35);
-    else if (uArt < 2.5) c *= 0.82;
-    else c = mix(c, vec3(0.055, 0.045, 0.058), 0.42);
+    if (uArt < 1.5) c = mix(c * 1.18, vec3(0.17, 0.11, 0.12), 0.46);
+    else if (uArt < 2.5) c = mix(c * 0.86, vec3(0.08, 0.055, 0.06), 0.32);
+    else c = mix(c * 1.10, vec3(0.13, 0.11, 0.15), 0.48);
   }
   gl_FragColor = vec4(c, a); gl_FragDepth = clamp((c4.z / c4.w) * 0.5 + 0.5, 0.0, 1.0);
   #include <colorspace_fragment>
@@ -260,7 +265,8 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
   const seedMat = new THREE.ShaderMaterial({ uniforms: common, vertexShader: Q_VS, fragmentShader: SEED_FS, depthTest: false, depthWrite: false });
   const jfaMat = new THREE.ShaderMaterial({ uniforms: { tS: { value: null }, uRes: common.uRes, uStep: { value: 1 } }, vertexShader: Q_VS, fragmentShader: JFA_FS, depthTest: false, depthWrite: false });
   const artU = { value: 0 };
-  const cu = { ...common, tS: { value: null }, uWmax: { value: 1 }, uCol: { value: cols }, uP: { value: new THREE.Matrix4() }, uPushK: { value: 0.3 }, uArt: artU };
+  const lightU = { value: new THREE.Vector3(-0.45, 0.75, 0.55) };
+  const cu = { ...common, tS: { value: null }, uWmax: { value: 1 }, uCol: { value: cols }, uP: { value: new THREE.Matrix4() }, uPushK: { value: 0.3 }, uArt: artU, uLight: lightU };
   const compMat = new THREE.ShaderMaterial({ uniforms: { ...cu, uCore: { value: 1 } }, vertexShader: Q_VS, fragmentShader: COMP_FS,
     depthTest: true, depthFunc: THREE.AlwaysDepth, depthWrite: true });   // 深度测试关掉时 GL 不写深度，所以用 Always
   const fringeMat = new THREE.ShaderMaterial({ uniforms: { ...cu, uCore: { value: 0 } }, vertexShader: Q_VS, fragmentShader: COMP_FS,
@@ -268,7 +274,7 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
   const paperMat = new THREE.ShaderMaterial({ uniforms: { uBg: { value: new THREE.Color(0xf4efe6) }, uArt: artU, uRes: common.uRes }, vertexShader: Q_VS, fragmentShader: PAPER_FS,
     depthTest: false, depthWrite: false });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), seedMat); quad.frustumCulled = false; const qScene = new THREE.Scene(); qScene.add(quad); const qCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  const st = { enabled: true, frames: 0, ms: 0, art: 0 };
+  const st = { enabled: true, frames: 0, ms: 0, art: 0, paperBg: true };
   const inner = renderer.render.bind(renderer);
   const AUX = 1 << 31;
   const noDT = m => Array.isArray(m) ? m.length > 0 && m.every(x => x && x.depthTest === false) : !!m && m.depthTest === false;
@@ -312,7 +318,7 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
     // 4) 先清屏、（绘画模式画纸纹底）、画线（带深度），再画主画面（不再清屏）：身体盖在线上
     renderer.setRenderTarget(tgt);
     if (bg && bg.isColor) renderer.setClearColor(bg, 1); renderer.clear(); renderer.setClearColor(cc, ca);
-    if (bg && bg.isColor && st.art > 0.5) { paperMat.uniforms.uBg.value.copy(bg); quad.material = paperMat; inner(qScene, qCam); }
+    if (bg && bg.isColor && st.art > 0.5 && st.paperBg) { paperMat.uniforms.uBg.value.copy(bg); quad.material = paperMat; inner(qScene, qCam); }
     cu.tS.value = src.texture; cu.uP.value.copy(cam.projectionMatrix);
     if (st.art < 0.5) { quad.material = compMat; inner(qScene, qCam); }
     const bgKeep = sc.background; if (bgKeep && bgKeep.isColor) sc.background = null;
@@ -332,6 +338,8 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
   return {
     setEnabled(v) { st.enabled = !!v; },
     setArtStyle(v) { st.art = Number(v) || 0; artU.value = st.art; },
+    setLightDir(v) { if (v) lightU.value.copy(v); },
+    setPaperBg(v) { st.paperBg = !!v; },
     get enabled() { return st.enabled; }, info: st,
   };
 }

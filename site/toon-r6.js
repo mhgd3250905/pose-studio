@@ -101,75 +101,115 @@ vec3 satBoost(vec3 c, float k) {
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   return clamp(mix(vec3(l), c, k), 0.0, 1.0);
 }
-vec3 applyArtShading(vec3 alb, vec3 shc, vec3 n, vec3 v, float nl, vec3 objPos, float art) {
+vec3 applyArtShading(vec3 alb, vec3 shc, vec3 n, vec3 v, float nl, vec3 objPos, float art, vec3 keyCol, vec3 ambTint, vec3 bounceCol, vec3 upDir) {
   float nv = abs(dot(n, v));
+  float lum = dot(alb, vec3(0.2126, 0.7152, 0.0722));
+  float downF = clamp(-dot(n, normalize(upDir)), 0.0, 1.0);
+  float skyF = clamp(dot(n, normalize(upDir)), 0.0, 1.0);
+  vec3 shBase = shc * ambTint;
   if (art < 1.5) {
-    // 1: 水彩插画 — 晕染明暗边界 + 湿边水痕积色 + 纸纹沉淀 + 亮部通透留白
-    float wash = fbm3(objPos * 6.5);
-    float gran = vnoise3(objPos * 24.0);
-    float paper = vnoise2(gl_FragCoord.xy * 0.30) * 0.65 + vnoise2(gl_FragCoord.xy * 0.75) * 0.35;
-    float wNl = nl + (wash - 0.5) * 0.36 + (gran - 0.5) * 0.12 + (paper - 0.5) * 0.08;
-    float bHi = smoothstep(0.18, 0.34, wNl);
-    float bMid = smoothstep(-0.18, 0.06, wNl);
-    vec3 paperC = vec3(0.96, 0.91, 0.83);
-    vec3 hiWash = mix(alb * 1.06, mix(alb, paperC, 0.30), smoothstep(0.32, 0.85, wNl));
-    vec3 midWash = mix(shc * 1.16, alb * 0.98, 0.58);
-    vec3 shWash = shc * mix(vec3(0.84, 0.87, 1.05), vec3(1.04, 0.94, 0.90), wash);
+    // 1: 透明水彩 — 湿画流场色晕 + 清透棉纸高光 + 鲜明水痕积色边 + 透明蓝紫/玫瑰彩影
+    vec3 warp = vec3(
+      fbm3(objPos * 2.4),
+      fbm3(objPos * 2.4 + vec3(7.4, 3.1, 9.2)),
+      fbm3(objPos * 2.4 + vec3(15.2, 11.7, 4.3))
+    ) - 0.5;
+    float wash = fbm3(objPos * 3.0 + warp * 1.25);
+    float tempShift = fbm3(objPos * 2.5 - warp * 1.05 + vec3(5.1, 8.3, 2.7));
+    float paper = vnoise2(gl_FragCoord.xy * 0.24) * 0.65 + vnoise2(gl_FragCoord.xy * 0.60) * 0.35;
+    float wNl = nl + (wash - 0.5) * 0.38 + (paper - 0.5) * 0.06;
+    float bMid = smoothstep(-0.24, 0.08, wNl);
+    float bHi = smoothstep(0.12, 0.40, wNl);
+    vec3 paperWhite = vec3(0.99, 0.96, 0.905);
+    // 清透稀释感：高光处温柔留白，像清水化开的透明水彩
+    vec3 hiWash = mix(mix(alb * 1.06, paperWhite, 0.20), mix(alb, paperWhite, 0.48), smoothstep(0.28, 0.85, wNl));
+    hiWash *= mix(vec3(1.0), keyCol, 0.72);
+    vec3 midWash = mix(shBase * 1.18, alb * 0.99, 0.60);
+    // 湿画渗色（暖桃杏 ↔ 淡钴蓝，水彩灵魂！）
+    midWash *= mix(vec3(0.92, 0.97, 1.07), vec3(1.07, 0.96, 0.91), tempShift);
+    // 透明水彩阴影：通透靛紫/淡玫瑰叠色，绝不发黑
+    vec3 shWash = shBase * mix(vec3(0.84, 0.88, 1.12), vec3(1.06, 0.92, 1.02), tempShift) * 1.12;
+    shWash = mix(shWash, paperWhite * 0.78, 0.14);
     vec3 lit = mix(shWash, midWash, bMid);
     lit = mix(lit, hiWash, bHi);
-    float wetT = (wNl - 0.16) / 0.11;
+    // 鲜明但干净的水痕积色边（Backrun / Pigment Edge）
+    float wetT = (wNl - 0.14) / 0.075;
     float wetEdge = exp(-(wetT * wetT));
-    float rimPool = smoothstep(0.38, 0.86, 1.0 - nv);
-    float pool = clamp(wetEdge * 0.58 + rimPool * 0.44, 0.0, 1.0) * (0.65 + 0.55 * gran);
-    lit = mix(lit, satBoost(lit * 0.72, 1.28), pool * 0.54);
-    lit *= (0.91 + 0.17 * wash) * (0.93 + 0.14 * paper);
-    lit += vec3(0.010, 0.007, 0.013) * (1.0 - bMid) * 0.45;
-    return lit;
+    float rimPool = smoothstep(0.48, 0.88, 1.0 - nv);
+    float pool = clamp(wetEdge * 0.64 + rimPool * 0.44, 0.0, 1.0) * (0.72 + 0.44 * paper);
+    vec3 poolCol = satBoost(lit * vec3(0.80, 0.77, 0.88), 1.48);
+    lit = mix(lit, poolCol, pool * 0.48);
+    // 纸面透亮与自然水晕浓淡起伏
+    lit *= (0.92 + 0.16 * wash);
+    lit = mix(lit, lit * (0.935 + 0.125 * paper), 0.74);
+    lit += paperWhite * skyF * 0.04 * bHi;
+    lit += alb * bounceCol * downF * (0.48 + 0.52 * (1.0 - bHi));
+    return clamp(lit, 0.0, 1.0);
   }
   if (art < 2.5) {
-    // 2: 厚涂油画 — 方向性宽笔触块面 + 冷暖色温过渡 + 明暗交界暖饱和 + 画布肌理与厚涂高光脊
-    vec3 q = objPos * 9.5;
-    vec3 flow = vec3(vnoise3(q * 0.45), vnoise3(q * 0.45 + 11.3), vnoise3(q * 0.45 + 23.7)) - 0.5;
-    vec3 bp1 = (q + flow * 1.4) * vec3(1.3, 3.2, 1.3);
-    vec3 bp2 = (q - flow * 1.1) * vec3(2.8, 1.1, 2.2) + vec3(4.1, 7.3, 2.9);
+    // 2: 厚涂油画 — 曲率流场宽笔触 + 四阶古典冷暖调 + 暖交界透光 + 颜料堆脊光泽 + 轻柔亚麻布纹
+    vec3 q = objPos * 8.0;
+    vec3 flow = vec3(vnoise3(q * 0.42), vnoise3(q * 0.42 + 11.3), vnoise3(q * 0.42 + 23.7)) - 0.5;
+    vec3 bp1 = (q + flow * 1.50) * vec3(1.2, 3.2, 1.2);
+    vec3 bp2 = (q - flow * 1.15) * vec3(2.9, 1.05, 2.2) + vec3(4.1, 7.3, 2.9);
     float dab1 = vnoise3(bp1);
     float dab2 = vnoise3(bp2);
-    float dab = mix(dab1, dab2, smoothstep(0.35, 0.65, vnoise3(q * 0.85)));
-    float bristle = vnoise3(bp1 * vec3(3.5, 0.9, 3.5));
+    float dab = mix(dab1, dab2, smoothstep(0.32, 0.68, vnoise3(q * 0.80)));
+    float bristle = vnoise3(bp1 * vec3(3.8, 0.85, 3.8));
     float oNl = nl + (dab - 0.5) * 0.44 + (bristle - 0.5) * 0.10;
-    float p1 = smoothstep(-0.34, -0.24, oNl);
-    float p2 = smoothstep(0.04, 0.14, oNl);
-    float p3 = smoothstep(0.46, 0.56, oNl);
-    vec3 deepOil = shc * vec3(0.68, 0.73, 0.96);
-    vec3 midSh = mix(shc * 0.96, satBoost(shc, 1.20), 0.5);
-    vec3 midLit = satBoost(alb, 1.12);
-    vec3 hiOil = mix(alb * 1.18, vec3(0.98, 0.90, 0.72), 0.24);
+    float p1 = smoothstep(-0.36, -0.24, oNl);
+    float p2 = smoothstep(0.03, 0.14, oNl);
+    float p3 = smoothstep(0.45, 0.58, oNl);
+    vec3 deepOil = shBase * vec3(0.62, 0.68, 0.96);
+    vec3 midSh = mix(shBase * 0.96, satBoost(shBase * vec3(1.05, 0.96, 0.90), 1.25), 0.55);
+    vec3 midLit = satBoost(alb, 1.16) * mix(vec3(1.0), keyCol, 0.82);
+    vec3 hiOil = mix(alb * 1.18 * keyCol, vec3(1.0, 0.92, 0.74) * keyCol, 0.30);
     vec3 lit = mix(deepOil, midSh, p1);
     lit = mix(lit, midLit, p2);
     lit = mix(lit, hiOil, p3);
-    float termT = (oNl - 0.08) / 0.16;
+    float termT = (oNl - 0.07) / 0.15;
     float termBand = exp(-(termT * termT));
-    lit = mix(lit, satBoost(lit * vec3(1.12, 0.98, 0.86), 1.28), termBand * 0.42);
-    lit *= mix(vec3(0.93, 0.97, 1.07), vec3(1.07, 1.00, 0.91), dab2);
-    float ridge = smoothstep(0.62, 0.92, bristle) * (0.45 + 0.55 * p2);
-    lit *= 0.91 + 0.19 * dab + 0.11 * ridge;
-    float weave = (sin(gl_FragCoord.x * 1.35) * 0.5 + 0.5) * (sin(gl_FragCoord.y * 1.35) * 0.5 + 0.5);
-    lit *= 0.955 + 0.08 * weave;
-    return lit;
+    lit = mix(lit, satBoost(lit * vec3(1.15, 0.96, 0.82), 1.34), termBand * 0.48 * smoothstep(0.04, 0.30, lum + 0.08));
+    lit *= mix(vec3(0.92, 0.97, 1.08), vec3(1.08, 1.00, 0.89), dab2);
+    float ridge = smoothstep(0.58, 0.90, bristle) * (0.38 + 0.62 * p2);
+    lit *= 0.90 + 0.20 * dab;
+    lit += mix(alb, vec3(1.0, 0.95, 0.84), 0.58) * ridge * 0.11 * (0.35 + 0.65 * p3);
+    lit += alb * bounceCol * downF * (0.60 + 0.40 * (1.0 - p2));
+    // 细腻不刺眼的有机画布织纹（避免摩尔纹）
+    vec2 cp = gl_FragCoord.xy;
+    float jx = (vnoise2(cp * 0.09) - 0.5) * 1.8;
+    float jy = (vnoise2(cp * 0.09 + 19.3) - 0.5) * 1.8;
+    float wx = 0.5 + 0.5 * sin((cp.x + jx) * 1.05);
+    float wy = 0.5 + 0.5 * sin((cp.y + jy) * 1.05);
+    float weave = mix(wx, wy, 0.5) * 0.55 + (wx * wy) * 0.45;
+    lit *= 0.978 + 0.042 * weave;
+    return clamp(lit, 0.0, 1.0);
   }
-  // 3: 绘本水粉 — 更扁平的 2D 色块 + 干笔粉质纸纹明暗交界 + 柔和哑光质感
-  float tooth = vnoise2(gl_FragCoord.xy * 0.42) * 0.6 + vnoise2(gl_FragCoord.xy * 1.05) * 0.4;
-  float gTex = fbm3(objPos * 14.0);
-  float gNl = nl + (gTex - 0.5) * 0.28 + (tooth - 0.5) * 0.24;
-  float gStep = smoothstep(0.06, 0.20, gNl);
-  vec3 gAlb = mix(alb * 1.02, vec3(0.94, 0.90, 0.84), 0.08);
-  vec3 gSh = mix(shc * 1.12, gAlb * vec3(0.76, 0.72, 0.80), 0.48);
-  vec3 lit = mix(gSh, gAlb, gStep);
-  lit *= 0.92 + 0.14 * gTex;
-  lit = mix(lit, lit * (0.90 + 0.18 * tooth), 0.65);
-  float gRim = smoothstep(0.58, 0.92, 1.0 - nv);
-  lit = mix(lit, mix(lit, vec3(0.94, 0.90, 0.83), 0.22), gRim * 0.45 * tooth);
-  return lit;
+  // 3: 绘本水粉 / 胶画 — 哑光奶油丝绒色块 + 鲜明干笔飞白拉丝交界 + 莫兰迪温润粉调
+  vec3 gp = objPos * vec3(4.2, 16.5, 4.2);
+  float dry1 = fbm3(gp + vec3(fbm3(objPos * 3.6) * 0.85));
+  float dry2 = vnoise3(objPos * vec3(20.0, 5.5, 20.0));
+  float card = vnoise2(gl_FragCoord.xy * 0.34) * 0.62 + vnoise2(gl_FragCoord.xy * 0.88) * 0.38;
+  float gNl = nl + (dry1 - 0.5) * 0.40 + (dry2 - 0.5) * 0.16 + (card - 0.5) * 0.07;
+  float gShStep = smoothstep(-0.16, 0.02, gNl);
+  float gHiStep = smoothstep(0.14, 0.32, gNl);
+  vec3 chalk = vec3(0.975, 0.94, 0.88);
+  vec3 gAlb = mix(satBoost(alb, 0.92) * 1.02, chalk, 0.14) * mix(vec3(1.0), keyCol, 0.76);
+  vec3 gHi = mix(gAlb * 1.05, chalk * keyCol, 0.24);
+  vec3 gMid = mix(shBase * 1.15, gAlb, 0.46);
+  vec3 gSh = mix(shBase * 1.12, vec3(0.45, 0.42, 0.55) * (0.45 + 0.55 * alb), 0.42) + vec3(0.042, 0.038, 0.055);
+  vec3 lit = mix(gSh, gMid, gShStep);
+  lit = mix(lit, gHi, gHiStep);
+  // 鲜明手绘干笔飞白拉丝交界
+  float scT = (gNl - 0.08) / 0.14;
+  float scMask = exp(-(scT * scT));
+  float scStroke = smoothstep(0.28, 0.72, dry2 * 0.68 + card * 0.32);
+  lit = mix(lit, mix(gSh, gHi, scStroke), scMask * 0.52);
+  lit *= (0.94 + 0.11 * dry1) * (0.955 + 0.085 * card);
+  float gRim = smoothstep(0.54, 0.90, 1.0 - nv) * (0.45 + 0.55 * gShStep);
+  lit = mix(lit, mix(lit, chalk, 0.42), gRim * 0.48 * (0.55 + 0.45 * card));
+  lit += alb * bounceCol * downF * (0.45 + 0.55 * (1.0 - gHiStep));
+  return clamp(lit, 0.0, 1.0);
 }
 `;
 const toonVS = /* glsl */`
@@ -213,6 +253,12 @@ const toonFS = /* glsl */`
 uniform vec3 uBase[4];
 uniform vec3 uShade[4];
 uniform vec3 uLight;
+uniform vec3 uUpDir;
+uniform vec3 uKeyCol;
+uniform vec3 uAmbTint;
+uniform vec3 uBounceCol;
+uniform vec3 uRimCol;
+uniform vec2 uRimDir;
 uniform float uArt;
 #ifdef SEWN_EDGES
 varying vec2 vEdgeDistance;
@@ -259,10 +305,21 @@ void main() {
   shc = mix(shc, alb * vec3(0.78, 0.64, 0.70), 0.55);        // 暖色阴影
   vec3 lit;
   if (uArt > 0.5) {
-    lit = applyArtShading(alb, shc, n, v, nl, vObjPos, uArt);
+    lit = applyArtShading(alb, shc, n, v, nl, vObjPos, uArt, uKeyCol, uAmbTint, uBounceCol, uUpDir);
   } else {
   #if defined(STYLE2) && !defined(RIM)
-  lit = mix(shc, alb * 1.04, b);                          // r4：纯两阶平涂（亮/暗硬边），无边缘光
+  float lum = dot(alb, vec3(0.2126, 0.7152, 0.0722));
+  float downF = clamp(-dot(n, normalize(uUpDir)), 0.0, 1.0);
+  float skyF = clamp(dot(n, normalize(uUpDir)), 0.0, 1.0);
+  vec3 celSh = shc * uAmbTint * mix(vec3(0.94, 0.95, 1.02), vec3(1.03, 1.01, 0.99), skyF);
+  vec3 celHi = alb * 1.04 * uKeyCol;
+  lit = mix(celSh, celHi, b);
+  // 剧场版精绘平涂：明暗交界极克制的暖透光细边（皮肤与浅色更显气色）
+  float sssT = (nl - 0.088) / 0.052;
+  float sss = exp(-(sssT * sssT)) * smoothstep(0.16, 0.55, lum);
+  lit = mix(lit, satBoost(lit * vec3(1.08, 0.96, 0.89), 1.24), sss * 0.26);
+  // 地面微反光（实时编辑时 uBounceCol 为 0；拍照场景时自动把人物融入环境光）
+  lit += alb * uBounceCol * downF * (0.42 + 0.58 * (1.0 - b));
   #elif defined(STYLE2)
   float b2 = smoothstep(-0.42 - aB, -0.42 + aB, nl);          // 第三阶：背光深影（冷一点）
   vec3 deep = shc * vec3(0.80, 0.80, 0.93);
@@ -281,6 +338,15 @@ void main() {
   float aR = max(fwidth(fr), 1e-4);
   lit += mix(alb, vec3(1.0), 0.5) * smoothstep(0.62 - aR, 0.62 + aR, fr) * 0.35 * b;   // 硬边缘光
   #endif
+  }
+  // 场景物理轮廓背光（仅场景拍照激活，实时编辑为 0）
+  float rimMag = dot(uRimCol, uRimCol);
+  if (rimMag > 1e-5) {
+    float frS = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.4);
+    float rdS = dot(normalize(n.xy + 1e-5), normalize(uRimDir + vec2(1e-5, 0.0)));
+    float rimSoft = uArt < 0.5 ? smoothstep(0.46, 0.56, frS) : smoothstep(0.32, 0.80, frS);
+    float rimSide = smoothstep(0.08, 0.55, rdS);
+    lit = clamp(lit + uRimCol * rimSoft * rimSide * (uArt < 0.5 ? 0.65 : 0.48), 0.0, 1.0);
   }
   #ifdef SHOEIN
   if (!gl_FrontFacing) lit = mix(alb * 0.32, uInk, 0.4);   // SS-B：鞋内壁（背面）画暗色，鞋口不再看穿到背景
@@ -350,14 +416,33 @@ void main() {
 }`;
 const ol2Uniforms = () => ({ uF: { value: OL2.frac }, uW0: { value: OL2.frac / (OL2.refP11 / (2 * OL2.refZ)) }, uK: { value: OL2.k }, uPush: { value: OL2.push } });
 
-function makeToonMaterial(pal = PAL, artUni = { value: ART_IDX(ART_INIT) }) {
+const DEFAULT_LIGHT = new THREE.Vector3(-0.45, 0.75, 0.55);
+function createEnvUniforms(artUni) {
+  return {
+    uLight: { value: DEFAULT_LIGHT.clone() },
+    uUpDir: { value: new THREE.Vector3(0, 1, 0) },
+    uKeyCol: { value: new THREE.Vector3(1, 1, 1) },
+    uAmbTint: { value: new THREE.Vector3(1, 1, 1) },
+    uBounceCol: { value: new THREE.Vector3(0, 0, 0) },
+    uRimCol: { value: new THREE.Vector3(0, 0, 0) },
+    uRimDir: { value: new THREE.Vector2(0.75, 0.45) },
+    uArt: artUni,
+  };
+}
+function makeToonMaterial(pal = PAL, envU = createEnvUniforms({ value: ART_IDX(ART_INIT) })) {
   return new THREE.ShaderMaterial({ ...(STYLE2 ? { defines: RIM ? { STYLE2: '', RIM: '' } : { STYLE2: '', ...(TSM > 0 ? { TOONN: '' } : {}) } } : {}),
     name: 'toon3r2',
     uniforms: {
       uBase: { value: pal.base.map(c => new THREE.Color(c)) },
       uShade: { value: pal.shade.map(c => new THREE.Color(c)) },
-      uLight: { value: new THREE.Vector3(-0.45, 0.75, 0.55) },   // 视空间左上前方（同 hub toon 的 Ld），跟随相机
-      uArt: artUni,
+      uLight: envU.uLight,
+      uUpDir: envU.uUpDir,
+      uKeyCol: envU.uKeyCol,
+      uAmbTint: envU.uAmbTint,
+      uBounceCol: envU.uBounceCol,
+      uRimCol: envU.uRimCol,
+      uRimDir: envU.uRimDir,
+      uArt: envU.uArt,
     },
     vertexShader: toonVS, fragmentShader: toonFS,
   });
@@ -528,17 +613,18 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
   const outlineShade = OUTFIT === 'default' && meshes.some(m => m.userData.wardrobe)
     ? [OF.shade[0], '#68686a', '#40434a', OF.shade[3]] : OF.shade;
   const artUni = { value: ART_IDX(ART_INIT) };
+  const envU = createEnvUniforms(artUni);
   let curArt = ART_INIT;
-  const toonMat = makeToonMaterial(OF, artUni), ribMat = makeToonMaterial(OF, artUni); ribMat.defines = { ...(ribMat.defines || {}), INFLATE: '0.0015' };
+  const toonMat = makeToonMaterial(OF, envU), ribMat = makeToonMaterial(OF, envU); ribMat.defines = { ...(ribMat.defines || {}), INFLATE: '0.0015' };
   let sockMat = null;
-  if (OF.sock) { sockMat = makeToonMaterial({ base: OF.base.map((c, i) => i === 3 ? OF.sock[0] : c), shade: OF.shade.map((c, i) => i === 3 ? OF.sock[1] : c) }, artUni); }
+  if (OF.sock) { sockMat = makeToonMaterial({ base: OF.base.map((c, i) => i === 3 ? OF.sock[0] : c), shade: OF.shade.map((c, i) => i === 3 ? OF.sock[1] : c) }, envU); }
   // SS-B（2026-12-05，audit-a1 #10）：v6j 的鞋是单层开口壳，跖屈时鞋口朝前上、内壁是背面被剔除 → 看穿到背景。
   //   只给鞋帮单独一份材质：双面渲染、背面画暗色（SHOEIN 分支）；其他材质、几何、描边（G 缓冲 / 外壳）不动。?shoein=0 关。V5/v3r3 不变。
   const BODYQ = ['v6j', 'v5', 'v3r3'].includes(QS.get('body')) ? QS.get('body') : 'v6j';
   //   只用在鞋帮（材质名 shoe 的图元里静止最高的那个 = 含鞋口的鞋面壳；鞋带/装饰、鞋底不改）：试验里只鞋帮双面即可让鞋口透空像素归零，鞋带/鞋底双面只增加轮廓抗锯齿处的像素差。
   let shoeMat = null, shoeUpper = null;
   { let my = -Infinity; for (const m of meshes) { if (m.material?.name !== 'shoe') continue; const A = m.geometry.attributes.position; let y = -Infinity; for (let i = 0; i < A.count; i++) y = Math.max(y, A.getY(i)); if (y > my) { my = y; shoeUpper = m; } } }   // 不写 geometry.boundingBox（不影响其他逻辑）
-  if (BODYQ === 'v6j' && QS.get('shoein') !== '0') { shoeMat = makeToonMaterial(OF, artUni); shoeMat.name = 'toon3r2-shoe'; shoeMat.side = THREE.DoubleSide; shoeMat.defines = { ...(shoeMat.defines || {}), SHOEIN: '' }; shoeMat.uniforms.uInk = { value: new THREE.Color(OL2.ink) }; }
+  if (BODYQ === 'v6j' && QS.get('shoein') !== '0') { shoeMat = makeToonMaterial(OF, envU); shoeMat.name = 'toon3r2-shoe'; shoeMat.side = THREE.DoubleSide; shoeMat.defines = { ...(shoeMat.defines || {}), SHOEIN: '' }; shoeMat.uniforms.uInk = { value: new THREE.Color(OL2.ink) }; }
   info.outfit = OUTFIT; info.hair = HAIR; info.shoeIn = shoeMat && shoeUpper ? { verts: shoeUpper.geometry.attributes.position.count } : null;
   for (const m of meshes) {
     const prim = pIdx.get(m), g = m.geometry, P = g.attributes.position, J = g.attributes.skinIndex, Wt = g.attributes.skinWeight;
@@ -558,7 +644,7 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
       const [region, light, shadow] = fabric;
       const base = [...OF.base], shade = [...OF.shade];
       base[region] = light; shade[region] = shadow;
-      m.material = makeToonMaterial({ base, shade }, artUni);
+      m.material = makeToonMaterial({ base, shade }, envU);
       if (g.hasAttribute('_finish') && (garment === 'tee' || garment === 'box-tee')) {
         m.material.defines = { ...m.material.defines, SEWN_EDGES: '' };
         m.material.uniforms.uBandWidth = { value: garment === 'tee'
@@ -616,12 +702,12 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
     renderer.setPixelRatio(1); renderer.setSize(w, h, false); if (hideUi) hideUi(true); renderer.render(scene, cam);
     const u = renderer.domElement.toDataURL('image/png'); if (hideUi) hideUi(false); renderer.setPixelRatio(pr); renderer.setSize(ow / pr, oh / pr, false); return u;
   };
-  if (HAIR !== 'none' && head) info.hairReady = loadHair(head, info, OF, artUni);
+  if (HAIR !== 'none' && head) info.hairReady = loadHair(head, info, OF, envU);
   // r3 · D：屏幕空间描边（默认）；?ssol=0 回反向外壳。setOutline(false) = 完全不画描边（扫描用），true = 按当前模式画
   const hulls = () => { const a = []; root.traverse(o => { if (o.userData.__outline) a.push(o); }); return a; };
   let olOn = true, ss = null;
-  const FACE_BY_ART = { cel: FACE_INK, watercolor: '#322634', oil: '#201926', gouache: '#342a35' };
-  const BG_BY_ART = { cel: BG, watercolor: '#f6f1e6', oil: '#ece5d8', gouache: '#f5f0e4' };
+  const FACE_BY_ART = { cel: FACE_INK, watercolor: '#4a363c', oil: '#261d24', gouache: '#3a3444' };
+  const BG_BY_ART = { cel: BG, watercolor: '#f8f3e8', oil: '#ede5d6', gouache: '#f4efe5' };
   const applyArt = mode => {
     curArt = ART_MODES.includes(mode) ? mode : 'cel';
     const idx = ART_IDX(curArt);
@@ -635,6 +721,28 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
     }
     return curArt;
   };
+  const setSceneLighting = opt => {
+    if (!opt) {
+      envU.uLight.value.copy(DEFAULT_LIGHT);
+      envU.uUpDir.value.set(0, 1, 0);
+      envU.uKeyCol.value.set(1, 1, 1);
+      envU.uAmbTint.value.set(1, 1, 1);
+      envU.uBounceCol.value.set(0, 0, 0);
+      envU.uRimCol.value.set(0, 0, 0);
+      envU.uRimDir.value.set(0.75, 0.45);
+      ss?.setLightDir?.(DEFAULT_LIGHT);
+      ss?.setPaperBg?.(true);
+      return;
+    }
+    if (opt.light) { envU.uLight.value.copy(opt.light); ss?.setLightDir?.(opt.light); }
+    if (opt.upDir) envU.uUpDir.value.copy(opt.upDir);
+    if (opt.keyCol) envU.uKeyCol.value.set(...opt.keyCol);
+    if (opt.ambTint) envU.uAmbTint.value.set(...opt.ambTint);
+    if (opt.bounceCol) envU.uBounceCol.value.set(...opt.bounceCol);
+    if (opt.rimCol) envU.uRimCol.value.set(...opt.rimCol);
+    if (opt.rimDir) envU.uRimDir.value.set(opt.rimDir[0], opt.rimDir[1]);
+    if (typeof opt.paperBg === 'boolean') ss?.setPaperBg?.(opt.paperBg);
+  };
   info.outlineReady = (STYLE2 && QS.get('ssol') !== '0') ? import('./ssoutline.js').then(({ installSSOutline }) => {
     ss = installSSOutline({ renderer, scene, meshes, hairMeshes: () => hulls().filter(h => !h.isSkinnedMesh).map(h => h.parent), OL2, shade: outlineShade, hullMeshes: hulls });
     info.ss = window.__ssOutline = ss.info; ss.setEnabled(olOn); if (ss.setArtStyle) ss.setArtStyle(artUni.value); for (const h of hulls()) h.visible = false; return 'ss';
@@ -643,6 +751,7 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
   info.outlineMode = () => (ss ? 'ss' : 'hull');
   info.setArtStyle = applyArt;
   info.getArtStyle = () => curArt;
+  info.setSceneLighting = setSceneLighting;
   info.artModes = ART_MODES;
   return info;
 }
@@ -665,6 +774,12 @@ uniform vec3 uBase;
 uniform vec3 uShade;
 uniform vec3 uHi;
 uniform vec3 uLight;
+uniform vec3 uUpDir;
+uniform vec3 uKeyCol;
+uniform vec3 uAmbTint;
+uniform vec3 uBounceCol;
+uniform vec3 uRimCol;
+uniform vec2 uRimDir;
 uniform float uRib;
 uniform float uArt;
 varying vec3 vN;
@@ -678,7 +793,7 @@ void main() {
   float nl = dot(n, l);
   float aB = max(fwidth(nl), 1e-4);
   float b = smoothstep(0.10 - aB, 0.10 + aB, nl);           // 两阶明暗（与身体同阈值）
-  vec3 lit = uArt > 0.5 ? applyArtShading(uBase, uShade, n, v, nl, vL * 2.2, uArt) : mix(uShade, uBase, b);
+  vec3 lit = uArt > 0.5 ? applyArtShading(uBase, uShade, n, v, nl, vL * 2.2, uArt, uKeyCol, uAmbTint, uBounceCol, uUpDir) : mix(uShade * uAmbTint, uBase * uKeyCol, b);
   if (uRib > 0.0) {                                           // 毛线帽竖向罗纹：细的暗条
     float a = atan(vL.x, vL.z) * uRib / 6.2831853;
     float fr = abs(fract(a) - 0.5); float aw = max(fwidth(a), 1e-4);
@@ -688,8 +803,14 @@ void main() {
     float ny = normalize(vNL).y; float aS = max(fwidth(ny), 1e-4);
     float ring = smoothstep(0.50 - aS, 0.50 + aS, ny) * (1.0 - smoothstep(0.66 - aS, 0.66 + aS, ny));
     float face = smoothstep(0.25, 0.35, nl);
-    float hiK = uArt > 0.5 ? (uArt < 1.5 ? 0.36 : uArt < 2.5 ? 0.52 : 0.30) : 0.6;
-    lit = mix(lit, uHi, ring * face * hiK);
+    float hiK = uArt > 0.5 ? (uArt < 1.5 ? 0.38 : uArt < 2.5 ? 0.56 : 0.32) : 0.6;
+    lit = mix(lit, uHi * uKeyCol, ring * face * hiK);
+  }
+  float rimMag = dot(uRimCol, uRimCol);
+  if (rimMag > 1e-5) {
+    float frS = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.5);
+    float rdS = dot(normalize(n.xy + 1e-5), normalize(uRimDir + vec2(1e-5, 0.0)));
+    lit = clamp(lit + uRimCol * smoothstep(0.38, 0.78, frS) * smoothstep(0.10, 0.55, rdS) * 0.42, 0.0, 1.0);
   }
   #ifndef NORIM
   if (uArt < 0.5) {
@@ -708,12 +829,11 @@ void main() { gl_Position = ol2Clip(modelViewMatrix * vec4(position, 1.0), norma
 const hairOlVS = /* glsl */`
 attribute vec3 _oln;
 void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position + normalize(_oln) * ${HAIR_LINE_W.toFixed(4)}, 1.0); }`;
-async function loadHair(head, info, OF, artUni) {
+async function loadHair(head, info, OF, envU) {
   const gltf = await new GLTFLoader().loadAsync('./model/hair-v3r5.glb');
   const hc = HAIRC[QS.get('hairc')] || HAIRC.black;
   const capC = /^[0-9a-f]{6}$/i.test(QS.get('cap') || '') ? ['#' + QS.get('cap'), '#' + new THREE.Color('#' + QS.get('cap')).multiplyScalar(0.55).getHexString()] : OF.cap;
-  const light = new THREE.Vector3(-0.45, 0.75, 0.55);
-  const mk = (base, shade, hi, rib) => new THREE.ShaderMaterial({ name: 'toon-hair', ...(STYLE2 && !RIM ? { defines: { NORIM: '' } } : {}), uniforms: { uBase: { value: new THREE.Color(base) }, uShade: { value: new THREE.Color(shade) }, uHi: { value: new THREE.Color(hi) }, uLight: { value: light }, uRib: { value: rib }, uArt: artUni }, vertexShader: hairVS, fragmentShader: hairFS });
+  const mk = (base, shade, hi, rib) => new THREE.ShaderMaterial({ name: 'toon-hair', ...(STYLE2 && !RIM ? { defines: { NORIM: '' } } : {}), uniforms: { uBase: { value: new THREE.Color(base) }, uShade: { value: new THREE.Color(shade) }, uHi: { value: new THREE.Color(hi) }, uLight: envU.uLight, uUpDir: envU.uUpDir, uKeyCol: envU.uKeyCol, uAmbTint: envU.uAmbTint, uBounceCol: envU.uBounceCol, uRimCol: envU.uRimCol, uRimDir: envU.uRimDir, uRib: { value: rib }, uArt: envU.uArt }, vertexShader: hairVS, fragmentShader: hairFS });
   const mats = { hair: mk(hc[0], hc[1], hc[2], 0), beanie: mk(capC[0], capC[1], capC[0], 46) };
   const olMat = STYLE2
     ? new THREE.ShaderMaterial({ name: 'toon-hair-outline-r2', uniforms: { ...ol2Uniforms(), uColor: { value: new THREE.Color(OL2.hairInk) } }, vertexShader: hairOl2VS, fragmentShader: outlineFS, side: THREE.BackSide })

@@ -6,6 +6,7 @@ import { CSS2DRenderer, CSS2DObject } from 'three/addons/CSS2DRenderer.js';
 import { MeshoptDecoder } from 'three/addons/meshopt_decoder.module.js';
 import * as ROMJ from './rom.js';
 import { captureSupports, solveSupports, supportOptions, supportResiduals } from './support-pins.js';
+import { PHOTO_SCENES, PHOTO_SCENE_MAP, createPhotoSceneEngine } from './photo-scenes.js';
 
 // 2026-12-06 rom-r2「生理限位」：开关改为按人体关节活动范围限位（rom.js，swing-twist 判定，替换逐欧拉轴硬夹的「解剖学限位」）。
 //   默认开、记在 localStorage ps4-rom（?rom=0 本页强制关，不写入）；底版/动画/预设/分享码原样载入，超限则对该姿势临时关并标红；分享码加 rom:1（lim 保留）。
@@ -230,7 +231,8 @@ let armContact = null;
 let toonCtrl = null;
 const ART_STORE = 'ps4-art-style';
 const ART_MODES = ['cel', 'watercolor', 'oil', 'gouache'];
-const ART_NAMES = { cel: '原版平涂', watercolor: '水彩插画', oil: '厚涂油画', gouache: '绘本水粉' };
+const ART_NAMES = { cel: '精绘平涂', watercolor: '透明水彩', oil: '厚涂油画', gouache: '绘本水粉' };
+const ART_SHORT = { cel: '平涂', watercolor: '水彩', oil: '油画', gouache: '水粉' };
 let artStyle = (() => {
   const q = QS.get('art'); if (ART_MODES.includes(q)) return q;
   try { const s = localStorage.getItem(ART_STORE); if (ART_MODES.includes(s)) return s; } catch {}
@@ -308,8 +310,8 @@ function bindHandShapes() {
 async function initModel(gltf, apparel) {
   wardrobe = apparel?.controller ?? null;
   const root = gltf.scene;
-  // Keep the GLB offscreen while the independent garments' padded morph arrays are compacted.
-  if (wardrobe) root.visible = false;
+  // Keep the GLB offscreen until jointfix compacts padded zero morph arrays (8x210 targets would OOM GPU if rendered mid-load).
+  root.visible = false;
   scene.add(root); root.updateMatrixWorld(true);
   root.traverse(o => {
     if (o.isBone) bones[o.name] = o;
@@ -371,7 +373,8 @@ async function initModel(gltf, apparel) {
   buildBaseBar(); buildNewMenu();
   buildTimeline();
   if (toon && anim && !anim.static && QS.get('fx') !== '0') { try { const { applyFx } = await import('./fx.js'); window.__fxInfo = applyFx({ scene, root, bones, skinned, renderer, anim, getFrame: () => curFrame, getFrames: () => curFrames(), jointIds: JOINTS.map(j => j.id) }); } catch (e) { console.error('fx failed', e); } }
-  if (wardrobe) { apparel.applyCoverage(); root.visible = true; }
+  if (wardrobe) apparel.applyCoverage();
+  root.visible = true;
   document.getElementById('loading').remove();
   floor.userData.light = [floor.material.color.getHex(), floor.material.opacity]; applySceneTheme(); applyRefLayer();
   buildJointList();
@@ -1978,15 +1981,12 @@ function closeMenus() { document.querySelectorAll('.dd.open').forEach(d => d.cla
 document.querySelectorAll('.dd > button').forEach(b => b.onclick = e => { e.stopPropagation(); const d = b.parentElement, o = d.classList.contains('open'); closeMenus(); if (!o) d.classList.add('open'); });
 addEventListener('click', e => { if (!e.target.closest('.dd')) closeMenus(); });
 document.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => { closeMenus(); doExport(b.dataset.ex); });
-const PHOTO_THEMES = [
-  { id: 'studio', name: '暖光棚拍', sw: 'linear-gradient(145deg,#fcf8f1,#e7dece)', dark: false },
-  { id: 'dark', name: '暗夜聚光', sw: 'linear-gradient(145deg,#333845,#12141a)', dark: true },
-  { id: 'sunset', name: '落日橘霞', sw: 'linear-gradient(145deg,#fff0df,#f0bfa3)', dark: false },
-  { id: 'slate', name: '清透画廊', sw: 'linear-gradient(145deg,#f3f6fa,#d6dfe9)', dark: false },
-  { id: 'transparent', name: '纯透明', sw: 'conic-gradient(#d8d5cf 25%,#f7f6f3 0 50%,#d8d5cf 0 75%,#f7f6f3 0) 0 0/12px 12px', dark: false },
-];
+const PHOTO_THEMES = PHOTO_SCENES;
+const PHOTO_LEGACY = { dark: 'stage', sunset: 'rooftop', slate: 'gallery' };
 const PHOTO_RATIOS = { '3:4': [1440, 1920, 600, 800], '1:1': [1600, 1600, 720, 720], '16:9': [1920, 1080, 880, 495] };
-const photoOpt = { theme: 'studio', ratio: innerWidth < 820 ? '3:4' : '1:1', keepCam: false, shadow: true, frame: true, anno: false };
+const photoOpt = { theme: 'dancehall', ratio: innerWidth < 820 ? '3:4' : '1:1', keepCam: false, shadow: true, frame: true, anno: false };
+let photoEngine = null;
+const getPhotoEngine = () => (photoEngine ||= createPhotoSceneEngine({ renderer, scene }));
 function cloneCurCam(w, h) {
   const asp = w / h;
   if (camera === ortho) {
@@ -1996,136 +1996,98 @@ function cloneCurCam(w, h) {
   }
   const c = persp.clone(); c.aspect = asp; c.updateProjectionMatrix(); c.updateMatrixWorld(); return c;
 }
-function renderPhoto({ theme = 'studio', ratio = '1:1', keepCam = false, shadow = true, frame = true, anno = false, hiRes = false } = {}) {
+function renderPhoto({ theme = 'dancehall', ratio = '1:1', keepCam = false, shadow = true, frame = true, anno = false, hiRes = false, art = null } = {}) {
+  const sceneId = PHOTO_SCENE_MAP[theme] ? theme : (PHOTO_LEGACY[theme] || 'dancehall');
+  const sceneCfg = PHOTO_SCENE_MAP[sceneId];
+  const useArt = ART_MODES.includes(art) ? art : artStyle;
   const [hw, hh, pw, ph] = PHOTO_RATIOS[ratio] || PHOTO_RATIOS['1:1'];
   const w = hiRes ? hw : pw, h = hiRes ? hh : ph;
-  const transparent = theme === 'transparent';
+  const transparent = sceneId === 'transparent';
   const showFrame = frame && !transparent;
-  const footH = showFrame ? Math.round(h * 0.088) : 0;
+  const footH = showFrame ? Math.round(h * 0.086) : 0;
   const renH = h - footH;
+  armContact?.update();
   bones.pelvis.updateWorldMatrix(true, true);
+
+  // 计算人物真实水平中心与包围半径，作为 3D 物理舞台与阴影相机锚点
+  const P = jointPts(), pts = Object.values(P);
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const v of pts) {
+    x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x);
+    y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
+    z0 = Math.min(z0, v.z); z1 = Math.max(z1, v.z);
+  }
+  const center = isFinite(x0) ? new V3((x0 + x1) / 2, Math.max(0.25, (y0 + y1) / 2), (z0 + z1) / 2) : new V3(0, 0.85, 0);
+  const radius = isFinite(x0) ? Math.max(0.85, Math.hypot(x1 - x0, y1 - y0, z1 - z0) * 0.62) : 1.1;
+
   let cam;
   if (keepCam) cam = cloneCurCam(w, renH);
   else {
     const dir = camera.position.clone().sub(orbit.target);
     const f = fitParams(dir, w / renH, persp.fov, camera === ortho);
-    const pad = 1.08;
+    const pad = transparent ? 1.08 : 1.18;
     if (camera === ortho) { cam = new THREE.OrthographicCamera(-f.hh * pad * w / renH, f.hh * pad * w / renH, f.hh * pad, -f.hh * pad, -50, 100); }
-    else { cam = new THREE.PerspectiveCamera(persp.fov, w / renH, 0.05, 50); }
+    else { cam = new THREE.PerspectiveCamera(persp.fov, w / renH, 0.05, 60); }
     cam.up.copy(f.up); cam.position.copy(f.target).addScaledVector(dir.clone().normalize(), f.dist * pad); cam.lookAt(f.target); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
   }
-  // 1) 透明底高清渲染 3D 模型（隐藏所有编辑辅助、圆环和生硬平灰地盘）
-  const { canvas: fg } = renderView({ w, h: renH, transparent: true, anno: false, cam });
+
   const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
-  // 2) 棚拍质感背景层
-  if (!transparent) {
-    if (theme === 'studio') {
-      const bg = g.createRadialGradient(w * 0.5, renH * 0.36, w * 0.05, w * 0.5, renH * 0.52, Math.max(w, h) * 0.85);
-      bg.addColorStop(0, '#fdfaf4'); bg.addColorStop(0.58, '#f4ede1'); bg.addColorStop(1, '#e4dac9');
-      g.fillStyle = bg; g.fillRect(0, 0, w, h);
-      const fl = g.createLinearGradient(0, renH * 0.62, 0, renH);
-      fl.addColorStop(0, 'rgba(182,164,140,0)'); fl.addColorStop(1, 'rgba(160,142,118,0.16)');
-      g.fillStyle = fl; g.fillRect(0, renH * 0.62, w, renH * 0.38);
-    } else if (theme === 'dark') {
-      const bg = g.createRadialGradient(w * 0.5, renH * 0.34, w * 0.04, w * 0.5, renH * 0.5, Math.max(w, h) * 0.85);
-      bg.addColorStop(0, '#323746'); bg.addColorStop(0.45, '#1e212a'); bg.addColorStop(1, '#101218');
-      g.fillStyle = bg; g.fillRect(0, 0, w, h);
-      // 柔和顶聚光 & 暖橙背光氛围
-      const sp = g.createRadialGradient(w * 0.5, renH * 0.44, w * 0.02, w * 0.5, renH * 0.44, Math.min(w, renH) * 0.52);
-      sp.addColorStop(0, 'rgba(255,146,96,0.20)'); sp.addColorStop(0.55, 'rgba(120,150,255,0.06)'); sp.addColorStop(1, 'rgba(0,0,0,0)');
-      g.fillStyle = sp; g.fillRect(0, 0, w, renH);
-      const fl = g.createLinearGradient(0, renH * 0.68, 0, renH);
-      fl.addColorStop(0, 'rgba(255,255,255,0)'); fl.addColorStop(1, 'rgba(255,255,255,0.045)');
-      g.fillStyle = fl; g.fillRect(0, renH * 0.68, w, renH * 0.32);
-    } else if (theme === 'sunset') {
-      const bg = g.createLinearGradient(0, 0, w * 0.35, h);
-      bg.addColorStop(0, '#fff5e8'); bg.addColorStop(0.52, '#f9d8be'); bg.addColorStop(1, '#ebb89b');
-      g.fillStyle = bg; g.fillRect(0, 0, w, h);
-      const sunG = g.createRadialGradient(w * 0.5, renH * 0.35, 0, w * 0.5, renH * 0.35, Math.min(w, renH) * 0.62);
-      sunG.addColorStop(0, 'rgba(255,250,240,0.65)'); sunG.addColorStop(1, 'rgba(255,240,220,0)');
-      g.fillStyle = sunG; g.fillRect(0, 0, w, renH);
-    } else if (theme === 'slate') {
-      const bg = g.createRadialGradient(w * 0.5, renH * 0.36, w * 0.05, w * 0.5, renH * 0.5, Math.max(w, h) * 0.85);
-      bg.addColorStop(0, '#f7f9fc'); bg.addColorStop(0.6, '#e8eef5'); bg.addColorStop(1, '#d3dce8');
-      g.fillStyle = bg; g.fillRect(0, 0, w, h);
-    }
-    // 3) 柔和摄影棚接触阴影（按模型 3D 地面投影计算）
-    if (shadow) {
-      const P = jointPts(), pts = Object.values(P);
-      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, minY = Infinity;
-      for (const v of pts) { x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); z0 = Math.min(z0, v.z); z1 = Math.max(z1, v.z); minY = Math.min(minY, v.y); }
-      const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, rad = Math.max(0.24, Math.hypot(x1 - x0, z1 - z0) * 0.42);
-      const lift = Math.max(0, minY - 0.04);
-      const [sx, sy, sz] = proj(new V3(cx, 0, cz), cam, w, renH);
-      if (sz <= 1.2 && sy > renH * 0.15 && sy < renH * 1.15) {
-        const [ex, ey] = proj(new V3(cx + rad, 0, cz), cam, w, renH);
-        const [fx, fy] = proj(new V3(cx, 0, cz + rad), cam, w, renH);
-        const rx = Math.max(w * 0.11, Math.min(w * 0.44, Math.max(Math.abs(ex - sx), Math.abs(fx - sx)) * (1.15 + lift * 0.4)));
-        const ry = Math.max(rx * 0.18, Math.min(renH * 0.16, Math.max(Math.abs(ey - sy), Math.abs(fy - sy), rx * 0.24) * (1.05 + lift * 0.35)));
-        const alpha = Math.max(0.08, (theme === 'dark' ? 0.46 : 0.24) * Math.exp(-lift * 1.4));
-        const drawEll = (rrx, rry, a) => {
-          g.save(); g.translate(sx, sy); g.scale(1, rry / rrx);
-          const sg = g.createRadialGradient(0, 0, 0, 0, 0, rrx);
-          sg.addColorStop(0, `rgba(18,16,14,${a.toFixed(3)})`);
-          sg.addColorStop(0.55, `rgba(18,16,14,${(a * 0.42).toFixed(3)})`);
-          sg.addColorStop(1, 'rgba(18,16,14,0)');
-          g.fillStyle = sg; g.beginPath(); g.arc(0, 0, rrx, 0, Math.PI * 2); g.fill(); g.restore();
-        };
-        drawEll(rx * 1.35, ry * 1.35, alpha * 0.55);
-        drawEll(rx * 0.72, ry * 0.68, alpha);
+  const prevArt = artStyle;
+  if (useArt !== prevArt) toonCtrl?.setArtStyle?.(useArt);
+
+  try {
+    if (transparent) {
+      const { canvas: fg } = renderView({ w, h: renH, transparent: true, anno: false, cam });
+      g.drawImage(fg, 0, 0, w, renH);
+    } else {
+      // 同相机 3D 物理实景渲染：3D 场景 + 高度感知接触硬化真实投影 + 光照联动人物 + 风格化轮廓描边
+      const eng = getPhotoEngine();
+      const restoreVis = hideForExport(true);
+      const pr = renderer.getPixelRatio();
+      const cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha();
+      const artIdx = Math.max(0, ART_MODES.indexOf(useArt));
+      let restoreScene = null;
+      try {
+        restoreScene = eng.begin({ sceneId, artIdx, cam, center, radius, shadow, toonCtrl });
+        renderer.setPixelRatio(1);
+        renderer.setSize(w, renH, false);
+        renderer.setClearColor(0x000000, 1);
+        renderer.render(scene, cam);
+        g.drawImage(renderer.domElement, 0, 0, w, renH);
+      } finally {
+        restoreScene?.();
+        renderer.setClearColor(cc, ca);
+        restoreVis();
+        renderer.setPixelRatio(pr);
+        resize();
+        renderer.render(scene, camera);
       }
+      // 2D 统一画纸/画布微肌理与克制暗角
+      eng.postFinish(g, w, renH, { sceneId, artStyle: useArt });
     }
+  } finally {
+    if (useArt !== prevArt) toonCtrl?.setArtStyle?.(prevArt);
   }
-  // 4) 叠加 3D 人物
-  g.drawImage(fg, 0, 0, w, renH);
+
   if (anno && annoOn) drawAnno(g, cam, w, renH);
-  // 5) 柔和暗角 + 绘画纸纹/画布肌理 + 极简美术馆海报脚签
-  if (!transparent) {
-    if (artStyle !== 'cel') {
-      const tw = 128, tc = document.createElement('canvas'); tc.width = tw; tc.height = tw;
-      const tg = tc.getContext('2d'), img = tg.createImageData(tw, tw), d = img.data;
-      for (let y = 0; y < tw; y++) for (let x = 0; x < tw; x++) {
-        const i = (y * tw + x) * 4;
-        const h = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
-        const n = h - Math.floor(h);
-        let v = 246 + (n - 0.5) * 18;
-        if (artStyle === 'oil') {
-          const wv = ((Math.sin(x * 1.15) * 0.5 + 0.5) * (Math.sin(y * 1.15) * 0.5 + 0.5) - 0.5) * 18;
-          v = 244 + wv + (n - 0.5) * 12;
-        } else if (artStyle === 'gouache') {
-          v = 247 + (n - 0.5) * 22;
-        }
-        d[i] = d[i + 1] = d[i + 2] = Math.max(210, Math.min(255, v)); d[i + 3] = theme === 'dark' ? 28 : 95;
-      }
-      tg.putImageData(img, 0, 0);
-      g.save();
-      g.globalCompositeOperation = theme === 'dark' ? 'soft-light' : 'multiply';
-      g.fillStyle = g.createPattern(tc, 'repeat');
-      g.fillRect(0, 0, w, renH);
-      g.restore();
-    }
-    const vig = g.createRadialGradient(w * 0.5, renH * 0.48, Math.min(w, renH) * 0.42, w * 0.5, renH * 0.5, Math.max(w, h) * 0.78);
-    vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, theme === 'dark' ? 'rgba(0,0,0,0.34)' : 'rgba(28,24,18,0.07)');
-    g.fillStyle = vig; g.fillRect(0, 0, w, renH);
-  }
   if (showFrame) {
-    const dark = theme === 'dark', meta = PS.lib?.meta() || {};
+    const dark = !!sceneCfg?.dark, meta = PS.lib?.meta() || {};
     const title = meta.name || BASE_NAME[ANIM_NAME] || 'Pose Studio';
     const d = new Date(), dt = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
     const px = Math.round(w * 0.045), cy = renH + footH * 0.52;
-    g.fillStyle = dark ? 'rgba(16,18,24,0.88)' : 'rgba(255,253,249,0.86)';
+    g.fillStyle = sceneCfg?.frameBg || (dark ? 'rgba(16,18,24,0.92)' : 'rgba(255,253,249,0.92)');
     g.fillRect(0, renH, w, footH);
-    g.fillStyle = dark ? 'rgba(255,255,255,0.10)' : 'rgba(28,26,23,0.08)';
+    g.fillStyle = dark ? 'rgba(255,255,255,0.11)' : 'rgba(28,26,23,0.09)';
     g.fillRect(px, renH, w - px * 2, Math.max(1, Math.round(h / 1200)));
-    const f1 = Math.max(18, Math.round(footH * 0.34)), f2 = Math.max(13, Math.round(footH * 0.22));
+    const f1 = Math.max(18, Math.round(footH * 0.34)), f2 = Math.max(12, Math.round(footH * 0.21));
     g.textBaseline = 'middle';
     g.font = `600 ${f1}px "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif`;
-    g.fillStyle = dark ? '#f0f1f4' : '#1c1a17';
+    g.fillStyle = sceneCfg?.frameInk || (dark ? '#f0f1f4' : '#1c1a17');
     g.fillText(title, px, cy);
     g.font = `500 ${f2}px "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif`;
-    g.fillStyle = dark ? 'rgba(235,237,242,0.55)' : 'rgba(88,83,76,0.68)';
-    const rightTxt = `POSE STUDIO  ·  ${dt}`, tw = g.measureText(rightTxt).width;
+    g.fillStyle = sceneCfg?.frameSub || (dark ? 'rgba(235,237,242,0.58)' : 'rgba(88,83,76,0.72)');
+    const rightTxt = `${ART_NAMES[useArt] || useArt}  ·  ${sceneCfg?.name || ''}  ·  ${dt}`;
+    const tw = g.measureText(rightTxt).width;
     g.fillText(rightTxt, w - px - tw, cy);
   }
   return c;
@@ -2135,12 +2097,13 @@ function openPhotoStudio() {
   const hasAnno = notes.length > 0 || arrows.length > 0;
   wrap.innerHTML = `<div class="ps-ph-stage"><img id="psPhotoImg" alt="姿势拍照预览"><div class="ps-ph-tip">长按图片可直接保存到相册</div></div>
     <div class="ps-ph-ctrl">
-      <div class="ps-ph-row"><span class="ps-ph-lab">氛围</span><div class="ps-swatches">${PHOTO_THEMES.map(t => `<button type="button" data-pt="${t.id}" class="${photoOpt.theme === t.id ? 'on' : ''}" title="${t.name}"><i style="background:${t.sw}"></i><span>${t.name}</span></button>`).join('')}</div></div>
+      <div class="ps-ph-row"><span class="ps-ph-lab">画风</span><div class="ps-rseg ps-art-seg">${ART_MODES.map(m => `<button type="button" data-pa="${m}" class="${artStyle === m ? 'on' : ''}">${ART_SHORT[m]}</button>`).join('')}</div></div>
+      <div class="ps-ph-row"><span class="ps-ph-lab">场景</span><div class="ps-swatches">${PHOTO_THEMES.map(t => `<button type="button" data-pt="${t.id}" class="${photoOpt.theme === t.id ? 'on' : ''}" title="${t.name}"><i style="background:${t.sw}"></i><span>${t.name}</span></button>`).join('')}</div></div>
       <div class="ps-ph-row split">
         <div class="ps-ph-grp"><span class="ps-ph-lab">画幅</span><div class="ps-rseg">${['3:4', '1:1', '16:9'].map(r => `<button type="button" data-pr="${r}" class="${photoOpt.ratio === r ? 'on' : ''}">${r}</button>`).join('')}</div></div>
         <div class="ps-ph-tgs">
           <button type="button" data-po="keepCam" class="${photoOpt.keepCam ? 'on' : ''}">当前机位</button>
-          <button type="button" data-po="shadow" class="${photoOpt.shadow ? 'on' : ''}">地面软影</button>
+          <button type="button" data-po="shadow" class="${photoOpt.shadow ? 'on' : ''}">物理投影</button>
           <button type="button" data-po="frame" class="${photoOpt.frame ? 'on' : ''}">海报脚签</button>
           ${hasAnno ? `<button type="button" data-po="anno" class="${photoOpt.anno ? 'on' : ''}">含标注</button>` : ''}
         </div>
@@ -2154,12 +2117,13 @@ function openPhotoStudio() {
     const cv = renderPhoto({ ...photoOpt, hiRes: false });
     img.src = cv.toDataURL('image/png');
   };
+  wrap.querySelectorAll('[data-pa]').forEach(b => b.onclick = () => { setArtStyle(b.dataset.pa, { silent: true }); wrap.querySelectorAll('[data-pa]').forEach(x => x.classList.toggle('on', x === b)); redraw(); });
   wrap.querySelectorAll('[data-pt]').forEach(b => b.onclick = () => { photoOpt.theme = b.dataset.pt; wrap.querySelectorAll('[data-pt]').forEach(x => x.classList.toggle('on', x === b)); redraw(); });
   wrap.querySelectorAll('[data-pr]').forEach(b => b.onclick = () => { photoOpt.ratio = b.dataset.pr; wrap.querySelectorAll('[data-pr]').forEach(x => x.classList.toggle('on', x === b)); redraw(); });
   wrap.querySelectorAll('[data-po]').forEach(b => b.onclick = () => { const k = b.dataset.po; photoOpt[k] = !photoOpt[k]; b.classList.toggle('on', photoOpt[k]); redraw(); });
   const meta = PS.lib?.meta() || {}, nm = safeName(meta.name || BASE_NAME[ANIM_NAME]);
   dialog({
-    title: '棚拍出图', body: wrap, wide: true,
+    title: '实景棚拍出图', body: wrap, wide: true,
     buttons: [
       { label: '关闭' },
       { label: '复制图片', fn: async () => {
@@ -2174,7 +2138,7 @@ function openPhotoStudio() {
       } },
       { label: '保存高清图', primary: true, fn: () => {
         const cv = renderPhoto({ ...photoOpt, hiRes: true });
-        download(`${nm}-${photoOpt.theme}-${photoOpt.ratio.replace(':', 'x')}-${stamp()}.png`, cv.toDataURL('image/png'));
+        download(`${nm}-${artStyle}-${photoOpt.theme}-${photoOpt.ratio.replace(':', 'x')}-${stamp()}.png`, cv.toDataURL('image/png'));
         toast(`已保存高清图（${cv.width}×${cv.height}）`);
         return false;
       } },
@@ -2507,6 +2471,7 @@ window.__poseStudio = { ready: false, PS, setOutline: v => window.__setOutline?.
   rom: { ROMJ, get on() { return limitsOn; }, get temp() { return romTemp; }, get pref() { return romPref; }, get prof() { return romProf; }, get ham() { return romHam; }, get table() { return romTable; },
     over: () => romOverList(), check: () => ROMJ.checkPose(poseQ(), romTable), set: (on, user = true) => setLimits(!!on, { user }), setTable: setRomTable, applyLimit, ranges: id => romRanges(id, jointEuler(id)), get frames() { return window.__romFrames || null; } },
   art: { get style() { return artStyle; }, set: setArtStyle, modes: ART_MODES, names: ART_NAMES },
+  photo: { render: renderPhoto, open: openPhotoStudio, scenes: PHOTO_SCENES, opt: photoOpt },
   handShapes,
   support,
   get wardrobe() { return wardrobe; },

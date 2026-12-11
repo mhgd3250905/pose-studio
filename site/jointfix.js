@@ -237,6 +237,69 @@ export function installJointFix({ bones, renderer, skinned, json, meshCorrective
     const correction = makeCrossbodyCorrection(chest, restMatrix);
     if (correction) GROUPS.push(correction);
   }
+  // 2026-12-11 基础站姿下胸椎/腰胸交界前凸中立化校正（同时覆盖 coach-v6j 与全部 wardrobe 底模/衣物）：
+  //   实测原始静止网格在 y=1.04..1.24m（腰椎至下胸椎）躯干中线向前突出 +3.5cm（后背深凹至 -5.5cm、前腹鼓至 +14.9~16.3cm），
+  //   导致正常站立（全关节 0°）时下胸段呈现明显向前弧度。
+  //   在 rest space 对所有躯干网格（身体+上衣+裤腰）施加同一个 C2 光滑共形 Δz(x,y) 校正（峰值 y≈1.11m, -2.7cm，y<=0.93 或 y>=1.244 及双臂 |x|>0.26 严格归零），
+  //   保留胸大肌与上胸原有轮廓及全部肩腋下修正，保持骨骼/权重/手脚坐标/衣物贴合间距与所有分享码完全不变；支持 ?spinenorm=0 回退对照。
+  const spineNormOn = typeof location === 'undefined' || new URLSearchParams(location.search).get('spinenorm') !== '0';
+  if (spineNormOn && bones.pelvis) {
+    const ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const torsoDz = (x, y) => {
+      if (y <= 0.93 || y >= 1.244) return 0;
+      const xm = 1 - ss(0.19, 0.26, Math.abs(x));
+      if (xm < 1e-4) return 0;
+      const env = ss(0.93, 1.05, y) * (1 - ss(1.14, 1.244, y));
+      const bell = Math.exp(-(((y - 1.11) / 0.10) ** 2));
+      return -0.027 * xm * env * (0.42 + 0.58 * bell);
+    };
+    const seenTN = new Set();
+    const v0 = new THREE.Vector3(), v1 = new THREE.Vector3(), n0 = new THREE.Vector3(), n1 = new THREE.Vector3();
+    for (const m of skinned) {
+      const G = m.geometry;
+      if (seenTN.has(G) || !G?.attributes?.position) continue;
+      const pi = m.skeleton?.bones?.indexOf(bones.pelvis) ?? -1;
+      if (pi < 0) continue;
+      seenTN.add(G);
+      const restMat = new THREE.Matrix4().multiplyMatrices(bones.pelvis.matrixWorld, m.skeleton.boneInverses[pi]).multiply(m.bindMatrix);
+      const restInv = restMat.clone().invert();
+      const normMat = new THREE.Matrix3().setFromMatrix4(restMat);
+      const normInv = new THREE.Matrix3().setFromMatrix4(restInv);
+      const P = G.attributes.position, N = G.attributes.normal, cnt = P.count;
+      let hit = false;
+      for (let i = 0; i < cnt; i++) {
+        v0.fromBufferAttribute(P, i).applyMatrix4(restMat);
+        if (Math.abs(torsoDz(v0.x, v0.y)) > 1e-5) { hit = true; break; }
+      }
+      if (!hit) continue;
+      const pArr = new Float32Array(cnt * 3);
+      const nArr = N ? new Float32Array(cnt * 3) : null;
+      for (let i = 0; i < cnt; i++) {
+        v0.fromBufferAttribute(P, i);
+        v1.copy(v0).applyMatrix4(restMat);
+        const dz = torsoDz(v1.x, v1.y);
+        if (Math.abs(dz) > 1e-6) {
+          const ddzdy = (torsoDz(v1.x, v1.y + 0.002) - torsoDz(v1.x, v1.y - 0.002)) / 0.004;
+          v1.z += dz;
+          v1.applyMatrix4(restInv);
+          pArr[3 * i] = v1.x; pArr[3 * i + 1] = v1.y; pArr[3 * i + 2] = v1.z;
+          if (nArr) {
+            n0.fromBufferAttribute(N, i).normalize();
+            n1.copy(n0).applyMatrix3(normMat).normalize();
+            n1.y -= ddzdy * n1.z;
+            n1.normalize().applyMatrix3(normInv).normalize();
+            nArr[3 * i] = n1.x; nArr[3 * i + 1] = n1.y; nArr[3 * i + 2] = n1.z;
+          }
+        } else {
+          pArr[3 * i] = v0.x; pArr[3 * i + 1] = v0.y; pArr[3 * i + 2] = v0.z;
+          if (nArr) { n0.fromBufferAttribute(N, i); nArr[3 * i] = n0.x; nArr[3 * i + 1] = n0.y; nArr[3 * i + 2] = n0.z; }
+        }
+      }
+      G.setAttribute('position', new THREE.BufferAttribute(pArr, 3));
+      if (nArr) G.setAttribute('normal', new THREE.BufferAttribute(nArr, 3));
+      G.computeBoundingBox(); G.computeBoundingSphere();
+    }
+  }
   // 2026-12-09 胸椎拱背 / 含胸拔背（猫式顶脊柱）程序化修正 morph：
   //   底版上背脊柱中线（x=0, y=1.15..1.43）自带 ~1.8cm 脊柱凹沟，原 corrST/corrP 只推前侧（+Z），导致拱背或双肩胛前伸时脊柱依然凹陷。
   //   按胸椎前屈（torso/spineUpper/spineLower +X）与双肩胛前伸（left/rightScapula protraction）连续驱动，填平脊柱沟并圆润向后顶起（-Z）+ 同步修正法线。
