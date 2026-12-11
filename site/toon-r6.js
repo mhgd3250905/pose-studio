@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/GLTFLoader.js';
 import { buildFaceRig, DEFAULT_FACE } from './face-expr.js';
+import { DEFAULT_WARDROBE_COLORS, resolveSlotColor } from './wardrobe-palettes.js';
 
 const PAL = {
   base: ['#f7d9c4', '#3f6fd8', '#2b2f45', '#f3f1ee'],   // 皮肤 上衣 裤 鞋
@@ -954,9 +955,51 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
   let collar = null;
   { const m = meshes[5]; if (m) { const R = restMatrix(m, 'torso'), P = m.geometry.attributes.position, v = new THREE.Vector3(), pts = [];
     for (let i = 0; i < P.count; i++) pts.push(v.fromBufferAttribute(P, i).applyMatrix4(R).clone()); collar = collarProfile(pts); } }
-  const OF = OUTFITS[OUTFIT];
-  const outlineShade = OUTFIT === 'default' && meshes.some(m => m.userData.wardrobe)
-    ? [OF.shade[0], '#68686a', '#40434a', OF.shade[3]] : OF.shade;
+const OF = OUTFITS[OUTFIT];
+const outlineShade = OUTFIT === 'default' && meshes.some(m => m.userData.wardrobe)
+  ? [OF.shade[0], '#68686a', '#40434a', OF.shade[3]] : [...OF.shade];
+const REGION_BY_SLOT = { top: 1, bottom: 2, footwear: 3 };
+let curColors = { ...DEFAULT_WARDROBE_COLORS };
+const garmentMats = [];
+function materialRole(srcName, slot) {
+  if (slot === 'footwear') {
+    if (srcName === 'sneaker-trim') return 'trim';
+    if (srcName === 'sneaker-sole') return 'sole';
+    return 'upper';
+  }
+  if (/-trim$/i.test(srcName || '')) return 'trim';
+  if (/-accent$/i.test(srcName || '')) return 'accent';
+  if (/-inner$/i.test(srcName || '')) return 'inner';
+  return 'main';
+}
+function pairFor(slot, role, colors) {
+  if (slot === 'footwear') {
+    const th = resolveSlotColor('footwear', colors.footwear);
+    return th[role] || th.upper;
+  }
+  const c = resolveSlotColor(slot, colors[slot]);
+  if (role === 'trim' || role === 'accent') return [c.trimBase, c.trimShade];
+  return [c.base, c.shade];
+}
+function applyColorToEntry(entry) {
+  if (OUTFIT !== 'default' && entry.slot !== 'footwear') return;
+  const [light, shadow] = pairFor(entry.slot, entry.role, curColors);
+  entry.mat.uniforms.uBase.value[entry.region].set(light);
+  entry.mat.uniforms.uShade.value[entry.region].set(shadow);
+}
+function syncOutlineColors() {
+  if (OUTFIT !== 'default' || !meshes.some(m => m.userData.wardrobe)) return;
+  const topC = resolveSlotColor('top', curColors.top);
+  const botC = resolveSlotColor('bottom', curColors.bottom);
+  const shoeC = resolveSlotColor('footwear', curColors.footwear);
+  outlineShade[1] = topC.shade;
+  outlineShade[2] = botC.shade;
+  outlineShade[3] = shoeC.upper[1];
+  for (const r of [1, 2, 3]) {
+    if (STYLE2 && olMat?.uniforms?.uShade?.value?.[r]) olMat.uniforms.uShade.value[r].set(outlineShade[r]);
+    ss?.setRegionShade?.(r, outlineShade[r]);
+  }
+}
   const artUni = { value: ART_IDX(ART_INIT) };
   const envU = createEnvUniforms(artUni);
   const artMats = [];
@@ -1003,8 +1046,13 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
     };
     if (pendingSmooth.size) setTimeout(step, 80);
   };
+  // 描边：每个蒙皮网格挂一个反向外壳
+  let ss = null, olOn = true;
+  const olMat = STYLE2
+    ? new THREE.ShaderMaterial({ name: 'toon-outline-r2', uniforms: { ...ol2Uniforms(), uShade: { value: outlineShade.map(c => new THREE.Color(c)) }, uInk: { value: new THREE.Color(OL2.ink) } }, vertexShader: outline2VS, fragmentShader: outline2FS, side: THREE.BackSide })
+    : new THREE.ShaderMaterial({ name: 'toon3r2-outline', uniforms: { uColor: { value: new THREE.Color(LINE) } }, vertexShader: outlineVS, fragmentShader: outlineFS, side: THREE.BackSide });
   const tN0 = performance.now();
-  for (const m of meshes) {
+  function setupMesh(m, { deferNormals = false } = {}) {
     const prim = pIdx.get(m), g = m.geometry, P = g.attributes.position, J = g.attributes.skinIndex, Wt = g.attributes.skinWeight;
     const RA = g.attributes._region, tw = new Float32Array(P.count * 4);
     if (RA) {
@@ -1022,20 +1070,25 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
       }
     }
     g.setAttribute('toonW', new THREE.BufferAttribute(tw, 4));
-    if (m.visible !== false) runNormalsFor(m);
+    if (!deferNormals || m.visible !== false) runNormalsFor(m);
     else {
       pendingSmooth.add(m);
       if (extraNormalIters > 0) g.setAttribute('toonN', g.attributes.normal);
     }
     const srcName = m.material && m.material.name;
     m.material = (!RA && (prim === 5 || prim === 6)) ? ribMat : (sockMat && srcName === 'sock') ? sockMat : (shoeMat && m === shoeUpper) ? shoeMat : toonMat;
-    const garment = m.userData.wardrobe?.id;
-    const fabric = garment === 'low-sneakers' ? SNEAKER_FABRIC[srcName] : OUTFIT === 'default' && FABRIC[garment];
-    if (fabric) {
-      const [region, light, shadow] = fabric;
+    const wd = m.userData.wardrobe;
+    if (wd) {
+      const slot = wd.slot, garment = wd.id;
+      const region = REGION_BY_SLOT[slot] ?? 1;
+      const role = materialRole(srcName, slot);
       const base = [...OF.base], shade = [...OF.shade];
-      base[region] = light; shade[region] = shadow;
       m.material = makeToonMaterial({ base, shade }, envU, artMats);
+      const artKey = String(ART_IDX(curArt));
+      if (m.material.defines?.ART_STYLE !== artKey) {
+        m.material.defines = { ...(m.material.defines || {}), ART_STYLE: artKey };
+        m.material.needsUpdate = true;
+      }
       if (g.hasAttribute('_finish') && (garment === 'tee' || garment === 'box-tee')) {
         m.material.defines = { ...m.material.defines, SEWN_EDGES: '' };
         m.material.uniforms.uBandWidth = { value: garment === 'tee'
@@ -1043,42 +1096,41 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
       }
       if (srcName === 'sneaker-upper') m.material.side = THREE.DoubleSide;
       m.material.name = 'fabric-' + garment;
+      const entry = { mesh: m, slot, garment, region, role, mat: m.material };
+      garmentMats.push(entry);
+      applyColorToEntry(entry);
     }
-    info.prims.push({ prim, name: PRIM[prim], verts: P.count });
-  }
-  info.toonN = { iters: extraNormalIters, ms: +(performance.now() - tN0).toFixed(0), deferred: pendingSmooth.size };
-  // 描边：每个蒙皮网格挂一个反向外壳
-  const olMat = STYLE2
-    ? new THREE.ShaderMaterial({ name: 'toon-outline-r2', uniforms: { ...ol2Uniforms(), uShade: { value: outlineShade.map(c => new THREE.Color(c)) }, uInk: { value: new THREE.Color(OL2.ink) } }, vertexShader: outline2VS, fragmentShader: outline2FS, side: THREE.BackSide })
-    : new THREE.ShaderMaterial({ name: 'toon3r2-outline', uniforms: { uColor: { value: new THREE.Color(LINE) } }, vertexShader: outlineVS, fragmentShader: outlineFS, side: THREE.BackSide });
-  if (STYLE2) for (const m of meshes) {   // 每顶点粗细系数：手 / 头 / 鞋按骨骼权重插值（按骨名表一次预计算）
-    const g = m.geometry, J = g.attributes.skinIndex, Wt = g.attributes.skinWeight, RA = g.attributes._region, n = J.count, w = new Float32Array(n), names = m.skeleton.bones.map(b => b.name);
-    const NBEND = names.filter(nm => /^leftWristBend\d+$/.test(nm)).length + 1;
-    const boneHand = new Float32Array(names.length), boneHead = new Uint8Array(names.length);
-    for (let bi = 0; bi < names.length; bi++) {
-      const nm = names[bi];
-      let wb;
-      if (/Hand$/.test(nm)) boneHand[bi] = 1;
-      else if ((wb = /WristBend(\d+)$/.exec(nm))) boneHand[bi] = (+wb[1]) / NBEND;
-      else if (nm === 'head') boneHead[bi] = 1;
-    }
-    for (let i = 0; i < n; i++) {
-      let hand = 0, hd = 0;
-      for (let k = 0; k < 4; k++) {
-        const bi = J.getComponent(i, k), x = Wt.getComponent(i, k);
-        hand += x * boneHand[bi];
-        if (boneHead[bi]) hd += x;
+    if (STYLE2) {   // 每顶点粗细系数：手 / 头 / 鞋按骨骼权重插值（按骨名表一次预计算）
+      const n = J.count, w = new Float32Array(n), names = m.skeleton.bones.map(b => b.name);
+      const NBEND = names.filter(nm => /^leftWristBend\d+$/.test(nm)).length + 1;
+      const boneHand = new Float32Array(names.length), boneHead = new Uint8Array(names.length);
+      for (let bi = 0; bi < names.length; bi++) {
+        const nm = names[bi];
+        let wb;
+        if (/Hand$/.test(nm)) boneHand[bi] = 1;
+        else if ((wb = /WristBend(\d+)$/.exec(nm))) boneHand[bi] = (+wb[1]) / NBEND;
+        else if (nm === 'head') boneHead[bi] = 1;
       }
-      const shoe = RA ? Math.round(RA.getX(i)) === 3 : false;
-      w[i] = Math.min(shoe ? OL2.shoe : 1, 1 + (OL2.hand - 1) * Math.min(1, hand * 1.2), 1 + (OL2.head - 1) * Math.min(1, hd * 1.2));
+      for (let i = 0; i < n; i++) {
+        let hand = 0, hd = 0;
+        for (let k = 0; k < 4; k++) {
+          const bi = J.getComponent(i, k), x = Wt.getComponent(i, k);
+          hand += x * boneHand[bi];
+          if (boneHead[bi]) hd += x;
+        }
+        const shoe = RA ? Math.round(RA.getX(i)) === 3 : false;
+        w[i] = Math.min(shoe ? OL2.shoe : 1, 1 + (OL2.hand - 1) * Math.min(1, hand * 1.2), 1 + (OL2.head - 1) * Math.min(1, hd * 1.2));
+      }
+      g.setAttribute('olW', new THREE.BufferAttribute(w, 1));
     }
-    g.setAttribute('olW', new THREE.BufferAttribute(w, 1));
-  }
-  for (const m of meshes) {
     const ol = new THREE.SkinnedMesh(m.geometry, olMat); ol.bind(m.skeleton, m.bindMatrix);
     ol.userData.__outline = true; ol.frustumCulled = false; ol.renderOrder = -1; ol.raycast = () => { };
+    ol.visible = !ss && olOn && m.visible !== false;
     m.add(ol);
+    info.prims.push({ prim, name: PRIM[prim], verts: P.count });
   }
+  for (const m of meshes) setupMesh(m, { deferNormals: true });
+  info.toonN = { iters: extraNormalIters, ms: +(performance.now() - tN0).toFixed(0), deferred: pendingSmooth.size };
   info.outlines = meshes.length;
   // 测试用：脸部特写（head 骨骼前方取景）
   info.faceSnap = (dx = 0, w = 500, h = 500, hideUi) => {
@@ -1100,7 +1152,6 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
   if (head) info.hairReady = loadHair(head, info, OF, envU, artMats, () => curHair, () => olOn, () => ss, hairGlbP).then(rt => { hairRuntime = rt; hairRuntime.apply(curHair); return rt.out; });
   // r3 · D：屏幕空间描边（默认）；?ssol=0 回反向外壳。setOutline(false) = 完全不画描边（扫描用），true = 按当前模式画
   const hulls = () => { const a = []; root.traverse(o => { if (o.userData.__outline) a.push(o); }); return a; };
-  let olOn = true, ss = null;
   const BG_BY_ART = {
     cel: BG, shinkai: '#ebf3fc', indie: '#fbf6ee', pen: '#fdfcf9', sketch: '#c4b7a4',
     watercolor: '#eceae4', oil: '#e8dfd0', 'oil-classic': '#ede5d6', gouache: '#f1e9da',
@@ -1159,7 +1210,7 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
   };
   info.outlineReady = (STYLE2 && QS.get('ssol') !== '0') ? import('./ssoutline.js').then(({ installSSOutline }) => {
     ss = installSSOutline({ renderer, scene, meshes, hairMeshes: () => hulls().filter(h => !h.isSkinnedMesh && (!h.parent || h.parent.visible)).map(h => h.parent), OL2, shade: outlineShade, hullMeshes: hulls });
-    info.ss = window.__ssOutline = ss.info; ss.setEnabled(olOn); if (ss.setArtStyle) ss.setArtStyle(artUni.value); for (const h of hulls()) h.visible = false; return 'ss';
+    info.ss = window.__ssOutline = ss.info; ss.setEnabled(olOn); if (ss.setArtStyle) ss.setArtStyle(artUni.value); syncOutlineColors(); for (const h of hulls()) h.visible = false; return 'ss';
   }).catch(e => { console.error('ssoutline failed', e); return 'hull'; }) : Promise.resolve('hull');
   info.setOutline = v => { olOn = !!v; if (ss) { ss.setEnabled(olOn); for (const h of hulls()) h.visible = false; } else for (const h of hulls()) h.visible = olOn && (!h.parent || h.parent.visible); };
   info.outlineMode = () => (ss ? 'ss' : 'hull');
@@ -1182,6 +1233,23 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
   info.hairCatalog = { styles: HAIR_STYLES, colors: HAIR_COLORS, caps: CAP_COLORS };
   info.ensureMeshNormals = ensureMeshNormals;
   info.warmIdleNormals = warmIdleNormals;
+  info.registerMeshes = newMeshes => {
+    for (const m of newMeshes || []) {
+      if (meshes.includes(m)) continue;
+      pIdx.set(m, meshes.length);
+      meshes.push(m);
+      setupMesh(m, { deferNormals: false });
+    }
+    info.outlines = meshes.length;
+    syncOutlineColors();
+  };
+  info.setWardrobeColors = nextColors => {
+    if (nextColors && typeof nextColors === 'object') curColors = { ...curColors, ...nextColors };
+    for (const entry of garmentMats) applyColorToEntry(entry);
+    syncOutlineColors();
+    return { ...curColors };
+  };
+  info.getWardrobeColors = () => ({ ...curColors });
   info.artModes = ART_MODES;
   return info;
 }

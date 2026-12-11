@@ -1,6 +1,9 @@
+import { matchOutfitLook, resolveSlotColor } from './wardrobe-palettes.js';
+
 const optedOut = new URLSearchParams(location.search).get('wardrobe') === '0';
 const views = [];
 const pending = new Map();
+let pendingLook = null;
 const slotLabels = { top: '上装', bottom: '下装', footwear: '鞋' };
 const shortNames = {
   tank: '背心', tee: '短袖T', 'box-tee': '宽松T', sweatshirt: '卫衣',
@@ -24,14 +27,24 @@ function syncBarSummary(catalog, selection) {
   else el.textContent = '素模';
 }
 
+function swatchStyle(slot, item) {
+  if (slot === 'footwear' && Array.isArray(item.swatch)) {
+    const [u, t, s] = item.swatch;
+    return `background:conic-gradient(${u} 0deg 160deg, ${t} 160deg 265deg, ${s} 265deg 360deg)`;
+  }
+  return `background:${item.base}`;
+}
+
 function render() {
   const wardrobe = window.__poseStudio?.wardrobe;
   const catalog = wardrobe?.catalog;
+  const palettes = wardrobe?.palettes;
   const selection = wardrobe?.selection;
-  const loading = !failed && (!wardrobe || wardrobe.busy || pending.size > 0);
+  const colors = wardrobe?.colors;
+  const loading = !failed && (!wardrobe || wardrobe.busy || pending.size > 0 || !!pendingLook);
   const message = failed
     ? (wardrobe ? '服装加载失败，已保留原选择。' : '换装加载失败，已保留原服装。')
-    : (loading ? '正在加载服装…' : '');
+    : (loading ? '正在按需加载服装…' : '');
   syncBarSummary(catalog, selection);
 
   for (const view of views) {
@@ -42,9 +55,31 @@ function render() {
     view.fields.setAttribute('aria-busy', String(loading));
     view.status.classList.toggle('is-error', failed);
     if (view.status.textContent !== message) view.status.textContent = message;
+
+    const looksWrap = view.looksWrap;
+    if (looksWrap && palettes?.looks) {
+      if (view.palettes !== palettes) {
+        looksWrap.replaceChildren(...palettes.looks.map(look => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'wd-look';
+          btn.dataset.look = look.id;
+          btn.title = `${look.name}（${look.sub}）`;
+          const topC = resolveSlotColor('top', look.colors.top).base;
+          const botC = resolveSlotColor('bottom', look.colors.bottom).base;
+          const shoeC = look.footwear === 'none' ? '#d9d3c7' : resolveSlotColor('footwear', look.colors.footwear).trim[0];
+          btn.innerHTML = `<span class="wd-look-dots"><i style="background:${topC}"></i><i style="background:${botC}"></i><i style="background:${shoeC}"></i></span><b>${look.name}</b>`;
+          return btn;
+        }));
+      }
+      const activeLook = pendingLook?.id ?? matchOutfitLook(selection, colors);
+      looksWrap.querySelectorAll('.wd-look').forEach(btn => btn.classList.toggle('on', btn.dataset.look === activeLook));
+    }
+
     for (const select of view.fields.querySelectorAll('select')) {
       const slot = select.dataset.slot;
       const chipWrap = view.fields.querySelector(`.wd-chips[data-slot="${slot}"]`);
+      const swatchWrap = view.fields.querySelector(`.wd-swatches[data-color-slot="${slot}"]`);
       if (view.catalog !== catalog && catalog) {
         const list = catalog.slots[slot];
         select.replaceChildren(...list.map(garment =>
@@ -62,15 +97,36 @@ function render() {
           }));
         }
       }
+      if (view.palettes !== palettes && palettes?.[slot] && swatchWrap) {
+        swatchWrap.replaceChildren(...palettes[slot].map(item => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'wd-swatch';
+          btn.dataset.colorSlot = slot;
+          btn.dataset.colorId = item.id;
+          btn.title = item.name;
+          btn.setAttribute('aria-label', `${slotLabels[slot]}配色：${item.name}`);
+          btn.setAttribute('style', swatchStyle(slot, item));
+          return btn;
+        }));
+      }
       if (selection) {
         const val = pending.get(slot)?.id ?? selection[slot];
         select.value = val;
         if (chipWrap) {
           chipWrap.querySelectorAll('.wd-chip').forEach(btn => btn.classList.toggle('on', btn.dataset.id === val));
         }
+        if (swatchWrap) {
+          swatchWrap.classList.toggle('is-dim', val === 'none');
+        }
+      }
+      if (colors && swatchWrap) {
+        const cval = colors[slot];
+        swatchWrap.querySelectorAll('.wd-swatch').forEach(btn => btn.classList.toggle('on', btn.dataset.colorId === cval));
       }
     }
     view.catalog = catalog;
+    view.palettes = palettes;
   }
 }
 
@@ -94,6 +150,25 @@ async function applySlotChange(slot, id) {
   }
 }
 
+async function applyLookChange(lookId) {
+  const wardrobe = window.__poseStudio.wardrobe;
+  if (!wardrobe || !lookId) return;
+  const req = { id: lookId };
+  pendingLook = req;
+  failed = false;
+  render();
+  try {
+    await wardrobe.applyLook(lookId);
+  } catch {
+    if (pendingLook === req) failed = true;
+  } finally {
+    if (pendingLook === req) {
+      pendingLook = null;
+      render();
+    }
+  }
+}
+
 function changeGarment(event) {
   const { dataset: { slot }, value: id } = event.target;
   if (slot && id) applySlotChange(slot, id);
@@ -104,9 +179,13 @@ export function mountWardrobe(panel) {
   panel.innerHTML = `
     <div class="wardrobe-head">
       <h2 class="wardrobe-title">服装搭配</h2>
-      <small class="wardrobe-sub">独立换装 · 姿势保留</small>
+      <small class="wardrobe-sub">按需加载 · 分区配色 · 姿势保留</small>
     </div>
     <div class="wardrobe-fields" hidden>
+      <div class="wd-looks-sec">
+        <span class="wd-looks-lbl">一键穿搭预设</span>
+        <div class="wd-looks"></div>
+      </div>
       ${(['top', 'bottom', 'footwear']).map(slot => `
         <div class="wd-slot">
           <div class="wd-slot-h">
@@ -114,6 +193,7 @@ export function mountWardrobe(panel) {
             <select data-slot="${slot}" aria-label="${slotLabels[slot]}"></select>
           </div>
           <div class="wd-chips" data-slot="${slot}"></div>
+          <div class="wd-swatches" data-color-slot="${slot}"></div>
         </div>
       `).join('')}
     </div>
@@ -122,12 +202,28 @@ export function mountWardrobe(panel) {
   const fields = panel.querySelector('.wardrobe-fields');
   fields.addEventListener('change', changeGarment);
   fields.addEventListener('click', e => {
-    const btn = e.target.closest('.wd-chip');
-    if (btn) applySlotChange(btn.dataset.slot, btn.dataset.id);
+    const lookBtn = e.target.closest('.wd-look');
+    if (lookBtn) { applyLookChange(lookBtn.dataset.look); return; }
+    const swBtn = e.target.closest('.wd-swatch');
+    if (swBtn) {
+      try {
+        failed = false;
+        window.__poseStudio.wardrobe?.setColor(swBtn.dataset.colorSlot, swBtn.dataset.colorId);
+        render();
+      } catch { failed = true; render(); }
+      return;
+    }
+    const chipBtn = e.target.closest('.wd-chip');
+    if (chipBtn) applySlotChange(chipBtn.dataset.slot, chipBtn.dataset.id);
   });
   const contact = panel.querySelector('.arm-contact-option');
   contact.addEventListener('change', e => window.__poseStudio?.armContact?.setEnabled(e.target.checked));
-  views.push({ fields, contact, status: panel.querySelector('.wardrobe-status') });
+  views.push({
+    fields,
+    looksWrap: panel.querySelector('.wd-looks'),
+    contact,
+    status: panel.querySelector('.wardrobe-status'),
+  });
   panel.hidden = false;
   render();
 }

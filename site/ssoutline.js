@@ -711,6 +711,9 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
     },
     setLightDir(v) { if (v) lightU.value.copy(v); },
     setPaperBg(v) { st.paperBg = !!v; },
+    setRegionShade(idx, hex) {
+      if (idx >= 0 && idx < 4 && cols[idx]) cols[idx].copy(inkCol(hex));
+    },
     get enabled() { return st.enabled; }, info: st,
   };
 }

@@ -628,7 +628,7 @@ async function initModel(gltf, apparel) {
   if (BODY_CFG.wf) { try { const { installWristFix } = await import(BODY_CFG.wa ? './wristfix-r3.js' : './wristfix-r2.js'); window.__wristFix = installWristFix({ bones, renderer }); if (window.__wristFix) preSkin.push(window.__wristFix.update); } catch (e) { console.error('wristfix failed', e); } }
   if (BODY_CFG.jf) { try { const { installJointFix } = await import('./jointfix.js'); window.__jointFix = installJointFix({ bones, renderer, skinned, json: gltf.parser.json, meshCorrectives: apparel?.meshCorrectives }); if (window.__jointFix) preSkin.push(window.__jointFix.update); } catch (e) { console.error('jointfix failed', e); } }
   let toon = null;
-  if (TOON || wardrobe) { try { const { applyToon } = await import((MODEL === 'v3r3') ? (BODY_CFG.wf ? './toon-r6.js' : './toon-r5.js') : './toon.js'); toon = applyToon({ scene, root, bones, skinned, grid, floor, renderer, camera }); toonCtrl = toon; if (toon.hairReady) { try { await toon.hairReady; } catch (e) { console.error('hair failed', e); } } toon.setHair?.(hairState); syncHairUI(); window.__toonInfo = { counts: toon.counts, prims: toon.prims, outlines: toon.outlines, hair: toon.hair, outfit: toon.outfit, hairInfo: toon.hairInfo, toonN: toon.toonN, faceFix: toon.faceFix }; if (toon.outlineReady) window.__toonInfo.outline = await toon.outlineReady; window.__setOutline = toon.setOutline; setArtStyle(artStyle, { silent: true }); toon.setFaceExpr?.(faceExpr); syncFaceUI(); } catch (e) { console.error('toon skin failed', e); } }
+  if (TOON || wardrobe) { try { const { applyToon } = await import((MODEL === 'v3r3') ? (BODY_CFG.wf ? './toon-r6.js' : './toon-r5.js') : './toon.js'); toon = applyToon({ scene, root, bones, skinned, grid, floor, renderer, camera }); toonCtrl = toon; if (wardrobe) toon.setWardrobeColors?.(wardrobe.colors); if (toon.hairReady) { try { await toon.hairReady; } catch (e) { console.error('hair failed', e); } } toon.setHair?.(hairState); syncHairUI(); window.__toonInfo = { counts: toon.counts, prims: toon.prims, outlines: toon.outlines, hair: toon.hair, outfit: toon.outfit, hairInfo: toon.hairInfo, toonN: toon.toonN, faceFix: toon.faceFix }; if (toon.outlineReady) window.__toonInfo.outline = await toon.outlineReady; window.__setOutline = toon.setOutline; setArtStyle(artStyle, { silent: true }); toon.setFaceExpr?.(faceExpr); syncFaceUI(); } catch (e) { console.error('toon skin failed', e); } }
   if ($('facePickBtn')) $('facePickBtn').hidden = !toonCtrl?.face;
   const fs = document.querySelector('#artBar [data-sep="face"]'); if (fs) fs.hidden = !toonCtrl?.face;
   if ($('hairPickBtn')) $('hairPickBtn').hidden = !toonCtrl?.setHair;
@@ -704,7 +704,25 @@ async function loadModel() {
   if (wardrobeRequested) {
     try {
       const { prepareWardrobe } = await import('./wardrobe.js');
-      apparel = await prepareWardrobe({ loader, onChange: () => { toonCtrl?.ensureMeshNormals?.(skinned.filter(m => m.visible)); armContact?.update(); photoEngine?.markLiveShadowDirty(true); scheduleAnalysis(true); } });
+      apparel = await prepareWardrobe({
+        loader,
+        onChange: () => {
+          toonCtrl?.ensureMeshNormals?.(skinned.filter(m => m.visible));
+          armContact?.update();
+          photoEngine?.markLiveShadowDirty(true);
+          scheduleAnalysis(true);
+        },
+        onGarmentLoaded: ({ meshes, correctives }) => {
+          for (const m of meshes) { m.frustumCulled = false; skinned.push(m); }
+          window.__jointFix?.registerMeshes?.(meshes, correctives);
+          toonCtrl?.registerMeshes?.(meshes);
+          for (const m of meshes) { registerPickingMesh(m); registerSampleMesh(m); }
+        },
+        onColorChange: colors => {
+          toonCtrl?.setWardrobeColors?.(colors);
+          photoEngine?.markLiveShadowDirty(true);
+        },
+      });
     } catch (error) {
       console.warn('wardrobe load failed', error);
       wardrobeError = '换装资源暂时无法加载，已显示原版人体';
@@ -1562,13 +1580,14 @@ function showTab(t) { document.querySelectorAll('#tabs [data-tab]').forEach(x =>
 
 /* ---------- 采样：最低点、触地点、重心 ---------- */
 let samples = [];   // [{mesh, idx:Int32Array, jid:Int8Array, rigid}]
-function setupSampling() {
+function registerSampleMesh(m) {
   const STRIDE = 3;
-  for (const m of [...skinned, ...rigidPick]) {
-    const P = m.geometry.attributes.position, pj = m.geometry.attributes.pickJ; const idx = [], jid = [];
-    for (let i = 0; i < P.count; i += STRIDE) { idx.push(i); jid.push(pj ? pj.getX(i) : JIDX.head); }
-    samples.push({ mesh: m, idx: Int32Array.from(idx), jid: Int8Array.from(jid), rigid: !m.isSkinnedMesh });
-  }
+  const P = m.geometry.attributes.position, pj = m.geometry.attributes.pickJ; const idx = [], jid = [];
+  for (let i = 0; i < P.count; i += STRIDE) { idx.push(i); jid.push(pj ? pj.getX(i) : JIDX.head); }
+  samples.push({ mesh: m, idx: Int32Array.from(idx), jid: Int8Array.from(jid), rigid: !m.isSkinnedMesh });
+}
+function setupSampling() {
+  for (const m of [...skinned, ...rigidPick]) registerSampleMesh(m);
 }
 const _v = new V3();
 function sampleBody() {
@@ -1891,17 +1910,18 @@ void main(){ vJ = pickJ;
   fragmentShader: `varying float vJ; void main(){ gl_FragColor = vec4((floor(vJ + 0.5) + 1.0) / 255.0, 0.0, 0.0, 1.0); }`,
 });
 const pickRT = new THREE.WebGLRenderTarget(1, 1), pickBuf = new Uint8Array(4);
+function registerPickingMesh(m) {
+  const g = m.geometry, Sk = g.attributes.skinIndex, Sw = g.attributes.skinWeight, arr = new Float32Array(Sk.count);
+  const boneJoints = m.skeleton.bones.map(b => {
+    let id = jointOf(b.name);
+    if (wardrobe) for (let parent = b.parent; !id && parent?.isBone; parent = parent.parent) id = jointOf(parent.name);
+    return JIDX[id] ?? 0;
+  });
+  for (let i = 0; i < Sk.count; i++) { let bi = 0, bw = -1; for (let k = 0; k < 4; k++) { const w = Sw.getComponent(i, k); if (w > bw) { bw = w; bi = Sk.getComponent(i, k); } } arr[i] = boneJoints[bi] ?? 0; }
+  g.setAttribute('pickJ', new THREE.BufferAttribute(arr, 1)); pickSet.add(m);
+}
 function setupPicking() {
-  for (const m of skinned) {
-    const g = m.geometry, Sk = g.attributes.skinIndex, Sw = g.attributes.skinWeight, arr = new Float32Array(Sk.count);
-    const boneJoints = m.skeleton.bones.map(b => {
-      let id = jointOf(b.name);
-      if (wardrobe) for (let parent = b.parent; !id && parent?.isBone; parent = parent.parent) id = jointOf(parent.name);
-      return JIDX[id] ?? 0;
-    });
-    for (let i = 0; i < Sk.count; i++) { let bi = 0, bw = -1; for (let k = 0; k < 4; k++) { const w = Sw.getComponent(i, k); if (w > bw) { bw = w; bi = Sk.getComponent(i, k); } } arr[i] = boneJoints[bi] ?? 0; }
-    g.setAttribute('pickJ', new THREE.BufferAttribute(arr, 1)); pickSet.add(m);
-  }
+  for (const m of skinned) registerPickingMesh(m);
   bones.head.traverse(o => { if (o.isMesh && !o.isSkinnedMesh && !o.userData.__outline && !o.userData.helper && o.geometry?.attributes?.position) { const n = o.geometry.attributes.position.count; o.geometry.setAttribute('pickJ', new THREE.BufferAttribute(new Float32Array(n).fill(JIDX.head), 1)); pickSet.add(o); rigidPick.push(o); } });
 }
 function gpuPick(cx, cy) {
@@ -3222,7 +3242,7 @@ function agentDescribe() {
     scenes: LIVE_SCENE_CATALOG.map(({ id, short, name, sub }) => ({ id, short, name, sub })),
     photoThemes: [...PHOTO_SCENES.map(({ id, name, short, dark }) => ({ id, name, short, dark: !!dark })), { id: 'none', name: '纯色工作台', short: '纯色', dark: false }],
     photoRatios: Object.keys(PHOTO_RATIOS),
-    wardrobe: wardrobe ? { available: true, slots: wardrobe.catalog.slots, selection: wardrobe.selection } : { available: false },
+    wardrobe: wardrobe ? { available: true, slots: wardrobe.catalog.slots, selection: wardrobe.selection, colors: wardrobe.colors, palettes: wardrobe.palettes } : { available: false },
     hair: { available: !!toonCtrl?.setHair, styles: HAIR_STYLES, colors: HAIR_COLORS, caps: CAP_COLORS, state: { ...hairState } },
     face: { available: !!toonCtrl?.face, presets: FACE_PRESETS, eyes: FACE_EYES.map(({ id, name }) => ({ id, name })), mouths: FACE_MOUTHS.map(({ id, name }) => ({ id, name })), brows: FACE_BROWS, expr: { ...faceExpr } },
     views: Object.keys(VIEW_DIR).concat(['video']),
@@ -3248,7 +3268,7 @@ function agentInspect() {
   const look = {
     art: artStyle,
     scene: liveScene,
-    wardrobe: wardrobe ? { ...wardrobe.selection } : null,
+    wardrobe: wardrobe ? { ...wardrobe.selection, colors: { ...wardrobe.colors } } : null,
     hair: { ...hairState },
     face: { ...faceExpr, preset: matchFacePreset(faceExpr) },
   };
@@ -3407,11 +3427,22 @@ async function agentApplySpec(spec = {}, { reset = true } = {}) {
         else warnings.push(`未知场景: ${L.scene}`);
       }
       if (L.wardrobe && typeof L.wardrobe === 'object' && wardrobe) {
+        if (L.wardrobe.look) {
+          try { await wardrobe.applyLook(L.wardrobe.look); }
+          catch (err) { warnings.push(`搭配(${L.wardrobe.look}): ${err?.message || err}`); }
+        }
         for (const slot of ['top', 'bottom', 'footwear']) {
           const gid = L.wardrobe[slot];
           if (!gid) continue;
           try { await wardrobe.setGarment(slot, gid); }
           catch (err) { warnings.push(`换装(${slot}=${gid}): ${err?.message || err}`); }
+        }
+        const colorSpec = L.wardrobe.colors && typeof L.wardrobe.colors === 'object' ? L.wardrobe.colors : {};
+        for (const [slot, altKey] of [['top', 'topColor'], ['bottom', 'bottomColor'], ['footwear', 'footwearColor']]) {
+          const cid = colorSpec[slot] ?? L.wardrobe[altKey];
+          if (!cid) continue;
+          try { wardrobe.setColor(slot, cid); }
+          catch (err) { warnings.push(`换装配色(${slot}=${cid}): ${err?.message || err}`); }
         }
       }
       if (L.hair && typeof L.hair === 'object') setHairStyle(L.hair, { silent: true });

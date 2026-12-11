@@ -16,6 +16,8 @@ const BOTTOMS = [BOXY.bottom, 'joggers', 'shorts', 'wide-pants'];
 const SNEAKERS = 'low-sneakers';
 const GARMENTS = [...TOPS, ...BOTTOMS, SNEAKERS].sort();
 
+const UNSELECTED = GARMENTS.filter(id => id !== DEFAULT.top && id !== DEFAULT.bottom);
+
 async function open(context, { wardrobe, mobile, blockCatalog } = {}) {
   const page = await context.newPage();
   const requests = new Set();
@@ -80,8 +82,12 @@ try {
   assert.equal(await top.inputValue(), 'tank');
   assert.equal(await bottom.inputValue(), 'shorts');
   assert.deepEqual(await page.evaluate(() => window.__poseStudio.wardrobe.selection), DEFAULT);
-  for (const name of ['index.json', 'body.glb', ...GARMENTS.map(id => `${id}.glb`)]) {
-    assert.ok(requests.has(`/model/wardrobe/${name}`), `Independently requested ${name}`);
+  assert.deepEqual(await page.evaluate(() => window.__poseStudio.wardrobe.colors), { top: 'cream', bottom: 'slate', footwear: 'vintage' });
+  for (const name of ['index.json', 'body.glb', 'tank.glb', 'shorts.glb']) {
+    assert.ok(requests.has(`/model/wardrobe/${name}`), `Boot loads required ${name}`);
+  }
+  for (const id of UNSELECTED) {
+    assert.ok(!requests.has(`/model/wardrobe/${id}.glb`), `Boot must NOT preload unselected ${id}.glb`);
   }
   assert.ok(!requests.has('/model/coach-v6j.glb'), 'Opt-in loads the independent complete body');
 
@@ -89,9 +95,7 @@ try {
   assert.ok(initial.bodyCount > 0);
   assert.equal(initial.skeletons, 1);
   assert.deepEqual(active(initial), [['bottom', 'shorts'], ['top', 'tank']]);
-  assert.deepEqual([...new Set(initial.clothes.map(mesh => mesh.id))].sort(), GARMENTS);
-  assert.ok(initial.clothes.filter(m => m.slot === 'footwear' && m.id === SNEAKERS).length > 1,
-    'The sneakers contain multiple skinned primitives');
+  assert.deepEqual([...new Set(initial.clothes.map(mesh => mesh.id))].sort(), ['shorts', 'tank']);
   assert.ok(initial.clothes.every(mesh => mesh.skeleton === initial.skeleton && mesh.boneCount === 56 && mesh.pickable && mesh.shaded && mesh.outline));
   const contactCheck = await page.evaluate(async () => {
     const S = window.__poseStudio, W = S.wardrobe, contact = S.armContact;
@@ -131,10 +135,57 @@ try {
   assert.ok(contactCheck.stable && contactCheck.restored, 'Contact must neither drift nor overwrite the source pose on undress');
   assert.ok(contactCheck.nearUnchanged && contactCheck.contactDepth.maxDepth < .001
     && contactCheck.contactDepth.soft.maxDepth > .01, 'Soft contact alone must preserve every joint angle');
+  await page.locator('#wardrobePanel .wd-swatch[data-color-slot=top][data-color-id=cobalt]').click();
+  await page.locator('#wardrobePanel .wd-swatch[data-color-slot=bottom][data-color-id=denim]').click();
+  const colorCheck = await page.evaluate(() => {
+    const S = window.__poseStudio;
+    let tankHex = null;
+    S.bones.pelvis.traverseAncestors(() => {});
+    let root = S.bones.pelvis; while (root.parent) root = root.parent;
+    root.traverse(m => {
+      if (m.userData.wardrobe?.id === 'tank') tankHex = '#' + m.material.uniforms.uBase.value[1].getHexString();
+    });
+    return { colors: S.wardrobe.colors, tankHex };
+  });
+  assert.deepEqual(colorCheck.colors, { top: 'cobalt', bottom: 'denim', footwear: 'vintage' });
+  assert.equal(colorCheck.tankHex, '#3b6bd6');
+
+  await page.locator('#wardrobePanel .wd-look[data-look=street-hood]').click();
+  await page.waitForFunction(() => {
+    const w = window.__poseStudio.wardrobe;
+    return !w.busy && w.selection.top === 'sweatshirt' && w.selection.bottom === 'wide-pants' && w.selection.footwear === 'low-sneakers';
+  });
+  const streetState = await config(page);
+  assert.deepEqual(streetState.selection, { top: 'sweatshirt', bottom: 'wide-pants', footwear: 'low-sneakers' });
+  assert.ok(streetState.clothes.filter(m => m.slot === 'footwear' && m.id === SNEAKERS).length > 1,
+    'The sneakers contain multiple skinned primitives');
+  assert.ok(streetState.clothes.every(mesh => mesh.skeleton === initial.skeleton && mesh.boneCount === 56 && mesh.pickable && mesh.shaded && mesh.outline));
+
+  const agentLook = await page.evaluate(async () => {
+    await window.__poseStudio.agent.applySpec({ look: { wardrobe: { look: 'city-boy' } } });
+    return window.__poseStudio.agent.inspect().look.wardrobe;
+  });
+  assert.deepEqual(agentLook, {
+    top: 'box-tee', bottom: 'barrel-pants', footwear: 'low-sneakers',
+    colors: { top: 'cream', bottom: 'denim', footwear: 'forest' },
+  });
+  await top.selectOption('tee');
+  await page.waitForFunction(() => !window.__poseStudio.wardrobe.busy && window.__poseStudio.wardrobe.selection.top === 'tee');
+  const teeLoaded = await config(page);
   for (const id of ['tee', 'box-tee']) {
-    const shirt = initial.clothes.find(mesh => mesh.id === id);
-    assert.ok(shirt.finishChannels === 2 && shirt.sewnEdges, id + ' needs independent collar and cuff distances');
+    const shirt = teeLoaded.clothes.find(mesh => mesh.id === id);
+    assert.ok(shirt?.finishChannels === 2 && shirt?.sewnEdges, id + ' needs independent collar and cuff distances');
   }
+  await top.selectOption('tank');
+  await bottom.selectOption('shorts');
+  await footwear.selectOption('none');
+  await page.waitForFunction(() => {
+    const w = window.__poseStudio.wardrobe;
+    return !w.busy && w.selection.top === 'tank' && w.selection.bottom === 'shorts' && w.selection.footwear === 'none';
+  });
+  await page.locator('#wardrobePanel .wd-swatch[data-color-slot=top][data-color-id=cream]').click();
+  await page.locator('#wardrobePanel .wd-swatch[data-color-slot=bottom][data-color-id=slate]').click();
+  await page.locator('#wardrobePanel .wd-swatch[data-color-slot=footwear][data-color-id=vintage]').click();
   assert.equal(await page.evaluate(() => window.__poseStudio.handShapes.available), true);
 
   await page.evaluate(() => {
@@ -152,6 +203,7 @@ try {
     ['top', DEFAULT.top], ['bottom', DEFAULT.bottom], ['footwear', DEFAULT.footwear],
   ]) {
     await ({ top, bottom, footwear }[slot]).selectOption(id);
+    await page.waitForFunction(() => !window.__poseStudio.wardrobe.busy);
     expected[slot] = id;
     const state = await config(page);
     assert.deepEqual(state.selection, expected);
@@ -163,6 +215,7 @@ try {
   }
   await top.selectOption(STREETWEAR.top);
   await bottom.selectOption(STREETWEAR.bottom);
+  await page.waitForFunction(() => !window.__poseStudio.wardrobe.busy);
   const swapped = await config(page);
   assert.deepEqual(swapped.selection, STREETWEAR);
   assert.deepEqual(active(swapped), [['bottom', STREETWEAR.bottom], ['top', STREETWEAR.top]]);
@@ -217,12 +270,15 @@ try {
   await phone.waitForFunction(() => window.__psMobile?.on);
   await phone.locator('#mWardrobeTab').tap();
   await phone.locator('#mWardrobePanel select[data-slot=top]').selectOption(STREETWEAR.top);
+  await phone.waitForFunction(() => !window.__poseStudio.wardrobe.busy);
   assert.deepEqual((await config(phone)).selection, { ...DEFAULT, top: STREETWEAR.top });
   await phone.locator('#mWardrobePanel select[data-slot=bottom]').selectOption(STREETWEAR.bottom);
+  await phone.waitForFunction(() => !window.__poseStudio.wardrobe.busy);
   assert.deepEqual((await config(phone)).selection, STREETWEAR);
   const phoneShoes = phone.locator('#mWardrobePanel select[data-slot=footwear]');
   assert.deepEqual((await optionIds(phoneShoes)).sort(), [SNEAKERS, 'none'].sort());
   await phoneShoes.selectOption(SNEAKERS);
+  await phone.waitForFunction(() => !window.__poseStudio.wardrobe.busy);
   const shod = await config(phone);
   assert.deepEqual(shod.selection, { ...STREETWEAR, footwear: SNEAKERS });
   assert.deepEqual(active(shod), Object.entries(shod.selection).sort());

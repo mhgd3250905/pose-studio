@@ -55,6 +55,13 @@ Photo Ratios (`--ratio`): `"3:4"` (portrait poster), `"1:1"` (square card), `"16
 | `bottom` | `shorts` (宽松运动短裤), `joggers` (运动长裤), `wide-pants` (全长宽松阔腿裤), `barrel-pants` (九分弧形裤), `none` (无) |
 | `footwear` | `low-sneakers` (复古低帮运动鞋), `none` (赤脚) |
 
+- **One-Click Outfit Looks** *(`look.wardrobe.look`)*:
+  `street-hood` (街头舞者), `city-boy` (日系CityBoy), `dark-tech` (暗黑机能), `retro-sport` (复古运动), `earth-tone` (大地工装), `studio-train` (训练素服)
+- **Slot Colorways** *(`look.wardrobe.colors.{top,bottom,footwear}`)*:
+  - `top`: `cream`, `obsidian`, `cobalt`, `crimson`, `sage`, `terracotta`, `heather`, `navy`, `mustard`, `lavender` (or `#rrggbb`)
+  - `bottom`: `slate`, `denim`, `jet`, `khaki`, `olive`, `stone`, `indigo`, `mocha`, `burgundy`, `ice` (or `#rrggbb`)
+  - `footwear` *(3-zone theme)*: `vintage` (复古生胶), `chicago` (黑红经典), `stealth` (黑武士), `panda` (黑白熊猫), `forest` (白绿复古), `sand` (沙色机能)
+
 ---
 
 ## Hair & Cap (`spec.look.hair`)
