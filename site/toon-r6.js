@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/GLTFLoader.js';
 import { buildFaceRig, DEFAULT_FACE } from './face-expr.js';
 import { DEFAULT_WARDROBE_COLORS, resolveSlotColor } from './wardrobe-palettes.js';
+import { HAIR_STYLES, HAIR_COLORS, CAP_COLORS, HAIR_STYLE_IDS, HAIRC, CAPC } from './hair-catalog.js';
 
 const PAL = {
   base: ['#f7d9c4', '#3f6fd8', '#2b2f45', '#f3f1ee'],   // 皮肤 上衣 裤 鞋
@@ -42,40 +43,8 @@ const SNEAKER_FABRIC = {
   'sneaker-trim': [3, '#47586a', '#2e3845'],
   'sneaker-sole': [3, '#bd9364', '#85664c'],
 };
-const HAIRC = {
-  black:  ['#363044', '#18141f', '#6f6c8e'],
-  brown:  ['#5a3a2c', '#2c1a16', '#a77a5e'],
-  silver: ['#9fa5b5', '#5c6273', '#dfe4f0'],
-  navy:   ['#2b3d63', '#151f38', '#6582bd'],
-  wine:   ['#6e2c3b', '#39141d', '#b46072'],
-};   // 亮 暗 高光
-const CAPC = {
-  red:      ['#d8343a', '#8e1d2c'],
-  charcoal: ['#2a2830', '#141219'],
-  navy:     ['#2c446e', '#192845'],
-  khaki:    ['#b59a72', '#786243'],
-};
-const HAIR_STYLES = [
-  { id: 'spiky', name: '刺猬头', sub: '动感立体短发' },
-  { id: 'mid', name: '中分短发', sub: '清爽日漫中分' },
-  { id: 'beanie', name: '毛线帽', sub: '街头冷帽造型' },
-  { id: 'none', name: '无发型', sub: '光头便于观察头骨' },
-];
-const HAIR_COLORS = [
-  { id: 'black', name: '酷黑', hex: '#363044' },
-  { id: 'brown', name: '暖棕', hex: '#5a3a2c' },
-  { id: 'silver', name: '银灰', hex: '#9fa5b5' },
-  { id: 'navy', name: '深蓝', hex: '#2b3d63' },
-  { id: 'wine', name: '酒红', hex: '#6e2c3b' },
-];
-const CAP_COLORS = [
-  { id: 'red', name: '经典红', hex: '#d8343a' },
-  { id: 'charcoal', name: '炭黑', hex: '#2a2830' },
-  { id: 'navy', name: '藏蓝', hex: '#2c446e' },
-  { id: 'khaki', name: '卡其', hex: '#b59a72' },
-];
 const HAIR_PARAM = QS.get('hair');
-const HAIR = ['spiky', 'mid', 'beanie', 'none'].includes(HAIR_PARAM) ? HAIR_PARAM : 'spiky';
+const HAIR = HAIR_STYLE_IDS.includes(HAIR_PARAM) ? HAIR_PARAM : 'spiky';
 const OUTFIT = OUTFITS[QS.get('outfit')] ? QS.get('outfit') : 'default';
 const ART_MODES = ['cel', 'shinkai', 'indie', 'pen', 'sketch', 'watercolor', 'oil', 'oil-classic', 'gouache'];
 const ART_INIT = ART_MODES.includes(QS.get('art')) ? QS.get('art') : 'cel';
@@ -947,7 +916,7 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
   if (grid) grid.removeFromParent();
   if (floor) floor.material = new THREE.MeshBasicMaterial({ color: 0xe6dccd, transparent: true, opacity: .6 });
   const head = bones.head;
-  const hairGlbP = head ? new GLTFLoader().loadAsync('./model/hair-v3r5.glb') : null;
+  const hairGlbP = head ? new GLTFLoader().loadAsync('./model/hair-v4.glb') : null;
   // primitive 编号按 glb 顺序（three 拆成同名多网格，按遍历顺序）
   const meshes = skinned.slice();
   const pIdx = new Map(meshes.map((m, i) => [m, i]));
@@ -1221,7 +1190,7 @@ function syncOutlineColors() {
   info.getFaceExpr = () => info.face ? { ...info.face.state } : { ...DEFAULT_FACE };
   info.setHair = patch => {
     curHair = {
-      style: ['spiky', 'mid', 'beanie', 'none'].includes(patch?.style) ? patch.style : curHair.style,
+      style: HAIR_STYLE_IDS.includes(patch?.style) ? patch.style : curHair.style,
       color: HAIRC[patch?.color] ? patch.color : curHair.color,
       cap: patch?.cap ? patch.cap : curHair.cap,
     };
@@ -1300,7 +1269,7 @@ void main() {
     float a = atan(vL.x, vL.z) * uRib / 6.2831853;
     float fr = abs(fract(a) - 0.5); float aw = max(fwidth(a), 1e-4);
     lit *= 1.0 - 0.10 * smoothstep(0.36 - aw, 0.36 + aw, fr);
-  } else {                                                    // 头发高光（硬边小色块）
+  } else if (uRib >= -0.5) {                                  // 头发高光（硬边小色块）；uRib<-0.5 为哑光帽/发圈
     float ny = normalize(vNL).y; float aS = max(fwidth(ny), 1e-4);
     float ring = smoothstep(0.50 - aS, 0.50 + aS, ny) * (1.0 - smoothstep(0.66 - aS, 0.66 + aS, ny));
     float face = smoothstep(0.25, 0.35, nl);
@@ -1355,7 +1324,7 @@ const hairOlVS = /* glsl */`
 attribute vec3 _oln;
 void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position + normalize(_oln) * ${HAIR_LINE_W.toFixed(4)}, 1.0); }`;
 async function loadHair(head, info, OF, envU, artMats, getInitHair, isOlOn, getSS, hairGlbP) {
-  const gltf = await (hairGlbP || new GLTFLoader().loadAsync('./model/hair-v3r5.glb'));
+  const gltf = await (hairGlbP || new GLTFLoader().loadAsync('./model/hair-v4.glb'));
   const resolveCap = cap => {
     if (CAPC[cap]) return CAPC[cap];
     const h = String(cap || '').replace(/^#/, '');
@@ -1370,12 +1339,12 @@ async function loadHair(head, info, OF, envU, artMats, getInitHair, isOlOn, getS
     if (artMats) artMats.push(m);
     return m;
   };
-  const mats = { hair: mk(hc[0], hc[1], hc[2], 0), beanie: mk(capC[0], capC[1], capC[0], 46) };
+  const mats = { hair: mk(hc[0], hc[1], hc[2], 0), beanie: mk(capC[0], capC[1], capC[0], 46), cap: mk(capC[0], capC[1], capC[0], -1) };
   const olMat = STYLE2
     ? new THREE.ShaderMaterial({ name: 'toon-hair-outline-r2', uniforms: { ...ol2Uniforms(), uColor: { value: new THREE.Color(OL2.hairInk) } }, vertexShader: hairOl2VS, fragmentShader: outlineFS, side: THREE.BackSide })
     : new THREE.ShaderMaterial({ name: 'toon-hair-outline', uniforms: { uColor: { value: new THREE.Color(LINE) } }, vertexShader: hairOlVS, fragmentShader: outlineFS, side: THREE.BackSide });
   const grp = new THREE.Group(); grp.name = 'hair-root'; grp.userData.__hair = true;
-  const groups = { spiky: [], mid: [], beanie: [] };
+  const groups = Object.fromEntries(HAIR_STYLES.filter(s => s.id !== 'none').map(s => [s.id, []]));
   const out = { style: init.style, meshes: [] };
   gltf.scene.traverse(o => {
     if (!o.isMesh) return;
@@ -1399,6 +1368,9 @@ async function loadHair(head, info, OF, envU, artMats, getInitHair, isOlOn, getS
     mats.beanie.uniforms.uBase.value.set(cp[0]);
     mats.beanie.uniforms.uShade.value.set(cp[1]);
     mats.beanie.uniforms.uHi.value.set(cp[0]);
+    mats.cap.uniforms.uBase.value.set(cp[0]);
+    mats.cap.uniforms.uShade.value.set(cp[1]);
+    mats.cap.uniforms.uHi.value.set(cp[0]);
     const ssActive = !!getSS?.();
     const olActive = isOlOn ? !!isOlOn() : true;
     out.style = s;

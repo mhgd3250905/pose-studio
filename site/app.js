@@ -8,6 +8,7 @@ import * as ROMJ from './rom.js';
 import { captureSupports, solveSupports, supportOptions, supportResiduals } from './support-pins.js';
 import { PHOTO_SCENES, PHOTO_SCENE_MAP, createPhotoSceneEngine } from './photo-scenes.js';
 import { FACE_EYES, FACE_MOUTHS, FACE_BROWS, FACE_PRESETS, DEFAULT_FACE, normalizeFace, isDefaultFace, matchFacePreset, faceMiniSvg } from './face-expr.js';
+import { HAIR_STYLES, HAIR_COLORS, CAP_COLORS, CAP_COLOR_STYLES, capColorLabel } from './hair-catalog.js';
 
 // 2026-12-06 rom-r2「生理限位」：开关改为按人体关节活动范围限位（rom.js，swing-twist 判定，替换逐欧拉轴硬夹的「解剖学限位」）。
 //   默认开、记在 localStorage ps4-rom（?rom=0 本页强制关，不写入）；底版/动画/预设/分享码原样载入，超限则对该姿势临时关并标红；分享码加 rom:1（lim 保留）。
@@ -371,25 +372,6 @@ if ($('wardrobePickBtn')) $('wardrobePickBtn').onclick = e => { e.stopPropagatio
 
 // ---------- 发型 / 发色 / 帽色（运行时即时切换） ----------
 const HAIR_STORE = 'ps4-hair';
-const HAIR_STYLES = [
-  { id: 'spiky', name: '刺猬头', sub: '动感立体短发' },
-  { id: 'mid', name: '中分短发', sub: '清爽日漫中分' },
-  { id: 'beanie', name: '毛线帽', sub: '街头冷帽造型' },
-  { id: 'none', name: '无发型', sub: '光头方便调头骨' },
-];
-const HAIR_COLORS = [
-  { id: 'black', name: '酷黑', hex: '#363044' },
-  { id: 'brown', name: '暖棕', hex: '#5a3a2c' },
-  { id: 'silver', name: '银灰', hex: '#9fa5b5' },
-  { id: 'navy', name: '深蓝', hex: '#2b3d63' },
-  { id: 'wine', name: '酒红', hex: '#6e2c3b' },
-];
-const CAP_COLORS = [
-  { id: 'red', name: '经典红', hex: '#d8343a' },
-  { id: 'charcoal', name: '炭黑', hex: '#2a2830' },
-  { id: 'navy', name: '藏蓝', hex: '#2c446e' },
-  { id: 'khaki', name: '卡其', hex: '#b59a72' },
-];
 let hairState = (() => {
   const def = { style: 'spiky', color: 'black', cap: 'red' };
   let st = { ...def };
@@ -412,16 +394,22 @@ function syncHairUI() {
   const cMeta = HAIR_COLORS.find(x => x.id === hairState.color) || HAIR_COLORS[0];
   const pMeta = CAP_COLORS.find(x => x.id === hairState.cap);
   if ($('hairCurName')) $('hairCurName').textContent = sMeta.name;
-  if ($('hairDot')) $('hairDot').style.background = hairState.style === 'none' ? 'transparent' : (hairState.style === 'beanie' ? (pMeta?.hex || hairState.cap) : cMeta.hex);
+  if ($('hairDot')) $('hairDot').style.background = hairState.style === 'none'
+    ? 'transparent'
+    : (hairState.style === 'beanie' || hairState.style === 'cap' ? (pMeta?.hex || hairState.cap) : cMeta.hex);
   const pop = $('hairPop');
   if (pop) {
     pop.querySelectorAll('[data-hs]').forEach(b => b.classList.toggle('on', b.dataset.hs === hairState.style));
     pop.querySelectorAll('[data-hc]').forEach(b => b.classList.toggle('on', b.dataset.hc === hairState.color));
     pop.querySelectorAll('[data-cap]').forEach(b => b.classList.toggle('on', b.dataset.cap === hairState.cap));
     const capSec = pop.querySelector('.hp-cap-sec');
-    if (capSec) capSec.hidden = hairState.style !== 'beanie';
+    if (capSec) {
+      capSec.hidden = !CAP_COLOR_STYLES.has(hairState.style);
+      const lbl = capSec.querySelector('b');
+      if (lbl) lbl.textContent = capColorLabel(hairState.style);
+    }
     const colSec = pop.querySelector('.hp-color-sec');
-    if (colSec) colSec.classList.toggle('dim', hairState.style === 'none');
+    if (colSec) colSec.classList.toggle('dim', hairState.style === 'none' || hairState.style === 'beanie');
   }
 }
 function setHairStyle(patch, { silent = false } = {}) {
@@ -3798,6 +3786,8 @@ window.__poseStudio = { ready: false, PS, setOutline: v => window.__setOutline?.
     get state() { return { ...hairState }; },
     set: setHairStyle,
     styles: HAIR_STYLES, colors: HAIR_COLORS, caps: CAP_COLORS,
+    hasCapColor: style => CAP_COLOR_STYLES.has(style),
+    capColorLabel,
     get available() { return !!toonCtrl?.setHair; },
   },
   viewOverlay: {
@@ -3850,6 +3840,8 @@ window.__poseStudio.mob = {
     get state() { return { ...hairState }; },
     set: setHairStyle,
     styles: HAIR_STYLES, colors: HAIR_COLORS, caps: CAP_COLORS,
+    hasCapColor: style => CAP_COLOR_STYLES.has(style),
+    capColorLabel,
     get available() { return !!toonCtrl?.setHair; },
   },
   viewOverlay: {
