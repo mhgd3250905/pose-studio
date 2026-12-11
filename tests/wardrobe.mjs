@@ -313,7 +313,7 @@ try {
     H.set({ style: 'spiky' });
     return ids;
   });
-  for (const id of ['dreads', 'afro', 'wolf', 'slick', 'curly', 'bun', 'cap']) {
+  for (const id of ['dreads', 'ekko', 'afro', 'wolf', 'slick', 'curly', 'bun', 'cap']) {
     assert.ok(hairIds.includes(id), `Missing hair style ${id} in catalog`);
   }
   console.log('PASS independent clothes share the live body skeleton, preserve pose and camera, and participate in picking/grounding');

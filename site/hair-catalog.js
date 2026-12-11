@@ -4,7 +4,8 @@ export const HAIR_STYLES = Object.freeze([
   { id: 'wolf', name: '狼尾碎发', sub: '日系层次长尾' },
   { id: 'slick', name: '微分背头', sub: '利落街头背头' },
   { id: 'curly', name: '蓬松微卷', sub: '空气感卷短发' },
-  { id: 'dreads', name: '散开脏辫', sub: '街头垂坠脏辫' },
+  { id: 'dreads', name: '散开脏辫', sub: '放射双股麻花辫' },
+  { id: 'ekko', name: '艾克脏辫', sub: '侧扫粗脏辫+发环' },
   { id: 'afro', name: '爆炸头', sub: '复古蓬松大卷' },
   { id: 'bun', name: '潮流丸子头', sub: '束发顶髻+发圈' },
   { id: 'cap', name: '街头棒球帽', sub: '弯檐潮帽+碎发' },
@@ -16,7 +17,7 @@ export const HAIR_COLORS = Object.freeze([
   { id: 'black', name: '酷黑', hex: '#363044', shade: '#18141f', hi: '#6f6c8e' },
   { id: 'brown', name: '暖棕', hex: '#5a3a2c', shade: '#2c1a16', hi: '#a77a5e' },
   { id: 'blonde', name: '亚麻金', hex: '#d6b472', shade: '#8f6d3a', hi: '#f5e2b0' },
-  { id: 'silver', name: '银灰', hex: '#9fa5b5', shade: '#5c6273', hi: '#dfe4f0' },
+  { id: 'silver', name: '银白', hex: '#dce0e8', shade: '#8d94a6', hi: '#ffffff' },
   { id: 'navy', name: '深蓝', hex: '#2b3d63', shade: '#151f38', hi: '#6582bd' },
   { id: 'wine', name: '酒红', hex: '#6e2c3b', shade: '#39141d', hi: '#b46072' },
   { id: 'ashgreen', name: '雾灰绿', hex: '#4b6b63', shade: '#243a35', hi: '#8eb5aa' },
@@ -42,11 +43,12 @@ export const CAPC = Object.freeze(
   Object.fromEntries(CAP_COLORS.map(c => [c.id, [c.hex, c.shade]])),
 );
 
-export const CAP_COLOR_STYLES = new Set(['beanie', 'cap', 'bun']);
+export const CAP_COLOR_STYLES = new Set(['beanie', 'cap', 'bun', 'ekko']);
 
 export function capColorLabel(style) {
   if (style === 'beanie') return '毛线帽配色';
   if (style === 'cap') return '棒球帽配色';
   if (style === 'bun') return '发圈配色';
+  if (style === 'ekko') return '发环配色';
   return '帽饰配色';
 }

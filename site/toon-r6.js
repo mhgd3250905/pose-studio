@@ -1404,12 +1404,18 @@ async function loadHair(head, info, OF, envU, artMats, getInitHair, isOlOn, getS
   const init = getInitHair ? getInitHair() : { style: HAIR, color: 'black', cap: 'red' };
   const hc = HAIRC[init.color] || HAIRC.black;
   const capC = resolveCap(init.cap);
+  const resolveFade = c => {
+    const b = new THREE.Color(c[0]).lerp(new THREE.Color(c[1]), 0.36);
+    const s = new THREE.Color(c[1]).multiplyScalar(0.88);
+    return ['#' + b.getHexString(), '#' + s.getHexString()];
+  };
+  const fadeC = resolveFade(hc);
   const mk = (base, shade, hi, rib) => {
     const m = new THREE.ShaderMaterial({ name: 'toon-hair', defines: { ...(STYLE2 && !RIM ? { NORIM: '' } : {}), ART_STYLE: String(envU.uArt.value || 0) }, uniforms: { uBase: { value: new THREE.Color(base) }, uShade: { value: new THREE.Color(shade) }, uHi: { value: new THREE.Color(hi) }, uLight: envU.uLight, uUpDir: envU.uUpDir, uKeyCol: envU.uKeyCol, uAmbTint: envU.uAmbTint, uBounceCol: envU.uBounceCol, uRimCol: envU.uRimCol, uRimDir: envU.uRimDir, uRib: { value: rib }, uArt: envU.uArt }, vertexShader: hairVS, fragmentShader: hairFS });
     if (artMats) artMats.push(m);
     return m;
   };
-  const mats = { hair: mk(hc[0], hc[1], hc[2], 0), beanie: mk(capC[0], capC[1], capC[0], 46), cap: mk(capC[0], capC[1], capC[0], -1) };
+  const mats = { hair: mk(hc[0], hc[1], hc[2], 0), beanie: mk(capC[0], capC[1], capC[0], 46), cap: mk(capC[0], capC[1], capC[0], -1), fade: mk(fadeC[0], fadeC[1], fadeC[0], -1) };
   const olMat = STYLE2
     ? new THREE.ShaderMaterial({ name: 'toon-hair-outline-r2', uniforms: { ...ol2Uniforms(), uColor: { value: new THREE.Color(OL2.hairInk) } }, vertexShader: hairOl2VS, fragmentShader: outlineFS, side: THREE.BackSide })
     : new THREE.ShaderMaterial({ name: 'toon-hair-outline', uniforms: { uColor: { value: new THREE.Color(LINE) } }, vertexShader: hairOlVS, fragmentShader: outlineFS, side: THREE.BackSide });
@@ -1435,6 +1441,10 @@ async function loadHair(head, info, OF, envU, artMats, getInitHair, isOlOn, getS
     mats.hair.uniforms.uBase.value.set(c[0]);
     mats.hair.uniforms.uShade.value.set(c[1]);
     mats.hair.uniforms.uHi.value.set(c[2]);
+    const fc = resolveFade(c);
+    mats.fade.uniforms.uBase.value.set(fc[0]);
+    mats.fade.uniforms.uShade.value.set(fc[1]);
+    mats.fade.uniforms.uHi.value.set(fc[0]);
     mats.beanie.uniforms.uBase.value.set(cp[0]);
     mats.beanie.uniforms.uShade.value.set(cp[1]);
     mats.beanie.uniforms.uHi.value.set(cp[0]);

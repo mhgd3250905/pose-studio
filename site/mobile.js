@@ -468,11 +468,11 @@ function syncNow() {
         hc.querySelectorAll('[data-mhc]').forEach(b => b.classList.toggle('on', b.dataset.mhc === hs.color));
         hc.querySelectorAll('[data-mcap]').forEach(b => b.classList.toggle('on', b.dataset.mcap === hs.cap));
         if ($('mHairColWrap')) $('mHairColWrap').classList.toggle('dim', hs.style === 'none' || hs.style === 'beanie');
-        const hasCap = hApi.hasCapColor ? hApi.hasCapColor(hs.style) : ['beanie', 'cap', 'bun'].includes(hs.style);
+        const hasCap = hApi.hasCapColor ? hApi.hasCapColor(hs.style) : ['beanie', 'cap', 'bun', 'ekko'].includes(hs.style);
         if ($('mHairCapWrap')) {
           $('mHairCapWrap').hidden = !hasCap;
           const lbl = $('mHairCapWrap').querySelector('.m-hair-lbl');
-          if (lbl) lbl.textContent = hs.style === 'bun' ? '发圈' : '帽色';
+          if (lbl) lbl.textContent = hs.style === 'bun' ? '发圈' : hs.style === 'ekko' ? '发环' : '帽色';
         }
       }
     }

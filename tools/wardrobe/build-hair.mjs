@@ -391,62 +391,157 @@ function addSculptedLock(col, ctrlPts, {
 }
 
 /**
- * Twisted 3-lobe tubular dreadlock with organic knotted thickness + rounded blunt tip.
+ * Parallel-transport frames along a Catmull-Rom curve so curved crown-crossing dreads
+ * maintain smooth continuous twist orientation without gimbal flips.
  */
-function addDreadLoc(col, ctrlPts, {
-  segs = 20,
-  radius = 0.0074,
-  twistTurns = 2.6,
-  phase = 0,
-  minClear = 0.0028,
-} = {}) {
-  const curve = new T.CatmullRomCurve3(ctrlPts, false, 'catmullrom', 0.45);
-  const rings = [];
-  const K = 10;
+function sampleCurveFrames(curve, segs) {
+  const frames = [];
   const tangent = new T.Vector3();
   const prevOut = new T.Vector3();
-
-  const bodySteps = segs - 1;
-  for (let s = 0; s <= bodySteps; s++) {
-    const u = s === bodySteps ? 0.96 : (s / bodySteps) * 0.92;
+  for (let s = 0; s <= segs; s++) {
+    const u = s / segs;
     const pt = curve.getPoint(u);
     curve.getTangent(u, tangent).normalize();
-    const radial = pt.clone().sub(CRANIUM_CENTER);
-    if (radial.lengthSq() < 1e-8) radial.set(0, 1, 0);
-    radial.normalize();
-    const out = radial.clone().addScaledVector(tangent, -radial.dot(tangent));
-    if (out.lengthSq() < 1e-6) {
-      out.copy(prevOut.lengthSq() ? prevOut : new T.Vector3(0, 0, 1));
-      out.addScaledVector(tangent, -out.dot(tangent));
+    const out = new T.Vector3();
+    if (s === 0) {
+      const radial = pt.clone().sub(CRANIUM_CENTER);
+      if (radial.lengthSq() < 1e-8) radial.set(0, 1, 0);
+      radial.normalize();
+      out.copy(radial).addScaledVector(tangent, -radial.dot(tangent));
+      if (out.lengthSq() < 1e-6) {
+        const up = Math.abs(tangent.y) < 0.85 ? new T.Vector3(0, 1, 0) : new T.Vector3(0, 0, 1);
+        out.crossVectors(up, tangent);
+      }
+    } else {
+      out.copy(prevOut).addScaledVector(tangent, -prevOut.dot(tangent));
+      if (out.lengthSq() < 1e-6) out.copy(prevOut);
     }
     out.normalize();
     if (s > 0 && out.dot(prevOut) < 0) out.negate();
     prevOut.copy(out);
     const side = new T.Vector3().crossVectors(out, tangent).normalize();
+    frames.push({ u, pt, tangent: tangent.clone(), out, side });
+  }
+  return frames;
+}
 
-    const tipDome = s === bodySteps ? 0.56 : 1.0;
-    const knotWave = 1 + 0.14 * Math.sin(u * 24 + phase) + 0.08 * Math.cos(u * 14 - phase * 0.7);
-    const rootTaper = 0.80 + 0.20 * ease(u / 0.14);
-    const rBase = radius * knotWave * rootTaper * tipDome;
+/**
+ * Watertight plump two-strand interlocking braided twist (for radial dreads).
+ */
+function addTwoStrandTwistLoc(col, ctrlPts, {
+  segs = 17,
+  subR = 0.0050,
+  helixSep = subR * 0.62,
+  twistTurns = 3.0,
+  phase = 0,
+  minClear = 0.0028,
+} = {}) {
+  const curve = new T.CatmullRomCurve3(ctrlPts, false, 'catmullrom', 0.45);
+  const frames = sampleCurveFrames(curve, segs);
+  const K = 7;
+
+  for (let strand = 0; strand < 2; strand++) {
+    const rings = [];
+    const strandPhase = phase + strand * Math.PI;
+    const centerAt = f => {
+      const sepK = f.u < 0.14
+        ? 0.35 + 0.65 * ease(f.u / 0.14)
+        : f.u > 0.86
+          ? 1.0 - 0.72 * ease((f.u - 0.86) / 0.14)
+          : 1.0;
+      const ang = twistTurns * Math.PI * 2 * f.u + strandPhase;
+      const sep = helixSep * sepK;
+      return f.pt.clone()
+        .addScaledVector(f.side, Math.cos(ang) * sep)
+        .addScaledVector(f.out, Math.sin(ang) * sep);
+    };
+
+    for (let s = 0; s < segs; s++) {
+      const f = frames[s];
+      const u = f.u;
+      const cPt = centerAt(f);
+      const rScale = u < 0.10
+        ? 0.82 + 0.18 * ease(u / 0.10)
+        : u > 0.88
+          ? 1.0 - 0.42 * ease((u - 0.88) / 0.12)
+          : 1.0 + 0.05 * Math.sin(u * 26 + strandPhase);
+      const r = subR * rScale;
+
+      const ring = [];
+      for (let k = 0; k < K; k++) {
+        const th = (k / K) * Math.PI * 2;
+        const vp = cPt.clone()
+          .addScaledVector(f.side, Math.cos(th) * r)
+          .addScaledVector(f.out, Math.sin(th) * r);
+        if (minClear > 0) skull.clampClear(vp, minClear, true);
+        ring.push(col.addVertex(vp.x, vp.y, vp.z));
+      }
+      rings.push(ring);
+    }
+
+    const r0 = centerAt(frames[0]);
+    if (minClear > 0) skull.clampClear(r0, minClear, true);
+    const rootIdx = col.addVertex(r0.x, r0.y, r0.z);
+    for (let k = 0; k < K; k++) col.addTri(rings[0][(k + 1) % K], rings[0][k], rootIdx);
+
+    for (let s = 0; s < rings.length - 1; s++) {
+      for (let k = 0; k < K; k++) {
+        const kn = (k + 1) % K;
+        col.addQuad(rings[s][k], rings[s][kn], rings[s + 1][kn], rings[s + 1][k]);
+      }
+    }
+
+    const tipPt = centerAt(frames[segs]);
+    if (minClear > 0) skull.clampClear(tipPt, minClear, true);
+    const tipIdx = col.addVertex(tipPt.x, tipPt.y, tipPt.z);
+    const last = rings[rings.length - 1];
+    for (let k = 0; k < K; k++) col.addTri(last[k], last[(k + 1) % K], tipIdx);
+  }
+}
+
+/**
+ * Thick chunky organic wrapped rope dread with optional frayed brush tufts (for Arcane Ekko).
+ */
+function addChunkyEkkoLoc(col, ctrlPts, {
+  segs = 20,
+  radius = 0.0124,
+  twistTurns = 2.4,
+  phase = 0,
+  frayTips = false,
+  minClear = 0.0028,
+} = {}) {
+  const curve = new T.CatmullRomCurve3(ctrlPts, false, 'catmullrom', 0.45);
+  const frames = sampleCurveFrames(curve, segs);
+  const rings = [];
+  const K = 11;
+
+  for (let s = 0; s < segs; s++) {
+    const f = frames[s];
+    const u = f.u;
+    const tipDome = u > 0.87 ? (1.0 - 0.52 * ease((u - 0.87) / 0.13)) : 1.0;
+    const rootTaper = u < 0.12 ? (0.78 + 0.22 * ease(u / 0.12)) : 1.0;
+    const knotWave = 1.0 + 0.065 * Math.sin(u * 20 + phase) + 0.045 * Math.cos(u * 32 - phase * 0.8);
+    const rBase = radius * rootTaper * knotWave * tipDome;
     const twist = twistTurns * Math.PI * 2 * u + phase;
 
     const ring = [];
     for (let k = 0; k < K; k++) {
       const th = (k / K) * Math.PI * 2;
-      const ropeLobe = 1 + 0.20 * Math.cos(3 * th + twist);
-      const r = rBase * ropeLobe;
-      const vp = pt.clone()
-        .addScaledVector(side, Math.cos(th) * r)
-        .addScaledVector(out, Math.sin(th) * r);
+      const ridge = 0.90 + 0.12 * Math.cos(2 * th - twist) + 0.06 * Math.cos(3 * th + twist * 0.6);
+      const r = rBase * ridge;
+      const vp = f.pt.clone()
+        .addScaledVector(f.side, Math.cos(th) * r)
+        .addScaledVector(f.out, Math.sin(th) * r);
       if (minClear > 0) skull.clampClear(vp, minClear, true);
       ring.push(col.addVertex(vp.x, vp.y, vp.z));
     }
     rings.push(ring);
   }
 
-  const p0 = curve.getPoint(0);
-  const rootCenter = col.addVertex(p0.x, p0.y, p0.z);
-  for (let k = 0; k < K; k++) col.addTri(rings[0][(k + 1) % K], rings[0][k], rootCenter);
+  const p0 = frames[0].pt.clone();
+  if (minClear > 0) skull.clampClear(p0, minClear, true);
+  const rootIdx = col.addVertex(p0.x, p0.y, p0.z);
+  for (let k = 0; k < K; k++) col.addTri(rings[0][(k + 1) % K], rings[0][k], rootIdx);
 
   for (let s = 0; s < rings.length - 1; s++) {
     for (let k = 0; k < K; k++) {
@@ -455,11 +550,116 @@ function addDreadLoc(col, ctrlPts, {
     }
   }
 
-  const tipPt = curve.getPoint(1);
+  const tipPt = frames[segs].pt.clone();
   if (minClear > 0) skull.clampClear(tipPt, minClear, true);
   const tipIdx = col.addVertex(tipPt.x, tipPt.y, tipPt.z);
   const last = rings[rings.length - 1];
   for (let k = 0; k < K; k++) col.addTri(last[k], last[(k + 1) % K], tipIdx);
+
+  if (frayTips) {
+    const fBase = frames[Math.max(0, Math.floor(segs * 0.88))];
+    const fEnd = frames[segs];
+    for (let j = 0; j < 2; j++) {
+      const ang = phase * 1.3 + j * 2.8;
+      const spread = fBase.side.clone().multiplyScalar(Math.cos(ang))
+        .addScaledVector(fBase.out, Math.sin(ang));
+      const t0 = fBase.pt.clone();
+      const t1 = fBase.pt.clone().lerp(fEnd.pt, 0.6).addScaledVector(spread, radius * 0.34);
+      const t2 = fEnd.pt.clone()
+        .addScaledVector(fEnd.tangent, 0.011 + 0.004 * j)
+        .addScaledVector(spread, radius * 0.68);
+      [t1, t2].forEach(p => { if (minClear > 0) skull.clampClear(p, minClear, true); });
+      const tuftPts = [t0, t1, t2];
+      const tCurve = new T.CatmullRomCurve3(tuftPts, false, 'catmullrom', 0.4);
+      const tFrames = sampleCurveFrames(tCurve, 6);
+      const TK = 7, tRings = [];
+      const tr0 = radius * 0.36;
+      for (let s = 0; s < 6; s++) {
+        const tf = tFrames[s];
+        const tr = tr0 * (1.0 - 0.52 * ease(tf.u));
+        const r = [];
+        for (let k = 0; k < TK; k++) {
+          const th = (k / TK) * Math.PI * 2;
+          const vp = tf.pt.clone().addScaledVector(tf.side, Math.cos(th) * tr).addScaledVector(tf.out, Math.sin(th) * tr);
+          if (minClear > 0) skull.clampClear(vp, minClear, true);
+          r.push(col.addVertex(vp.x, vp.y, vp.z));
+        }
+        tRings.push(r);
+      }
+      const r0i = col.addVertex(t0.x, t0.y, t0.z);
+      const tEndPt = tFrames[6].pt.clone();
+      if (minClear > 0) skull.clampClear(tEndPt, minClear, true);
+      const r1i = col.addVertex(tEndPt.x, tEndPt.y, tEndPt.z);
+      for (let k = 0; k < TK; k++) {
+        const kn = (k + 1) % TK;
+        col.addTri(tRings[0][kn], tRings[0][k], r0i);
+        col.addTri(tRings[5][k], tRings[5][kn], r1i);
+      }
+      for (let s = 0; s < 5; s++) {
+        for (let k = 0; k < TK; k++) {
+          const kn = (k + 1) % TK;
+          col.addQuad(tRings[s][k], tRings[s][kn], tRings[s + 1][kn], tRings[s + 1][k]);
+        }
+      }
+    }
+  }
+
+  return { curve, frames, radius };
+}
+
+/**
+ * Chunky beveled leather/metal cuff sleeve seated snugly around an Ekko dreadlock.
+ */
+function addLocCuff(cuffCol, locMeta, uCenter, {
+  len = 0.022,
+  rScale = 1.24,
+  segU = 14,
+  segL = 5,
+} = {}) {
+  const { curve, frames, radius } = locMeta;
+  const approxLen = Math.max(0.06, curve.getLength());
+  const halfDu = (len * 0.5) / approxLen;
+  const uMin = Math.max(0.08, uCenter - halfDu);
+  const uMax = Math.min(0.92, uCenter + halfDu);
+  const profile = [0.93, 1.01, 1.04, 1.04, 1.01, 0.93];
+  const rings = [];
+
+  for (let i = 0; i <= segL; i++) {
+    const f = i / segL;
+    const u = uMin + (uMax - uMin) * f;
+    const pt = curve.getPoint(u);
+    const fIdx = Math.min(frames.length - 2, Math.max(0, Math.floor(u * (frames.length - 1))));
+    const tf = u * (frames.length - 1) - fIdx;
+    const out = frames[fIdx].out.clone().lerp(frames[fIdx + 1].out, tf).normalize();
+    const tangent = curve.getTangent(u).normalize();
+    const side = new T.Vector3().crossVectors(out, tangent).normalize();
+    const r = radius * rScale * profile[Math.min(profile.length - 1, i)];
+    const ring = [];
+    for (let k = 0; k < segU; k++) {
+      const th = (k / segU) * Math.PI * 2;
+      const vp = pt.clone()
+        .addScaledVector(side, Math.cos(th) * r)
+        .addScaledVector(out, Math.sin(th) * r);
+      ring.push(cuffCol.addVertex(vp.x, vp.y, vp.z));
+    }
+    rings.push(ring);
+  }
+
+  const pStart = curve.getPoint(uMin);
+  const pEnd = curve.getPoint(uMax);
+  const c0 = cuffCol.addVertex(pStart.x, pStart.y, pStart.z);
+  const c1 = cuffCol.addVertex(pEnd.x, pEnd.y, pEnd.z);
+  for (let k = 0; k < segU; k++) {
+    const kn = (k + 1) % segU;
+    cuffCol.addTri(rings[0][kn], rings[0][k], c0);
+    cuffCol.addTri(rings[segL][k], rings[segL][kn], c1);
+  }
+  for (let i = 0; i < segL; i++) {
+    for (let k = 0; k < segU; k++) {
+      const kn = (k + 1) % segU;
+      cuffCol.addQuad(rings[i][k], rings[i][kn], rings[i + 1][kn], rings[i + 1][k]);
+    }
+  }
 }
 
 function addEllipsoid(col, center, rx, ry, rz, segU = 22, segV = 14) {
@@ -1122,131 +1322,344 @@ function buildBaseballCap() {
   ];
 }
 
-/* ---------- 6. Loose Untied Dreadlocks (dreads - 散开脏辫) ---------- */
+/* ---------- 6. Radial High-Top Two-Strand Twist Dreads (dreads - 散开脏辫) ---------- */
 function buildDreads() {
   const rng = makeRng(64219);
-  const col = buildPartCollector();
+  const hairCol = buildPartCollector();
+  const fadeCol = buildPartCollector();
 
-  const hairlineEl = az => anatomicalHairlineEl(az, {
-    frontY: 0.140, templeY: 0.112, sideburnY: 0.064, earArchY: 0.078, behindEarY: 0.036, napeY: 0.022,
-  });
-  addScalpCap(col, {
+  // Matte undercut fade: recessed above front hairline (frontY 0.154 -> zero smooth headband!), cleanly framing ears & lower nape
+  addScalpCap(fadeCol, {
     naz: 52,
     nel: 16,
-    hairlineEl,
-    offsetFn: (az, el, frac) => 0.0020 + 0.0014 * Math.sin(frac * Math.PI * 0.7),
-    tuckDepth: 0.0022,
+    hairlineEl: az => anatomicalHairlineEl(az, {
+      frontY: 0.154, templeY: 0.126, sideburnY: 0.080, earArchY: 0.092, behindEarY: 0.056, napeY: 0.040,
+    }),
+    offsetFn: (az, el, frac) => 0.0014 + 0.0006 * Math.sin(frac * Math.PI * 0.6),
+    tuckDepth: 0.0018,
   });
 
-  function placeDread({ azRoot, elRoot, azMid, azOut, outScale = 1.0, dropY, rTube = 0.0074, phase = 0 }) {
-    const p0 = skull.skullPoint(azRoot, elRoot, 0.003);
-    const p1 = skull.skullPoint(azMid, Math.max(0.28, elRoot * 0.60), 0.016 * outScale);
-    const archPt = skull.skullPoint(azOut, 0.00, 0.020 * outScale);
-    const dirXZ = new T.Vector2(Math.sin(azOut), Math.cos(azOut)).normalize();
-    const ad = Math.abs(azOut);
-    const baseR = ad < 1.35 ? 0.100 * outScale : (0.095 + 0.011 * outScale);
-    const swayAz = azOut + (rng() - 0.5) * 0.12;
-    const dXZ = new T.Vector2(Math.sin(swayAz), Math.cos(swayAz)).normalize();
-    const midY = (archPt.y + dropY) * 0.52;
-    const p2 = new T.Vector3(dirXZ.x * baseR, midY, dirXZ.y * baseR);
-    const p3 = new T.Vector3(dXZ.x * (baseR + 0.008), dropY, dXZ.y * (baseR + 0.008));
-    if (ad < 1.35) {
-      p2.x = Math.sign(p2.x || 1) * Math.max(0.074, Math.abs(p2.x));
-      p3.x = Math.sign(p3.x || 1) * Math.max(0.076, Math.abs(p3.x));
-      if (p2.z > 0.068) p2.z = 0.068;
-      if (p3.z > 0.058) p3.z = 0.058;
-    }
-    [p1, p2, p3].forEach(pt => skull.clampClear(pt, 0.0032, true));
-    addDreadLoc(col, [p0, p1, p2, p3], {
-      segs: 20,
-      radius: rTube,
-      twistTurns: 2.3 + 0.9 * rng(),
+  function addRadialTwist({
+    az,
+    el,
+    len = 0.112,
+    lift = 0.22,
+    drop = 0.044,
+    sideSplay = 0,
+    subR = 0.0055,
+    turns = 2.7,
+    phase = 0,
+    radialOut = 1.0,
+  }) {
+    const p0 = skull.skullPoint(az, el, 0.0010);
+    const rad = skull.unitFromAzEl(az, el);
+    const tangLat = new T.Vector3(Math.cos(az), 0, -Math.sin(az));
+    const dir1 = rad.clone().multiplyScalar(radialOut)
+      .addScaledVector(new T.Vector3(0, 1, 0), lift * 0.55)
+      .addScaledVector(tangLat, sideSplay * 0.45)
+      .normalize();
+    const dir2 = rad.clone().multiplyScalar(radialOut)
+      .addScaledVector(new T.Vector3(0, 1, 0), lift * 0.18)
+      .addScaledVector(tangLat, sideSplay)
+      .normalize();
+    const p1 = p0.clone().addScaledVector(dir1, len * 0.34);
+    const p2 = p0.clone().addScaledVector(dir2, len * 0.72).add(new T.Vector3(0, -drop * 0.40, 0));
+    const p3 = p0.clone().addScaledVector(dir2, len).add(new T.Vector3(0, -drop, 0));
+    [p1, p2, p3].forEach(pt => skull.clampClear(pt, 0.0038, true));
+    addTwoStrandTwistLoc(hairCol, [p0, p1, p2, p3], {
+      segs: 17,
+      subR,
+      helixSep: subR * 0.60,
+      twistTurns: turns,
       phase,
-      minClear: 0.0028,
+      minClear: 0.0030,
     });
   }
 
-  // Front-top crown parted locs draping low over the upper forehead hairline before sweeping temples (zero bare headband!)
-  for (const [azR, elR, azM, azO, drop, r] of [
-    [-0.12, 1.38, -0.32, -0.64, 0.022, 0.0074],
-    [0.14, 1.38, 0.36, 0.68, 0.014, 0.0076],
-    [-0.04, 1.05, -0.26, -0.58, 0.048, 0.0070],
-    [0.08, 1.02, 0.28, 0.60, 0.040, 0.0072],
-    [-0.24, 1.12, -0.52, -0.80, 0.006, 0.0076],
-    [0.28, 1.14, 0.56, 0.84, -0.002, 0.0075],
-    [-0.06, 0.84, -0.40, -0.72, 0.032, 0.0068],
-    [0.12, 0.82, 0.44, 0.76, 0.024, 0.0070],
+  // Zone 1: Crown apex burst (10 twists closing top pole with energetic starburst silhouette)
+  for (const [az0, el0, dx, dy, dz, r, ph] of [
+    [-0.18, 1.44, 0.058, 0.062, 0.048, 0.0057, 0.4],
+    [0.24, 1.46, -0.054, 0.066, -0.038, 0.0057, 2.1],
   ]) {
-    const isLowForehead = Math.abs(azR) < 0.15;
-    const p0 = skull.skullPoint(azR, elR, 0.003);
-    const p1 = skull.skullPoint(azM, isLowForehead ? 0.54 : Math.max(0.28, elR * 0.58), isLowForehead ? 0.013 : 0.017);
-    const p2 = new T.Vector3(
-      Math.sign(azO || 1) * Math.max(0.072, Math.abs(Math.sin(azO) * 0.100)),
-      (p1.y + drop) * 0.54,
-      Math.min(0.072, Math.cos(azO) * 0.100),
+    const p0 = skull.skullPoint(az0, el0, 0.0014);
+    const p1 = p0.clone().add(new T.Vector3(dx * 0.36, dy * 0.62, dz * 0.36));
+    const p2 = p0.clone().add(new T.Vector3(dx * 0.76, dy * 0.96, dz * 0.76));
+    const p3 = p0.clone().add(new T.Vector3(dx * 1.12, dy * 0.80, dz * 1.12));
+    [p1, p2, p3].forEach(pt => skull.clampClear(pt, 0.0035, true));
+    addTwoStrandTwistLoc(hairCol, [p0, p1, p2, p3], {
+      segs: 17, subR: r, helixSep: r * 0.60, twistTurns: 2.7, phase: ph, minClear: 0.0030,
+    });
+  }
+  for (let i = 0; i < 8; i++) {
+    const az = -Math.PI + ((i + 0.3) / 8) * Math.PI * 2;
+    addRadialTwist({
+      az,
+      el: 1.18 + 0.16 * rng(),
+      len: 0.100 + 0.022 * rng(),
+      lift: 0.56 + 0.16 * rng(),
+      drop: 0.014 + 0.014 * rng(),
+      sideSplay: (rng() - 0.5) * 0.18,
+      subR: 0.0055 + 0.0005 * rng(),
+      turns: 2.6 + 0.4 * rng(),
+      phase: i * 1.37,
+    });
+  }
+
+  // Zone 2: Forehead overhang & forward temple twists (root right at forehead hairline so ZERO smooth headband peeks out!)
+  const lowerFringeAz = [-0.88, -0.62, -0.36, -0.10, 0.16, 0.42, 0.68, 0.92];
+  for (let i = 0; i < lowerFringeAz.length; i++) {
+    const az0 = lowerFringeAz[i];
+    const el0 = skull.elForTargetY(az0, 0.149, 0.002) + 0.03 * (i % 2);
+    const p0 = skull.skullPoint(az0, el0, 0.0012);
+    const tipY = 0.102 + 0.014 * Math.sin(i * 1.85 + 0.4) + (Math.abs(az0) < 0.25 ? 0.006 : -0.004);
+    const azOut = az0 + Math.sign(az0 || 1) * 0.08 + (rng() - 0.5) * 0.06;
+    const dXZ = new T.Vector2(Math.sin(azOut), Math.cos(azOut)).normalize();
+    const p1 = skull.skullPoint(az0 * 0.5 + azOut * 0.5, el0 + 0.06, 0.028 + 0.006 * rng());
+    const p2 = new T.Vector3(dXZ.x * 0.128, (p1.y + tipY) * 0.52 + 0.004, dXZ.y * 0.132);
+    const p3 = new T.Vector3(dXZ.x * 0.132, tipY, dXZ.y * 0.134);
+    [p1, p2, p3].forEach(pt => skull.clampClear(pt, 0.0038, true));
+    addTwoStrandTwistLoc(hairCol, [p0, p1, p2, p3], {
+      segs: 17, subR: 0.0054 + 0.0005 * rng(), helixSep: 0.0032, twistTurns: 2.6 + 0.4 * rng(), phase: i * 1.7 + 0.4, minClear: 0.0030,
+    });
+  }
+
+  const upperFringeAz = [-0.94, -0.60, -0.26, 0.10, 0.44, 0.80];
+  for (let i = 0; i < upperFringeAz.length; i++) {
+    const az = upperFringeAz[i];
+    addRadialTwist({
+      az,
+      el: 0.82 + 0.14 * rng(),
+      len: 0.104 + 0.016 * rng(),
+      lift: 0.28 + 0.12 * rng(),
+      drop: 0.062 + 0.018 * rng(),
+      sideSplay: Math.sign(az || 1) * 0.12 + (rng() - 0.5) * 0.08,
+      subR: 0.0056 + 0.0004 * rng(),
+      turns: 2.8 + 0.4 * rng(),
+      phase: i * 2.1 + 0.9,
+    });
+  }
+
+  for (const side of [-1, 1]) {
+    for (let k = 0; k < 2; k++) {
+      const az0 = side * (1.06 + k * 0.16);
+      const p0 = skull.skullPoint(az0, 0.46 + k * 0.18, 0.0014);
+      const p1 = new T.Vector3(side * (0.102 + k * 0.010), 0.124 + k * 0.012, 0.072 - k * 0.018);
+      const p2 = new T.Vector3(side * (0.108 + k * 0.010), 0.092 + k * 0.008, 0.070 - k * 0.022);
+      const p3 = new T.Vector3(side * (0.100 + k * 0.008), 0.068 + k * 0.006, 0.062 - k * 0.020);
+      [p1, p2, p3].forEach(pt => skull.clampClear(pt, 0.0036, true));
+      addTwoStrandTwistLoc(hairCol, [p0, p1, p2, p3], {
+        segs: 16, subR: 0.0050, helixSep: 0.0030, twistTurns: 2.5, phase: side * 1.4 + k, minClear: 0.0030,
+      });
+    }
+  }
+
+  // Zone 3: Upper-side & mid-crown radial wings (16 twists above exposed ear fade)
+  for (let i = 0; i < 8; i++) {
+    for (const side of [-1, 1]) {
+      const az = side * (1.12 + (i / 7) * 1.18);
+      const el = 0.60 + 0.38 * ((i % 2 === 0 ? 0.18 : 0.78) + 0.14 * rng());
+      addRadialTwist({
+        az,
+        el,
+        len: 0.108 + 0.024 * rng(),
+        lift: 0.12 + 0.22 * (el > 0.82 ? 1 : 0),
+        drop: 0.058 + 0.024 * rng(),
+        sideSplay: -side * (0.10 + 0.08 * rng()),
+        subR: 0.0055 + 0.0005 * rng(),
+        turns: 2.8 + 0.4 * rng(),
+        phase: i * 1.9 + (side > 0 ? 0.7 : 2.3),
+      });
+    }
+  }
+
+  // Zone 4: Dense swept-back rear cascade + behind-ear coverage (overlapping center-back so Back view has zero bare spot)
+  for (let i = 0; i < 12; i++) {
+    const row = i % 2;
+    const s = (Math.floor(i / 2) / 5) * 2 - 1;
+    const az = Math.PI - s * 1.18 + (row ? 0.08 : -0.08);
+    const el = row === 0 ? (0.42 + 0.10 * rng()) : (0.80 + 0.14 * rng());
+    addRadialTwist({
+      az,
+      el,
+      len: 0.114 + 0.022 * rng(),
+      lift: row === 0 ? -0.10 : 0.12,
+      drop: 0.082 + 0.024 * rng(),
+      sideSplay: s * 0.10,
+      subR: 0.0055 + 0.0005 * rng(),
+      turns: 2.8 + 0.4 * rng(),
+      phase: i * 1.55 + 0.3,
+    });
+  }
+
+  // Center-back & lower behind-ear drape (closes center-back gap and hangs naturally down nape)
+  for (let i = 0; i < 12; i++) {
+    const s = (i / 11) * 2 - 1;
+    const az = Math.PI - s * 1.28;
+    const el = 0.14 + 0.16 * (1 - Math.abs(s)) + 0.08 * rng();
+    addRadialTwist({
+      az,
+      el,
+      len: 0.096 + 0.020 * rng(),
+      lift: -0.26,
+      drop: 0.096 + 0.020 * rng(),
+      sideSplay: s * 0.08 + (i % 2 ? 0.06 : -0.06),
+      subR: 0.0053 + 0.0004 * rng(),
+      turns: 2.5 + 0.3 * rng(),
+      phase: i * 1.85 + 1.1,
+    });
+  }
+
+  return [
+    { name: 'hair_dreads_1', materialIndex: 0, ...finalizePart(hairCol, { center: CRANIUM_CENTER, radialBlend: 0.14 }) },
+    { name: 'hair_dreads_fade', materialIndex: 3, ...finalizePart(fadeCol, { center: CRANIUM_CENTER, radialBlend: 0.45 }) },
+  ];
+}
+
+/* ---------- 6b. Arcane Ekko Asymmetric Side-Swept Dreads (ekko - 艾克脏辫) ---------- */
+function buildEkkoDreads() {
+  const rng = makeRng(82417);
+  const hairCol = buildPartCollector();
+  const cuffCol = buildPartCollector();
+  const fadeCol = buildPartCollector();
+
+  // Asymmetric matte tapered fade: shaved cleanly higher on viewer's left (az < 0), and recessed on forehead center behind hero loc!
+  addScalpCap(fadeCol, {
+    naz: 56,
+    nel: 18,
+    hairlineEl: az => {
+      const leftShave = az < 0 ? Math.min(1, Math.abs(az) / 0.85) : 0;
+      const frontRecess = Math.exp(-(((az - 0.10) / 0.62) ** 2)) * 0.012;
+      return anatomicalHairlineEl(az, {
+        frontY: 0.147 + frontRecess,
+        templeY: 0.122 + 0.008 * leftShave,
+        sideburnY: 0.074 + 0.006 * leftShave,
+        earArchY: 0.088 + 0.004 * leftShave,
+        behindEarY: 0.052,
+        napeY: 0.036,
+      });
+    },
+    offsetFn: (az, el, frac) => 0.0014 + 0.0005 * Math.sin(frac * Math.PI * 0.6),
+    tuckDepth: 0.0018,
+  });
+
+  // Group A: Viewer's-left (-X) clustered starter dreads rising vigorously along the part edge
+  for (const [p0Arr, p1Arr, p2Arr, r, ph] of [
+    [[-0.044, 0.144, 0.056], [-0.054, 0.166, 0.054], [-0.062, 0.184, 0.050], 0.0094, 0.4],
+    [[-0.046, 0.156, 0.036], [-0.062, 0.184, 0.030], [-0.074, 0.208, 0.024], 0.0102, 1.3],
+    [[-0.042, 0.168, 0.016], [-0.056, 0.200, 0.010], [-0.066, 0.228, 0.004], 0.0108, 2.2],
+    [[-0.046, 0.172, -0.004], [-0.062, 0.204, -0.012], [-0.074, 0.230, -0.022], 0.0104, 3.1],
+    [[-0.054, 0.156, -0.026], [-0.070, 0.184, -0.036], [-0.084, 0.208, -0.048], 0.0100, 4.0],
+    [[-0.060, 0.140, -0.048], [-0.074, 0.164, -0.060], [-0.088, 0.184, -0.074], 0.0094, 4.9],
+  ]) {
+    const pts = [p0Arr, p1Arr, p2Arr].map(([x, y, z], idx) => {
+      const v = new T.Vector3(x, y, z);
+      if (idx > 0) skull.clampClear(v, 0.0032, true);
+      return v;
+    });
+    addChunkyEkkoLoc(hairCol, pts, { segs: 14, radius: r, twistTurns: 1.5, phase: ph, frayTips: false, minClear: 0.0028 });
+  }
+
+  // Helper to create smooth sweeping dreadlock from left-top across toward viewer's right (+X)
+  function placeEkkoLoc(ptsArr, { radius = 0.0132, turns = 2.3, phase = 0, frayTips = false } = {}) {
+    const pts = ptsArr.map(([x, y, z], idx) => {
+      const v = new T.Vector3(x, y, z);
+      if (idx > 0) skull.clampClear(v, 0.0034, true);
+      return v;
+    });
+    return addChunkyEkkoLoc(hairCol, pts, { segs: 20, radius, twistTurns: turns, phase, frayTips, minClear: 0.0028 });
+  }
+
+  // Group B: Hero front-sweeping forehead & brow dreads (+ the 2 iconic dark wrap cuffs!)
+  const heroFront1 = placeEkkoLoc([
+    [-0.056, 0.140, 0.060],
+    [-0.002, 0.151, 0.105],
+    [0.048, 0.135, 0.103],
+    [0.058, 0.098, 0.094],
+  ], { radius: 0.0138, turns: 2.2, phase: 0.3, frayTips: true });
+  addLocCuff(cuffCol, heroFront1, 0.72, { len: 0.022, rScale: 1.24 });
+
+  const heroFront2 = placeEkkoLoc([
+    [-0.052, 0.158, 0.054],
+    [0.000, 0.178, 0.100],
+    [0.058, 0.162, 0.094],
+    [0.096, 0.108, 0.076],
+  ], { radius: 0.0144, turns: 2.4, phase: 1.8, frayTips: true });
+  addLocCuff(cuffCol, heroFront2, 0.42, { len: 0.024, rScale: 1.24 });
+
+  placeEkkoLoc([
+    [-0.044, 0.178, 0.042],
+    [0.018, 0.198, 0.084],
+    [0.086, 0.178, 0.072],
+    [0.138, 0.128, 0.050],
+  ], { radius: 0.0136, turns: 2.3, phase: 3.1, frayTips: true });
+
+  placeEkkoLoc([
+    [-0.040, 0.186, 0.026],
+    [0.028, 0.214, 0.066],
+    [0.104, 0.200, 0.052],
+    [0.168, 0.162, 0.032],
+  ], { radius: 0.0130, turns: 2.2, phase: 4.2, frayTips: true });
+
+  placeEkkoLoc([
+    [-0.028, 0.194, 0.014],
+    [0.044, 0.226, 0.048],
+    [0.122, 0.212, 0.036],
+    [0.178, 0.186, 0.020],
+  ], { radius: 0.0124, turns: 2.1, phase: 5.4, frayTips: true });
+
+  // Group C: Crown-to-right sweeping wind fan (11 massive dreads covering crown + viewer's right)
+  const fanConfigs = [
+    { z0: 0.002, x0: -0.042, yPeak: 0.228, xEnd: 0.164, yEnd: 0.146, zEnd: -0.006, r: 0.0138, fray: true, cuff: false },
+    { z0: -0.012, x0: -0.046, yPeak: 0.222, xEnd: 0.150, yEnd: 0.114, zEnd: -0.020, r: 0.0132, fray: true, cuff: true },
+    { z0: -0.024, x0: -0.038, yPeak: 0.236, xEnd: 0.170, yEnd: 0.174, zEnd: -0.028, r: 0.0126, fray: true, cuff: false },
+    { z0: -0.036, x0: -0.048, yPeak: 0.214, xEnd: 0.144, yEnd: 0.102, zEnd: -0.044, r: 0.0134, fray: true, cuff: false },
+    { z0: -0.048, x0: -0.036, yPeak: 0.226, xEnd: 0.156, yEnd: 0.146, zEnd: -0.058, r: 0.0128, fray: false, cuff: false },
+    { z0: -0.060, x0: -0.046, yPeak: 0.204, xEnd: 0.136, yEnd: 0.094, zEnd: -0.072, r: 0.0124, fray: false, cuff: false },
+    { z0: 0.022, x0: 0.006, yPeak: 0.214, xEnd: 0.142, yEnd: 0.108, zEnd: 0.042, r: 0.0120, fray: true, cuff: false },
+    { z0: 0.004, x0: 0.018, yPeak: 0.208, xEnd: 0.132, yEnd: 0.090, zEnd: 0.018, r: 0.0122, fray: false, cuff: false },
+    { z0: -0.018, x0: 0.012, yPeak: 0.202, xEnd: 0.136, yEnd: 0.088, zEnd: -0.036, r: 0.0124, fray: false, cuff: false },
+    { z0: -0.042, x0: 0.004, yPeak: 0.210, xEnd: 0.142, yEnd: 0.122, zEnd: -0.078, r: 0.0120, fray: false, cuff: false },
+    { z0: -0.068, x0: -0.026, yPeak: 0.194, xEnd: 0.124, yEnd: 0.082, zEnd: -0.102, r: 0.0118, fray: false, cuff: false },
+  ];
+  for (let i = 0; i < fanConfigs.length; i++) {
+    const c = fanConfigs[i];
+    const az0 = Math.atan2(c.x0, Math.max(0.01, c.z0 + 0.02));
+    const el0 = skull.elForTargetY(az0, 0.174 + 0.012 * Math.sin(i * 1.4), 0.002);
+    const p0 = skull.skullPoint(az0, Math.min(1.44, Math.max(0.86, el0)), 0.0015);
+    const p1 = new T.Vector3(c.x0 + 0.056, c.yPeak, c.z0 + 0.008);
+    const p2 = new T.Vector3((c.x0 + c.xEnd) * 0.56, c.yPeak * 0.52 + c.yEnd * 0.48, (c.z0 + c.zEnd) * 0.55);
+    const p3 = new T.Vector3(c.xEnd, c.yEnd, c.zEnd);
+    const meta = placeEkkoLoc(
+      [[p0.x, p0.y, p0.z], [p1.x, p1.y, p1.z], [p2.x, p2.y, p2.z], [p3.x, p3.y, p3.z]],
+      { radius: c.r, turns: 2.2 + 0.35 * rng(), phase: i * 1.6 + 0.7, frayTips: c.fray },
     );
-    const p3 = new T.Vector3(
-      Math.sign(azO || 1) * Math.max(0.078, Math.abs(Math.sin(azO) * 0.106)),
-      drop,
-      Math.min(0.060, Math.cos(azO) * 0.104),
+    if (c.cuff) addLocCuff(cuffCol, meta, 0.62, { len: 0.019, rScale: 1.24 });
+  }
+
+  // Group D: Swept-back-right rear crown cascade (staggered lengths & natural gravity curve for clean Side-R & Back)
+  for (let i = 0; i < 12; i++) {
+    const f = i / 11;
+    const az0 = -Math.PI + 0.25 + f * 1.75;
+    const el0 = 0.46 + 0.56 * (1 - Math.abs(f - 0.48)) + 0.08 * (i % 2 ? 1 : -1);
+    const p0 = skull.skullPoint(az0, el0, 0.0015);
+    const azOut = Math.PI - 0.14 - f * 1.18 + (i % 2 ? 0.08 : -0.06);
+    const dXZ = new T.Vector2(Math.sin(azOut), Math.cos(azOut)).normalize();
+    const reach = 0.126 + 0.028 * Math.sin(f * Math.PI * 1.3 + 0.4);
+    const staggerY = 0.052 + 0.048 * Math.sin(f * Math.PI) + (i % 2 ? -0.018 : 0.016);
+    const p1 = skull.skullPoint((az0 + azOut) * 0.5, el0 * 0.86, 0.020 + 0.006 * (i % 2));
+    const p2 = new T.Vector3(dXZ.x * (reach - 0.012) + 0.020, staggerY + 0.048 - f * 0.014, dXZ.y * (reach - 0.012) - 0.016);
+    const p3 = new T.Vector3(dXZ.x * reach + 0.026, staggerY, dXZ.y * reach - 0.022);
+    placeEkkoLoc(
+      [[p0.x, p0.y, p0.z], [p1.x, p1.y, p1.z], [p2.x, p2.y, p2.z], [p3.x, p3.y, p3.z]],
+      { radius: 0.0114 + 0.0020 * rng(), turns: 2.1, phase: i * 1.7 + 0.5, frayTips: false },
     );
-    [p1, p2, p3].forEach(pt => skull.clampClear(pt, 0.0030, true));
-    addDreadLoc(col, [p0, p1, p2, p3], {
-      segs: 20, radius: r, twistTurns: 2.5, phase: azO * 3.1, minClear: 0.0028,
-    });
   }
 
-  // Tier 1: Crown locs arching across crown and hanging loosely with organic staggered lengths
-  for (let i = 0; i < 16; i++) {
-    const rawAz = -Math.PI + ((i + 0.35) / 16) * Math.PI * 2;
-    if (Math.abs(rawAz) < 0.60) continue;
-    const ad = Math.abs(rawAz);
-    placeDread({
-      azRoot: rawAz * 0.88,
-      elRoot: 1.24 + 0.14 * rng(),
-      azMid: rawAz,
-      azOut: rawAz + (rng() - 0.5) * 0.08,
-      outScale: 1.16,
-      dropY: (ad < 1.3 ? 0.004 : -0.044) + (rng() - 0.5) * 0.036,
-      rTube: 0.0076 + 0.0010 * rng(),
-      phase: i * 1.4,
-    });
-  }
-
-  // Tier 2: Mid-perimeter locs filling sides & back densely
-  for (let i = 0; i < 20; i++) {
-    const rawAz = -Math.PI + ((i + 0.7) / 20) * Math.PI * 2;
-    if (Math.abs(rawAz) < 0.65) continue;
-    const ad = Math.abs(rawAz);
-    placeDread({
-      azRoot: rawAz,
-      elRoot: 0.78 + 0.12 * rng(),
-      azMid: rawAz,
-      azOut: rawAz + (rng() - 0.5) * 0.08,
-      outScale: 1.02,
-      dropY: (ad < 1.35 ? -0.006 : -0.048) + (rng() - 0.5) * 0.038,
-      rTube: 0.0072 + 0.0010 * rng(),
-      phase: i * 2.1 + 0.6,
-    });
-  }
-
-  // Tier 3: Lower back/nape locs staggered organically down to collar
-  for (let i = 0; i < 16; i++) {
-    const s = (i / 15) * 2 - 1;
-    const az = Math.PI - s * 1.55;
-    placeDread({
-      azRoot: az,
-      elRoot: 0.28 + 0.10 * rng(),
-      azMid: az,
-      azOut: az + s * 0.04,
-      outScale: 0.88,
-      dropY: -0.052 + 0.024 * Math.abs(s) + (rng() - 0.5) * 0.026,
-      rTube: 0.0070 + 0.0008 * rng(),
-      phase: i * 1.8 + 1.2,
-    });
-  }
-
-  return [{ name: 'hair_dreads', materialIndex: 0, ...finalizePart(col, { radialBlend: 0.26 }) }];
+  return [
+    { name: 'hair_ekko_1', materialIndex: 0, ...finalizePart(hairCol, { center: CRANIUM_CENTER, radialBlend: 0.16 }) },
+    { name: 'hair_ekko_2', materialIndex: 2, ...finalizePart(cuffCol, { center: CRANIUM_CENTER, radialBlend: 0.18 }) },
+    { name: 'hair_ekko_fade', materialIndex: 3, ...finalizePart(fadeCol, { center: CRANIUM_CENTER, radialBlend: 0.45 }) },
+  ];
 }
 
 /* ---------- 7. High-Res Iconic Scalloped Fluffy Afro (afro - 爆炸头) ---------- */
@@ -1410,6 +1823,7 @@ const styleBuilds = [
   ['hair_bun', buildBun()],
   ['hair_cap', buildBaseballCap()],
   ['hair_dreads', buildDreads()],
+  ['hair_ekko', buildEkkoDreads()],
   ['hair_afro', buildAfro()],
 ];
 
@@ -1434,6 +1848,11 @@ const materials = [
     name: 'cap',
     pbrMetallicRoughness: { baseColorFactor: [0.85, 0.2, 0.22, 1], metallicFactor: 0, roughnessFactor: 1 },
     extras: { region: 'cap', toonRegion: 'hair' },
+  },
+  {
+    name: 'fade',
+    pbrMetallicRoughness: { baseColorFactor: [0.16, 0.16, 0.20, 1], metallicFactor: 0, roughnessFactor: 1 },
+    extras: { region: 'fade', toonRegion: 'hair' },
   },
 ];
 
@@ -1492,7 +1911,7 @@ parsed.scene.traverse(o => {
   foundStyles.set(style, prev);
 });
 
-assert.deepEqual([...foundStyles.keys()].sort(), ['afro', 'beanie', 'bun', 'cap', 'curly', 'dreads', 'mid', 'slick', 'spiky', 'wolf']);
+assert.deepEqual([...foundStyles.keys()].sort(), ['afro', 'beanie', 'bun', 'cap', 'curly', 'dreads', 'ekko', 'mid', 'slick', 'spiky', 'wolf']);
 
 fs.mkdirSync(path.dirname(outputPath), { recursive: true });
 fs.writeFileSync(outputPath, outData);

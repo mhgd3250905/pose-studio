@@ -65,9 +65,9 @@ Photo Ratios (`--ratio`): `"3:4"` (portrait poster), `"1:1"` (square card), `"16
 ---
 
 ## Hair & Cap (`spec.look.hair`)
-- `style`: `spiky` (刺猬头), `mid` (中分短发), `wolf` (狼尾碎发), `slick` (微分背头), `curly` (蓬松微卷), `dreads` (散开脏辫), `afro` (爆炸头), `bun` (潮流丸子头), `cap` (街头棒球帽), `beanie` (毛线帽), `none` (无发型)
-- `color`: `black` (酷黑), `brown` (暖棕), `blonde` (亚麻金), `silver` (银灰), `navy` (深蓝), `wine` (酒红), `ashgreen` (雾灰绿), `pink` (樱花粉)
-- `cap` *(when `style` is `"beanie"`, `"cap"`, or `"bun"` hair-tie)*: `red` (经典红), `charcoal` (炭黑), `navy` (藏蓝), `khaki` (卡其), `cream` (奶油白), `forest` (复古绿)
+- `style`: `spiky` (刺猬头), `mid` (中分短发), `wolf` (狼尾碎发), `slick` (微分背头), `curly` (蓬松微卷), `dreads` (散开脏辫), `ekko` (艾克脏辫), `afro` (爆炸头), `bun` (潮流丸子头), `cap` (街头棒球帽), `beanie` (毛线帽), `none` (无发型)
+- `color`: `black` (酷黑), `brown` (暖棕), `blonde` (亚麻金), `silver` (银白), `navy` (深蓝), `wine` (酒红), `ashgreen` (雾灰绿), `pink` (樱花粉)
+- `cap` *(when `style` is `"beanie"`, `"cap"`, `"bun"` hair-tie, or `"ekko"` hair-cuffs)*: `red` (经典红), `charcoal` (炭黑), `navy` (藏蓝), `khaki` (卡其), `cream` (奶油白), `forest` (复古绿)
 
 ---
 
