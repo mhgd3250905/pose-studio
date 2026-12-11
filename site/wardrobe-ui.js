@@ -8,7 +8,7 @@ const slotLabels = { top: '上装', bottom: '下装', footwear: '鞋' };
 const shortNames = {
   tank: '背心', tee: '短袖T', 'box-tee': '宽松T', sweatshirt: '卫衣',
   shorts: '短裤', joggers: '束脚裤', 'wide-pants': '阔腿裤', 'barrel-pants': '弯刀裤',
-  'low-sneakers': '板鞋', none: '无',
+  'low-sneakers': '板鞋', 'high-tops': '高帮鞋', 'chunky-runners': '老爹鞋', boots: '马丁靴', none: '无',
 };
 let failed = false;
 

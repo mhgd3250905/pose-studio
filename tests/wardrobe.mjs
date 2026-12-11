@@ -13,8 +13,9 @@ const STREETWEAR = { top: 'sweatshirt', bottom: 'wide-pants', footwear: 'none' }
 const BOXY = { top: 'box-tee', bottom: 'barrel-pants' };
 const TOPS = [BOXY.top, 'sweatshirt', 'tank', 'tee'];
 const BOTTOMS = [BOXY.bottom, 'joggers', 'shorts', 'wide-pants'];
+const FOOTWEAR = ['low-sneakers', 'high-tops', 'chunky-runners', 'boots'];
 const SNEAKERS = 'low-sneakers';
-const GARMENTS = [...TOPS, ...BOTTOMS, SNEAKERS].sort();
+const GARMENTS = [...TOPS, ...BOTTOMS, ...FOOTWEAR].sort();
 
 const UNSELECTED = GARMENTS.filter(id => id !== DEFAULT.top && id !== DEFAULT.bottom);
 
@@ -77,7 +78,7 @@ try {
   await top.waitFor({ state: 'visible' });
   assert.deepEqual((await optionIds(top)).sort(), [...TOPS, 'none'].sort());
   assert.deepEqual((await optionIds(bottom)).sort(), [...BOTTOMS, 'none'].sort());
-  assert.deepEqual((await optionIds(footwear)).sort(), [SNEAKERS, 'none'].sort());
+  assert.deepEqual((await optionIds(footwear)).sort(), [...FOOTWEAR, 'none'].sort());
   assert.equal(await footwear.inputValue(), DEFAULT.footwear);
   assert.equal(await top.inputValue(), 'tank');
   assert.equal(await bottom.inputValue(), 'shorts');
@@ -171,6 +172,14 @@ try {
   });
   await top.selectOption('tee');
   await page.waitForFunction(() => !window.__poseStudio.wardrobe.busy && window.__poseStudio.wardrobe.selection.top === 'tee');
+  for (const shoeId of ['high-tops', 'chunky-runners', 'boots']) {
+    await footwear.selectOption(shoeId);
+    await page.waitForFunction(id => !window.__poseStudio.wardrobe.busy && window.__poseStudio.wardrobe.selection.footwear === id, shoeId);
+    const sState = await config(page);
+    const shoeMeshes = sState.clothes.filter(m => m.slot === 'footwear' && m.id === shoeId);
+    assert.equal(shoeMeshes.length, 3, `${shoeId} needs 3 primitives (trim, upper, sole)`);
+    assert.ok(shoeMeshes.every(m => m.skeleton === initial.skeleton && m.pickable && m.shaded && m.outline));
+  }
   const teeLoaded = await config(page);
   for (const id of ['tee', 'box-tee']) {
     const shirt = teeLoaded.clothes.find(mesh => mesh.id === id);
@@ -276,7 +285,7 @@ try {
   await phone.waitForFunction(() => !window.__poseStudio.wardrobe.busy);
   assert.deepEqual((await config(phone)).selection, STREETWEAR);
   const phoneShoes = phone.locator('#mWardrobePanel select[data-slot=footwear]');
-  assert.deepEqual((await optionIds(phoneShoes)).sort(), [SNEAKERS, 'none'].sort());
+  assert.deepEqual((await optionIds(phoneShoes)).sort(), [...FOOTWEAR, 'none'].sort());
   await phoneShoes.selectOption(SNEAKERS);
   await phone.waitForFunction(() => !window.__poseStudio.wardrobe.busy);
   const shod = await config(phone);

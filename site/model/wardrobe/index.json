@@ -50,6 +50,21 @@
         "id": "low-sneakers",
         "name": "复古低帮运动鞋",
         "file": "low-sneakers.glb"
+      },
+      {
+        "id": "high-tops",
+        "name": "复古高帮板鞋",
+        "file": "high-tops.glb"
+      },
+      {
+        "id": "chunky-runners",
+        "name": "厚底老爹鞋",
+        "file": "chunky-runners.glb"
+      },
+      {
+        "id": "boots",
+        "name": "中筒工装靴",
+        "file": "boots.glb"
       }
     ]
   },

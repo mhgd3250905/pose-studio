@@ -53,7 +53,7 @@ Photo Ratios (`--ratio`): `"3:4"` (portrait poster), `"1:1"` (square card), `"16
 |---|---|
 | `top` | `tank` (宽松运动背心), `tee` (运动短袖), `sweatshirt` (落肩长袖卫衣), `box-tee` (落肩五分袖), `none` (无) |
 | `bottom` | `shorts` (宽松运动短裤), `joggers` (运动长裤), `wide-pants` (全长宽松阔腿裤), `barrel-pants` (九分弧形裤), `none` (无) |
-| `footwear` | `low-sneakers` (复古低帮运动鞋), `none` (赤脚) |
+| `footwear` | `low-sneakers` (复古低帮运动鞋), `high-tops` (复古高帮板鞋), `chunky-runners` (厚底老爹鞋), `boots` (中筒工装靴), `none` (赤脚) |
 
 - **One-Click Outfit Looks** *(`look.wardrobe.look`)*:
   `street-hood` (街头舞者), `city-boy` (日系CityBoy), `dark-tech` (暗黑机能), `retro-sport` (复古运动), `earth-tone` (大地工装), `studio-train` (训练素服)
