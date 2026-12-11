@@ -20,10 +20,10 @@ export function prepareKnitFinish(T, spec, world, edges, slack) {
   const angle = p => Math.atan2(p.x, p.z - centerZ);
   const neckTargets = [...neck].map(i => {
     const p = world[i], a = angle(p), u = Math.sin(a), v = Math.cos(a);
-    // The actual inner opening is one band-width inside this outer seam.
-    const target = new T.Vector3((box ? .105 : .101) * u,
-      1.464 - .063 * Math.max(0,v)**1.55 - .022 * Math.max(0,-v)**1.7,
-      centerZ + (v>0 ? .107 : .076) * v);
+    // The actual inner opening is one band-width inside this outer seam (C1 oval matching body.glb trapezius).
+    const target = new T.Vector3((box ? .110 : .106) * u,
+      1.471 - (box ? .064 : .066) * Math.max(0, v) ** 1.85 - .022 * Math.max(0, -v) ** 1.85,
+      centerZ + (v > 0 ? (box ? .110 : .108) : .085) * v);
     return { p, d: target.sub(p).sub(slack[i]) };
   });
   for (let i=0; i<world.length; i++) {

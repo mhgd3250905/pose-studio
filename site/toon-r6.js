@@ -937,6 +937,7 @@ function materialRole(srcName, slot) {
     return 'upper';
   }
   if (/-trim$/i.test(srcName || '')) return 'trim';
+  if (/-rib$/i.test(srcName || '')) return 'rib';
   if (/-accent$/i.test(srcName || '')) return 'accent';
   if (/-inner$/i.test(srcName || '')) return 'inner';
   return 'main';
@@ -948,6 +949,30 @@ function pairFor(slot, role, colors) {
   }
   const c = resolveSlotColor(slot, colors[slot]);
   if (role === 'trim' || role === 'accent') return [c.trimBase, c.trimShade];
+  if (role === 'rib') {
+    const shiftHex = (hex, fn) => {
+      const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+      if (!m) return hex;
+      const rgb = [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16));
+      return '#' + fn(rgb).map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+    };
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(c.base || '').trim());
+    if (m) {
+      const [r, g, b] = [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16));
+      const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+      if (lum < 0.25) {
+        return [
+          shiftHex(c.base, ([r0, g0, b0]) => [r0 + (0x3a - r0) * 0.28, g0 + (0x3d - g0) * 0.28, b0 + (0x49 - b0) * 0.28]),
+          shiftHex(c.shade, ([r0, g0, b0]) => [r0 + (0x2a - r0) * 0.24, g0 + (0x2d - g0) * 0.24, b0 + (0x38 - b0) * 0.24]),
+        ];
+      }
+      return [
+        shiftHex(c.base, rgb => rgb.map(v => v * 0.89)),
+        shiftHex(c.shade, rgb => rgb.map(v => v * 0.90)),
+      ];
+    }
+    return [c.base, c.shade];
+  }
   if (role === 'inner') {
     const hex = String(c.base || '#808080').replace(/^#/, '');
     const r = parseInt(hex.slice(0, 2), 16) || 128;
@@ -1071,7 +1096,7 @@ function syncOutlineColors() {
         m.material.uniforms.uBandWidth = { value: garment === 'tee'
           ? new THREE.Vector2(0.014, 0.021) : new THREE.Vector2(0.018, 0.030) };
       }
-      if (srcName === 'sneaker-upper' || srcName === 'shirt-jacket') m.material.side = THREE.DoubleSide;
+      if (srcName === 'sneaker-upper' || srcName === 'shirt-jacket' || srcName === 'shirt-trim') m.material.side = THREE.DoubleSide;
       m.material.name = 'fabric-' + garment;
       const entry = { mesh: m, slot, garment, region, role, mat: m.material };
       garmentMats.push(entry);

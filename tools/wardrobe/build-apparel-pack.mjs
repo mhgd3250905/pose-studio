@@ -1,11 +1,13 @@
 // node tools/wardrobe/build-apparel-pack.mjs
-// Generates hoodie.glb, jacket.glb, raglan.glb, cargo-pants.glb, track-pants.glb, denim-pants.glb
+// Generates remodeled/polished wardrobe GLBs (tank, sweatshirt, jacket, raglan,
+// shorts, joggers, wide-pants, barrel-pants, cargo-pants, track-pants, denim-pants)
 // in site/model/wardrobe/, preserving coach-v6j.glb skeleton, _DQS, and pose-space correctives.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { registerHooks } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { appendRolledBand, collectRimEdges, smoothCollarRim } from './collar-helper.mjs';
 
 const vendor = name => pathToFileURL(path.resolve('site/vendor', name)).href;
 const threeUrl = vendor('three.module.min.js');
@@ -22,6 +24,8 @@ const [T, { GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
 
 const INPUT = 'site/model/coach-v6j.glb';
 const OUT_DIR = 'site/model/wardrobe';
+const ONLY = new Set(process.argv.slice(2).filter(a => !a.startsWith('-')));
+const want = id => !ONLY.size || ONLY.has(id);
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const gltf = await loader.parseAsync(new Uint8Array(fs.readFileSync(INPUT)).buffer, '');
 gltf.scene.updateMatrixWorld(true);
@@ -147,9 +151,10 @@ function softenTorso(world, indices, edges) {
   const rim = new Set(edges.flatMap(({ a, b }) => [welded[a], welded[b]]));
   const radial = points.map(p => new T.Vector3(p.x, 0, p.z + 0.022));
   const radius = Float32Array.from(radial, p => p.length());
-  const mask = points.map(({ y }, i) =>
-    rim.has(i) ? 0 : ease((y - 0.995) / 0.035) * (1 - ease((y - 1.304) / 0.068))
-  );
+  const mask = points.map((p, i) => {
+    const pinRim = rim.has(i) && (p.y < 1.03 || p.y > 1.34 || Math.abs(p.x) > 0.12);
+    return pinRim ? 0 : ease((p.y - 0.995) / 0.035) * (1 - ease((p.y - 1.304) / 0.068));
+  });
   let r = radius.slice(), next = radius.slice();
   for (let pass = 0; pass < 72; pass++) {
     for (let i = 0; i < r.length; i++) {
@@ -177,12 +182,12 @@ function addEase(point, slot) {
     );
   }
   const hip = ease((point.y - 0.78) / 0.19), side = Math.sign(point.x);
-  const thigh = cap((Math.abs(point.x) - 0.084) / 0.074) * side * ease(Math.abs(point.x) / 0.035);
-  const bridge = (1 - ease(Math.abs(point.x) / 0.039)) * (1 - ease(Math.abs(point.y - 0.846) / 0.059));
+  const thigh = cap((Math.abs(point.x) - 0.084) / 0.074) * side * ease(Math.abs(point.x) / 0.042);
+  const crotch = Math.exp(-((point.x / 0.052) ** 2)) * ease((point.y - 0.72) / 0.08) * (1 - ease((point.y - 0.89) / 0.07));
   return new T.Vector3(
-    0.010 * (1 - hip) * thigh + 0.008 * hip * cap(point.x / 0.158),
-    -0.014 * bridge,
-    0.008 * cap((point.z + 0.02) / 0.1)
+    (0.011 * (1 - hip) * thigh + 0.009 * hip * cap(point.x / 0.158)) * ease(Math.abs(point.x) / 0.036),
+    -0.015 * crotch,
+    0.010 * cap((point.z + 0.018) / 0.095) + 0.008 * crotch * Math.sign(point.z + 0.01)
   );
 }
 
@@ -197,57 +202,62 @@ function jerseyEase(p) {
   return v;
 }
 
-function sweatshirtEase({ x, y, z }) {
-  const reach = Math.abs(x);
-  const hem = 1 - ease((y - 0.992) / 0.118);
-  const neck = 1 - 0.76 * ease((y - 1.375) / 0.066) * (1 - ease((reach - 0.065) / 0.074));
-  const crew = (0.029 + 0.024 * Math.exp(-((reach / 0.046) ** 2))) * ease((z - 0.035) / 0.048) * (1 - ease((reach - 0.068) / 0.052))
-    * ease((y - 1.325) / 0.051) * (1 - ease((y - 1.407) / 0.039));
-  const shoulder = ease((reach - 0.095) / 0.055) * (1 - ease((reach - 0.224) / 0.067)) * ease((y - 1.319) / 0.101);
-  const torso = new T.Vector3(
-    Math.tanh(x / 0.12) * (0.024 + 0.020 * hem) * neck,
-    crew - 0.020 * hem + 0.013 * shoulder,
-    Math.tanh((z + 0.013) / 0.085) * (0.025 + 0.022 * hem) * neck
-  );
-  const u = Math.max(0, Math.min(1, (reach - 0.22) / 0.414));
-  const cy = 1.367 - 0.024 * u, cz = -0.006 - 0.015 * Math.sin(u * Math.PI * 0.82);
-  const yy = y - cy, zz = z - cz, a = Math.atan2(zz, yy);
-  const cuff = ease((reach - 0.591) / 0.020);
-  const drape = 0.0023 * Math.sin(a * 3 + reach * 18) * (1 - cuff);
-  const radiusY = 0.073 - 0.017 * u - 0.023 * cuff + drape;
-  const radiusZ = 0.071 - 0.014 * u - 0.021 * cuff + drape;
-  const arm = new T.Vector3(
-    0,
-    0.88 * (Math.cos(a) * radiusY - yy) - 0.004 * (1 - cuff) + 0.014 * shoulder,
-    0.88 * (Math.sin(a) * radiusZ - zz)
-  );
-  return torso.lerp(arm, ease((reach - 0.173) / 0.129));
+function tankEase(p) {
+  const { x, y, z } = p;
+  const v = jerseyEase(p);
+  const width = Math.abs(x);
+  const strap = ease((y - 1.36) / 0.06) * ease((width - 0.058) / 0.045);
+  // Keep shoulder straps seated flush along the upper deltoid/trapezius curve without floating bumps
+  v.x -= Math.tanh(x / 0.09) * 0.002 * strap;
+  v.y -= 0.0025 * strap;
+  v.z -= Math.tanh((z + 0.016) / 0.06) * 0.0015 * strap;
+  // Relaxed clean boxy hem drape
+  const hem = 1 - ease((y - 1.02) / 0.16);
+  v.x += Math.tanh(x / 0.11) * 0.005 * hem;
+  v.z += Math.tanh((z + 0.012) / 0.07) * 0.004 * hem;
+  return v;
 }
 
-function hoodieEase(p) {
-  const v = sweatshirtEase(p);
-  const hem = 1 - ease((p.y - 1.005) / 0.16);
-  const frontChest = ease((p.z + 0.01) / 0.06) * (1 - ease((Math.abs(p.x) - 0.13) / 0.08));
-  v.z += 0.005 * frontChest * (1 - ease((p.y - 1.28) / 0.09));
-  v.y -= 0.008 * hem;
-  return v;
+function sweatshirtEase({ x, y, z }) {
+  const reach = Math.abs(x);
+  const hem = 1 - ease((y - 0.992) / 0.128);
+  const neck = 1 - 0.78 * ease((y - 1.372) / 0.068) * (1 - ease((reach - 0.068) / 0.078));
+  const torso = new T.Vector3(
+    Math.tanh(x / 0.12) * (0.022 + 0.018 * hem) * neck,
+    -0.018 * hem,
+    Math.tanh((z + 0.012) / 0.082) * (0.024 + 0.020 * hem) * neck
+  );
+  // Natural sloped drop-shoulder sleeve (zero football-pad upward bulge)
+  const u = Math.max(0, Math.min(1, (reach - 0.22) / 0.414));
+  const cy = 1.358 - 0.022 * u, cz = -0.006 - 0.013 * Math.sin(u * Math.PI * 0.82);
+  const yy = y - cy, zz = z - cz, a = Math.atan2(zz, yy);
+  const cuff = ease((reach - 0.588) / 0.024);
+  const drape = 0.0018 * Math.sin(a * 3 + reach * 16) * (1 - cuff);
+  const radiusY = 0.063 - 0.013 * u - 0.018 * cuff + drape;
+  const radiusZ = 0.063 - 0.012 * u - 0.017 * cuff + drape;
+  const arm = new T.Vector3(
+    0,
+    0.90 * (Math.cos(a) * radiusY - yy) - 0.003 * (1 - cuff),
+    0.90 * (Math.sin(a) * radiusZ - zz)
+  );
+  return torso.lerp(arm, ease((reach - 0.185) / 0.135));
 }
 
 function jacketEase(p) {
   const v = sweatshirtEase(p);
-  const torsoOnly = 1 - ease((Math.abs(p.x) - 0.18) / 0.09);
-  // Extra 9 mm radial ease over the inner tee + structured straight boxy hem
-  v.x += Math.tanh(p.x / 0.09) * 0.009 * torsoOnly;
-  v.z += Math.tanh((p.z + 0.012) / 0.065) * 0.011 * torsoOnly;
-  v.y -= 0.005 * (1 - ease((p.y - 1.01) / 0.14));
+  const torsoOnly = 1 - ease((Math.abs(p.x) - 0.185) / 0.095);
+  // Crisp outer layer clearance (+8 mm chest/back) with structured straight hem & clean shoulder line
+  v.x += Math.tanh(p.x / 0.095) * 0.008 * torsoOnly;
+  v.z += Math.tanh((p.z + 0.012) / 0.068) * 0.014 * torsoOnly;
+  v.y -= 0.006 * (1 - ease((p.y - 1.01) / 0.14));
   return v;
 }
 
 function innerTeeEase(p) {
   const v = jerseyEase(p);
-  // Tuck inner tee safely -4 mm behind outer jacket so zero layer poke-through occurs
-  v.x -= Math.tanh(p.x / 0.09) * 0.003;
-  v.z -= Math.tanh((p.z + 0.015) / 0.07) * 0.0045;
+  // Tuck inner crew tee -9 mm cleanly behind open jacket panels
+  v.x -= Math.tanh(p.x / 0.09) * 0.004;
+  v.z -= Math.tanh((p.z + 0.015) / 0.07) * 0.009;
   return v;
 }
 
@@ -255,24 +265,21 @@ function raglanEase(p) {
   const { x, y, z } = p, width = Math.abs(x);
   const v = jerseyEase(p);
   const atHem = 1 - ease((y - 1.01) / 0.21);
-  // Subtle rounded baseball shirttail dip + generous back waistband/glute clearance (same as box-tee)
+  // Baseball curved shirttail hem + clean back waistband clearance
   const centerDip = Math.exp(-((width / 0.095) ** 2));
-  v.y -= 0.012 * atHem * centerDip;
+  v.y -= 0.013 * atHem * centerDip;
   const backWaist = 1 - ease((z + 0.03) / 0.07);
-  v.z -= 0.026 * atHem * backWaist;
+  v.z -= 0.025 * atHem * backWaist;
   v.x += Math.tanh(x / 0.10) * 0.010 * atHem;
-  // Slightly raised sporty crew neckline
-  v.y += 0.024 * ease((z - 0.035) / 0.05) * (1 - ease((width - 0.055) / 0.062))
-    * ease((y - 1.325) / 0.055) * (1 - ease((y - 1.408) / 0.04));
   const u = ease((width - 0.22) / 0.26);
-  const cy = 1.367 - 0.015 * u, cz = -0.006 - 0.007 * u;
+  const cy = 1.362 - 0.016 * u, cz = -0.006 - 0.007 * u;
   const yy = y - cy, zz = z - cz, ang = Math.atan2(zz, yy);
   const sleeve = new T.Vector3(
     0,
-    Math.cos(ang) * (0.062 - 0.010 * u) - yy - 0.002 * u,
-    Math.sin(ang) * (0.066 - 0.010 * u) - zz
+    Math.cos(ang) * (0.059 - 0.009 * u) - yy - 0.002 * u,
+    Math.sin(ang) * (0.062 - 0.009 * u) - zz
   );
-  return v.lerp(sleeve, ease((width - 0.172) / 0.138));
+  return v.lerp(sleeve, ease((width - 0.175) / 0.135));
 }
 
 function sectionOffset(x, z, centerX, centerZ, inner, outer, back, front) {
@@ -283,52 +290,161 @@ function sectionOffset(x, z, centerX, centerZ, inner, outer, back, front) {
   return new T.Vector3(dx * scale, 0, dz * scale);
 }
 
-function cargoPantsEase(p) {
-  const { x, y, z } = p, side = Math.sign(x);
-  const calf = ease((y - 0.20) / 0.17), thigh = ease((y - 0.49) / 0.26);
-  const cuff = ease((y - 0.189) / 0.034);
-  const centerZ = -0.020 + 0.032 * ease((y - 0.36) / 0.22);
-  const leg = sectionOffset(
-    Math.abs(x), z, 0.084, centerZ,
-    0.040 + 0.018 * cuff + 0.016 * calf + 0.010 * thigh,
-    0.043 + 0.020 * cuff + 0.018 * calf + 0.022 * thigh,
-    0.045 + 0.018 * cuff + 0.019 * calf + 0.021 * thigh,
-    0.045 + 0.017 * cuff + 0.021 * calf + 0.024 * thigh
-  );
-  leg.x *= side;
-  leg.y = -0.016 * (1 - ease((y - 0.20) / 0.19));
-  return leg.lerp(addEase(p, 'bottom'), ease((y - 0.69) / 0.12));
-}
-
-function widePantsBase({ x, y, z }, taperScale = 1.0) {
+// Smooth full-rise trouser base: attenuates ONLY X near x=0 so legs never cross symmetry plane,
+// while preserving smooth positive Z/Y drape across the crotch bridge (no dark pinched shadow).
+function smoothTrouserBase({ x, y, z }, cfg) {
   const side = Math.sign(x), width = Math.abs(x);
-  const thigh = ease((y - 0.49) / 0.30);
-  const centerX = 0.087 + 0.003 * thigh;
-  const centerZ = -0.011 + 0.028 * ease((y - 0.36) / 0.40);
-  const ankle = 1 - ease((y - 0.17) / 0.16);
-  const flare = 1 - ease((y - 0.19) / 0.37);
-  const leg = sectionOffset(
-    width, z, centerX, centerZ,
-    (0.062 + 0.017 * thigh + 0.003 * flare) * taperScale,
-    (0.074 + 0.007 * thigh + 0.010 * flare) * taperScale,
-    (0.069 + 0.033 * thigh + 0.006 * flare) * taperScale,
-    (0.071 + 0.032 * thigh + 0.009 * ankle) * taperScale
-  );
-  const waist = ease((y - 0.86) / 0.16);
-  const seatWidth = 0.172 - 0.028 * waist;
-  const seatZ = 0.012 + 0.011 * waist;
-  const seat = sectionOffset(width, z, 0, seatZ, seatWidth, seatWidth, 0.128 - 0.008 * waist, 0.106 - 0.008 * waist);
-  const bridge = (1 - ease((width - 0.012) / 0.043)) * (1 - ease((y - 0.827) / 0.052))
-    * (1 - ease((Math.abs(z - seatZ) - 0.037) / 0.045));
-  const joined = ease((y - 0.760) / 0.097);
-  const offset = leg.lerp(seat, joined).multiplyScalar(0.94 * (1 - bridge));
-  offset.x *= side;
-  offset.y = -0.064 * (1 - ease((y - 0.149) / 0.240)) - 0.011 * bridge * ease((y - 0.70) / 0.07);
+  const { centerXFn, centerZFn, radiiFn, waistExtraY = 0, dropY = 0, frontCrease = 0 } = cfg;
+  const centerX = centerXFn(y);
+  const centerZ = centerZFn(y);
+  const [inner, outer, back, front] = radiiFn(y);
+  const leg = sectionOffset(width, z, centerX, centerZ, inner, outer, back, front);
+  if (frontCrease > 0) {
+    const cr = Math.exp(-(((width - centerX) / 0.017) ** 2));
+    leg.z += frontCrease * cr * ease((z - centerZ - 0.020) / 0.024) * ease((y - 0.18) / 0.06) * (1 - ease((y - 0.72) / 0.10));
+  }
+
+  const waist = ease((y - 0.86) / 0.15);
+  const seatWidth = 0.168 - 0.022 * waist;
+  const seatZ = 0.012 + 0.010 * waist;
+  const seat = sectionOffset(width, z, 0, seatZ, seatWidth, seatWidth, 0.124 - 0.006 * waist, 0.110 - 0.006 * waist);
+  const joined = ease((y - 0.745) / 0.105);
+  const offset = leg.lerp(seat, joined).multiplyScalar(0.95);
+
+  // Prevent inner-leg cross-over at x=0 without collapsing Z or Y (crotch stays gently dropped & clean)
+  const centerMask = 1 - ease(width / 0.044);
+  const crotchYBand = ease((y - 0.71) / 0.07) * (1 - ease((y - 0.89) / 0.07));
+  offset.x *= side * ease(width / 0.032);
+  offset.y = dropY - 0.018 * centerMask * crotchYBand + waistExtraY * waist;
   return offset;
 }
 
-const trackPantsEase = p => widePantsBase(p, 0.90 + 0.12 * ease((p.y - 0.56) / 0.22));
-const denimPantsEase = p => widePantsBase(p, 0.96 + 0.05 * ease((p.y - 0.62) / 0.20));
+function shortsEase(p) {
+  const { y } = p;
+  const hem = 1 - ease((y - 0.565) / 0.18);
+  const t = 1 - ease((y - 0.56) / 0.24);
+  return smoothTrouserBase(p, {
+    centerXFn: () => 0.082,
+    centerZFn: py => -0.002 + 0.018 * ease((py - 0.54) / 0.24),
+    radiiFn: () => [
+      0.070 + 0.006 * t,
+      0.082 + 0.014 * hem,
+      0.086 + 0.010 * hem,
+      0.090 + 0.010 * hem,
+    ],
+    dropY: -0.006 * hem,
+  });
+}
+
+function joggersEase(p) {
+  const { y } = p;
+  const cuff = 1 - ease((y - 0.212) / 0.036); // cinched ankle cuff below y=0.215
+  const pool = ease((y - 0.215) / 0.04) * (1 - ease((y - 0.34) / 0.12));
+  const thigh = ease((y - 0.45) / 0.30);
+  const dropY = -0.016 * (1 - ease((y - 0.20) / 0.16));
+  return smoothTrouserBase(p, {
+    centerXFn: () => 0.084,
+    centerZFn: py => -0.018 + 0.034 * ease((py - 0.30) / 0.36),
+    radiiFn: () => {
+      const i = (0.062 + 0.010 * thigh + 0.006 * pool) * (1 - 0.18 * cuff);
+      const o = (0.072 + 0.020 * thigh + 0.012 * pool) * (1 - 0.28 * cuff);
+      const b = (0.072 + 0.022 * thigh + 0.012 * pool) * (1 - 0.26 * cuff);
+      const f = (0.074 + 0.024 * thigh + 0.014 * pool) * (1 - 0.26 * cuff);
+      return [i, o, b, f];
+    },
+    dropY,
+  });
+}
+
+function croppedKneeScale(flex) {
+  return 1 - 0.72 * ease((flex - 45) / 75) - 0.17 * ease((flex - 120) / 45);
+}
+
+function widePantsEase(p) {
+  return smoothTrouserBase(p, {
+    centerXFn: () => 0.085,
+    centerZFn: py => -0.008 + 0.026 * ease((py - 0.34) / 0.42),
+    radiiFn: py => {
+      const thigh = ease((py - 0.52) / 0.32);
+      const flare = 1 - ease((py - 0.20) / 0.42);
+      return [
+        0.072 + 0.010 * thigh + 0.005 * flare,
+        0.090 + 0.004 * thigh + 0.012 * flare,
+        0.086 + 0.016 * thigh + 0.010 * flare,
+        0.088 + 0.016 * thigh + 0.012 * flare,
+      ];
+    },
+    dropY: -0.068 * (1 - ease((p.y - 0.15) / 0.24)),
+    frontCrease: 0.0055,
+  });
+}
+
+function barrelPantsEase(p) {
+  // Architectural horseshoe / scimitar barrel silhouette:
+  // Keep centerX at the true leg centroid (~0.083) so inner/outer leg sides NEVER flip across centerX,
+  // keep inner radius wide enough to clear inner leg skin everywhere, and expand outer radius smoothly!
+  const u = Math.max(0, Math.min(1, (p.y - 0.19) / 0.56));
+  const bow = Math.sin(u * Math.PI);
+  const res = smoothTrouserBase(p, {
+    centerXFn: () => 0.083,
+    centerZFn: py => -0.014 + 0.032 * ease((py - 0.28) / 0.40),
+    radiiFn: py => {
+      const bu = Math.max(0, Math.min(1, (py - 0.19) / 0.56));
+      const b = Math.sin(bu * Math.PI);
+      const upper = ease((py - 0.52) / 0.25);
+      return [
+        0.068 + 0.010 * b + 0.008 * upper,
+        0.060 + 0.056 * b + 0.018 * upper,
+        0.062 + 0.036 * b + 0.022 * upper,
+        0.064 + 0.044 * b + 0.022 * upper,
+      ];
+    },
+    dropY: -0.008 * (1 - ease((p.y - 0.20) / 0.16)),
+  });
+  // Gentle outward lateral sweep of the barrel mid-curve without pinching the inner seam
+  const side = Math.sign(p.x);
+  res.x += side * 0.014 * bow * ease((Math.abs(p.x) - 0.04) / 0.05);
+  return res;
+}
+
+function cargoPantsEase(p) {
+  const { y } = p;
+  const calf = ease((y - 0.20) / 0.17), thigh = ease((y - 0.49) / 0.26);
+  const cuff = ease((y - 0.189) / 0.034);
+  return smoothTrouserBase(p, {
+    centerXFn: () => 0.084,
+    centerZFn: py => -0.018 + 0.030 * ease((py - 0.36) / 0.22),
+    radiiFn: () => [
+      0.062 + 0.010 * cuff + 0.012 * calf + 0.010 * thigh,
+      0.052 + 0.018 * cuff + 0.018 * calf + 0.024 * thigh,
+      0.054 + 0.018 * cuff + 0.019 * calf + 0.023 * thigh,
+      0.054 + 0.017 * cuff + 0.021 * calf + 0.026 * thigh,
+    ],
+    dropY: -0.016 * (1 - ease((y - 0.20) / 0.19)),
+  });
+}
+
+function widePantsBase({ x, y, z }, taperScale = 1.0) {
+  return smoothTrouserBase({ x, y, z }, {
+    centerXFn: py => 0.085,
+    centerZFn: py => -0.011 + 0.028 * ease((py - 0.36) / 0.40),
+    radiiFn: py => {
+      const thigh = ease((py - 0.49) / 0.30);
+      const ankle = 1 - ease((py - 0.17) / 0.16);
+      const flare = 1 - ease((py - 0.19) / 0.37);
+      return [
+        (0.068 + 0.014 * thigh + 0.004 * flare) * taperScale,
+        (0.076 + 0.008 * thigh + 0.010 * flare) * taperScale,
+        (0.071 + 0.030 * thigh + 0.006 * flare) * taperScale,
+        (0.073 + 0.030 * thigh + 0.009 * ankle) * taperScale,
+      ];
+    },
+    dropY: -0.064 * (1 - ease((y - 0.149) / 0.240)),
+  });
+}
+
+const trackPantsEase = p => widePantsBase(p, 0.94 + 0.10 * ease((p.y - 0.56) / 0.22));
+const denimPantsEase = p => widePantsBase(p, 0.98 + 0.04 * ease((p.y - 0.62) / 0.20));
 
 function softenTrouserRise(surface, slack) {
   const { welded, points, neighbors, representatives } = surface;
@@ -466,7 +582,7 @@ function blendSleeveWeights(vertices, { representatives, neighbors, mask }, join
 // ---------------------------------------------------------------------------
 // Build eased base shell + precomputed local arrays & edge-split multi-prim support
 // ---------------------------------------------------------------------------
-function buildPreparedShell({ slot, sourcePrim, sleeves, sleeveEnd = 0.632, cut, shapeFn, region, rimOnly = true, thickness = 0.003, trouserFit = false, relieveFn = null }) {
+function buildPreparedShell({ slot, sourcePrim, sleeves, sleeveEnd = 0.632, cut, shapeFn, region, rimOnly = true, thickness = 0.003, trouserFit = false, relieveFn = null, collarOpts = null, armholeSmooth = false, kneeScaleFn = null, skipRimPred = null }) {
   const originalMesh = baked.get(sourcePrim);
   const mesh = sleeves ? makeSleeveSource(originalMesh, baked.get(0)) : originalMesh;
   const fullCut = sleeves
@@ -490,6 +606,30 @@ function buildPreparedShell({ slot, sourcePrim, sleeves, sleeveEnd = 0.632, cut,
     if (drape) off.add(drape[i]);
     return off;
   });
+
+  let neckEdges = [];
+  if (collarOpts) {
+    const res = smoothCollarRim(T, world, edges, slack, collarOpts);
+    neckEdges = res.neckEdges;
+  }
+  let armholeEdges = [];
+  if (armholeSmooth) {
+    const arm = collectRimEdges(world, edges, p => Math.abs(p.x) > 0.118 && p.y > 1.18);
+    armholeEdges = arm.edges;
+    const { points, welded, neighbors } = surfaceNeighbors(world, indices);
+    const rimAdj = new Map();
+    for (const { a, b } of armholeEdges) {
+      const wa = welded[a], wb = welded[b];
+      if (!rimAdj.has(wa)) rimAdj.set(wa, new Set());
+      if (!rimAdj.has(wb)) rimAdj.set(wb, new Set());
+      rimAdj.get(wa).add(wb);
+      rimAdj.get(wb).add(wa);
+    }
+    const rings = neighbors.map((n, i) => rimAdj.get(i) || n);
+    const mask = points.map((p, i) => (rimAdj.has(i) ? 1.0 : 0.45 * ease((Math.abs(p.x) - 0.105) / 0.045) * ease((p.y - 1.18) / 0.08)));
+    const delta = relaxationDelta(points, rings, mask, 24, 0.008);
+    for (let i = 0; i < slack.length; i++) slack[i].add(delta[welded[i]]);
+  }
 
   let sleeveFit = null;
   if (sleeves) {
@@ -554,6 +694,7 @@ function buildPreparedShell({ slot, sourcePrim, sleeves, sleeveEnd = 0.632, cut,
     if (!rimOnly) for (let i = 0; i < baseFaceCount; i += 3) indices.push(indices[i] + baseVertCount, indices[i + 2] + baseVertCount, indices[i + 1] + baseVertCount);
     for (const edge of edges) {
       const { a, b } = edge;
+      if (skipRimPred && skipRimPred(world[a], world[b])) continue;
       indices.push(b, a, rim.get(a), b, rim.get(a), rim.get(b));
     }
   }
@@ -605,14 +746,15 @@ function buildPreparedShell({ slot, sourcePrim, sleeves, sleeveEnd = 0.632, cut,
       }
     }
     if (fit) {
+      const kScale = kneeTarget && kneeScaleFn ? kneeScaleFn(knees.flex[kneeTarget.fi]) : 1;
       for (let i = 0; i < deltas.length; i += 3) {
         const v = vertices[i / 3];
         if (!v.fitPoint) continue;
         const sign = kind === 'NORMAL' && v.inside ? -1 : 1;
         const adj = hipTarget ? bentThighEase(v.fitPoint, hipTarget, inv) : bentKneeEase(v.fitPoint, kneeTarget, knees.flex[kneeTarget.fi], inv);
-        deltas[i] = deltas[i] * sign + adj.x;
-        deltas[i + 1] = deltas[i + 1] * sign + adj.y;
-        deltas[i + 2] = deltas[i + 2] * sign + adj.z;
+        deltas[i] = (deltas[i] * sign + adj.x) * kScale;
+        deltas[i + 1] = (deltas[i + 1] * sign + adj.y) * kScale;
+        deltas[i + 2] = (deltas[i + 2] * sign + adj.z) * kScale;
       }
     }
     return deltas;
@@ -621,6 +763,7 @@ function buildPreparedShell({ slot, sourcePrim, sleeves, sleeveEnd = 0.632, cut,
   return {
     slot, sourcePrim, sleeves, region, mesh, originalMesh,
     M4, inv4Full, localNormal, worldPos, vertices,
+    rimMap: rim, neckEdges, armholeEdges, allEdges: edges,
     positions: Array.from(positions),
     normals: Array.from(normals),
     joints: Array.from(joints),
@@ -629,8 +772,8 @@ function buildPreparedShell({ slot, sourcePrim, sleeves, sleeveEnd = 0.632, cut,
     regions: Array.from(regions),
     indices: [...indices],
     originalTargets,
-    extraMorphs: originalTargets.map(() => new Map()), // per target k: sparse Map(vIdx -> [dx,dy,dz])? Better: compute base on export + extra per-vert host map!
-    hostVertex: Array.from({ length: vertices.length }, (_, i) => i), // maps each vert -> host vert index for morphs (or -1 for static/bone-driven attachments)
+    extraMorphs: originalTargets.map(() => new Map()),
+    hostVertex: Array.from({ length: vertices.length }, (_, i) => i),
     morphScale: Array.from({ length: vertices.length }, () => 1.0),
     splitMask: null,
     computeMorph,
@@ -927,135 +1070,27 @@ function addProjectedPatch(part, hostShell, { xMin, xMax, yMin, yMax, nx = 14, n
   }
 }
 
-// 2) Sculpted 3D draped hoodie hood around collar & upper back (closed double-walled horseshoe cowl)
-function addHoodieHood(mainPart, trimPart, hostShell) {
-  const bTorso = boneIndex('torso'), bSpine = boneIndex('spineUpper');
-  const hoodSkin = y => {
-    const wt = Math.round(255 * (0.76 + 0.16 * ease((y - 1.32) / 0.12)));
-    return { j: [bTorso, bSpine, 0, 0], w: [wt, 255 - wt, 0, 0], dqs: 0 };
-  };
-
-  // U-shaped collar sweep from left front throat (-0.06, 1.39, +0.065) around back (-0.092) to right throat (+0.06)
-  // Draped backward into full puffy cowl peak (clearing curved back y=1.30..1.42 where back surface reaches z=-0.115)
-  const nU = 28;
-  const cowlSlices = [
-    { yBase: 1.250, zBack: -0.105, zSide: -0.015, rx: 0.136, yTop: 1.372, thick: 0.010 },
-    { yBase: 1.235, zBack: -0.158, zSide: 0.005, rx: 0.146, yTop: 1.398, thick: 0.013 },
-    { yBase: 1.262, zBack: -0.205, zSide: 0.025, rx: 0.142, yTop: 1.430, thick: 0.014 },
-    { yBase: 1.320, zBack: -0.222, zSide: 0.048, rx: 0.128, yTop: 1.454, thick: 0.013 },
-    { yBase: 1.384, zBack: -0.186, zSide: 0.066, rx: 0.108, yTop: 1.460, thick: 0.011 },
-    { yBase: 1.402, zBack: -0.118, zSide: 0.076, rx: 0.088, yTop: 1.445, thick: 0.009 },
-  ];
-
-  const evalArc = (slice, s, outScale) => {
-    // s in [0,1]: 0=front-right throat, 0.5=center-back spine, 1=front-left throat
-    const ang = -Math.PI * 0.42 + s * Math.PI * 1.84; // wait: let's sweep smoothly from front-left -> back -> front-right!
-    // sin/cos around neck center (0, -0.008): ang=0 -> back (-Z), ang=-PI*0.72 -> left front, ang=+PI*0.72 -> right front
-    const theta = (s - 0.5) * Math.PI * 1.56;
-    const backF = Math.exp(-((theta / 1.05) ** 2));
-    const x = Math.sin(theta) * (slice.rx + outScale * slice.thick);
-    const z = (slice.zBack - outScale * slice.thick) * backF + slice.zSide * (1 - backF);
-    const y = slice.yBase * backF + (slice.yTop - 0.035 * (1 - backF)) * (1 - backF) + outScale * slice.thick * 0.4;
-    const nrm = new T.Vector3(Math.sin(theta), 0.25, -Math.cos(theta)).normalize();
-    return { pos: new T.Vector3(x, y, z), nrm };
-  };
-
-  // Closed loop around cross-section of cowl (outer surface + folded inner lining tucked back down)
-  const loop = [];
-  for (let i = 0; i < cowlSlices.length; i++) loop.push({ slice: cowlSlices[i], out: 1 });
-  for (let i = cowlSlices.length - 1; i >= 0; i--) loop.push({ slice: cowlSlices[i], out: 0 });
-
-  const grid = loop.map(({ slice, out }) => {
-    const row = [];
-    for (let iu = 0; iu <= nU; iu++) {
-      const s = iu / nU;
-      const { pos, nrm } = evalArc(slice, s, out);
-      const wn = out ? nrm : nrm.clone().negate();
-      row.push(addPartVert(mainPart, hostShell, pos, wn, hoodSkin(pos.y), -1, 0));
-    }
-    return row;
-  });
-
-  const center = new T.Vector3(0, 1.33, -0.08);
-  for (let p = 0; p < loop.length; p++) {
-    const np = (p + 1) % loop.length;
-    for (let iu = 0; iu < nU; iu++) {
-      const a = grid[p][iu], b = grid[p][iu + 1], c = grid[np][iu + 1], d = grid[np][iu];
-      const mid = mainPart.worldPos[a].clone().add(mainPart.worldPos[b]).add(mainPart.worldPos[c]).add(mainPart.worldPos[d]).multiplyScalar(0.25);
-      const outDir = loop[p].out ? mid.clone().sub(center).normalize() : center.clone().sub(mid).normalize();
-      pushOrientedQuad(mainPart, hostShell, a, b, c, d, outDir);
-    }
-  }
-  // End throat caps at iu=0 and iu=nU (embedded inside collar)
-  for (const [iu, tan] of [[0, new T.Vector3(1, 0, 0)], [nU, new T.Vector3(-1, 0, 0)]]) {
-    for (let p = 0; p < cowlSlices.length - 1; p++) {
-      const a = grid[p][iu], b = grid[p + 1][iu];
-      const c = grid[loop.length - 2 - p][iu], d = grid[loop.length - 1 - p][iu];
-      pushOrientedQuad(mainPart, hostShell, a, b, c, d, tan);
-    }
-  }
-
-  // Twin rounded drawstrings on trimPart
-  for (const sideX of [-1, 1]) {
-    const xBase = sideX * 0.036;
-    const nLen = 8, nRad = 8;
-    const cordGrid = [];
-    for (let iy = 0; iy <= nLen; iy++) {
-      const t = iy / nLen;
-      const y = 1.394 - 0.148 * t;
-      const xCord = xBase + sideX * 0.003 * Math.sin(t * 2.5);
-      const hIdx = findNearestHost(hostShell, new T.Vector3(xCord, y, 0.14), hp => hp.z > 0.06);
-      const hp = hostShell.worldPos[hIdx];
-      const r = t > 0.84 ? 0.0062 : 0.0044;
-      const cPos = new T.Vector3(xCord, y, hp.z + 0.0065);
-      const skin = hostSkinOf(hostShell, hIdx);
-      const row = [];
-      for (let k = 0; k < nRad; k++) {
-        const ang = (k / nRad) * Math.PI * 2;
-        const p = cPos.clone().add(new T.Vector3(Math.cos(ang) * r, 0, Math.sin(ang) * r));
-        row.push(addPartVert(trimPart, hostShell, p, new T.Vector3(Math.cos(ang), 0, Math.sin(ang)), skin, hIdx, 0.9));
-      }
-      cordGrid.push({ row, cPos, skin, hIdx });
-    }
-    for (let iy = 0; iy < nLen; iy++) {
-      for (let k = 0; k < nRad; k++) {
-        const nk = (k + 1) % nRad;
-        const mid = trimPart.worldPos[cordGrid[iy].row[k]].clone().sub(cordGrid[iy].cPos);
-        pushOrientedQuad(trimPart, hostShell, cordGrid[iy].row[k], cordGrid[iy].row[nk], cordGrid[iy + 1].row[nk], cordGrid[iy + 1].row[k], mid);
-      }
-    }
-    // Cap bottom cord aglet tip
-    const bot = cordGrid[nLen];
-    const capVert = addPartVert(trimPart, hostShell, bot.cPos.clone().add(new T.Vector3(0, -0.004, 0)), new T.Vector3(0, -1, 0), bot.skin, bot.hIdx, 0.9);
-    for (let k = 0; k < nRad; k++) {
-      const nk = (k + 1) % nRad;
-      trimPart.indices.push(bot.row[k], capVert, bot.row[nk]);
-    }
-  }
-}
-
-// 3) Sculpted 280-degree bomber / varsity stand collar hugging jacket neckline to front placket
+// 2) Sculpted 250-degree bomber / coach stand collar hugging jacket neckline flush to front placket
 function addJacketCollar(trimPart, hostShell) {
   const bTorso = boneIndex('torso'), bSpine = boneIndex('spineUpper');
   const collarSkin = { j: [bTorso, bSpine, 0, 0], w: [224, 31, 0, 0], dqs: 0 };
   const nArc = 32;
-  const neckCx = 0, neckCz = -0.008;
+  const neckCx = 0, neckCz = -0.006;
   const arcPts = [];
   for (let i = 0; i <= nArc; i++) {
     const s = i / nArc;
-    const theta = (s - 0.5) * (1.54 * Math.PI); // -0.77*PI .. +0.77*PI
+    const theta = (s - 0.5) * (1.36 * Math.PI); // -0.68*PI .. +0.68*PI
     const rad = new T.Vector3(Math.sin(theta), 0, -Math.cos(theta));
-    const probe = new T.Vector3(rad.x * 0.088, 1.425, neckCz + rad.z * 0.088);
-    const hIdx = findNearestHost(hostShell, probe, p => p.y > 1.355 && Math.abs(p.x) < 0.145);
+    const probe = new T.Vector3(rad.x * 0.092, 1.428, neckCz + rad.z * 0.092);
+    const hIdx = findNearestHost(hostShell, probe, p => p.y > 1.365 && Math.abs(p.x) < 0.128);
     const hp = hostShell.worldPos[hIdx];
     const rx = hp.x - neckCx, rz = hp.z - neckCz;
     const rLen = Math.hypot(rx, rz) || 1e-5;
-    const clampedR = Math.max(0.068, rLen);
-    const pt = new T.Vector3(neckCx + (rx / rLen) * clampedR, Math.max(1.375, hp.y), neckCz + (rz / rLen) * clampedR);
+    const clampedR = Math.max(0.072, Math.min(0.108, rLen));
+    const pt = new T.Vector3(neckCx + (rx / rLen) * clampedR, Math.min(1.464, Math.max(1.390, hp.y - 0.005)), neckCz + (rz / rLen) * clampedR);
     arcPts.push({ theta, pt, rad });
   }
-  // Smooth sampled neckline arc (preserving front placket ends)
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < 4; pass++) {
     const prev = arcPts.map(a => a.pt.clone());
     for (let i = 1; i < nArc; i++) {
       arcPts[i].pt.copy(prev[i]).multiplyScalar(0.5).addScaledVector(prev[i - 1], 0.25).addScaledVector(prev[i + 1], 0.25);
@@ -1064,19 +1099,21 @@ function addJacketCollar(trimPart, hostShell) {
 
   const center = new T.Vector3(neckCx, 1.40, neckCz);
   const prof = [
-    { out: 0.0075, dyFrac: -0.010, isFixed: true },
-    { out: 0.0075, dyFrac: 1.0, isFixed: false },
-    { out: 0.0020, dyFrac: 1.0, extraY: 0.003, isFixed: false },
-    { out: -0.0045, dyFrac: 1.0, isFixed: false },
-    { out: -0.0045, dyFrac: -0.010, isFixed: true },
+    { out: 0.0052, dyFrac: -0.020, isFixed: true },
+    { out: 0.0052, dyFrac: 1.0, isFixed: false },
+    { out: 0.0012, dyFrac: 1.0, extraY: 0.0020, isFixed: false },
+    { out: -0.0040, dyFrac: 1.0, isFixed: false },
+    { out: -0.0040, dyFrac: -0.020, isFixed: true },
   ];
   const grid = prof.map(pf => {
     const row = [];
     for (let i = 0; i <= nArc; i++) {
       const { theta, pt, rad } = arcPts[i];
-      const rise = 0.028 * (1 - 0.50 * ease((Math.abs(theta) - 0.55 * Math.PI) / (0.22 * Math.PI)));
+      const frontTaper = ease((Math.abs(theta) - 0.45 * Math.PI) / (0.23 * Math.PI));
+      const rise = 0.017 * (1 - 0.65 * frontTaper);
       const dy = pf.isFixed ? pf.dyFrac : rise * pf.dyFrac + (pf.extraY || 0);
-      const pos = new T.Vector3(pt.x + rad.x * pf.out, pt.y + dy, pt.z + rad.z * pf.out);
+      const outShift = pf.out * (1 - 0.45 * frontTaper);
+      const pos = new T.Vector3(pt.x + rad.x * outShift, pt.y + dy, pt.z + rad.z * outShift);
       const nrm = rad.clone().multiplyScalar(pf.out >= 0 ? 1 : -1);
       if (pf.extraY) nrm.set(0, 1, 0);
       row.push(addPartVert(trimPart, hostShell, pos, nrm.normalize(), collarSkin, -1, 0));
@@ -1097,7 +1134,6 @@ function addJacketCollar(trimPart, hostShell) {
       pushOrientedQuad(trimPart, hostShell, a, b, c, d, outDir);
     }
   }
-  // End caps at theta = -0.77*PI and +0.77*PI meeting front placket
   for (const [i, sign] of [[0, -1], [nArc, 1]]) {
     const th = arcPts[i].theta;
     const tan = new T.Vector3(Math.cos(th) * sign, 0, Math.sin(th) * sign).normalize();
@@ -1232,6 +1268,11 @@ async function exportMultiPrimGarment({ id, name, slot, sourcePrim, sleeves = fa
       _REGION: full(Float32Array.from(part.regions), 5126, 'SCALAR', 34962, {}, V),
       _DQS: full(Float32Array.from(part.dqs), 5126, 'SCALAR', 34962, {}, V),
     };
+    if (part.binding?.some(v => v > 0)) {
+      const bindArr = new Float32Array(V);
+      for (let i = 0; i < Math.min(V, part.binding.length); i++) bindArr[i] = part.binding[i];
+      attrs._BINDING = full(bindArr, 5126, 'SCALAR', 34962, {}, V);
+    }
     const idx = full(Index.from(part.indices), indexComponent, 'SCALAR', 34963, {}, part.indices.length);
 
     const targets = shell.originalTargets.map((origT, k) => {
@@ -1337,62 +1378,100 @@ async function exportMultiPrimGarment({ id, name, slot, sourcePrim, sleeves = fa
 }
 
 // ---------------------------------------------------------------------------
-// TOPS (+3): hoodie, jacket, raglan
+// TOPS (Remodeled): tank, sweatshirt, jacket, raglan (all with C1 smooth collars)
 // ---------------------------------------------------------------------------
 
-// 1. HOODIE (Drop-shoulder sweatshirt + 3D back hood + kangaroo pocket + drawstrings + contrast cuffs/hem)
-{
+// 1. TANK (Athletic smooth U-scoop neck, clean wide straps, curved armholes, tonal ribbed neck trim)
+if (want('tank')) {
   const shell = buildPreparedShell({
-    slot: 'top', sourcePrim: 1, sleeves: true, region: 1, thickness: 0.0032, shapeFn: hoodieEase,
+    slot: 'top', sourcePrim: 1, sleeves: false, region: 1, thickness: 0.0032, shapeFn: tankEase,
+    armholeSmooth: true,
+    cut: v => 0.160 + 0.072 * (1 - ease((v.y - 1.245) / 0.135)) - 0.012 * ease((v.z + 0.014) / 0.085) - Math.abs(v.x),
+    collarOpts: {
+      rx: 0.104, ySide: 1.468, frontDrop: 0.088, backDrop: 0.048,
+      rzFront: 0.114, rzBack: 0.088, bandWidth: 0.013,
+      pred: p => p.y > 1.35 && Math.abs(p.x) < 0.125,
+    },
   });
-  const { main, trim } = splitShellByMask(shell, p =>
-    Math.max(1.028 - p.y, Math.abs(p.x) - 0.576)
-  );
-  // 3D front kangaroo pocket with crisp beveled volume
-  addProjectedPatch(main, shell, {
-    xMin: -0.132, xMax: 0.132, yMin: 1.032, yMax: 1.182,
-    nx: 14, ny: 9, depth: 0.022, bevel: 0.004,
-  });
-  // 3D draped hoodie hood + drawstrings
-  addHoodieHood(main, trim, shell);
+  const main = makePartFromShell(shell);
+  const rib = { positions: [], normals: [], joints: [], weights: [], dqs: [], regions: [], hostVertex: [], morphScale: [], worldPos: [], indices: [], binding: [] };
+  appendRolledBand(T, rib, shell, shell.neckEdges, { bandWidth: 0.013, mode: 'collar', lift: 0.0014, riseSlope: 0.36, frontRiseBonus: 0.24 });
 
   await exportMultiPrimGarment({
-    id: 'hoodie', name: '连帽卫衣', slot: 'top', sourcePrim: 1, sleeves: true, thickness: 0.0032,
+    id: 'tank', name: '宽松运动背心', slot: 'top', sourcePrim: 1, sleeves: false, thickness: 0.0032,
     parts: [
       { matName: 'shirt-main', doubleSided: true, part: main, shell },
-      { matName: 'shirt-trim', doubleSided: true, part: trim, shell },
+      { matName: 'shirt-rib', doubleSided: true, part: rib, shell },
     ],
   });
 }
 
-// 2. LAYERED JACKET (Open-front coach jacket + contrast lapels/placket/cuffs/hem + fitted inner crew tee)
-{
-  // Outer jacket cleanly clipped down front center opening (|x| < 0.044 + v-flare at top when z > 0.015)
-  const outerShell = buildPreparedShell({
-    slot: 'top', sourcePrim: 1, sleeves: true, region: 1, thickness: 0.0035, shapeFn: jacketEase,
-    cut: v => {
-      if (v.z < 0.025) return 1;
-      const slit = 0.044 + 0.020 * ease((v.y - 1.24) / 0.17);
-      return Math.abs(v.x) - slit;
+// 2. SWEATSHIRT (Heavyweight drop-shoulder crewneck, smooth C1 collar band + tonal ribbed cuffs/hem)
+if (want('sweatshirt')) {
+  const shell = buildPreparedShell({
+    slot: 'top', sourcePrim: 1, sleeves: true, region: 1, thickness: 0.0032, shapeFn: sweatshirtEase,
+    collarOpts: {
+      rx: 0.104, ySide: 1.468, frontDrop: 0.064, backDrop: 0.020,
+      rzFront: 0.106, rzBack: 0.084, bandWidth: 0.018,
     },
   });
+  const { main, trim: rib } = splitShellByMask(shell, p =>
+    Math.max(1.030 - p.y, Math.abs(p.x) - 0.576)
+  );
+  appendRolledBand(T, rib, shell, shell.neckEdges, { bandWidth: 0.018, mode: 'collar', lift: 0.0016 });
+
+  await exportMultiPrimGarment({
+    id: 'sweatshirt', name: '落肩长袖卫衣', slot: 'top', sourcePrim: 1, sleeves: true, thickness: 0.0032,
+    parts: [
+      { matName: 'shirt-main', doubleSided: true, part: main, shell },
+      { matName: 'shirt-rib', doubleSided: true, part: rib, shell },
+    ],
+  });
+}
+
+// 3. LAYERED JACKET (Natural-shoulder coach jacket + flush stand collar & smooth vertical placket + smooth round inner crew tee)
+if (want('jacket')) {
+  const isPlacket = p => {
+    const slitX = 0.048 + 0.014 * ease((p.y - 1.24) / 0.18);
+    return p.z > 0.025 && p.y > 1.030 ? (slitX + 0.032 - Math.abs(p.x)) : -1;
+  };
+  const outerShell = buildPreparedShell({
+    slot: 'top', sourcePrim: 1, sleeves: true, region: 1, thickness: 0.0034, shapeFn: jacketEase,
+    cut: v => {
+      if (v.z < 0.025) return 1;
+      const slit = 0.048 + 0.014 * ease((v.y - 1.24) / 0.18);
+      return Math.abs(v.x) - slit;
+    },
+    collarOpts: {
+      rx: 0.106, ySide: 1.466, frontDrop: 0.062, backDrop: 0.020,
+      rzFront: 0.108, rzBack: 0.084, bandWidth: 0.015, blendRadius: 0.052,
+      pred: p => p.y > 1.35 && Math.abs(p.x) < 0.148 && !(p.z > 0.025 && Math.abs(p.x) < 0.072),
+    },
+    skipRimPred: (pa, pb) =>
+      pa.z > 0.015 && pb.z > 0.015 &&
+      Math.abs(pa.x) < 0.115 && Math.abs(pb.x) < 0.115 &&
+      pa.y > 1.02 && pb.y > 1.02 && pa.y < 1.46 && pb.y < 1.46,
+  });
   const { main: jMain, trim: jTrim } = splitShellByMask(outerShell, p => {
-    const hemCuff = Math.max(1.028 - p.y, Math.abs(p.x) - 0.578);
-    const slitX = 0.044 + 0.020 * ease((p.y - 1.24) / 0.17);
-    const placket = p.z > 0.025 ? (slitX + 0.024 - Math.abs(p.x)) : -1;
-    return Math.max(hemCuff, placket);
+    const hemCuff = Math.max(1.030 - p.y, Math.abs(p.x) - 0.578);
+    return Math.max(hemCuff, isPlacket(p));
   });
   addJacketCollar(jTrim, outerShell);
 
-  // Inner crew-neck front chest panel visible through open front (no back/sleeves -> <4.5k verts & zero clipping)
   const innerShell = buildPreparedShell({
     slot: 'top', sourcePrim: 1, sleeves: false, region: 1, thickness: 0.0025, shapeFn: innerTeeEase,
-    cut: v => Math.min(v.z - 0.005, 0.112 - Math.abs(v.x)),
+    cut: v => Math.min(v.z - 0.005, 0.148 - Math.abs(v.x)),
+    collarOpts: {
+      rx: 0.104, ySide: 1.466, frontDrop: 0.066, backDrop: 0.020,
+      rzFront: 0.106, rzBack: 0.084, bandWidth: 0.014,
+      pred: p => p.y > 1.35 && Math.abs(p.x) < 0.118 && p.z > 0.01,
+    },
   });
   const innerPart = makePartFromShell(innerShell);
+  appendRolledBand(T, innerPart, innerShell, innerShell.neckEdges, { bandWidth: 0.014, mode: 'collar', lift: 0.0013 });
 
   await exportMultiPrimGarment({
-    id: 'jacket', name: '叠穿夹克', slot: 'top', sourcePrim: 1, sleeves: true, thickness: 0.0035,
+    id: 'jacket', name: '叠穿夹克', slot: 'top', sourcePrim: 1, sleeves: true, thickness: 0.0034,
     parts: [
       { matName: 'shirt-jacket', doubleSided: true, part: jMain, shell: outerShell },
       { matName: 'shirt-trim', doubleSided: true, part: jTrim, shell: outerShell },
@@ -1401,17 +1480,20 @@ async function exportMultiPrimGarment({ id, name, slot, sourcePrim, sleeves = fa
   });
 }
 
-// 3. RAGLAN 3/4 BASEBALL SHIRT (Clean diagonal collarbone-to-armpit color split + neck ring)
-{
+// 4. RAGLAN 3/4 BASEBALL SHIRT (Clean smooth contrast crewneck band + diagonal 3/4 sleeves)
+if (want('raglan')) {
   const shell = buildPreparedShell({
     slot: 'top', sourcePrim: 1, sleeves: true, sleeveEnd: 0.50, region: 1, thickness: 0.0030, shapeFn: raglanEase,
+    collarOpts: {
+      rx: 0.104, ySide: 1.466, frontDrop: 0.068, backDrop: 0.020,
+      rzFront: 0.106, rzBack: 0.084, bandWidth: 0.016,
+    },
   });
   const { main, trim } = splitShellByMask(shell, p => {
-    const seamX = 0.056 + 0.122 * (1 - ease((p.y - 1.19) / 0.245));
-    const sleeveMask = Math.abs(p.x) - seamX;
-    const collarMask = (p.y - 1.388) + 0.04 * (0.095 - Math.abs(p.x));
-    return Math.max(sleeveMask, Math.min(collarMask, 0.10 - Math.abs(p.x)));
+    const seamX = 0.082 + 0.100 * (1 - ease((p.y - 1.19) / 0.255));
+    return Math.abs(p.x) - seamX;
   });
+  appendRolledBand(T, trim, shell, shell.neckEdges, { bandWidth: 0.016, mode: 'collar', lift: 0.0015 });
 
   await exportMultiPrimGarment({
     id: 'raglan', name: '撞色插肩衫', slot: 'top', sourcePrim: 1, sleeves: true, thickness: 0.0030,
@@ -1423,23 +1505,90 @@ async function exportMultiPrimGarment({ id, name, slot, sourcePrim, sleeves = fa
 }
 
 // ---------------------------------------------------------------------------
-// BOTTOMS (+3): cargo-pants, track-pants, denim-pants
+// BOTTOMS (Remodeled old 4 + Polished 3): shorts, joggers, wide-pants, barrel-pants, cargo-pants, track-pants, denim-pants
 // ---------------------------------------------------------------------------
 
-// 4. CARGO PANTS (Baggy tapered leg + 3D side bellows cargo pockets + contrast flaps & waistband)
-{
+// 5. SHORTS (Clean straight/A-line athletic basketball shorts + waistband & hem piping)
+if (want('shorts')) {
+  const shell = buildPreparedShell({
+    slot: 'bottom', sourcePrim: 2, sleeves: false, region: 2, thickness: 0.0030,
+    trouserFit: true, shapeFn: shortsEase,
+    cut: v => v.y - 0.545 - 0.008 * ease((Math.abs(v.x) - 0.130) / 0.045) + v.z * 0.012,
+  });
+  const { main, trim: rib } = splitShellByMask(shell, p => Math.max(p.y - 0.948, 0.562 - p.y));
+
+  await exportMultiPrimGarment({
+    id: 'shorts', name: '宽松运动短裤', slot: 'bottom', sourcePrim: 2, thickness: 0.0030,
+    parts: [
+      { matName: 'pants-main', doubleSided: true, part: main, shell },
+      { matName: 'pants-rib', doubleSided: true, part: rib, shell },
+    ],
+  });
+}
+
+// 6. JOGGERS (Heavyweight relaxed fleece joggers + cinched ribbed ankle cuffs & waistband)
+if (want('joggers')) {
+  const shell = buildPreparedShell({
+    slot: 'bottom', sourcePrim: 2, sleeves: false, region: 2, thickness: 0.0028,
+    trouserFit: true, shapeFn: joggersEase,
+  });
+  const { main, trim: rib } = splitShellByMask(shell, p => Math.max(p.y - 0.948, 0.214 - p.y));
+
+  await exportMultiPrimGarment({
+    id: 'joggers', name: '运动长裤', slot: 'bottom', sourcePrim: 2, thickness: 0.0028,
+    parts: [
+      { matName: 'pants-main', doubleSided: true, part: main, shell },
+      { matName: 'pants-rib', doubleSided: true, part: rib, shell },
+    ],
+  });
+}
+
+// 7. WIDE PANTS (CityBoy full wide-leg drape down to shoe top + subtle front crease & waistband)
+if (want('wide-pants')) {
+  const shell = buildPreparedShell({
+    slot: 'bottom', sourcePrim: 2, sleeves: false, region: 2, thickness: 0.0030,
+    trouserFit: true, shapeFn: widePantsEase,
+  });
+  const { main, trim: rib } = splitShellByMask(shell, p => p.y - 0.948);
+
+  await exportMultiPrimGarment({
+    id: 'wide-pants', name: '全长宽松阔腿裤', slot: 'bottom', sourcePrim: 2, thickness: 0.0030,
+    parts: [
+      { matName: 'pants-main', doubleSided: true, part: main, shell },
+      { matName: 'pants-rib', doubleSided: true, part: rib, shell },
+    ],
+  });
+}
+
+// 8. BARREL PANTS (Architectural outward-bowed horseshoe/scimitar cropped barrel pants + waistband)
+if (want('barrel-pants')) {
+  const shell = buildPreparedShell({
+    slot: 'bottom', sourcePrim: 2, sleeves: false, region: 2, thickness: 0.0030,
+    trouserFit: true, cut: v => v.y - 0.188, shapeFn: barrelPantsEase, kneeScaleFn: croppedKneeScale,
+  });
+  const { main, trim: rib } = splitShellByMask(shell, p => p.y - 0.948);
+
+  await exportMultiPrimGarment({
+    id: 'barrel-pants', name: '九分弧形裤', slot: 'bottom', sourcePrim: 2, thickness: 0.0030,
+    parts: [
+      { matName: 'pants-main', doubleSided: true, part: main, shell },
+      { matName: 'pants-rib', doubleSided: true, part: rib, shell },
+    ],
+  });
+}
+
+// 9. CARGO PANTS (Baggy tapered leg + 3D side bellows cargo pockets + contrast flaps & waistband)
+if (want('cargo-pants')) {
   const shell = buildPreparedShell({
     slot: 'bottom', sourcePrim: 2, sleeves: false, region: 2, thickness: 0.0030,
     trouserFit: true, shapeFn: cargoPantsEase,
   });
   const { main, trim } = splitShellByMask(shell, p => p.y - 0.946);
   for (const xSideSign of [-1, 1]) {
-    // 3D bellows pocket body on outer thigh
     addProjectedPatch(main, shell, {
       xMin: -0.058, xMax: 0.070, yMin: 0.520, yMax: 0.692,
       nx: 10, ny: 8, depth: 0.024, rootDepth: -0.006, xSideSign,
     });
-    // Contrast overhanging pocket flap cleanly covering top edge of pocket
     addProjectedPatch(trim, shell, {
       xMin: -0.061, xMax: 0.073, yMin: 0.668, yMax: 0.716,
       nx: 10, ny: 4, depth: 0.029, topFlare: -0.004, rootDepth: -0.002, xSideSign,
@@ -1455,12 +1604,12 @@ async function exportMultiPrimGarment({ id, name, slot, sourcePrim, sleeves = fa
   });
 }
 
-// 5. TRACK PANTS (Relaxed athletic silhouette + crisp contrast side racing stripes & waistband)
-{
+// 10. TRACK PANTS (Relaxed athletic silhouette + crisp contrast side racing stripes & waistband)
+if (want('track-pants')) {
   const isStripe = p => {
-    const legCenterZ = -0.011 + 0.028 * ease((p.y - 0.36) / 0.40);
-    const outerFace = Math.abs(p.x) > 0.095 && p.y < 0.955;
-    return outerFace ? 0.022 - Math.abs(p.z - legCenterZ) : -1;
+    const legCenterZ = 0.004 + 0.028 * ease((p.y - 0.36) / 0.40);
+    const outerFace = Math.abs(p.x) > 0.090 && p.y < 0.955;
+    return outerFace ? 0.028 - Math.abs(p.z - legCenterZ) : -1;
   };
   const shell = buildPreparedShell({
     slot: 'bottom', sourcePrim: 2, sleeves: false, region: 2, thickness: 0.0028,
@@ -1478,8 +1627,8 @@ async function exportMultiPrimGarment({ id, name, slot, sourcePrim, sleeves = fa
   });
 }
 
-// 6. DENIM PANTS (Wide straight-leg denim + thick sculpted rolled turn-up cuffs & waistband)
-{
+// 11. DENIM PANTS (Wide straight-leg denim + thick sculpted rolled turn-up cuffs & waistband)
+if (want('denim-pants')) {
   const shell = buildPreparedShell({
     slot: 'bottom', sourcePrim: 2, sleeves: false, region: 2, thickness: 0.0032,
     trouserFit: true, cut: v => v.y - 0.195, shapeFn: denimPantsEase,

@@ -632,65 +632,81 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
   renderer.render = function (sc, cam) {
     if (sc !== scene || !st.enabled || sc.overrideMaterial || !cam) return inner(sc, cam);
     const t0 = performance.now();
-    for (const h of hullMeshes()) h.visible = false;
     const tgt = renderer.getRenderTarget();
     let w, h; if (tgt) { w = tgt.width; h = tgt.height; } else { renderer.getDrawingBufferSize(sz); w = sz.x; h = sz.y; }
-    ensure(w, h);
-    // 0) 辅助物（depthTest:false 的标记/圆环/着色提示等 + TransformControls 子树）挪到 AUX 图层：G 缓冲与主画面都不画，最后单独叠画。
-    //    用图层而不是 visible：TransformControls 每次 render 的 updateMatrixWorld 会把各 handle 的 visible 重设回 true，
-    //    之前圆环因此被画进 G 缓冲（颜色当成法线/部位 id/线宽）→ 圆环压过身体轮廓处生出错误种子与加宽的线 = 交界小黑毛刺。
-    const aux = []; if (st.auxFix !== false) sc.traverse(o => { if ((o.isMesh || o.isLine || o.isPoints || o.isSprite) && isAux(o)) { aux.push([o, o.layers.mask]); o.layers.mask = AUX; } });
-    const cm = cam.layers.mask; if (aux.length) cam.layers.mask = cm & ~AUX;
-    // 1) G 缓冲
-    const G = gSet(), hidden = [], swapped = [];
-    sc.traverse(o => { if ((o.isMesh || o.isLine || o.isPoints || o.isSprite) && o.visible) { if (G.has(o)) { swapped.push([o, o.material]); o.material = G.get(o); } else { o.visible = false; hidden.push(o); } } });
-    const bg = sc.background, cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha(), ac = renderer.autoClear;
-    sc.background = null; renderer.setClearColor(0, 0); renderer.setRenderTarget(gRT); renderer.clear(); inner(sc, cam);
-    for (const [o, m] of swapped) o.material = m; for (const o of hidden) o.visible = true; sc.background = bg; renderer.setClearColor(cc, ca);
-    // 2) 种子 + 3) JFA（无描边纯绘画媒介：5 透明水彩 / 6 厚涂油画 / 8 复古水粉 直接跳过 JFA 与描边！）
-    const artInt = Math.round(st.art);
-    const useOutline = artInt !== 5 && artInt !== 6 && artInt !== 8;
-    const useArtPost = artInt > 0 && artInt !== 7;
-    common.tG.value = gRT.texture; common.tD.value = gRT.depthTexture; common.uRes.value.set(w, h); common.uPInv.value.copy(cam.projectionMatrixInverse);
-    const wmax = OL2.frac * 3 * h; compMat.uniforms.uWmax.value = wmax;
-    renderer.autoClear = false;
-    let src = sA, dst = sB;
-    if (useOutline) {
-      quad.material = seedMat; renderer.setRenderTarget(sA); inner(qScene, qCam);
-      let step = 1; while (step * 2 <= wmax + 1) step *= 2;
-      const steps = []; if (!st.seedOnly) { for (let s = step; s >= 1; s >>= 1) steps.push(s); steps.push(1); }
-      quad.material = jfaMat; for (const s of steps) { jfaMat.uniforms.tS.value = src.texture; jfaMat.uniforms.uStep.value = s; renderer.setRenderTarget(dst); inner(qScene, qCam); [src, dst] = [dst, src]; }
-    }
-    // 4) 先清屏、（绘画模式画纸纹底）、按媒介决定是否画轮廓线，再画主画面
-    //    艺术风格模式（除原版平涂 0 和柔绘油画 6 外）先渲染到离屏 colorRT，再用 ART_POST_FS 合成笔触 / 泛光 / 水痕 / 内部结构线
-    const mainTgt = useArtPost ? ensureColorRT(w, h) : tgt;
-    renderer.setRenderTarget(mainTgt);
-    if (bg && bg.isColor) renderer.setClearColor(bg, 1); renderer.clear(); renderer.setClearColor(cc, ca);
-    if (bg && bg.isColor && artInt > 0 && st.paperBg) { paperMat.uniforms.uBg.value.copy(bg); quad.material = paperMat; inner(qScene, qCam); }
-    if (useOutline) {
-      cu.tS.value = src.texture; cu.uP.value.copy(cam.projectionMatrix);
-      if (artInt === 0) { quad.material = compMat; inner(qScene, qCam); }
-    }
-    const bgKeep = sc.background; if (bgKeep && bgKeep.isColor) sc.background = null;
-    // 辅助物（仍在 AUX 图层）不参与主画面这一遍：外沿抗锯齿 pass 若在它们之后画，会把线的外沿压在圆环上
-    inner(sc, cam); sc.background = bgKeep;
-    if (useOutline) { quad.material = fringeMat; inner(qScene, qCam); }
-    if (useArtPost) {
+    if (!w || !h) return inner(sc, cam);
+    const aux = [], hidden = [], swapped = [];
+    const cm = cam.layers.mask, bg = sc.background, cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha(), ac = renderer.autoClear;
+    let rendered = false;
+    try {
+      for (const h of hullMeshes()) h.visible = false;
+      ensure(w, h);
+      if (st.auxFix !== false) sc.traverse(o => { if ((o.isMesh || o.isLine || o.isPoints || o.isSprite) && isAux(o)) { aux.push([o, o.layers.mask]); o.layers.mask = AUX; } });
+      if (aux.length) cam.layers.mask = cm & ~AUX;
+      // 1) G 缓冲
+      const G = gSet();
+      sc.traverse(o => { if ((o.isMesh || o.isLine || o.isPoints || o.isSprite) && o.visible) { if (G.has(o)) { swapped.push([o, o.material]); o.material = G.get(o); } else { o.visible = false; hidden.push(o); } } });
+      sc.background = null; renderer.setClearColor(0, 0); renderer.setRenderTarget(gRT); renderer.clear(); inner(sc, cam);
+      for (const [o, m] of swapped) o.material = m; swapped.length = 0;
+      for (const o of hidden) o.visible = true; hidden.length = 0;
+      sc.background = bg; renderer.setClearColor(cc, ca);
+      // 2) 种子 + 3) JFA（无描边纯绘画媒介：5 透明水彩 / 6 厚涂油画 / 8 复古水粉 直接跳过 JFA 与描边！）
+      const artInt = Math.round(st.art);
+      const useOutline = artInt !== 5 && artInt !== 6 && artInt !== 8;
+      const useArtPost = artInt > 0 && artInt !== 7;
+      common.tG.value = gRT.texture; common.tD.value = gRT.depthTexture; common.uRes.value.set(w, h); common.uPInv.value.copy(cam.projectionMatrixInverse);
+      const wmax = OL2.frac * 3 * h; compMat.uniforms.uWmax.value = wmax;
+      renderer.autoClear = false;
+      let src = sA, dst = sB;
+      if (useOutline) {
+        quad.material = seedMat; renderer.setRenderTarget(sA); inner(qScene, qCam);
+        let step = 1; while (step * 2 <= wmax + 1) step *= 2;
+        const steps = []; if (!st.seedOnly) { for (let s = step; s >= 1; s >>= 1) steps.push(s); steps.push(1); }
+        quad.material = jfaMat; for (const s of steps) { jfaMat.uniforms.tS.value = src.texture; jfaMat.uniforms.uStep.value = s; renderer.setRenderTarget(dst); inner(qScene, qCam); [src, dst] = [dst, src]; }
+      }
+      // 4) 先清屏、（绘画模式画纸纹底）、按媒介决定是否画轮廓线，再画主画面
+      const mainTgt = useArtPost ? ensureColorRT(w, h) : tgt;
+      renderer.setRenderTarget(mainTgt);
+      if (bg && bg.isColor) renderer.setClearColor(bg, 1); renderer.clear(); renderer.setClearColor(cc, ca);
+      if (bg && bg.isColor && artInt > 0 && st.paperBg) { paperMat.uniforms.uBg.value.copy(bg); quad.material = paperMat; inner(qScene, qCam); }
+      if (useOutline) {
+        cu.tS.value = src.texture; cu.uP.value.copy(cam.projectionMatrix);
+        if (artInt === 0) { quad.material = compMat; inner(qScene, qCam); }
+      }
+      const bgKeep = sc.background; if (bgKeep && bgKeep.isColor) sc.background = null;
+      inner(sc, cam); sc.background = bgKeep;
+      if (useOutline) { quad.material = fringeMat; inner(qScene, qCam); }
+      if (useArtPost) {
+        renderer.setRenderTarget(tgt);
+        renderer.setClearColor(0, 0);
+        renderer.clear();
+        renderer.setClearColor(cc, ca);
+        artPostMat.uniforms.tColor.value = mainTgt.texture;
+        quad.material = artPostMat;
+        inner(qScene, qCam);
+      }
+      // 5) 只画辅助物（不清屏、无背景），叠在线外沿之上
+      if (aux.length) {
+        cam.layers.mask = AUX; const sm = renderer.shadowMap, sa = sm.autoUpdate; sm.autoUpdate = false; sc.background = null;
+        inner(sc, cam);
+        sc.background = bgKeep; sm.autoUpdate = sa;
+      }
+      rendered = true;
+    } catch (err) {
+      if (!st.lastErr) { st.lastErr = err?.message || String(err); console.error('ssoutline fallback to hull:', err); }
+      st.enabled = false;
+      for (const h of hullMeshes()) h.visible = !h.parent || h.parent.visible;
+    } finally {
+      for (const [o, m] of swapped) o.material = m;
+      for (const o of hidden) o.visible = true;
+      for (const [o, m] of aux) o.layers.mask = m;
+      cam.layers.mask = cm;
+      sc.background = bg;
+      renderer.autoClear = ac;
       renderer.setRenderTarget(tgt);
-      renderer.setClearColor(0, 0);
-      renderer.clear();
       renderer.setClearColor(cc, ca);
-      artPostMat.uniforms.tColor.value = mainTgt.texture;
-      quad.material = artPostMat;
-      inner(qScene, qCam);
     }
-    // 5) 只画辅助物（不清屏、无背景），叠在线外沿之上；顺序仍由 three 按 renderOrder 排
-    if (aux.length) {
-      cam.layers.mask = AUX; const sm = renderer.shadowMap, sa = sm.autoUpdate; sm.autoUpdate = false; sc.background = null;
-      inner(sc, cam);
-      sc.background = bgKeep; sm.autoUpdate = sa; cam.layers.mask = cm; for (const [o, m] of aux) o.layers.mask = m;
-    }
-    renderer.autoClear = ac;
+    if (!rendered) return inner(sc, cam);
     if (st.seedOnly) { st.dbg = { w, h, seed: new Uint8Array(w * h * 4) }; renderer.readRenderTargetPixels(sA, 0, 0, w, h, st.dbg.seed); }
     st.frames++; st.ms += performance.now() - t0;
   };

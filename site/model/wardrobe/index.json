@@ -14,18 +14,13 @@
       },
       {
         "id": "sweatshirt",
-        "name": "落肩长袖卫衣",
+        "name": "重磅圆领卫衣",
         "file": "sweatshirt.glb"
       },
       {
         "id": "box-tee",
         "name": "落肩五分袖",
         "file": "box-tee.glb"
-      },
-      {
-        "id": "hoodie",
-        "name": "连帽卫衣",
-        "file": "hoodie.glb"
       },
       {
         "id": "jacket",
@@ -41,7 +36,7 @@
     "bottom": [
       {
         "id": "joggers",
-        "name": "运动长裤",
+        "name": "重磅束脚卫裤",
         "file": "joggers.glb"
       },
       {
@@ -51,12 +46,12 @@
       },
       {
         "id": "wide-pants",
-        "name": "全长宽松阔腿裤",
+        "name": "垂感阔腿裤",
         "file": "wide-pants.glb"
       },
       {
         "id": "barrel-pants",
-        "name": "九分弧形裤",
+        "name": "高街弧形弯刀裤",
         "file": "barrel-pants.glb"
       },
       {

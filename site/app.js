@@ -152,9 +152,15 @@ const staticP = Promise.all((IS_V3 ? STATIC_IDS : []).map(id => fetchAnim(id).th
 const stage = document.getElementById('stage');
 function showWebGLRecovery(message) {
   const loading = $('loading');
-  if (!loading) return;
-  loading.style.pointerEvents = 'auto';
-  loading.innerHTML = `<div style="max-width:340px;padding:18px 20px;border-radius:12px;background:var(--panel,#fff);border:1px solid var(--border,#ddd);box-shadow:0 8px 28px rgba(0,0,0,.14);text-align:center;color:var(--text-1,#222);line-height:1.55">
+  if (loading) loading.hidden = true;
+  let host = $('webglRecovery');
+  if (!host) {
+    host = document.createElement('div');
+    host.id = 'webglRecovery';
+    (stage || document.body).appendChild(host);
+  }
+  host.hidden = false;
+  host.innerHTML = `<div class="webgl-rec-card">
     <div style="font-weight:700;margin-bottom:6px">${message}</div>
     <div style="font-size:12px;color:var(--text-3,#666);margin-bottom:12px">若浏览器刚发生过显存崩溃，请先完全关闭所有浏览器窗口后重新打开；也可重置为默认轻量服装后刷新。</div>
     <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
@@ -167,6 +173,9 @@ function showWebGLRecovery(message) {
     location.reload();
   });
   $('webglReloadBtn')?.addEventListener('click', () => location.reload());
+}
+function hideWebGLRecovery() {
+  $('webglRecovery')?.remove();
 }
 function createRenderer() {
   for (const antialias of [true, false]) {
@@ -185,12 +194,9 @@ renderer.debug.checkShaderErrors = QS.get('gldebug') === '1';
 stage.appendChild(renderer.domElement);
 renderer.domElement.addEventListener('webglcontextlost', e => {
   e.preventDefault();
-  toast('WebGL 图形上下文已丢失，请点击重试或重启浏览器', {
-    label: '重置并刷新',
-    fn: () => { try { localStorage.removeItem('ps4-wardrobe'); } catch {} location.reload(); },
-  });
+  showWebGLRecovery('WebGL 图形上下文已丢失');
 });
-renderer.domElement.addEventListener('webglcontextrestored', () => location.reload());
+renderer.domElement.addEventListener('webglcontextrestored', () => { hideWebGLRecovery(); location.reload(); });
 const labelRenderer = new CSS2DRenderer();
 Object.assign(labelRenderer.domElement.style, { position: 'absolute', top: '0', left: '0', pointerEvents: 'none' });
 labelRenderer.domElement.className = 'labels';
@@ -240,7 +246,7 @@ function resize() {
   persp.aspect = w / h; persp.updateProjectionMatrix(); updateOrthoFrustum();
 }
 function updateOrthoFrustum() { const a = (stage.clientWidth / stage.clientHeight) || 1, hh = ortho.userData.hh || 1.2; ortho.left = -hh * a; ortho.right = hh * a; ortho.top = hh; ortho.bottom = -hh; ortho.updateProjectionMatrix(); }
-new ResizeObserver(() => { resize(); stage.classList.toggle('narrow', stage.clientWidth < 790); clampRigFloat(); clampCamPad(); }).observe(stage); resize();
+new ResizeObserver(() => { resize(); stage.classList.toggle('narrow', stage.clientWidth < 790); clampRigFloat(); clampCamPad(); clampArtBar(); }).observe(stage); resize();
 
 /* ---------- 状态 ---------- */
 const bones = {};
@@ -309,6 +315,121 @@ addEventListener('keydown', e => { if (e.key === 'Escape') closeStudioPops(); })
 if (!wardrobeRequested) {
   if ($('wardrobePickBtn')) $('wardrobePickBtn').hidden = true;
   const ws = document.querySelector('#artBar [data-sep="wardrobe"]'); if (ws) ws.hidden = true;
+}
+
+const ARTBAR_POS_STORE = 'ps4-artbar-pos';
+let artBarDragReady = false;
+function clampArtBar(nx, ny, { persist = false } = {}) {
+  const ab = $('artBar');
+  if (!ab || !ab.classList.contains('artbar-custom') || !stage) return;
+  const sw = stage.clientWidth, sh = stage.clientHeight;
+  const bw = ab.offsetWidth || 320, bh = ab.offsetHeight || 34;
+  if (!sw || !sh) return;
+  const curX = Number.isFinite(nx) ? nx : (parseFloat(ab.style.left) || 8);
+  const curY = Number.isFinite(ny) ? ny : (parseFloat(ab.style.top) || 56);
+  const x = Math.round(Math.max(8, Math.min(Math.max(8, sw - bw - 8), curX)));
+  const y = Math.round(Math.max(8, Math.min(Math.max(8, sh - bh - 8), curY)));
+  ab.style.left = x + 'px';
+  ab.style.top = y + 'px';
+  if (persist) { try { localStorage.setItem(ARTBAR_POS_STORE, JSON.stringify({ x, y })); } catch {} }
+}
+function resetArtBar({ silent = false } = {}) {
+  const ab = $('artBar');
+  if (!ab) return;
+  ab.classList.remove('artbar-custom', 'artbar-arming', 'dragging');
+  ab.style.left = '';
+  ab.style.top = '';
+  try { localStorage.removeItem(ARTBAR_POS_STORE); } catch {}
+  if (!silent) toast('快捷控制条已回到顶部默认位置');
+}
+function initArtBarDrag() {
+  const ab = $('artBar'), grip = $('abGrip');
+  if (!ab || artBarDragReady) return;
+  artBarDragReady = true;
+  if (QS.get('clean') !== '1') {
+    try {
+      const saved = JSON.parse(localStorage.getItem(ARTBAR_POS_STORE) || 'null');
+      if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
+        ab.classList.add('artbar-custom');
+        requestAnimationFrame(() => clampArtBar(saved.x, saved.y));
+      }
+    } catch {}
+  }
+
+  let drag = null, holdTimer = 0, suppressNextClick = false;
+  const clearTimer = () => { if (holdTimer) { clearTimeout(holdTimer); holdTimer = 0; } };
+  const startDrag = e => {
+    if (!drag || drag.startedDrag) return;
+    clearTimer();
+    drag.startedDrag = true;
+    suppressNextClick = true;
+    closeStudioPops();
+    const sr = stage.getBoundingClientRect(), br = ab.getBoundingClientRect();
+    drag.ox = br.left - sr.left;
+    drag.oy = br.top - sr.top;
+    ab.classList.remove('artbar-arming');
+    ab.classList.add('artbar-custom', 'dragging');
+    clampArtBar(drag.ox, drag.oy);
+    try { ab.setPointerCapture(e.pointerId); } catch {}
+  };
+
+  ab.addEventListener('click', e => {
+    if (!suppressNextClick) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    suppressNextClick = false;
+  }, true);
+
+  ab.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    clearTimer();
+    const isGrip = !!e.target.closest('#abGrip');
+    if (isGrip) e.preventDefault();
+    drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, lastEvent: e, startedDrag: false, isGrip };
+    ab.classList.add('artbar-arming');
+    holdTimer = setTimeout(() => {
+      if (drag && !drag.startedDrag) startDrag(drag.lastEvent || e);
+    }, isGrip ? 90 : 260);
+  });
+
+  ab.addEventListener('pointermove', e => {
+    if (!drag || drag.id !== e.pointerId) return;
+    drag.lastEvent = e;
+    if (drag.startedDrag) {
+      e.preventDefault();
+      e.stopPropagation();
+      clampArtBar(drag.ox + e.clientX - drag.x0, drag.oy + e.clientY - drag.y0);
+      return;
+    }
+    const dist = Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0);
+    if (drag.isGrip && dist > 3) {
+      startDrag(e);
+    } else if (!drag.isGrip && dist > 7) {
+      clearTimer();
+      ab.classList.remove('artbar-arming');
+      drag = null;
+    }
+  });
+
+  const endDrag = e => {
+    if (!drag || (e.pointerId != null && drag.id !== e.pointerId)) return;
+    clearTimer();
+    const wasDragging = drag.startedDrag;
+    drag = null;
+    ab.classList.remove('artbar-arming', 'dragging');
+    if (wasDragging) {
+      clampArtBar(undefined, undefined, { persist: true });
+      setTimeout(() => { suppressNextClick = false; }, 0);
+    }
+  };
+  ab.addEventListener('pointerup', endDrag);
+  ab.addEventListener('pointercancel', endDrag);
+  ab.addEventListener('lostpointercapture', endDrag);
+  ab.addEventListener('dblclick', e => {
+    if (e.target.closest('#abGrip') || !e.target.closest('.art-pick')) {
+      resetArtBar();
+    }
+  });
 }
 
 const ART_STORE = 'ps4-art-style';
@@ -1270,6 +1391,7 @@ function buildJointList() {
   const leg = document.createElement('div'); leg.className = 'bm-leg'; leg.innerHTML = '<span><i></i>原样</span><span><i class="mv"></i>已改</span><span><i class="sl"></i>选中</span><span><i class="nt"></i>备注</span><span title="生理限位关着（或对这个姿势临时关）时，超出生理活动范围的关节"><i class="ov"></i>超限</span>'; box.appendChild(leg);
   initRigFloat();
   initCamPad();
+  initArtBarDrag();
 }
 function select(id) {
   if (!bones[id]) return;
@@ -2624,11 +2746,17 @@ function renderView({ w = 1024, h = 1024, dir = null, view = null, transparent =
   const d = dir || (view && view !== 'video' ? new V3(...VIEW_DIR[view]) : camera.position.clone().sub(orbit.target));
   if (!cam) cam = view === 'video' && anim?.cams?.v0 ? (() => { const c = new THREE.PerspectiveCamera(anim.cams.v0.f || 32, w / h, 0.05, 50); c.position.fromArray(anim.cams.v0.p); c.lookAt(new V3(...anim.cams.v0.t)); c.updateMatrixWorld(); return c; })() : makeCam(d, w, h);
   const restore = hideForExport(transparent);
-  const pr = renderer.getPixelRatio(); renderer.setPixelRatio(1); renderer.setSize(w, h, false);
-  const cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha(); if (transparent) renderer.setClearColor(0, 0);
-  renderer.render(scene, cam);
-  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.drawImage(renderer.domElement, 0, 0, w, h);
-  renderer.setClearColor(cc, ca); restore(); renderer.setPixelRatio(pr); resize(); renderer.render(scene, camera);
+  const pr = renderer.getPixelRatio();
+  const cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha();
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+  try {
+    renderer.setPixelRatio(1); renderer.setSize(w, h, false);
+    if (transparent) renderer.setClearColor(0, 0);
+    renderer.render(scene, cam);
+    g.drawImage(renderer.domElement, 0, 0, w, h);
+  } finally {
+    renderer.setClearColor(cc, ca); restore(); renderer.setPixelRatio(pr); resize(); renderer.render(scene, camera);
+  }
   if (anno && annoOn) drawAnno(g, cam, w, h);
   return { canvas: c, cam };
 }

@@ -11,7 +11,7 @@ const address = (wardrobe = true, mobile = false) =>
 const DEFAULT = { top: 'tank', bottom: 'shorts', footwear: 'none' };
 const STREETWEAR = { top: 'sweatshirt', bottom: 'wide-pants', footwear: 'none' };
 const BOXY = { top: 'box-tee', bottom: 'barrel-pants' };
-const TOPS = [BOXY.top, 'sweatshirt', 'tank', 'tee', 'hoodie', 'jacket', 'raglan'];
+const TOPS = [BOXY.top, 'sweatshirt', 'tank', 'tee', 'jacket', 'raglan'];
 const BOTTOMS = [BOXY.bottom, 'joggers', 'shorts', 'wide-pants', 'cargo-pants', 'track-pants', 'denim-pants'];
 const FOOTWEAR = ['low-sneakers', 'high-tops', 'chunky-runners', 'boots'];
 const SNEAKERS = 'low-sneakers';
@@ -144,7 +144,7 @@ try {
     S.bones.pelvis.traverseAncestors(() => {});
     let root = S.bones.pelvis; while (root.parent) root = root.parent;
     root.traverse(m => {
-      if (m.userData.wardrobe?.id === 'tank') tankHex = '#' + m.material.uniforms.uBase.value[1].getHexString();
+      if (m.userData.wardrobe?.id === 'tank' && m.material?.name === 'fabric-tank' && !tankHex) tankHex = '#' + m.material.uniforms.uBase.value[1].getHexString();
     });
     return { colors: S.wardrobe.colors, tankHex };
   });
@@ -154,11 +154,11 @@ try {
   await page.locator('#wardrobePanel .wd-look[data-look=street-hood]').click();
   await page.waitForFunction(() => {
     const w = window.__poseStudio.wardrobe;
-    return !w.busy && w.selection.top === 'hoodie' && w.selection.bottom === 'cargo-pants' && w.selection.footwear === 'high-tops';
+    return !w.busy && w.selection.top === 'sweatshirt' && w.selection.bottom === 'cargo-pants' && w.selection.footwear === 'high-tops';
   });
   const streetState = await config(page);
-  assert.deepEqual(streetState.selection, { top: 'hoodie', bottom: 'cargo-pants', footwear: 'high-tops' });
-  assert.equal(streetState.clothes.filter(m => m.slot === 'top' && m.id === 'hoodie').length, 2, 'hoodie needs 2 primitives (main+trim)');
+  assert.deepEqual(streetState.selection, { top: 'sweatshirt', bottom: 'cargo-pants', footwear: 'high-tops' });
+  assert.equal(streetState.clothes.filter(m => m.slot === 'top' && m.id === 'sweatshirt').length, 2, 'sweatshirt needs 2 primitives (main+rib)');
   assert.equal(streetState.clothes.filter(m => m.slot === 'bottom' && m.id === 'cargo-pants').length, 2, 'cargo-pants needs 2 primitives (main+trim)');
   assert.ok(streetState.clothes.filter(m => m.slot === 'footwear' && m.id === 'high-tops').length > 1,
     'The high-tops contain multiple skinned primitives');
@@ -333,8 +333,29 @@ try {
   await phoneShoes.selectOption('none');
   assert.deepEqual(active(await config(phone)), [['top', STREETWEAR.top]]);
   await touch.close();
+
+  // Verify #artBar press-and-hold drag + short-click popover behavior
+  const dragCtx = await chromium.newContext({ viewport: { width: 1280, height: 850 } });
+  const { page: dragPage } = await open(dragCtx);
+  const artBarBox0 = await dragPage.locator('#artBar').boundingBox();
+  const artPickBox = await dragPage.locator('#artPickBtn').boundingBox();
+  const sx = artPickBox.x + artPickBox.width / 2, sy = artPickBox.y + artPickBox.height / 2;
+  await dragPage.mouse.move(sx, sy);
+  await dragPage.mouse.down();
+  await dragPage.waitForTimeout(320);
+  await dragPage.mouse.move(sx - 140, sy - 120, { steps: 6 });
+  await dragPage.mouse.up();
+  const artBarBox1 = await dragPage.locator('#artBar').boundingBox();
+  assert.ok(Math.abs(artBarBox1.x - artBarBox0.x) > 80 && Math.abs(artBarBox1.y - artBarBox0.y) > 50,
+    `#artBar should move after long-press drag: ${JSON.stringify([artBarBox0, artBarBox1])}`);
+  assert.equal(await dragPage.locator('#artPop').isHidden(), true, 'Long-press drag release must not toggle popover');
+  await dragPage.locator('#artPickBtn').click();
+  assert.equal(await dragPage.locator('#artPop').isHidden(), false, 'Short click after drag must still open popover');
+  await dragPage.locator('#abGrip').dblclick();
+  await dragCtx.close();
+
   assert.deepEqual(errors, []);
-  console.log('PASS phone selectors change only their own clothing slot');
+  console.log('PASS phone selectors & artBar long-press drag');
 } finally {
   await chromium.close();
   await new Promise(resolve => server.close(resolve));

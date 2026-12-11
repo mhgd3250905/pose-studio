@@ -241,7 +241,15 @@ main{flex:1;display:flex;min-height:0}
 #viewbar .seg button{height:28px;padding:0 7px;font-size:12.5px}
 #stage.cam-pan canvas{cursor:grab}
 #stage.cam-pan.cam-panning canvas{cursor:grabbing}
-#artBar{top:56px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:3px;padding:3px 5px;white-space:nowrap;border-radius:999px;max-width:calc(100% - 128px);overflow-x:auto;scrollbar-width:none}
+#artBar{top:56px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:3px;padding:3px 5px;white-space:nowrap;border-radius:999px;max-width:calc(100% - 128px);overflow-x:auto;scrollbar-width:none;transition:box-shadow var(--t1)}
+#artBar.artbar-custom,html.m-on #stage #artBar.artbar-custom,#stage.cramped #artBar.artbar-custom{right:auto;bottom:auto;transform:none;max-width:calc(100% - 16px)}
+#artBar.artbar-arming{box-shadow:var(--sh-2),0 0 0 2px color-mix(in srgb,var(--accent) 32%,transparent)}
+#artBar.dragging{cursor:grabbing;box-shadow:var(--sh-3),0 0 0 2px color-mix(in srgb,var(--accent) 46%,transparent);opacity:.96;user-select:none;touch-action:none}
+#artBar .ab-grip{display:inline-flex;align-items:center;justify-content:center;width:18px;height:24px;margin-left:1px;border-radius:999px;color:var(--text-3);cursor:grab;flex:none;touch-action:none;user-select:none;transition:color var(--t1),background var(--t1)}
+#artBar .ab-grip:hover{color:var(--text-2);background:color-mix(in srgb,var(--text) 6%,transparent)}
+#artBar.dragging .ab-grip{cursor:grabbing;color:var(--accent-text)}
+#artBar .ab-grip .i{width:13px;height:13px}
+#artBar.artbar-arming .art-pick,#artBar.dragging .art-pick{touch-action:none;user-select:none}
 #artBar::-webkit-scrollbar{display:none}
 #artBar .art-lbl{font-size:11.5px;font-weight:600;color:var(--text-3);letter-spacing:.02em;padding-right:1px;flex:none}
 #artBar [hidden]{display:none!important}
@@ -347,6 +355,9 @@ html.m-on .art-pick,html.m-on #sceneSeg button{height:28px;font-size:12px}
 #hint .hx{width:22px;height:22px;padding:0;flex:none;border-radius:var(--r-sm);color:var(--text-3)}
 #hint .hx .i{width:13px;height:13px}
 #hoverTip{position:absolute;z-index:12;pointer-events:none;background:var(--tip-bg);color:var(--tip-fg);font-size:12px;padding:4px 8px;border-radius:var(--r-sm);white-space:nowrap;box-shadow:var(--sh-2)}
+#webglRecovery{position:absolute;inset:0;z-index:35;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(244,242,238,.78);backdrop-filter:blur(6px)}
+[data-theme=dark] #webglRecovery{background:rgba(17,18,21,.78)}
+.webgl-rec-card{max-width:348px;padding:18px 20px;border-radius:14px;background:var(--surface,#fff);border:1px solid var(--border,#ddd);box-shadow:var(--sh-3);text-align:center;color:var(--text,#222);line-height:1.55}
 #loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:12px;color:var(--text-3);font-size:13px;z-index:20;pointer-events:none;background:radial-gradient(120% 90% at 50% 38%,var(--vp-1) 0%,var(--vp-2) 100%)}
 .spin{width:16px;height:16px;border-radius:50%;border:2px solid var(--border-2);border-top-color:var(--accent);animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
