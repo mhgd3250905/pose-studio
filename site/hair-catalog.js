@@ -4,6 +4,8 @@ export const HAIR_STYLES = Object.freeze([
   { id: 'wolf', name: '狼尾碎发', sub: '日系层次长尾' },
   { id: 'slick', name: '微分背头', sub: '利落街头背头' },
   { id: 'curly', name: '蓬松微卷', sub: '空气感卷短发' },
+  { id: 'dreads', name: '散开脏辫', sub: '街头垂坠脏辫' },
+  { id: 'afro', name: '爆炸头', sub: '复古蓬松大卷' },
   { id: 'bun', name: '潮流丸子头', sub: '束发顶髻+发圈' },
   { id: 'cap', name: '街头棒球帽', sub: '弯檐潮帽+碎发' },
   { id: 'beanie', name: '毛线帽', sub: '街头冷帽造型' },

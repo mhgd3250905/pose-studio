@@ -300,6 +300,22 @@ try {
     const S = window.__poseStudio, p = S.PS.parseCode(S.exportCode()).pose;
     return !('wardrobe' in p) && !('outfit' in p);
   }), true);
+  const hairIds = await page.evaluate(() => {
+    const H = window.__poseStudio.hair;
+    const ids = H.styles.map(s => s.id);
+    for (const id of ids) {
+      H.set({ style: id });
+      if (id !== 'none') {
+        const cur = H.state.style;
+        if (cur !== id) throw new Error(`Failed hair switch to ${id}`);
+      }
+    }
+    H.set({ style: 'spiky' });
+    return ids;
+  });
+  for (const id of ['dreads', 'afro', 'wolf', 'slick', 'curly', 'bun', 'cap']) {
+    assert.ok(hairIds.includes(id), `Missing hair style ${id} in catalog`);
+  }
   console.log('PASS independent clothes share the live body skeleton, preserve pose and camera, and participate in picking/grounding');
   await page.close();
 

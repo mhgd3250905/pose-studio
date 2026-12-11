@@ -28,15 +28,19 @@ const [T, { GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
 function loadGlb(file) {
-  const buf = fs.readFileSync(file);
-  return loader.parseAsync(new Uint8Array(buf).buffer, '');
+  return loader.parseAsync(new Uint8Array(fs.readFileSync(file)).buffer, '');
 }
 
 const [baseHairGltf, bodyGltf] = await Promise.all([loadGlb(baseHairPath), loadGlb(bodyPath)]);
 baseHairGltf.scene.updateMatrixWorld(true);
 bodyGltf.scene.updateMatrixWorld(true);
 
-/* ---------- Seeded PRNG (deterministic) ---------- */
+const ease = t => {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
+};
+
+/* ---------- Deterministic PRNG ---------- */
 function makeRng(seed) {
   let s = seed >>> 0;
   return () => {
@@ -59,7 +63,7 @@ function buildSkullSampler(gltf) {
   const hi = meshes[0].skeleton.bones.indexOf(headBone);
   const toHead = new T.Matrix4().multiplyMatrices(meshes[0].skeleton.boneInverses[hi], meshes[0].bindMatrix);
 
-  const NAZ = 48, NEL = 28;
+  const NAZ = 56, NEL = 32;
   const grid = Float32Array.from({ length: NAZ * NEL }, () => 0);
   const v = new T.Vector3();
   const dir = new T.Vector3();
@@ -74,22 +78,20 @@ function buildSkullSampler(gltf) {
       if (hw < 0.35) continue;
       v.fromBufferAttribute(P, i).applyMatrix4(toHead);
       if (v.y < 0.005) continue;
-      // Exclude ear flaps when measuring smooth scalp cranium shell
-      if (Math.abs(v.x) > 0.0835 && v.y < 0.095 && v.z > -0.042 && v.z < 0.032) continue;
+      if (Math.abs(v.x) > 0.083 && v.y < 0.095 && v.z > -0.042 && v.z < 0.032) continue;
       dir.copy(v).sub(CRANIUM_CENTER);
       const r = dir.length();
       if (r < 0.03 || r > 0.14) continue;
       const el = Math.asin(Math.max(-1, Math.min(1, dir.y / r)));
-      if (el < -0.75) continue;
-      const az = Math.atan2(dir.x, dir.z); // -pi..pi, 0 = front
+      if (el < -0.78) continue;
+      const az = Math.atan2(dir.x, dir.z);
       const ia = Math.min(NAZ - 1, Math.max(0, Math.floor(((az + Math.PI) / (2 * Math.PI)) * NAZ)));
-      const ie = Math.min(NEL - 1, Math.max(0, Math.floor(((el + 0.75) / (Math.PI * 0.5 + 0.75)) * NEL)));
+      const ie = Math.min(NEL - 1, Math.max(0, Math.floor(((el + 0.78) / (Math.PI * 0.5 + 0.78)) * NEL)));
       const idx = ie * NAZ + ia;
       if (r > grid[idx]) grid[idx] = r;
     }
   }
 
-  // Fill empty bins from neighbors, then smooth cleanly
   for (let pass = 0; pass < 8; pass++) {
     const next = grid.slice();
     for (let ie = 0; ie < NEL; ie++) {
@@ -108,12 +110,8 @@ function buildSkullSampler(gltf) {
     }
     grid.set(next);
   }
-  for (let ie = 0; ie < NEL; ie++) {
-    for (let ia = 0; ia < NAZ; ia++) {
-      if (grid[ie * NAZ + ia] <= 0) grid[ie * NAZ + ia] = 0.092;
-    }
-  }
-  // Light bilateral smoothing across grid
+  for (let i = 0; i < grid.length; i++) if (grid[i] <= 0) grid[i] = 0.092;
+
   for (let pass = 0; pass < 2; pass++) {
     const next = grid.slice();
     for (let ie = 1; ie < NEL - 1; ie++) {
@@ -132,7 +130,7 @@ function buildSkullSampler(gltf) {
   function skullR(az, el) {
     const aNorm = (((az + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
     const fa = (aNorm / (2 * Math.PI)) * NAZ;
-    const fe = Math.max(0, Math.min(NEL - 1.001, ((el + 0.75) / (Math.PI * 0.5 + 0.75)) * (NEL - 1)));
+    const fe = Math.max(0, Math.min(NEL - 1.001, ((el + 0.78) / (Math.PI * 0.5 + 0.78)) * (NEL - 1)));
     const ia0 = Math.floor(fa) % NAZ, ia1 = (ia0 + 1) % NAZ, ta = fa - Math.floor(fa);
     const ie0 = Math.floor(fe), ie1 = Math.min(NEL - 1, ie0 + 1), te = fe - ie0;
     const r00 = grid[ie0 * NAZ + ia0], r10 = grid[ie0 * NAZ + ia1];
@@ -150,38 +148,84 @@ function buildSkullSampler(gltf) {
     return CRANIUM_CENTER.clone().addScaledVector(unitFromAzEl(az, el), r);
   }
 
-  function clampClear(p, minClear = 0.0025, keepAboveEyes = true) {
+  function elForTargetY(az, targetY, offset = 0.004) {
+    let el = Math.asin(Math.max(-0.92, Math.min(0.92, (targetY - CRANIUM_CENTER.y) / 0.095)));
+    for (let k = 0; k < 4; k++) {
+      const r = skullR(az, el) + offset;
+      el = Math.asin(Math.max(-0.92, Math.min(0.92, (targetY - CRANIUM_CENTER.y) / r)));
+    }
+    return el;
+  }
+
+  function clampClear(p, minClear = 0.0025, protectEyes = true) {
     const d = p.clone().sub(CRANIUM_CENTER);
     const len = d.length();
     if (len > 1e-6) {
       const el = Math.asin(Math.max(-1, Math.min(1, d.y / len)));
       const az = Math.atan2(d.x, d.z);
-      if (el > -0.65) {
+      if (el > -0.70) {
         const minR = skullR(az, el) + minClear;
         if (len < minR) p.copy(CRANIUM_CENTER).addScaledVector(d.normalize(), minR);
       }
     }
-    // Keep neck clear below chin/nape
-    if (p.y < 0.018 && p.z < 0.04) {
+    if (p.y < 0.024 && p.z < 0.045) {
       const nx = p.x, nz = p.z - 0.002;
       const nr = Math.hypot(nx, nz);
-      const minNeckR = 0.062;
+      const minNeckR = 0.068;
       if (nr < minNeckR && nr > 1e-5) {
         p.x = (nx / nr) * minNeckR;
         p.z = 0.002 + (nz / nr) * minNeckR;
       }
     }
-    // Keep front eye zone clear
-    if (keepAboveEyes && p.z > 0.072 && Math.abs(p.x) < 0.056 && p.y < 0.095) {
-      p.y = 0.095 + (0.095 - p.y) * 0.15;
+    if (Math.abs(p.x) > 0.078 && Math.abs(p.x) < 0.101 && p.y > 0.036 && p.y < 0.090 && p.z > -0.042 && p.z < 0.032) {
+      p.x = Math.sign(p.x || 1) * 0.098;
+    }
+    if (protectEyes && Math.abs(p.x) < 0.052 && p.y > 0.048 && p.y < 0.092 && p.z > 0.082) {
+      p.z = Math.min(p.z, 0.082);
+      p.y = 0.092 + (p.y - 0.048) * 0.25;
     }
     return p;
   }
 
-  return { skullR, unitFromAzEl, skullPoint, clampClear };
+  return { skullR, unitFromAzEl, skullPoint, elForTargetY, clampClear };
 }
 
 const skull = buildSkullSampler(bodyGltf);
+
+function piecewiseLinear(t, stops) {
+  if (t <= stops[0][0]) return stops[0][1];
+  for (let i = 1; i < stops.length; i++) {
+    const [x1, y1] = stops[i];
+    if (t <= x1) {
+      const [x0, y0] = stops[i - 1];
+      return y0 + (y1 - y0) * ease((t - x0) / (x1 - x0));
+    }
+  }
+  return stops[stops.length - 1][1];
+}
+
+function anatomicalHairlineEl(az, {
+  frontY = 0.141,
+  templeY = 0.114,
+  sideburnY = 0.063,
+  earArchY = 0.082,
+  behindEarY = 0.038,
+  napeY = 0.022,
+  offset = 0.0025,
+} = {}) {
+  const ad = Math.abs(az);
+  const targetY = piecewiseLinear(ad, [
+    [0.00, frontY],
+    [0.52, frontY * 0.65 + templeY * 0.35],
+    [0.96, templeY],
+    [1.28, sideburnY],
+    [1.64, earArchY],
+    [2.12, behindEarY],
+    [2.65, napeY + 0.003],
+    [Math.PI, napeY],
+  ]);
+  return skull.elForTargetY(az, targetY, offset);
+}
 
 /* ---------- Sculpting Primitives ---------- */
 function buildPartCollector() {
@@ -207,24 +251,23 @@ function buildPartCollector() {
 }
 
 /**
- * Watertight sculpted scalp cap covering the cranium with azimuth-shaped hairline.
+ * Tight inner scalp liner sitting strictly below the sculpted lock shell so locks
+ * NEVER graze/intersect the under-cap surface (eliminates dotted Z-seam ticks!).
  */
 function addScalpCap(col, {
-  naz = 48,
+  naz = 56,
   nel = 20,
-  hairlineEl, // fn(az) -> bottom elevation (radians, 0 = level with CRANIUM_CENTER.y = 0.102)
-  offsetFn,   // fn(az, el, frac) -> radial offset above skull
-  tuckDepth = 0.004,
+  hairlineEl,
+  offsetFn,
+  tuckDepth = 0.0035,
 }) {
-  const outer = [];
-  const inner = [];
-  const poleAz = 0;
+  const outer = [], inner = [];
   const topR = skull.skullR(0, Math.PI / 2) + offsetFn(0, Math.PI / 2, 1);
   const topOut = col.addVertex(CRANIUM_CENTER.x, CRANIUM_CENTER.y + topR, CRANIUM_CENTER.z);
-  const topIn = col.addVertex(CRANIUM_CENTER.x, CRANIUM_CENTER.y + topR - 0.005, CRANIUM_CENTER.z);
+  const topIn = col.addVertex(CRANIUM_CENTER.x, CRANIUM_CENTER.y + topR - tuckDepth, CRANIUM_CENTER.z);
 
   for (let r = 0; r < nel; r++) {
-    const frac = r / (nel - 1); // 0 = bottom hairline rim, 1 = near pole
+    const frac = r / (nel - 1);
     const ringOut = [], ringIn = [];
     for (let a = 0; a < naz; a++) {
       const az = -Math.PI + (a / naz) * (Math.PI * 2);
@@ -232,7 +275,7 @@ function addScalpCap(col, {
       const el = el0 + (Math.PI * 0.488 - el0) * frac;
       const off = offsetFn(az, el, frac);
       const po = skull.skullPoint(az, el, off);
-      const pi = skull.skullPoint(az, el, Math.min(0.001, off - tuckDepth));
+      const pi = skull.skullPoint(az, el, Math.min(0.0004, off - tuckDepth));
       ringOut.push(col.addVertex(po.x, po.y, po.z));
       ringIn.push(col.addVertex(pi.x, pi.y, pi.z));
     }
@@ -251,42 +294,42 @@ function addScalpCap(col, {
     const an = (a + 1) % naz;
     col.addTri(outer[nel - 1][a], outer[nel - 1][an], topOut);
     col.addTri(inner[nel - 1][an], inner[nel - 1][a], topIn);
-    // Stitch hairline rim watertight
     col.addQuad(inner[0][a], inner[0][an], outer[0][an], outer[0][a]);
   }
-  void poleAz;
 }
 
 /**
- * Closed anime hair strand/ribbon swept along a CatmullRomCurve3 with diamond/lenticular profile.
+ * 8-point sculpted anime lock floating smoothly above the under-cap (clean silhouette & highlight).
  */
-function addHairStrand(col, ctrlPts, {
-  segs = 11,
-  width = 0.018,
-  thick = 0.007,
+function addSculptedLock(col, ctrlPts, {
+  segs = 13,
+  width = 0.019,
+  thick = 0.0082,
   taperPower = 0.72,
-  rootFraction = 0.75,
+  rootFraction = 0.90,
   crest = 0.0,
   twistDeg = 0,
-  minClear = 0.0022,
-  keepAboveEyes = true,
-  backBias = 0.45,
+  minClear = 0.0030,
+  protectEyes = true,
+  backBias = 0.48,
 } = {}) {
   const curve = new T.CatmullRomCurve3(ctrlPts, false, 'catmullrom', 0.45);
   const rings = [];
   const profile = [
     [0, 1.0],
-    [0.64, 0.44],
-    [1.0, -0.04],
+    [0.48, 0.76],
+    [0.92, 0.24],
+    [0.95, -0.14],
     [0, -backBias],
-    [-1.0, -0.04],
-    [-0.64, 0.44],
+    [-0.95, -0.14],
+    [-0.92, 0.24],
+    [-0.48, 0.76],
   ];
 
   const tangent = new T.Vector3();
   const prevOut = new T.Vector3();
   for (let s = 0; s < segs; s++) {
-    const u = s / segs; // 0 .. <1; last ring tapers into tip vertex at u=1
+    const u = s / segs;
     const pt = curve.getPoint(u);
     curve.getTangent(u, tangent).normalize();
     const radial = pt.clone().sub(CRANIUM_CENTER);
@@ -313,7 +356,7 @@ function addHairStrand(col, ctrlPts, {
     const taper = Math.pow(1 - u, taperPower);
     const bulge = Math.sin(Math.min(1, u * 1.15) * Math.PI * 0.85);
     const w = width * (rootFraction + (1 - rootFraction) * bulge) * taper;
-    const t = thick * (0.85 + 0.3 * bulge) * taper;
+    const t = thick * (0.88 + 0.30 * bulge) * taper;
     const cOffset = crest * Math.sin(u * Math.PI);
 
     const ring = [];
@@ -321,20 +364,18 @@ function addHairStrand(col, ctrlPts, {
       const vp = pt.clone()
         .addScaledVector(side, sx * w)
         .addScaledVector(out, sy * t + cOffset);
-      if (minClear > 0) skull.clampClear(vp, minClear, keepAboveEyes);
+      if (minClear > 0) skull.clampClear(vp, minClear, protectEyes);
       ring.push(col.addVertex(vp.x, vp.y, vp.z));
     }
     rings.push(ring);
   }
 
-  // Root cap
   const p0 = curve.getPoint(0);
-  if (minClear > 0) skull.clampClear(p0, minClear * 0.6, keepAboveEyes);
+  if (minClear > 0) skull.clampClear(p0, minClear * 0.5, protectEyes);
   const rootCenter = col.addVertex(p0.x, p0.y, p0.z);
   const K = profile.length;
   for (let k = 0; k < K; k++) col.addTri(rings[0][(k + 1) % K], rings[0][k], rootCenter);
 
-  // Body quads
   for (let s = 0; s < segs - 1; s++) {
     for (let k = 0; k < K; k++) {
       const kn = (k + 1) % K;
@@ -342,17 +383,85 @@ function addHairStrand(col, ctrlPts, {
     }
   }
 
-  // Pointed apex tip
   const tipPt = curve.getPoint(1);
-  if (minClear > 0) skull.clampClear(tipPt, minClear, keepAboveEyes);
+  if (minClear > 0) skull.clampClear(tipPt, minClear, protectEyes);
   const tipIdx = col.addVertex(tipPt.x, tipPt.y, tipPt.z);
   const last = rings[segs - 1];
   for (let k = 0; k < K; k++) col.addTri(last[k], last[(k + 1) % K], tipIdx);
 }
 
 /**
- * Watertight sphere-based blob (for bun core / cap button).
+ * Twisted 3-lobe tubular dreadlock with organic knotted thickness + rounded blunt tip.
  */
+function addDreadLoc(col, ctrlPts, {
+  segs = 20,
+  radius = 0.0074,
+  twistTurns = 2.6,
+  phase = 0,
+  minClear = 0.0028,
+} = {}) {
+  const curve = new T.CatmullRomCurve3(ctrlPts, false, 'catmullrom', 0.45);
+  const rings = [];
+  const K = 10;
+  const tangent = new T.Vector3();
+  const prevOut = new T.Vector3();
+
+  const bodySteps = segs - 1;
+  for (let s = 0; s <= bodySteps; s++) {
+    const u = s === bodySteps ? 0.96 : (s / bodySteps) * 0.92;
+    const pt = curve.getPoint(u);
+    curve.getTangent(u, tangent).normalize();
+    const radial = pt.clone().sub(CRANIUM_CENTER);
+    if (radial.lengthSq() < 1e-8) radial.set(0, 1, 0);
+    radial.normalize();
+    const out = radial.clone().addScaledVector(tangent, -radial.dot(tangent));
+    if (out.lengthSq() < 1e-6) {
+      out.copy(prevOut.lengthSq() ? prevOut : new T.Vector3(0, 0, 1));
+      out.addScaledVector(tangent, -out.dot(tangent));
+    }
+    out.normalize();
+    if (s > 0 && out.dot(prevOut) < 0) out.negate();
+    prevOut.copy(out);
+    const side = new T.Vector3().crossVectors(out, tangent).normalize();
+
+    const tipDome = s === bodySteps ? 0.56 : 1.0;
+    const knotWave = 1 + 0.14 * Math.sin(u * 24 + phase) + 0.08 * Math.cos(u * 14 - phase * 0.7);
+    const rootTaper = 0.80 + 0.20 * ease(u / 0.14);
+    const rBase = radius * knotWave * rootTaper * tipDome;
+    const twist = twistTurns * Math.PI * 2 * u + phase;
+
+    const ring = [];
+    for (let k = 0; k < K; k++) {
+      const th = (k / K) * Math.PI * 2;
+      const ropeLobe = 1 + 0.20 * Math.cos(3 * th + twist);
+      const r = rBase * ropeLobe;
+      const vp = pt.clone()
+        .addScaledVector(side, Math.cos(th) * r)
+        .addScaledVector(out, Math.sin(th) * r);
+      if (minClear > 0) skull.clampClear(vp, minClear, true);
+      ring.push(col.addVertex(vp.x, vp.y, vp.z));
+    }
+    rings.push(ring);
+  }
+
+  const p0 = curve.getPoint(0);
+  const rootCenter = col.addVertex(p0.x, p0.y, p0.z);
+  for (let k = 0; k < K; k++) col.addTri(rings[0][(k + 1) % K], rings[0][k], rootCenter);
+
+  for (let s = 0; s < rings.length - 1; s++) {
+    for (let k = 0; k < K; k++) {
+      const kn = (k + 1) % K;
+      col.addQuad(rings[s][k], rings[s][kn], rings[s + 1][kn], rings[s + 1][k]);
+    }
+  }
+
+  const tipPt = curve.getPoint(1);
+  if (minClear > 0) skull.clampClear(tipPt, minClear, true);
+  const tipIdx = col.addVertex(tipPt.x, tipPt.y, tipPt.z);
+  const last = rings[rings.length - 1];
+  for (let k = 0; k < K; k++) col.addTri(last[k], last[(k + 1) % K], tipIdx);
+}
+
 function addEllipsoid(col, center, rx, ry, rz, segU = 22, segV = 14) {
   const rows = [];
   const top = col.addVertex(center.x, center.y + ry, center.z);
@@ -384,15 +493,37 @@ function addEllipsoid(col, center, rx, ry, rz, segU = 22, segV = 14) {
   }
 }
 
+function strandPath(pointsSpec, { minClear = 0.0028, protectEyes = true } = {}) {
+  return pointsSpec.map(([az, el, off]) => {
+    const p = skull.skullPoint(az, el, off);
+    if (minClear > 0) skull.clampClear(p, minClear, protectEyes);
+    return p;
+  });
+}
+
 /**
- * Compute smooth face-weighted normals and radial-blended _OLN outline normals.
+ * Flush close-hugging sideburns in front of ears (zero outward flare!).
  */
+function addSideburns(col, { tipY = 0.056, zFront = 0.044, width = 0.0082, thick = 0.0034 } = {}) {
+  for (const side of [-1, 1]) {
+    const azBase = side * 1.14;
+    const p0 = skull.skullPoint(azBase, skull.elForTargetY(azBase, 0.110), 0.0020);
+    const p1 = skull.skullPoint(azBase + side * 0.02, skull.elForTargetY(azBase, 0.082), 0.0034);
+    const p2 = new T.Vector3(side * 0.068, tipY, zFront);
+    p1.z = Math.max(p1.z, zFront - 0.002);
+    skull.clampClear(p1, 0.0020, true);
+    skull.clampClear(p2, 0.0020, true);
+    addSculptedLock(col, [p0, p1, p2], {
+      segs: 8, width, thick, taperPower: 0.85, rootFraction: 0.90, backBias: 0.35, minClear: 0.0020,
+    });
+  }
+}
+
 function finalizePart(col, { center = CRANIUM_CENTER, radialBlend = 0.42 } = {}) {
   const n = col.pos.length / 3;
   const pos = Float32Array.from(col.pos);
   const idxArr = n > 65535 ? Uint32Array.from(col.idx) : Uint16Array.from(col.idx);
 
-  // Weld coincident positions so seam-adjacent vertices share smooth normals & _oln
   const groups = new Map();
   const rep = new Int32Array(n);
   for (let i = 0; i < n; i++) {
@@ -434,302 +565,377 @@ function finalizePart(col, { center = CRANIUM_CENTER, radialBlend = 0.42 } = {})
   return { position: pos, normal: nrm, _oln: oln, indices: idxArr };
 }
 
-/* ---------- Helper to place strands in spherical coords around skull ---------- */
-function strandPath(pointsSpec, { minClear = 0.0022, keepAboveEyes = true } = {}) {
-  return pointsSpec.map(([az, el, off]) => {
-    const p = skull.skullPoint(az, el, off);
-    if (minClear > 0) skull.clampClear(p, minClear, keepAboveEyes);
-    return p;
-  });
-}
-
 /* ---------- 1. Wolf Cut (wolf - 日系狼尾碎发) ---------- */
 function buildWolf() {
   const rng = makeRng(104729);
   const col = buildPartCollector();
 
-  const hairlineEl = az => {
-    const ad = Math.abs(az);
-    const front = 0.21 * (1 - Math.min(1, ad / 0.88));
-    const earArch = 0.06 * Math.exp(-(((ad - 1.50) / 0.40) ** 2));
-    const backDip = -0.66 * Math.max(0, (ad - 1.72) / (Math.PI - 1.72));
-    return front + earArch + backDip;
-  };
-  addScalpCap(col, {
-    naz: 48,
-    nel: 20,
-    hairlineEl,
-    offsetFn: (az, el, frac) => 0.0085 + 0.006 * Math.sin(frac * Math.PI * 0.72) + 0.0015 * Math.cos(az * 2),
+  const hairlineEl = az => anatomicalHairlineEl(az, {
+    frontY: 0.138, templeY: 0.106, sideburnY: 0.058, earArchY: 0.072, behindEarY: 0.032, napeY: 0.020,
   });
+  // Sculpted smooth rounded base shell (+5..9mm) matching hair_mid/spiky density so overlapping
+  // wide anime locks flow seamlessly over the dome without dark inner-liner stripes!
+  addScalpCap(col, {
+    naz: 60,
+    nel: 22,
+    hairlineEl,
+    offsetFn: (az, el, frac) => 0.0045 + 0.0055 * Math.sin(frac * Math.PI * 0.80) + 0.0018 * Math.exp(-((az / 0.9) ** 2)) * frac,
+    tuckDepth: 0.0030,
+  });
+  addSideburns(col, { tipY: 0.052, zFront: 0.038, width: 0.0095 });
 
-  // Layered asymmetric off-center parted bangs arching naturally longer toward temples
-  for (let i = 0; i < 11; i++) {
-    const t = i / 10;
-    const azEnd = -0.82 + t * 1.64;
-    const shift = azEnd > 0.10 ? 0.14 : -0.11;
-    const azStart = azEnd * 0.40 + shift * 0.45;
-    // Higher airy center gap over forehead, sweeping down to cover temple corners
-    const partLift = 0.14 * Math.exp(-(((azEnd - 0.08) / 0.26) ** 2));
-    const sideDrop = -0.15 * Math.max(0, Math.abs(azEnd) - 0.35);
-    const tipEl = 0.05 + partLift + sideDrop + 0.045 * rng();
+  // Asymmetric 3:7 feathered anime bangs tapering to crisp varied points above brows
+  const bangAngles = [-0.88, -0.70, -0.50, -0.32, -0.14, 0.06, 0.26, 0.46, 0.66, 0.86];
+  for (let i = 0; i < bangAngles.length; i++) {
+    const azEnd = bangAngles[i];
+    const sweep = azEnd >= -0.02 ? 0.14 : -0.15;
+    const azRoot = azEnd * 0.36 + sweep * 0.24;
+    const airyPart = Math.exp(-(((azEnd + 0.06) / 0.22) ** 2));
+    const tipY = 0.098 + 0.028 * airyPart - 0.016 * Math.max(0, Math.abs(azEnd) - 0.5) + 0.010 * rng();
+    const elTip = skull.elForTargetY(azEnd + sweep * 0.42, tipY, 0.012);
     const pts = strandPath([
-      [azStart, 1.00, 0.005],
-      [azEnd * 0.86, 0.48, 0.014],
-      [azEnd, 0.20, 0.015],
-      [azEnd + shift * 0.45, tipEl, 0.008],
+      [azRoot, 1.24, 0.009],
+      [azEnd * 0.78, 0.68, 0.016],
+      [azEnd, 0.36, 0.015],
+      [azEnd + sweep * 0.42, elTip, 0.010],
     ]);
-    addHairStrand(col, pts, {
-      segs: 10,
-      width: 0.015 + 0.003 * (1 - Math.abs(azEnd)),
+    addSculptedLock(col, pts, {
+      segs: 12,
+      width: 0.0175 + 0.003 * (1 - Math.abs(azEnd) * 0.5),
       thick: 0.0072,
       taperPower: 0.74,
-      rootFraction: 0.9,
-      backBias: 0.72,
+      rootFraction: 0.90,
+      crest: 0.0022,
+      backBias: 0.28,
     });
   }
 
-  // Face-framing temple/cheek locks tapering neatly down in front of ears
+  // Tousled lively crown & upper-back sculpted layers (wider overlapping anime tufts, height loft)
+  for (let tier = 0; tier < 2; tier++) {
+    const cnt = tier === 0 ? 10 : 12;
+    const el0 = tier === 0 ? 1.42 : 0.92;
+    const el1 = tier === 0 ? 0.58 : 0.14;
+    for (let i = 0; i < cnt; i++) {
+      const az = -Math.PI + ((i + 0.45 * tier) / cnt) * Math.PI * 2;
+      if (tier === 1 && Math.abs(az) < 0.74) continue;
+      const sway = (az >= 0 ? 1 : -1) * (0.07 + 0.05 * rng());
+      const loft = (tier === 0 ? 0.023 : 0.017) + 0.005 * rng();
+      const pts = strandPath([
+        [az, el0, 0.009],
+        [az + sway * 0.4, (el0 + el1) * 0.54, loft],
+        [az + sway, el1, loft * 0.88],
+        [az + sway * 1.18, el1 - 0.16, loft * 0.48],
+      ]);
+      addSculptedLock(col, pts, {
+        segs: 12, width: 0.026, thick: 0.0085, taperPower: 0.68, rootFraction: 0.92, crest: 0.0028, backBias: 0.26,
+      });
+    }
+  }
+
+  // Soft cheek-framing temple locks curving forward past ears
   for (const side of [-1, 1]) {
     for (let k = 0; k < 2; k++) {
       const az0 = side * (0.96 + k * 0.20);
       const pts = [
-        skull.skullPoint(az0, 0.58, 0.007),
-        skull.skullPoint(az0 * 0.94, 0.10, 0.015 + k * 0.002),
-        new T.Vector3(side * (0.090 + k * 0.003), 0.056 - k * 0.010, 0.036 - k * 0.014),
-        new T.Vector3(side * (0.081 + k * 0.002), 0.014 - k * 0.006, 0.040 - k * 0.016),
-      ].map(p => skull.clampClear(p, 0.003, true));
-      addHairStrand(col, pts, { segs: 11, width: 0.013, thick: 0.0064, taperPower: 0.78, backBias: 0.7 });
+        skull.skullPoint(az0, 0.56, 0.009),
+        skull.skullPoint(az0 * 0.96, 0.14, 0.015),
+        new T.Vector3(side * (0.090 + k * 0.002), 0.054 - k * 0.010, 0.044 - k * 0.010),
+        new T.Vector3(side * (0.075 - k * 0.002), 0.016 - k * 0.008, 0.054 - k * 0.012),
+      ].map(p => skull.clampClear(p, 0.0030, true));
+      addSculptedLock(col, pts, {
+        segs: 12, width: 0.0145, thick: 0.0064, taperPower: 0.78, backBias: 0.28,
+      });
     }
   }
 
-  // Broad upper-crown & side feathered layers (buried roots for smooth surface)
+  // Wide overlapping feathered V-cut mullet nape layers (gentle outward flick, zero comb needles)
   for (let tier = 0; tier < 2; tier++) {
-    const cnt = tier === 0 ? 11 : 14;
-    const el0 = tier === 0 ? 1.32 : 0.92;
-    const el1 = tier === 0 ? 0.54 : 0.16;
+    const cnt = tier === 0 ? 9 : 10;
     for (let i = 0; i < cnt; i++) {
-      const az = -Math.PI + ((i + 0.5 * tier) / cnt) * Math.PI * 2;
-      if (Math.abs(az) < 0.70) continue;
-      const sway = (rng() - 0.5) * 0.12;
-      const outB = 0.015 + 0.004 * rng();
-      const pts = strandPath([
-        [az, el0, 0.004],
-        [az + sway * 0.4, (el0 + el1) * 0.54, outB + 0.003],
-        [az + sway, el1, outB],
-        [az + sway * 1.15, el1 - 0.16, outB * 0.65],
-      ]);
-      addHairStrand(col, pts, { segs: 10, width: 0.0185, thick: 0.0085, taperPower: 0.68, rootFraction: 0.92, backBias: 0.75 });
+      const s = (i / (cnt - 1)) * 2 - 1;
+      const az = Math.PI - s * (tier === 0 ? 1.28 : 1.16);
+      const centerBonus = 1 - Math.abs(s);
+      const flare = 0.011 + 0.009 * centerBonus;
+      const p0 = skull.skullPoint(az, tier === 0 ? 0.52 : 0.22, 0.009);
+      const p1 = skull.skullPoint(az + s * 0.04, -0.10, 0.014);
+      const dirXZ = new T.Vector2(Math.sin(az), Math.cos(az)).normalize();
+      const tailY = (tier === 0 ? 0.002 : -0.028) + 0.026 * Math.abs(s) + (rng() - 0.5) * 0.006;
+      const p2 = new T.Vector3(dirXZ.x * (0.074 + flare * 0.48), 0.024, dirXZ.y * (0.078 + flare * 0.62));
+      const p3 = new T.Vector3(dirXZ.x * (0.080 + flare * 1.00), tailY, dirXZ.y * (0.084 + flare * 1.10));
+      skull.clampClear(p2, 0.0032);
+      skull.clampClear(p3, 0.0032);
+      addSculptedLock(col, [p0, p1, p2, p3], {
+        segs: 13,
+        width: 0.027 + 0.005 * centerBonus,
+        thick: 0.0080,
+        taperPower: 0.72,
+        rootFraction: 0.92,
+        backBias: 0.28,
+      });
     }
   }
 
-  // Signature wolf-cut layered nape/back tail locks flaring gently outward
-  for (let i = 0; i < 16; i++) {
-    const s = (i / 15) * 2 - 1;
-    const az = Math.PI - s * 1.32;
-    const p0 = skull.skullPoint(az, 0.36, 0.005);
-    const p1 = skull.skullPoint(az + s * 0.04, -0.18, 0.013);
-    const tailDrop = -0.022 + 0.018 * Math.abs(s) + (rng() - 0.5) * 0.009;
-    const flare = 0.015 + 0.008 * (1 - Math.abs(s));
-    const dirXZ = new T.Vector2(Math.sin(az), Math.cos(az)).normalize();
-    const p2 = new T.Vector3(dirXZ.x * (0.072 + flare * 0.6), 0.018, dirXZ.y * (0.075 + flare * 0.8));
-    const p3 = new T.Vector3(dirXZ.x * (0.079 + flare * 1.15), tailDrop, dirXZ.y * (0.081 + flare * 1.3));
-    skull.clampClear(p2, 0.004);
-    skull.clampClear(p3, 0.004);
-    addHairStrand(col, [p0, p1, p2, p3], {
-      segs: 12,
-      width: 0.0175 + 0.003 * (1 - Math.abs(s)),
-      thick: 0.0082,
-      taperPower: 0.72,
-      rootFraction: 0.9,
-      backBias: 0.75,
-    });
-  }
-
-  return [{ name: 'hair_wolf', materialIndex: 0, ...finalizePart(col, { radialBlend: 0.45 }) }];
+  return [{ name: 'hair_wolf', materialIndex: 0, ...finalizePart(col, { radialBlend: 0.46 }) }];
 }
 
-/* ---------- 2. Slicked Back Undercut (slick - 微分背头) ---------- */
+/* ---------- 2. Sleek Tapered Pompadour / Undercut (slick - 微分背头) ---------- */
 function buildSlick() {
   const col = buildPartCollector();
 
-  // Unified sculpted swept-back pompadour dome + clean undercut fade (silky silhouette, zero jagged steps!)
-  const hairlineEl = az => {
-    const ad = Math.abs(az);
-    const front = 0.26 * (1 - Math.min(1, ad / 0.98));
-    const earArch = 0.08 * Math.exp(-(((ad - 1.48) / 0.38) ** 2));
-    const backFade = -0.44 * Math.max(0, (ad - 1.85) / (Math.PI - 1.85));
-    return front + earArch + backFade;
-  };
+  // Smooth sculpted pompadour + tapered undercut crown base (continuous sleek flow, zero boxy cliff or pinstripes!)
+  const hairlineEl = az => anatomicalHairlineEl(az, {
+    frontY: 0.144, templeY: 0.118, sideburnY: 0.068, earArchY: 0.085, behindEarY: 0.042, napeY: 0.028,
+  });
   addScalpCap(col, {
     naz: 64,
     nel: 24,
     hairlineEl,
     offsetFn: (az, el, frac) => {
-      // Smooth rounded undercut fade on lower sides, sweeping cleanly up into rounded crown peak
-      const fadeIn = Math.max(0, Math.min(1, (frac - 0.18) / 0.45));
-      const domeArch = Math.sin(frac * Math.PI * 0.82);
-      // Center-weighted rounded quiff crest peaking near front-top, tapering toward sides & back
-      const centerWeight = Math.exp(-((az / 0.95) ** 2));
-      const quiff = 0.014 * centerWeight * Math.sin(Math.pow(frac, 0.72) * Math.PI);
-      // Soft smooth organic hair wave flutes across top crown (low amplitude -> smooth specular sheen, no crease lines)
-      const smoothFlow = 0.0018 * (Math.cos((az - 0.12) * 7) + 0.5 * Math.cos(az * 13)) * fadeIn * (1 - frac * 0.45);
-      return 0.0035 + fadeIn * (0.0115 * domeArch + quiff) + smoothFlow;
+      const fadeIn = ease((frac - 0.12) / 0.42);
+      const frontWeight = Math.exp(-((az / 0.95) ** 2));
+      const domeArch = Math.sin(frac * Math.PI * 0.85);
+      // Tallest sleek quiff sweep over forehead, rolling smoothly backward along the crown
+      const quiff = 0.016 * frontWeight * Math.sin(Math.pow(frac, 0.68) * Math.PI);
+      const subtleFlow = 0.0014 * Math.cos((az - 0.15) * 6) * fadeIn * (1 - frac * 0.35);
+      return 0.0030 + fadeIn * (0.0095 * domeArch + quiff) + subtleFlow;
     },
+    tuckDepth: 0.0035,
   });
+  addSideburns(col, { tipY: 0.060, zFront: 0.036, width: 0.0082, thick: 0.0032 });
 
-  // Natural off-center comma part: one sleek outward sweeping C-curl + tiny side tuck (no V cross!)
-  for (const [pts, w, t] of [
-    [[new T.Vector3(0.020, 0.168, 0.088), new T.Vector3(0.044, 0.140, 0.109), new T.Vector3(0.056, 0.106, 0.098)], 0.013, 0.0068],
-    [[new T.Vector3(-0.028, 0.162, 0.084), new T.Vector3(-0.056, 0.136, 0.098), new T.Vector3(-0.072, 0.108, 0.082)], 0.011, 0.0058],
-  ]) {
-    skull.clampClear(pts[1], 0.0055);
-    skull.clampClear(pts[2], 0.0035);
-    addHairStrand(col, pts, { segs: 10, width: w, thick: t, taperPower: 0.8, rootFraction: 0.9, backBias: 0.85 });
+  // Wide low-relief swept-back pompadour ribbon layers hugging top crest cleanly (breaks toon specular smoothly!)
+  for (let i = 0; i < 9; i++) {
+    const s = (i / 8) * 2 - 1;
+    const az0 = s * 0.72;
+    const cWeight = Math.exp(-((az0 / 0.75) ** 2));
+    const lift = 0.015 + 0.014 * cWeight;
+    const el0 = skull.elForTargetY(az0, 0.145 - 0.014 * Math.abs(az0), 0.004);
+    const p0 = skull.skullPoint(az0, el0, 0.004);
+    const p1 = skull.skullPoint(az0 * 0.88 + 0.08, 0.86, lift);
+    const p2 = skull.skullPoint(az0 * 0.65 + 0.10, 1.38, lift * 0.82);
+    const p3 = skull.skullPoint(Math.sign(az0 || 1) * (Math.PI - Math.abs(az0) * 0.45), 0.72, 0.0095);
+    [p0, p1, p2, p3].forEach(pt => skull.clampClear(pt, 0.0028));
+    addSculptedLock(col, [p0, p1, p2, p3], {
+      segs: 14, width: 0.025, thick: 0.0056, taperPower: 0.62, rootFraction: 0.90, backBias: 0.22,
+    });
   }
+
+  // Graceful off-center 3:7 comma strand framing one side of forehead
+  const commaPts = [
+    new T.Vector3(0.020, 0.172, 0.088),
+    new T.Vector3(0.048, 0.144, 0.108),
+    new T.Vector3(0.056, 0.108, 0.098),
+  ].map(p => skull.clampClear(p, 0.0032, true));
+  addSculptedLock(col, commaPts, {
+    segs: 11, width: 0.012, thick: 0.0058, taperPower: 0.80, rootFraction: 0.90, backBias: 0.35,
+  });
 
   return [{ name: 'hair_slick', materialIndex: 0, ...finalizePart(col, { radialBlend: 0.42 }) }];
 }
 
-/* ---------- 3. Fluffy Curly Crop (curly - 蓬松微卷) ---------- */
+/* ---------- 3. Chunky Airy Curly Perm (curly - 蓬松微卷) ---------- */
 function buildCurly() {
   const rng = makeRng(88421);
   const col = buildPartCollector();
 
-  const hairlineEl = az => {
-    const ad = Math.abs(az);
-    const front = 0.14 * (1 - Math.min(1, ad / 0.85));
-    const earArch = 0.03 * Math.exp(-(((ad - 1.50) / 0.40) ** 2));
-    const backDip = -0.60 * Math.max(0, (ad - 1.75) / (Math.PI - 1.75));
-    return front + earArch + backDip;
-  };
-  // Sculpted organic wavy volumetric hair cloud (multi-harmonic curly ripples on dome, ZERO grape spheres!)
-  addScalpCap(col, {
-    naz: 64,
-    nel: 28,
-    hairlineEl,
-    offsetFn: (az, el, frac) => {
-      const env = Math.sin(Math.pow(frac, 0.72) * Math.PI * 0.88);
-      const bigWave = 0.0055 * Math.cos(az * 5 + el * 4.5) + 0.0042 * Math.sin(az * 7 - el * 6.0);
-      const midCurl = 0.0030 * Math.cos(az * 11 + el * 9.0) * env;
-      const baseVol = 0.015 + 0.008 * env;
-      return baseVol + (bigWave + midCurl) * (0.35 + 0.65 * env);
-    },
+  const hairlineEl = az => anatomicalHairlineEl(az, {
+    frontY: 0.136, templeY: 0.106, sideburnY: 0.058, earArchY: 0.074, behindEarY: 0.032, napeY: 0.020,
   });
+  addScalpCap(col, {
+    naz: 56,
+    nel: 18,
+    hairlineEl,
+    offsetFn: (az, el, frac) => 0.0020 + 0.0022 * Math.sin(frac * Math.PI * 0.7),
+    tuckDepth: 0.0022,
+  });
+  addSideburns(col, { tipY: 0.054, zFront: 0.038, width: 0.0095, thick: 0.0048 });
 
-  // Clean non-crossing curled fringe & temple locks (all flowing coherently without criss-cross lines)
-  for (let i = 0; i < 9; i++) {
-    const t = i / 8;
-    const az = -0.86 + t * 1.72;
-    const sweep = az >= 0 ? 0.05 : -0.05;
-    const tipEl = 0.02 + 0.04 * (1 - Math.abs(az)) + 0.03 * rng();
-    const pts = strandPath([
-      [az, 0.62, 0.004],
-      [az + sweep * 0.5, 0.34, 0.020],
-      [az + sweep, 0.16, 0.019],
-      [az + sweep * 1.35, tipEl, 0.009],
-    ]);
-    addHairStrand(col, pts, {
-      segs: 10,
-      width: 0.0185,
-      thick: 0.0098,
-      taperPower: 0.7,
-      rootFraction: 0.95,
-      backBias: 0.9,
+  function addSCurl({ az0, el0, dAz, dEl, rLoft = 0.020, ampAz = 0.12, ampR = 0.007, width = 0.022, thick = 0.012, phase = 0 }) {
+    const pts = [];
+    for (let k = 0; k < 5; k++) {
+      const u = k / 4;
+      const az = az0 + dAz * u + ampAz * Math.sin(u * Math.PI * 2 + phase);
+      const el = el0 + dEl * u;
+      const off = 0.0045 + rLoft * Math.sin(Math.min(1, u * 0.92) * Math.PI * 0.84) + ampR * Math.sin(u * Math.PI * 1.6 + phase);
+      const pt = skull.skullPoint(az, el, Math.max(0.0035, off));
+      skull.clampClear(pt, 0.0028, true);
+      pts.push(pt);
+    }
+    addSculptedLock(col, pts, {
+      segs: 13,
+      width,
+      thick,
+      taperPower: 0.60,
+      rootFraction: 0.90,
+      twistDeg: (phase % 2 > 1 ? 1 : -1) * 42,
+      backBias: 0.52,
     });
   }
 
-  // Coherent soft nape curl fringe tucked smoothly out of the lower back cap
-  for (let i = 0; i < 10; i++) {
-    const s = (i / 9) * 2 - 1;
-    const az = Math.PI - s * 1.38;
-    const pts = strandPath([
-      [az, 0.10, 0.004],
-      [az + s * 0.04, -0.22, 0.013],
-      [az + s * 0.02, -0.54 - 0.05 * (1 - Math.abs(s)), 0.0075],
-    ]);
-    addHairStrand(col, pts, {
-      segs: 9,
+  for (let i = 0; i < 14; i++) {
+    const az0 = -Math.PI + (i / 14) * Math.PI * 2;
+    addSCurl({
+      az0,
+      el0: 1.38,
+      dAz: 0.34,
+      dEl: -0.78,
+      rLoft: 0.024 + 0.005 * rng(),
+      ampAz: 0.13,
+      ampR: 0.006,
+      width: 0.023,
+      thick: 0.0125,
+      phase: i * 1.3,
+    });
+  }
+
+  for (let i = 0; i < 18; i++) {
+    const az0 = -Math.PI + ((i + 0.4) / 18) * Math.PI * 2;
+    if (Math.abs(az0) < 0.65) continue;
+    addSCurl({
+      az0,
+      el0: 0.88 + 0.10 * rng(),
+      dAz: (az0 > 0 ? 0.15 : -0.15),
+      dEl: -0.70,
+      rLoft: 0.021 + 0.005 * rng(),
+      ampAz: 0.11,
+      ampR: 0.0065,
+      width: 0.0225,
+      thick: 0.012,
+      phase: i * 0.9 + 0.4,
+    });
+  }
+
+  for (let i = 0; i < 11; i++) {
+    const t = i / 10;
+    const az0 = -0.82 + t * 1.64;
+    const tipY = 0.104 + 0.020 * Math.sin(i * 1.8) * 0.5 + 0.010 * rng();
+    const elTip = skull.elForTargetY(az0, tipY, 0.012);
+    addSCurl({
+      az0: az0 * 0.70,
+      el0: 0.84,
+      dAz: az0 * 0.30 + (i % 2 ? 0.10 : -0.10),
+      dEl: elTip - 0.84,
+      rLoft: 0.020 + 0.004 * rng(),
+      ampAz: 0.08,
+      ampR: 0.0055,
       width: 0.019,
-      thick: 0.0092,
-      taperPower: 0.72,
-      rootFraction: 0.95,
-      backBias: 0.9,
+      thick: 0.0105,
+      phase: i * 1.15,
     });
   }
 
-  return [{ name: 'hair_curly', materialIndex: 0, ...finalizePart(col, { radialBlend: 0.5 }) }];
+  for (let i = 0; i < 13; i++) {
+    const s = (i / 12) * 2 - 1;
+    const az0 = Math.PI - s * 1.38;
+    addSCurl({
+      az0,
+      el0: 0.36,
+      dAz: s * 0.08,
+      dEl: -0.80 + 0.14 * Math.abs(s),
+      rLoft: 0.018 + 0.004 * rng(),
+      ampAz: 0.09,
+      ampR: 0.0055,
+      width: 0.022,
+      thick: 0.0115,
+      phase: i * 1.7,
+    });
+  }
+
+  return [{ name: 'hair_curly', materialIndex: 0, ...finalizePart(col, { radialBlend: 0.48 }) }];
 }
 
-/* ---------- 4. Top-Knot Man Bun (bun - 潮流丸子头 + 发圈) ---------- */
+/* ---------- 4. Samurai Top-Knot Man Bun (bun - 潮流丸子头) ---------- */
 function buildBun() {
   const rng = makeRng(51903);
   const hairCol = buildPartCollector();
   const bandCol = buildPartCollector();
 
-  const bunBase = new T.Vector3(0, 0.193, -0.036);
-  const bunCenter = new T.Vector3(0, 0.214, -0.046);
+  const bunBase = new T.Vector3(0, 0.194, -0.040);
+  const bunCenter = new T.Vector3(0, 0.218, -0.052);
 
-  const hairlineEl = az => {
-    const ad = Math.abs(az);
-    const front = 0.24 * (1 - Math.min(1, ad / 1.02));
-    const earArch = 0.07 * Math.exp(-(((ad - 1.48) / 0.38) ** 2));
-    const backTrim = -0.44 * Math.max(0, (ad - 1.88) / (Math.PI - 1.88));
-    return front + earArch + backTrim;
-  };
-  addScalpCap(hairCol, {
-    naz: 52,
-    nel: 22,
-    hairlineEl,
-    offsetFn: (az, el, frac) => 0.0042 + 0.0038 * Math.sin(frac * Math.PI * 0.7) + 0.0008 * Math.cos(az * 10) * Math.sin(frac * Math.PI),
+  // Recessed matte liner (+1.8mm) while pulled-back locks ride strictly outside (+4.5..7.5mm -> ZERO Z-seam ticks!)
+  const hairlineEl = az => anatomicalHairlineEl(az, {
+    frontY: 0.143, templeY: 0.118, sideburnY: 0.068, earArchY: 0.085, behindEarY: 0.040, napeY: 0.024,
   });
+  addScalpCap(hairCol, {
+    naz: 56,
+    nel: 18,
+    hairlineEl,
+    offsetFn: (az, el, frac) => 0.0018 + 0.0012 * Math.sin(frac * Math.PI * 0.7),
+    tuckDepth: 0.0022,
+  });
+  addSideburns(hairCol, { tipY: 0.060, zFront: 0.036, width: 0.0080, thick: 0.0034 });
 
-  for (const side of [-1, 1]) {
-    const p0 = skull.skullPoint(side * 0.86, 0.32, 0.004);
-    const p1 = new T.Vector3(side * 0.078, 0.106, 0.070);
-    const p2 = new T.Vector3(side * 0.082, 0.062, 0.056);
-    skull.clampClear(p1, 0.003, true);
-    skull.clampClear(p2, 0.003, true);
-    addHairStrand(hairCol, [p0, p1, p2], { segs: 9, width: 0.0085, thick: 0.0048, taperPower: 0.82, backBias: 0.75 });
-  }
-
-  addEllipsoid(hairCol, bunCenter, 0.037, 0.031, 0.036, 24, 14);
-  for (let i = 0; i < 6; i++) {
-    const a0 = (i / 6) * Math.PI * 2;
-    const a1 = a0 + 1.15;
-    const a2 = a0 + 2.25;
-    const rOuter = 0.035 + 0.003 * rng();
-    const wrap = [
-      new T.Vector3(bunCenter.x + Math.sin(a0) * 0.022, bunBase.y + 0.006, bunCenter.z + Math.cos(a0) * 0.022),
-      new T.Vector3(bunCenter.x + Math.sin(a1) * rOuter, bunCenter.y + 0.004 * Math.sin(i), bunCenter.z + Math.cos(a1) * rOuter),
-      new T.Vector3(bunCenter.x + Math.sin(a2) * 0.020, bunCenter.y + 0.024, bunCenter.z + Math.cos(a2) * 0.020),
-    ];
-    addHairStrand(hairCol, wrap, {
-      segs: 10, width: 0.013, thick: 0.007, taperPower: 0.65, rootFraction: 0.9, backBias: 0.85, minClear: 0, keepAboveEyes: false,
+  // 28 pulled-back combed locks riding cleanly OUTSIDE the recessed liner
+  for (let i = 0; i < 28; i++) {
+    const az = -Math.PI + (i / 28) * Math.PI * 2;
+    const el0 = hairlineEl(az) + 0.02;
+    const p0 = skull.skullPoint(az, el0, 0.0035);
+    const p1 = skull.skullPoint(az * 0.92, el0 + (Math.PI * 0.46 - el0) * 0.45, 0.0072);
+    const p2 = skull.skullPoint(az * 0.75, el0 + (Math.PI * 0.48 - el0) * 0.80, 0.0072);
+    const p3 = bunBase.clone().add(new T.Vector3(Math.sin(az) * 0.015, 0.004, Math.cos(az) * 0.015));
+    [p0, p1, p2].forEach(pt => skull.clampClear(pt, 0.0028));
+    addSculptedLock(hairCol, [p0, p1, p2, p3], {
+      segs: 12, width: 0.016, thick: 0.0052, taperPower: 0.42, rootFraction: 0.92, backBias: 0.35, minClear: 0.0025,
     });
   }
-  for (const [dx, dy, dz] of [[0.018, 0.024, -0.055], [-0.018, 0.018, -0.057], [0.002, 0.035, -0.048]]) {
+
+  for (const side of [-1, 1]) {
+    const pts = [
+      skull.skullPoint(side * 0.88, 0.34, 0.0045),
+      new T.Vector3(side * 0.072, 0.106, 0.074),
+      new T.Vector3(side * 0.076, 0.072, 0.056),
+    ].map(p => skull.clampClear(p, 0.0028, true));
+    addSculptedLock(hairCol, pts, { segs: 9, width: 0.0068, thick: 0.0038, taperPower: 0.84, backBias: 0.42 });
+  }
+
+  addEllipsoid(hairCol, bunCenter, 0.033, 0.027, 0.032, 22, 14);
+  for (let i = 0; i < 12; i++) {
+    const a0 = (i / 12) * Math.PI * 2;
+    const a1 = a0 + 1.05;
+    const a2 = a0 + 2.15;
+    const rOut = 0.033 + 0.005 * rng();
+    const wrap = [
+      new T.Vector3(bunCenter.x + Math.sin(a0) * 0.020, bunBase.y + 0.005, bunCenter.z + Math.cos(a0) * 0.020),
+      new T.Vector3(bunCenter.x + Math.sin(a1) * rOut, bunCenter.y + 0.006 * Math.sin(i * 1.7), bunCenter.z + Math.cos(a1) * rOut),
+      new T.Vector3(bunCenter.x + Math.sin(a2) * 0.018, bunCenter.y + 0.026, bunCenter.z + Math.cos(a2) * 0.018),
+    ];
+    addSculptedLock(hairCol, wrap, {
+      segs: 10, width: 0.013, thick: 0.0068, taperPower: 0.58, rootFraction: 0.90, backBias: 0.55, minClear: 0, protectEyes: false,
+    });
+  }
+
+  for (const [dx, dy, dz, w] of [
+    [0.000, 0.032, -0.068, 0.014],
+    [0.024, 0.022, -0.064, 0.012],
+    [-0.024, 0.020, -0.064, 0.012],
+    [0.032, 0.002, -0.060, 0.011],
+    [-0.032, 0.004, -0.060, 0.011],
+    [0.012, -0.014, -0.062, 0.012],
+    [-0.014, -0.012, -0.062, 0.012],
+  ]) {
     const p0 = bunCenter.clone();
-    const p1 = bunCenter.clone().add(new T.Vector3(dx * 0.6, dy * 0.55, dz * 0.6));
-    const p2 = bunCenter.clone().add(new T.Vector3(dx, dy - 0.010, dz));
-    addHairStrand(hairCol, [p0, p1, p2], {
-      segs: 9, width: 0.011, thick: 0.006, taperPower: 0.84, minClear: 0, keepAboveEyes: false,
+    const p1 = bunCenter.clone().add(new T.Vector3(dx * 0.55, dy * 0.65 + 0.008, dz * 0.55));
+    const p2 = bunCenter.clone().add(new T.Vector3(dx, dy - 0.012, dz));
+    skull.clampClear(p2, 0.003, true);
+    addSculptedLock(hairCol, [p0, p1, p2], {
+      segs: 10, width: w, thick: 0.0068, taperPower: 0.78, rootFraction: 0.90, minClear: 0, protectEyes: false,
     });
   }
 
   const tieNormal = bunCenter.clone().sub(bunBase).normalize();
   const tieQuat = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), tieNormal);
-  const tieCenter = bunBase.clone().lerp(bunCenter, 0.25);
-  const segU = 28, segV = 12, R = 0.0255, rTube = 0.0075;
+  const tieCenter = bunBase.clone().lerp(bunCenter, 0.22);
+  const segU = 28, segV = 12, R = 0.024, rTube = 0.0068;
   const rings = [];
   const pTmp = new T.Vector3();
   for (let u = 0; u < segU; u++) {
     const th = (u / segU) * Math.PI * 2;
-    const ripple = 1 + 0.08 * Math.sin(u * 4);
     const ring = [];
     for (let v = 0; v < segV; v++) {
       const ph = (v / segV) * Math.PI * 2;
-      const rad = R + rTube * ripple * Math.cos(ph);
-      pTmp.set(rad * Math.sin(th), rTube * ripple * Math.sin(ph), rad * Math.cos(th)).applyQuaternion(tieQuat).add(tieCenter);
+      const rad = R + rTube * Math.cos(ph);
+      pTmp.set(rad * Math.sin(th), rTube * Math.sin(ph), rad * Math.cos(th)).applyQuaternion(tieQuat).add(tieCenter);
       ring.push(bandCol.addVertex(pTmp.x, pTmp.y, pTmp.z));
     }
     rings.push(ring);
@@ -743,45 +949,33 @@ function buildBun() {
   }
 
   return [
-    { name: 'hair_bun_1', materialIndex: 0, ...finalizePart(hairCol, { center: CRANIUM_CENTER, radialBlend: 0.4 }) },
+    { name: 'hair_bun_1', materialIndex: 0, ...finalizePart(hairCol, { center: CRANIUM_CENTER, radialBlend: 0.42 }) },
     { name: 'hair_bun_2', materialIndex: 2, ...finalizePart(bandCol, { center: tieCenter, radialBlend: 0.25 }) },
   ];
 }
 
-/* ---------- 5. Streetwear Baseball Cap + Peeking Hair (cap - 街头棒球帽) ---------- */
+/* ---------- 5. Streetwear Baseball Cap + Seamless Visor & Clean Under-Hair (cap) ---------- */
 function buildBaseballCap() {
-  const rng = makeRng(70391);
   const capCol = buildPartCollector();
   const hairCol = buildPartCollector();
 
-  // Structured 6-panel baseball cap crown with rear snapback cutout
-  const naz = 54, nel = 16;
-  const bandY = az => {
-    const ad = Math.abs(az);
-    // Slightly higher over front visor brow, dipping gently above temples, arching up for rear snapback opening
-    const front = 0.114;
-    const side = 0.105;
-    const back = 0.106;
-    let y = front * (1 - Math.min(1, ad / 1.2)) + side * Math.min(1, ad / 1.2);
-    if (ad > 1.8) y = side + (back - side) * Math.min(1, (ad - 1.8) / 0.8);
-    // Semicircular snapback cutout at rear |az| > 2.58 rad
-    if (ad > 2.58) {
-      const u = Math.min(1, (ad - 2.58) / (Math.PI - 2.58));
-      y += 0.036 * Math.cos(u * Math.PI * 0.5) * 0 + 0.036 * Math.sin(u * Math.PI * 0.5);
-    }
-    return y;
-  };
+  const bandTargetY = az => piecewiseLinear(Math.abs(az), [
+    [0.00, 0.114],
+    [1.18, 0.095],
+    [2.10, 0.098],
+    [2.54, 0.102],
+    [Math.PI, 0.136],
+  ]);
   const capOffset = (az, el, frac) => {
-    // 6 subtle vertical panel ribs every 60 degrees
     const seam = 0.0014 * Math.exp(-(((Math.sin((az + Math.PI / 6) * 3)) / 0.14) ** 2)) * (1 - frac * 0.5);
-    // Structured taller front dome so cap keeps crisp streetwear shape
-    const frontDome = 0.0045 * Math.max(0, Math.cos(az)) * Math.sin(frac * Math.PI * 0.85);
-    return 0.0085 + 0.003 * Math.sin(frac * Math.PI * 0.7) + seam + frontDome;
+    const frontDome = 0.0055 * Math.max(0, Math.cos(az)) * Math.sin(frac * Math.PI * 0.85);
+    return 0.0095 + 0.003 * Math.sin(frac * Math.PI * 0.7) + seam + frontDome;
   };
 
+  const naz = 60, nel = 16;
   const outRings = [], inRings = [];
   const capCenter = new T.Vector3(0, 0.115, 0.006);
-  const apexY = skull.skullPoint(0, Math.PI / 2, 0.0115).y;
+  const apexY = skull.skullPoint(0, Math.PI / 2, 0.0125).y;
   const topOut = capCol.addVertex(0, apexY, 0.006);
   const topIn = capCol.addVertex(0, apexY - 0.004, 0.006);
 
@@ -790,13 +984,11 @@ function buildBaseballCap() {
     const ringOut = [], ringIn = [];
     for (let a = 0; a < naz; a++) {
       const az = -Math.PI + (a / naz) * Math.PI * 2;
-      const by = bandY(az);
-      const basePt = new T.Vector3(Math.sin(az) * 0.09, by - CRANIUM_CENTER.y, Math.cos(az) * 0.09);
-      const el0 = Math.asin(Math.max(-0.5, Math.min(0.8, basePt.y / basePt.length())));
+      const el0 = skull.elForTargetY(az, bandTargetY(az), 0.0095);
       const el = el0 + (Math.PI * 0.488 - el0) * frac;
       const off = capOffset(az, el, frac);
       const po = skull.skullPoint(az, el, off);
-      const pi = skull.skullPoint(az, el, off - 0.0038);
+      const pi = skull.skullPoint(az, el, off - 0.004);
       ringOut.push(capCol.addVertex(po.x, po.y, po.z));
       ringIn.push(capCol.addVertex(pi.x, pi.y, pi.z));
     }
@@ -817,18 +1009,15 @@ function buildBaseballCap() {
     capCol.addQuad(inRings[0][a], inRings[0][an], outRings[0][an], outRings[0][a]);
   }
 
-  // Crown top squatchee button
   addEllipsoid(capCol, new T.Vector3(0, apexY + 0.0022, 0.006), 0.009, 0.0042, 0.009, 16, 8);
 
-  // Rear snapback strap bridging the back U-cutout
-  const strapSegs = 12;
-  const strapThick = 0.0032, strapH = 0.011;
+  const strapSegs = 12, strapThick = 0.0032, strapH = 0.011;
   const sRings = [];
   for (let s = 0; s <= strapSegs; s++) {
     const u = s / strapSegs;
     const az = Math.PI - 0.62 + u * 1.24;
-    const baseEl = 0.04;
-    const pMid = skull.skullPoint(az, baseEl, 0.0085);
+    const baseEl = skull.elForTargetY(az, 0.104, 0.0095);
+    const pMid = skull.skullPoint(az, baseEl, 0.0095);
     const outDir = skull.unitFromAzEl(az, baseEl);
     const verts = [
       pMid.clone().add(new T.Vector3(0, -strapH * 0.5, 0)).addScaledVector(outDir, strapThick),
@@ -847,25 +1036,24 @@ function buildBaseballCap() {
   capCol.addQuad(sRings[0][0], sRings[0][1], sRings[0][2], sRings[0][3]);
   capCol.addQuad(sRings[strapSegs][3], sRings[strapSegs][2], sRings[strapSegs][1], sRings[strapSegs][0]);
 
-  // Curved Baseball Cap Visor / Brim extending smoothly from front rim
-  const nu = 26, nv = 10;
+  const nu = 32, nv = 12;
   const vTop = [], vBot = [];
   for (let iv = 0; iv <= nv; iv++) {
-    const v = iv / nv; // 0 = attached under crown rim, 1 = curved front tip edge
+    const v = iv / nv;
     const rowT = [], rowB = [];
     for (let iu = 0; iu <= nu; iu++) {
-      const u = (iu / nu) * 2 - 1; // -1..+1 left to right
-      const az = u * 1.06;
-      const rootEl = 0.11;
-      const rootPt = skull.skullPoint(az, rootEl, 0.0072);
-      const reach = 0.078 * (1 - 0.52 * (u * u) * 0.65);
-      const forwardShape = Math.cos(u * Math.PI * 0.46);
-      const x = rootPt.x + u * 0.011 * v;
-      const z = rootPt.z + v * reach * (0.45 + 0.55 * forwardShape);
-      // Curved baseball brim arch: slightly peaked center, dipping laterally + slight downward tilt
-      const archY = -0.020 * (u * u) * v - 0.011 * v + 0.0035 * Math.sin(v * Math.PI * 0.7);
+      const u = (iu / nu) * 2 - 1;
+      const az = u * 1.18;
+      const elRoot = skull.elForTargetY(az, bandTargetY(az) + 0.002, 0.0095);
+      const rootPt = skull.skullPoint(az, elRoot, 0.0088);
+      const cosTaper = Math.pow(Math.max(0, Math.cos(u * Math.PI * 0.5)), 0.72);
+      const reach = 0.068 * cosTaper;
+      const forwardDir = skull.unitFromAzEl(az, elRoot);
+      const x = rootPt.x + (forwardDir.x * 0.65 + u * 0.14) * reach * v;
+      const z = rootPt.z + reach * v * (0.65 + 0.35 * Math.cos(u * Math.PI * 0.42));
+      const archY = (-0.016 * (u * u) - 0.010) * v * cosTaper + 0.003 * Math.sin(v * Math.PI * 0.7) * cosTaper;
       const y = rootPt.y + archY;
-      const th = 0.0024 * (1 - 0.25 * v);
+      const th = 0.0024 * (1 - 0.3 * v) * (0.45 + 0.55 * cosTaper);
       rowT.push(capCol.addVertex(x, y + th, z));
       rowB.push(capCol.addVertex(x, y - th, z));
     }
@@ -878,7 +1066,6 @@ function buildBaseballCap() {
       capCol.addQuad(vBot[iv][iu + 1], vBot[iv + 1][iu + 1], vBot[iv + 1][iu], vBot[iv][iu]);
     }
   }
-  // Stitch front and side edges of brim
   for (let iu = 0; iu < nu; iu++) {
     capCol.addQuad(vTop[nv][iu], vBot[nv][iu], vBot[nv][iu + 1], vTop[nv][iu + 1]);
     capCol.addQuad(vBot[0][iu], vTop[0][iu], vTop[0][iu + 1], vBot[0][iu + 1]);
@@ -888,43 +1075,45 @@ function buildBaseballCap() {
     capCol.addQuad(vBot[iv][nu], vTop[iv][nu], vTop[iv + 1][nu], vBot[iv + 1][nu]);
   }
 
-  // Hair underneath the baseball cap: smooth lower hairline base tucked inside crown (clear of visor!)
+  // Tight recessed liner under cap (+1.8mm) + smooth overlapping temple & nape locks cleanly outside (+5mm)
   addScalpCap(hairCol, {
-    naz: 46,
-    nel: 14,
-    hairlineEl: az => {
-      const ad = Math.abs(az);
-      if (ad < 1.15) return 0.17;
-      const earArch = 0.05 * Math.exp(-(((ad - 1.50) / 0.36) ** 2));
-      const back = -0.60 * Math.max(0, (ad - 1.70) / (Math.PI - 1.70));
-      return 0.04 + earArch + back;
-    },
-    offsetFn: (az, el, frac) => 0.0046 * (1 - 0.3 * frac),
+    naz: 52,
+    nel: 16,
+    hairlineEl: az => anatomicalHairlineEl(az, {
+      frontY: 0.122, templeY: 0.098, sideburnY: 0.058, earArchY: 0.072, behindEarY: 0.032, napeY: 0.022,
+    }),
+    offsetFn: (az, el, frac) => 0.0018 * (1 - 0.2 * frac),
+    tuckDepth: 0.0022,
   });
+  addSideburns(hairCol, { tipY: 0.054, zFront: 0.038, width: 0.009, thick: 0.0038 });
 
-  // Peeking temple sideburns ONLY at temples |az| > 0.70 (cleanly behind/clear of visor!)
   for (const side of [-1, 1]) {
-    for (let k = 0; k < 3; k++) {
-      const az = side * (0.74 + k * 0.20);
-      const pts = strandPath([
-        [az, 0.20, 0.002],
-        [az + side * 0.04, 0.01, 0.0065],
-        [az + side * 0.02, -0.10 - k * 0.03, 0.0055],
-      ]);
-      addHairStrand(hairCol, pts, { segs: 9, width: 0.0115, thick: 0.0055, taperPower: 0.8, rootFraction: 0.9, backBias: 0.75 });
+    for (let k = 0; k < 5; k++) {
+      const f = k / 4;
+      const az = side * (0.42 + f * 0.68);
+      const rootPt = skull.skullPoint(az, skull.elForTargetY(az, 0.126, 0.004), 0.004);
+      const midPt = skull.skullPoint(az + side * 0.04, skull.elForTargetY(az, 0.106, 0.006), 0.0072);
+      const tipPt = skull.skullPoint(az + side * 0.06, skull.elForTargetY(az, 0.094 - f * 0.009, 0.006), 0.0068);
+      [midPt, tipPt].forEach(pt => skull.clampClear(pt, 0.0026, true));
+      addSculptedLock(hairCol, [rootPt, midPt, tipPt], {
+        segs: 10, width: 0.0125, thick: 0.0052, taperPower: 0.80, rootFraction: 0.90, backBias: 0.40,
+      });
     }
   }
 
-  // Smooth wider overlapping back nape locks tapering softly around neckline
-  for (let i = 0; i < 10; i++) {
-    const s = (i / 9) * 2 - 1;
-    const az = Math.PI - s * 1.25;
-    const pts = strandPath([
-      [az, 0.14, 0.004],
-      [az, -0.22, 0.007],
-      [az + s * 0.03, -0.58 - 0.06 * (1 - Math.abs(s)) + 0.04 * rng(), 0.0065],
-    ]);
-    addHairStrand(hairCol, pts, { segs: 9, width: 0.017, thick: 0.0068, taperPower: 0.68, rootFraction: 0.92, backBias: 0.8 });
+  // Wide smooth overlapping back/nape anime locks below snapback cutout (clean, zero comb ticks)
+  for (let i = 0; i < 12; i++) {
+    const s = (i / 11) * 2 - 1;
+    const az = Math.PI - s * 1.28;
+    const p0 = skull.skullPoint(az, 0.14, 0.0045);
+    const p1 = skull.skullPoint(az + s * 0.02, -0.26, 0.0075);
+    const dirXZ = new T.Vector2(Math.sin(az), Math.cos(az)).normalize();
+    const p2 = new T.Vector3(dirXZ.x * 0.078, 0.004 + 0.016 * Math.abs(s), dirXZ.y * 0.082);
+    skull.clampClear(p1, 0.0030);
+    skull.clampClear(p2, 0.0030);
+    addSculptedLock(hairCol, [p0, p1, p2], {
+      segs: 11, width: 0.020, thick: 0.0066, taperPower: 0.72, rootFraction: 0.92, backBias: 0.40,
+    });
   }
 
   return [
@@ -933,12 +1122,228 @@ function buildBaseballCap() {
   ];
 }
 
+/* ---------- 6. Loose Untied Dreadlocks (dreads - 散开脏辫) ---------- */
+function buildDreads() {
+  const rng = makeRng(64219);
+  const col = buildPartCollector();
+
+  const hairlineEl = az => anatomicalHairlineEl(az, {
+    frontY: 0.140, templeY: 0.112, sideburnY: 0.064, earArchY: 0.078, behindEarY: 0.036, napeY: 0.022,
+  });
+  addScalpCap(col, {
+    naz: 52,
+    nel: 16,
+    hairlineEl,
+    offsetFn: (az, el, frac) => 0.0020 + 0.0014 * Math.sin(frac * Math.PI * 0.7),
+    tuckDepth: 0.0022,
+  });
+
+  function placeDread({ azRoot, elRoot, azMid, azOut, outScale = 1.0, dropY, rTube = 0.0074, phase = 0 }) {
+    const p0 = skull.skullPoint(azRoot, elRoot, 0.003);
+    const p1 = skull.skullPoint(azMid, Math.max(0.28, elRoot * 0.60), 0.016 * outScale);
+    const archPt = skull.skullPoint(azOut, 0.00, 0.020 * outScale);
+    const dirXZ = new T.Vector2(Math.sin(azOut), Math.cos(azOut)).normalize();
+    const ad = Math.abs(azOut);
+    const baseR = ad < 1.35 ? 0.100 * outScale : (0.095 + 0.011 * outScale);
+    const swayAz = azOut + (rng() - 0.5) * 0.12;
+    const dXZ = new T.Vector2(Math.sin(swayAz), Math.cos(swayAz)).normalize();
+    const midY = (archPt.y + dropY) * 0.52;
+    const p2 = new T.Vector3(dirXZ.x * baseR, midY, dirXZ.y * baseR);
+    const p3 = new T.Vector3(dXZ.x * (baseR + 0.008), dropY, dXZ.y * (baseR + 0.008));
+    if (ad < 1.35) {
+      p2.x = Math.sign(p2.x || 1) * Math.max(0.074, Math.abs(p2.x));
+      p3.x = Math.sign(p3.x || 1) * Math.max(0.076, Math.abs(p3.x));
+      if (p2.z > 0.068) p2.z = 0.068;
+      if (p3.z > 0.058) p3.z = 0.058;
+    }
+    [p1, p2, p3].forEach(pt => skull.clampClear(pt, 0.0032, true));
+    addDreadLoc(col, [p0, p1, p2, p3], {
+      segs: 20,
+      radius: rTube,
+      twistTurns: 2.3 + 0.9 * rng(),
+      phase,
+      minClear: 0.0028,
+    });
+  }
+
+  // Front-top crown parted locs draping low over the upper forehead hairline before sweeping temples (zero bare headband!)
+  for (const [azR, elR, azM, azO, drop, r] of [
+    [-0.12, 1.38, -0.32, -0.64, 0.022, 0.0074],
+    [0.14, 1.38, 0.36, 0.68, 0.014, 0.0076],
+    [-0.04, 1.05, -0.26, -0.58, 0.048, 0.0070],
+    [0.08, 1.02, 0.28, 0.60, 0.040, 0.0072],
+    [-0.24, 1.12, -0.52, -0.80, 0.006, 0.0076],
+    [0.28, 1.14, 0.56, 0.84, -0.002, 0.0075],
+    [-0.06, 0.84, -0.40, -0.72, 0.032, 0.0068],
+    [0.12, 0.82, 0.44, 0.76, 0.024, 0.0070],
+  ]) {
+    const isLowForehead = Math.abs(azR) < 0.15;
+    const p0 = skull.skullPoint(azR, elR, 0.003);
+    const p1 = skull.skullPoint(azM, isLowForehead ? 0.54 : Math.max(0.28, elR * 0.58), isLowForehead ? 0.013 : 0.017);
+    const p2 = new T.Vector3(
+      Math.sign(azO || 1) * Math.max(0.072, Math.abs(Math.sin(azO) * 0.100)),
+      (p1.y + drop) * 0.54,
+      Math.min(0.072, Math.cos(azO) * 0.100),
+    );
+    const p3 = new T.Vector3(
+      Math.sign(azO || 1) * Math.max(0.078, Math.abs(Math.sin(azO) * 0.106)),
+      drop,
+      Math.min(0.060, Math.cos(azO) * 0.104),
+    );
+    [p1, p2, p3].forEach(pt => skull.clampClear(pt, 0.0030, true));
+    addDreadLoc(col, [p0, p1, p2, p3], {
+      segs: 20, radius: r, twistTurns: 2.5, phase: azO * 3.1, minClear: 0.0028,
+    });
+  }
+
+  // Tier 1: Crown locs arching across crown and hanging loosely with organic staggered lengths
+  for (let i = 0; i < 16; i++) {
+    const rawAz = -Math.PI + ((i + 0.35) / 16) * Math.PI * 2;
+    if (Math.abs(rawAz) < 0.60) continue;
+    const ad = Math.abs(rawAz);
+    placeDread({
+      azRoot: rawAz * 0.88,
+      elRoot: 1.24 + 0.14 * rng(),
+      azMid: rawAz,
+      azOut: rawAz + (rng() - 0.5) * 0.08,
+      outScale: 1.16,
+      dropY: (ad < 1.3 ? 0.004 : -0.044) + (rng() - 0.5) * 0.036,
+      rTube: 0.0076 + 0.0010 * rng(),
+      phase: i * 1.4,
+    });
+  }
+
+  // Tier 2: Mid-perimeter locs filling sides & back densely
+  for (let i = 0; i < 20; i++) {
+    const rawAz = -Math.PI + ((i + 0.7) / 20) * Math.PI * 2;
+    if (Math.abs(rawAz) < 0.65) continue;
+    const ad = Math.abs(rawAz);
+    placeDread({
+      azRoot: rawAz,
+      elRoot: 0.78 + 0.12 * rng(),
+      azMid: rawAz,
+      azOut: rawAz + (rng() - 0.5) * 0.08,
+      outScale: 1.02,
+      dropY: (ad < 1.35 ? -0.006 : -0.048) + (rng() - 0.5) * 0.038,
+      rTube: 0.0072 + 0.0010 * rng(),
+      phase: i * 2.1 + 0.6,
+    });
+  }
+
+  // Tier 3: Lower back/nape locs staggered organically down to collar
+  for (let i = 0; i < 16; i++) {
+    const s = (i / 15) * 2 - 1;
+    const az = Math.PI - s * 1.55;
+    placeDread({
+      azRoot: az,
+      elRoot: 0.28 + 0.10 * rng(),
+      azMid: az,
+      azOut: az + s * 0.04,
+      outScale: 0.88,
+      dropY: -0.052 + 0.024 * Math.abs(s) + (rng() - 0.5) * 0.026,
+      rTube: 0.0070 + 0.0008 * rng(),
+      phase: i * 1.8 + 1.2,
+    });
+  }
+
+  return [{ name: 'hair_dreads', materialIndex: 0, ...finalizePart(col, { radialBlend: 0.26 }) }];
+}
+
+/* ---------- 7. High-Res Iconic Scalloped Fluffy Afro (afro - 爆炸头) ---------- */
+function buildAfro() {
+  const rng = makeRng(95117);
+  const col = buildPartCollector();
+
+  const hairlineEl = az => anatomicalHairlineEl(az, {
+    frontY: 0.136, templeY: 0.112, sideburnY: 0.068, earArchY: 0.086, behindEarY: 0.040, napeY: 0.024,
+  });
+  addScalpCap(col, {
+    naz: 44,
+    nel: 14,
+    hairlineEl,
+    offsetFn: (az, el, frac) => 0.0032 + 0.010 * frac,
+  });
+
+  // High-frequency subdivided icosahedron (detail = 8 -> ~3,242 verts / ~6,480 tris for buttery smooth clouds!)
+  const ico = new T.IcosahedronGeometry(1, 8);
+  const posAttr = ico.attributes.position;
+  const rawPts = [], remap = [], keyMap = new Map();
+  const v = new T.Vector3();
+  for (let i = 0; i < posAttr.count; i++) {
+    v.fromBufferAttribute(posAttr, i);
+    const key = `${Math.round(v.x * 1e5)},${Math.round(v.y * 1e5)},${Math.round(v.z * 1e5)}`;
+    let idx = keyMap.get(key);
+    if (idx === undefined) {
+      idx = rawPts.length;
+      keyMap.set(key, idx);
+      rawPts.push(v.clone().normalize());
+    }
+    remap.push(idx);
+  }
+
+  // 160 Fibonacci curly puff domes giving an unmistakable bouncy scalloped cloud silhouette
+  const N_PUFFS = 160;
+  const puffs = [];
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  for (let k = 0; k < N_PUFFS; k++) {
+    const y = 1 - ((k + 0.5) / N_PUFFS) * 2;
+    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    const th = k * goldenAngle + (rng() - 0.5) * 0.20;
+    const dir = new T.Vector3(Math.cos(th) * r, y, Math.sin(th) * r).normalize();
+    puffs.push({ dir, amp: 0.012 + 0.008 * rng(), sigma: 0.22 + 0.04 * rng() });
+  }
+
+  const AFRO_CENTER = new T.Vector3(0, 0.148, -0.012);
+  const rx = 0.142, ry = 0.134, rz = 0.142;
+  const vertIds = [];
+
+  for (const dir of rawPts) {
+    let puffDisp = 0, wSum = 0;
+    for (const pf of puffs) {
+      const dot = Math.max(-1, Math.min(1, dir.dot(pf.dir)));
+      if (dot < 0.74) continue;
+      const dist2 = 2 * (1 - dot);
+      const w = Math.exp(-dist2 / (pf.sigma * pf.sigma * 0.42));
+      const dome = Math.max(0, 1 - dist2 / (pf.sigma * pf.sigma));
+      puffDisp += w * pf.amp * dome;
+      wSum += w;
+    }
+    const localPuff = wSum > 1e-6 ? (puffDisp / Math.max(1.0, wSum * 0.72)) : 0.004;
+    const micro = 0.0020 * Math.sin(dir.x * 40 + dir.y * 30) * Math.cos(dir.z * 36);
+
+    const afroPt = new T.Vector3(
+      AFRO_CENTER.x + dir.x * (rx + localPuff + micro),
+      AFRO_CENTER.y + dir.y * (ry + localPuff + micro),
+      AFRO_CENTER.z + dir.z * (rz + localPuff + micro),
+    );
+
+    const sd = afroPt.clone().sub(CRANIUM_CENTER);
+    const sLen = sd.length() || 1e-5;
+    const az = Math.atan2(sd.x, sd.z);
+    const el = Math.asin(Math.max(-1, Math.min(1, sd.y / sLen)));
+    const hlEl = hairlineEl(az);
+
+    if (el < hlEl + 0.34) {
+      const tTuck = 1 - ease((el - (hlEl - 0.10)) / 0.44);
+      const clampedEl = Math.max(hlEl - 0.01, el);
+      const targetPt = skull.skullPoint(az, clampedEl, 0.0050);
+      afroPt.lerp(targetPt, Math.min(0.95, tTuck * 0.92));
+    }
+
+    skull.clampClear(afroPt, 0.0026, true);
+    vertIds.push(col.addVertex(afroPt.x, afroPt.y, afroPt.z));
+  }
+
+  for (let i = 0; i < remap.length; i += 3) {
+    col.addTri(vertIds[remap[i]], vertIds[remap[i + 1]], vertIds[remap[i + 2]]);
+  }
+  ico.dispose();
+
+  return [{ name: 'hair_afro', materialIndex: 0, ...finalizePart(col, { center: AFRO_CENTER, radialBlend: 0.36 }) }];
+}
+
 /* ---------- Assemble hair-v4.glb ---------- */
-const nodes = [];
-const meshes = [];
-const bins = [];
-const views = [];
-const accessors = [];
+const nodes = [], meshes = [], bins = [], views = [], accessors = [];
 let bytes = 0;
 
 function pushAccessor(data, count, type, componentType, target, extra = {}) {
@@ -1004,6 +1409,8 @@ const styleBuilds = [
   ['hair_curly', buildCurly()],
   ['hair_bun', buildBun()],
   ['hair_cap', buildBaseballCap()],
+  ['hair_dreads', buildDreads()],
+  ['hair_afro', buildAfro()],
 ];
 
 for (const [nodeName, parts] of styleBuilds) {
@@ -1031,7 +1438,7 @@ const materials = [
 ];
 
 const doc = {
-  asset: { version: '2.0', generator: 'Pose Studio stylized hair builder' },
+  asset: { version: '2.0', generator: 'Pose Studio stylized hair builder v2' },
   scene: 0,
   scenes: [{ name: 'Scene', nodes: nodes.map((_, i) => i) }],
   nodes,
@@ -1085,7 +1492,7 @@ parsed.scene.traverse(o => {
   foundStyles.set(style, prev);
 });
 
-assert.deepEqual([...foundStyles.keys()].sort(), ['beanie', 'bun', 'cap', 'curly', 'mid', 'slick', 'spiky', 'wolf']);
+assert.deepEqual([...foundStyles.keys()].sort(), ['afro', 'beanie', 'bun', 'cap', 'curly', 'dreads', 'mid', 'slick', 'spiky', 'wolf']);
 
 fs.mkdirSync(path.dirname(outputPath), { recursive: true });
 fs.writeFileSync(outputPath, outData);
