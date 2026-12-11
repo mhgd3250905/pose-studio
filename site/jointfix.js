@@ -370,7 +370,7 @@ export function installJointFix({ bones, renderer, skinned, json, meshCorrective
       if (seenBA.has(G) || !G.morphAttributes?.position?.length) continue;
       const mn = m.material?.name || '';
       const cnt = G.attributes.position.count;
-      if (!(mn === 'shirt' || (mn === 'skin' && cnt > 20000))) continue;
+      if (!(mn === 'shirt' || mn.startsWith('shirt-') || (mn === 'skin' && cnt > 20000))) continue;
       const pi = m.skeleton?.bones?.indexOf(pelvis) ?? -1;
       if (pi < 0) continue;
       seenBA.add(G);

@@ -51,8 +51,8 @@ Photo Ratios (`--ratio`): `"3:4"` (portrait poster), `"1:1"` (square card), `"16
 ## Independent Wardrobe (`spec.look.wardrobe`)
 | Slot | Valid IDs |
 |---|---|
-| `top` | `tank` (宽松运动背心), `tee` (运动短袖), `sweatshirt` (落肩长袖卫衣), `box-tee` (落肩五分袖), `none` (无) |
-| `bottom` | `shorts` (宽松运动短裤), `joggers` (运动长裤), `wide-pants` (全长宽松阔腿裤), `barrel-pants` (九分弧形裤), `none` (无) |
+| `top` | `tank` (宽松运动背心), `tee` (运动短袖), `sweatshirt` (落肩长袖卫衣), `box-tee` (落肩五分袖), `hoodie` (连帽卫衣), `jacket` (叠穿夹克), `raglan` (撞色插肩衫), `none` (无) |
+| `bottom` | `shorts` (宽松运动短裤), `joggers` (运动长裤), `wide-pants` (全长宽松阔腿裤), `barrel-pants` (九分弧形裤), `cargo-pants` (多袋工装裤), `track-pants` (侧条纹运动裤), `denim-pants` (宽版牛仔裤), `none` (无) |
 | `footwear` | `low-sneakers` (复古低帮运动鞋), `high-tops` (复古高帮板鞋), `chunky-runners` (厚底老爹鞋), `boots` (中筒工装靴), `none` (赤脚) |
 
 - **One-Click Outfit Looks** *(`look.wardrobe.look`)*:

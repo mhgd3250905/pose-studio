@@ -11,8 +11,8 @@ const address = (wardrobe = true, mobile = false) =>
 const DEFAULT = { top: 'tank', bottom: 'shorts', footwear: 'none' };
 const STREETWEAR = { top: 'sweatshirt', bottom: 'wide-pants', footwear: 'none' };
 const BOXY = { top: 'box-tee', bottom: 'barrel-pants' };
-const TOPS = [BOXY.top, 'sweatshirt', 'tank', 'tee'];
-const BOTTOMS = [BOXY.bottom, 'joggers', 'shorts', 'wide-pants'];
+const TOPS = [BOXY.top, 'sweatshirt', 'tank', 'tee', 'hoodie', 'jacket', 'raglan'];
+const BOTTOMS = [BOXY.bottom, 'joggers', 'shorts', 'wide-pants', 'cargo-pants', 'track-pants', 'denim-pants'];
 const FOOTWEAR = ['low-sneakers', 'high-tops', 'chunky-runners', 'boots'];
 const SNEAKERS = 'low-sneakers';
 const GARMENTS = [...TOPS, ...BOTTOMS, ...FOOTWEAR].sort();
@@ -154,12 +154,14 @@ try {
   await page.locator('#wardrobePanel .wd-look[data-look=street-hood]').click();
   await page.waitForFunction(() => {
     const w = window.__poseStudio.wardrobe;
-    return !w.busy && w.selection.top === 'sweatshirt' && w.selection.bottom === 'wide-pants' && w.selection.footwear === 'low-sneakers';
+    return !w.busy && w.selection.top === 'hoodie' && w.selection.bottom === 'cargo-pants' && w.selection.footwear === 'high-tops';
   });
   const streetState = await config(page);
-  assert.deepEqual(streetState.selection, { top: 'sweatshirt', bottom: 'wide-pants', footwear: 'low-sneakers' });
-  assert.ok(streetState.clothes.filter(m => m.slot === 'footwear' && m.id === SNEAKERS).length > 1,
-    'The sneakers contain multiple skinned primitives');
+  assert.deepEqual(streetState.selection, { top: 'hoodie', bottom: 'cargo-pants', footwear: 'high-tops' });
+  assert.equal(streetState.clothes.filter(m => m.slot === 'top' && m.id === 'hoodie').length, 2, 'hoodie needs 2 primitives (main+trim)');
+  assert.equal(streetState.clothes.filter(m => m.slot === 'bottom' && m.id === 'cargo-pants').length, 2, 'cargo-pants needs 2 primitives (main+trim)');
+  assert.ok(streetState.clothes.filter(m => m.slot === 'footwear' && m.id === 'high-tops').length > 1,
+    'The high-tops contain multiple skinned primitives');
   assert.ok(streetState.clothes.every(mesh => mesh.skeleton === initial.skeleton && mesh.boneCount === 56 && mesh.pickable && mesh.shaded && mesh.outline));
 
   const agentLook = await page.evaluate(async () => {
@@ -167,9 +169,22 @@ try {
     return window.__poseStudio.agent.inspect().look.wardrobe;
   });
   assert.deepEqual(agentLook, {
-    top: 'box-tee', bottom: 'barrel-pants', footwear: 'low-sneakers',
-    colors: { top: 'cream', bottom: 'denim', footwear: 'forest' },
+    top: 'jacket', bottom: 'denim-pants', footwear: 'chunky-runners',
+    colors: { top: 'navy', bottom: 'denim', footwear: 'panda' },
   });
+  await page.waitForFunction(() => !window.__poseStudio.wardrobe.busy);
+  const cityState = await config(page);
+  assert.equal(cityState.clothes.filter(m => m.slot === 'top' && m.id === 'jacket').length, 3, 'jacket needs 3 primitives (jacket+trim+inner)');
+  assert.equal(cityState.clothes.filter(m => m.slot === 'bottom' && m.id === 'denim-pants').length, 2, 'denim-pants needs 2 primitives (main+trim)');
+  await top.selectOption('raglan');
+  await bottom.selectOption('track-pants');
+  await page.waitForFunction(() => {
+    const w = window.__poseStudio.wardrobe;
+    return !w.busy && w.selection.top === 'raglan' && w.selection.bottom === 'track-pants';
+  });
+  const sportState = await config(page);
+  assert.equal(sportState.clothes.filter(m => m.slot === 'top' && m.id === 'raglan').length, 2);
+  assert.equal(sportState.clothes.filter(m => m.slot === 'bottom' && m.id === 'track-pants').length, 2);
   await top.selectOption('tee');
   await page.waitForFunction(() => !window.__poseStudio.wardrobe.busy && window.__poseStudio.wardrobe.selection.top === 'tee');
   for (const shoeId of ['high-tops', 'chunky-runners', 'boots']) {

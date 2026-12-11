@@ -42,11 +42,11 @@ export const FOOTWEAR_THEMES = Object.freeze([
 })));
 
 export const OUTFIT_LOOKS = Object.freeze([
-  { id: 'street-hood', name: '街头舞者', sub: '钴蓝卫衣 · 卡其阔腿', top: 'sweatshirt', bottom: 'wide-pants', footwear: 'low-sneakers', colors: { top: 'cobalt', bottom: 'khaki', footwear: 'vintage' } },
-  { id: 'city-boy', name: '日系CityBoy', sub: '奶油五分 · 丹宁弯刀', top: 'box-tee', bottom: 'barrel-pants', footwear: 'low-sneakers', colors: { top: 'cream', bottom: 'denim', footwear: 'forest' } },
-  { id: 'dark-tech', name: '暗黑机能', sub: '炭黑卫衣 · 黑红板鞋', top: 'sweatshirt', bottom: 'joggers', footwear: 'low-sneakers', colors: { top: 'obsidian', bottom: 'jet', footwear: 'chicago' } },
-  { id: 'retro-sport', name: '复古运动', sub: '酒红短袖 · 黑白熊猫', top: 'tee', bottom: 'shorts', footwear: 'low-sneakers', colors: { top: 'crimson', bottom: 'slate', footwear: 'panda' } },
-  { id: 'earth-tone', name: '大地工装', sub: '鼠尾草绿 · 摩卡阔腿', top: 'box-tee', bottom: 'wide-pants', footwear: 'low-sneakers', colors: { top: 'sage', bottom: 'mocha', footwear: 'sand' } },
+  { id: 'street-hood', name: '街头舞者', sub: '钴蓝连帽 · 卡其工装', top: 'hoodie', bottom: 'cargo-pants', footwear: 'high-tops', colors: { top: 'cobalt', bottom: 'khaki', footwear: 'vintage' } },
+  { id: 'city-boy', name: '日系CityBoy', sub: '藏青夹克 · 丹宁卷边', top: 'jacket', bottom: 'denim-pants', footwear: 'chunky-runners', colors: { top: 'navy', bottom: 'denim', footwear: 'panda' } },
+  { id: 'dark-tech', name: '暗黑机能', sub: '炭黑夹克 · 黑武士靴', top: 'jacket', bottom: 'cargo-pants', footwear: 'boots', colors: { top: 'obsidian', bottom: 'jet', footwear: 'stealth' } },
+  { id: 'retro-sport', name: '复古运动', sub: '酒红插肩 · 条纹运动', top: 'raglan', bottom: 'track-pants', footwear: 'high-tops', colors: { top: 'crimson', bottom: 'slate', footwear: 'chicago' } },
+  { id: 'earth-tone', name: '大地工装', sub: '鼠尾草帽衫 · 摩卡阔腿', top: 'hoodie', bottom: 'wide-pants', footwear: 'boots', colors: { top: 'sage', bottom: 'mocha', footwear: 'sand' } },
   { id: 'studio-train', name: '训练素服', sub: '奶油背心 · 石板短裤', top: 'tank', bottom: 'shorts', footwear: 'none', colors: { top: 'cream', bottom: 'slate', footwear: 'vintage' } },
 ].map(l => Object.freeze({ ...l, colors: Object.freeze(l.colors) })));
 

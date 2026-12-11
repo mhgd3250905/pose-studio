@@ -948,6 +948,14 @@ function pairFor(slot, role, colors) {
   }
   const c = resolveSlotColor(slot, colors[slot]);
   if (role === 'trim' || role === 'accent') return [c.trimBase, c.trimShade];
+  if (role === 'inner') {
+    const hex = String(c.base || '#808080').replace(/^#/, '');
+    const r = parseInt(hex.slice(0, 2), 16) || 128;
+    const g = parseInt(hex.slice(2, 4), 16) || 128;
+    const b = parseInt(hex.slice(4, 6), 16) || 128;
+    const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    return lum > 0.62 ? ['#2d303a', '#181a22'] : ['#f5f2ea', '#cbc4b6'];
+  }
   return [c.base, c.shade];
 }
 function applyColorToEntry(entry) {
@@ -1063,7 +1071,7 @@ function syncOutlineColors() {
         m.material.uniforms.uBandWidth = { value: garment === 'tee'
           ? new THREE.Vector2(0.014, 0.021) : new THREE.Vector2(0.018, 0.030) };
       }
-      if (srcName === 'sneaker-upper') m.material.side = THREE.DoubleSide;
+      if (srcName === 'sneaker-upper' || srcName === 'shirt-jacket') m.material.side = THREE.DoubleSide;
       m.material.name = 'fabric-' + garment;
       const entry = { mesh: m, slot, garment, region, role, mat: m.material };
       garmentMats.push(entry);

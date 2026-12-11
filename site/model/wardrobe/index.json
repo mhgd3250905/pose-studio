@@ -21,6 +21,21 @@
         "id": "box-tee",
         "name": "落肩五分袖",
         "file": "box-tee.glb"
+      },
+      {
+        "id": "hoodie",
+        "name": "连帽卫衣",
+        "file": "hoodie.glb"
+      },
+      {
+        "id": "jacket",
+        "name": "叠穿夹克",
+        "file": "jacket.glb"
+      },
+      {
+        "id": "raglan",
+        "name": "撞色插肩衫",
+        "file": "raglan.glb"
       }
     ],
     "bottom": [
@@ -43,6 +58,21 @@
         "id": "barrel-pants",
         "name": "九分弧形裤",
         "file": "barrel-pants.glb"
+      },
+      {
+        "id": "cargo-pants",
+        "name": "多袋工装裤",
+        "file": "cargo-pants.glb"
+      },
+      {
+        "id": "track-pants",
+        "name": "侧条纹运动裤",
+        "file": "track-pants.glb"
+      },
+      {
+        "id": "denim-pants",
+        "name": "宽版牛仔裤",
+        "file": "denim-pants.glb"
       }
     ],
     "footwear": [

@@ -831,7 +831,13 @@ for (const spec of options.filter(spec => !only.length || only.includes(spec.id)
   fs.writeFileSync(report.file, data);
   console.log(JSON.stringify(report));
 }
-const slots = Object.fromEntries(['top', 'bottom'].map(slot => [slot, options.filter(x => x.slot === slot)
-  .map(({ id, name }) => ({ id, name, file: id + '.glb' }))]));
-slots.footwear = [{ id: 'low-sneakers', name: '复古低帮运动鞋', file: 'low-sneakers.glb' }];
-fs.writeFileSync(path.join(directory, 'index.json'), JSON.stringify({ body: 'body.glb', slots, defaults: { top: 'tank', bottom: 'shorts', footwear: 'none' } }, null, 2) + '\n');
+const indexPath = path.join(directory, 'index.json');
+const existing = fs.existsSync(indexPath) ? JSON.parse(fs.readFileSync(indexPath, 'utf8')) : null;
+const slots = Object.fromEntries(['top', 'bottom'].map(slot => {
+  const base = options.filter(x => x.slot === slot).map(({ id, name }) => ({ id, name, file: id + '.glb' }));
+  const seen = new Set(base.map(x => x.id));
+  const extra = (existing?.slots?.[slot] || []).filter(x => x?.id && !seen.has(x.id));
+  return [slot, [...base, ...extra]];
+}));
+slots.footwear = existing?.slots?.footwear?.length ? existing.slots.footwear : [{ id: 'low-sneakers', name: '复古低帮运动鞋', file: 'low-sneakers.glb' }];
+fs.writeFileSync(indexPath, JSON.stringify({ body: 'body.glb', slots, defaults: { top: 'tank', bottom: 'shorts', footwear: 'none' } }, null, 2) + '\n');
