@@ -150,12 +150,47 @@ const staticP = Promise.all((IS_V3 ? STATIC_IDS : []).map(id => fetchAnim(id).th
 
 /* ---------- 场景 ---------- */
 const stage = document.getElementById('stage');
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true });
+function showWebGLRecovery(message) {
+  const loading = $('loading');
+  if (!loading) return;
+  loading.style.pointerEvents = 'auto';
+  loading.innerHTML = `<div style="max-width:340px;padding:18px 20px;border-radius:12px;background:var(--panel,#fff);border:1px solid var(--border,#ddd);box-shadow:0 8px 28px rgba(0,0,0,.14);text-align:center;color:var(--text-1,#222);line-height:1.55">
+    <div style="font-weight:700;margin-bottom:6px">${message}</div>
+    <div style="font-size:12px;color:var(--text-3,#666);margin-bottom:12px">若浏览器刚发生过显存崩溃，请先完全关闭所有浏览器窗口后重新打开；也可重置为默认轻量服装后刷新。</div>
+    <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+      <button type="button" id="webglResetWardrobeBtn" style="padding:7px 14px;border-radius:8px;border:0;background:var(--accent,#e86a24);color:#fff;font-weight:600;cursor:pointer">重置默认服装并重试</button>
+      <button type="button" id="webglReloadBtn" style="padding:7px 14px;border-radius:8px;border:1px solid var(--border,#ccc);background:transparent;color:inherit;cursor:pointer">仅刷新页面</button>
+    </div>
+  </div>`;
+  $('webglResetWardrobeBtn')?.addEventListener('click', () => {
+    try { localStorage.removeItem('ps4-wardrobe'); } catch {}
+    location.reload();
+  });
+  $('webglReloadBtn')?.addEventListener('click', () => location.reload());
+}
+function createRenderer() {
+  for (const antialias of [true, false]) {
+    try {
+      return new THREE.WebGLRenderer({ antialias, preserveDrawingBuffer: true, alpha: true });
+    } catch {}
+  }
+  showWebGLRecovery('WebGL 图形上下文创建失败');
+  throw new Error('WEBGL_UNAVAILABLE');
+}
+const renderer = createRenderer();
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 // 避免 Three.js 在每个材质 linkProgram 后同步调用 gl.getProgramInfoLog 阻塞 Windows D3D11 并行编译（调试用 ?gldebug=1）
 renderer.debug.checkShaderErrors = QS.get('gldebug') === '1';
 stage.appendChild(renderer.domElement);
+renderer.domElement.addEventListener('webglcontextlost', e => {
+  e.preventDefault();
+  toast('WebGL 图形上下文已丢失，请点击重试或重启浏览器', {
+    label: '重置并刷新',
+    fn: () => { try { localStorage.removeItem('ps4-wardrobe'); } catch {} location.reload(); },
+  });
+});
+renderer.domElement.addEventListener('webglcontextrestored', () => location.reload());
 const labelRenderer = new CSS2DRenderer();
 Object.assign(labelRenderer.domElement.style, { position: 'absolute', top: '0', left: '0', pointerEvents: 'none' });
 labelRenderer.domElement.className = 'labels';
@@ -705,6 +740,19 @@ async function loadModel() {
           window.__jointFix?.registerMeshes?.(meshes, correctives);
           toonCtrl?.registerMeshes?.(meshes);
           for (const m of meshes) { registerPickingMesh(m); registerSampleMesh(m); }
+        },
+        onGarmentUnloaded: ({ meshes }) => {
+          if (!meshes?.length) return;
+          const set = new Set(meshes);
+          for (let i = skinned.length - 1; i >= 0; i--) {
+            if (set.has(skinned[i])) skinned.splice(i, 1);
+          }
+          for (let i = samples.length - 1; i >= 0; i--) {
+            if (set.has(samples[i].mesh)) samples.splice(i, 1);
+          }
+          for (const m of meshes) pickSet.delete(m);
+          window.__jointFix?.unregisterMeshes?.(meshes);
+          toonCtrl?.unregisterMeshes?.(meshes);
         },
         onColorChange: colors => {
           toonCtrl?.setWardrobeColors?.(colors);

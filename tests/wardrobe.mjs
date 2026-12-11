@@ -196,10 +196,30 @@ try {
     assert.ok(shoeMeshes.every(m => m.skeleton === initial.skeleton && m.pickable && m.shaded && m.outline));
   }
   const teeLoaded = await config(page);
-  for (const id of ['tee', 'box-tee']) {
-    const shirt = teeLoaded.clothes.find(mesh => mesh.id === id);
-    assert.ok(shirt?.finishChannels === 2 && shirt?.sewnEdges, id + ' needs independent collar and cuff distances');
-  }
+  const teeShirt = teeLoaded.clothes.find(mesh => mesh.id === 'tee');
+  assert.ok(teeShirt?.finishChannels === 2 && teeShirt?.sewnEdges, 'tee needs independent collar and cuff distances');
+  await top.selectOption('box-tee');
+  await page.waitForFunction(() => !window.__poseStudio.wardrobe.busy && window.__poseStudio.wardrobe.selection.top === 'box-tee');
+  const boxyLoaded = await config(page);
+  const boxyShirt = boxyLoaded.clothes.find(mesh => mesh.id === 'box-tee');
+  assert.ok(boxyShirt?.finishChannels === 2 && boxyShirt?.sewnEdges, 'box-tee needs independent collar and cuff distances');
+  assert.ok(boxyLoaded.clothes.every(m => m.visible), 'Replaced garments must be evicted instead of kept invisible in scene');
+  const memStat = await page.evaluate(() => {
+    const S = window.__poseStudio, info = S.mob.renderer.info;
+    let morphBytes = 0;
+    const seen = new Set();
+    let root = S.bones.pelvis; while (root.parent) root = root.parent;
+    root.traverse(o => {
+      if (!o.isSkinnedMesh || o.userData.__outline || seen.has(o.geometry)) return;
+      seen.add(o.geometry);
+      const v = o.geometry.attributes.position?.count || 0;
+      const mPos = o.geometry.morphAttributes.position?.length || 0;
+      const mNrm = o.geometry.morphAttributes.normal?.length || 0;
+      morphBytes += v * (mPos + mNrm) * 16;
+    });
+    return { texs: info.memory.textures, morphTexMB: +(morphBytes / 1048576).toFixed(1) };
+  });
+  assert.ok(memStat.texs <= 22 && memStat.morphTexMB <= 380, `Unexpected GPU memory accumulation: ${JSON.stringify(memStat)}`);
   await top.selectOption('tank');
   await bottom.selectOption('shorts');
   await footwear.selectOption('none');
@@ -255,8 +275,10 @@ try {
   assert.deepEqual(active(bare), []);
   assert.equal(bare.bodyCount, initial.bodyCount);
   await top.selectOption('tank');
+  await page.waitForFunction(() => !window.__poseStudio.wardrobe.busy && window.__poseStudio.wardrobe.selection.top === 'tank');
   assert.deepEqual(active(await config(page)), [['top', 'tank']]);
   await bottom.selectOption('shorts');
+  await page.waitForFunction(() => !window.__poseStudio.wardrobe.busy && window.__poseStudio.wardrobe.selection.bottom === 'shorts');
   await page.locator('#groundBtn').click();
   await page.waitForFunction(() => Math.abs(window.__poseStudio.analyze().minY) < 0.004);
   const picked = await page.evaluate(() => {

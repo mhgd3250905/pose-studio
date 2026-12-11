@@ -1220,6 +1220,43 @@ function syncOutlineColors() {
     info.outlines = meshes.length;
     syncOutlineColors();
   };
+  info.unregisterMeshes = oldMeshes => {
+    if (!oldMeshes?.length) return;
+    const set = new Set(oldMeshes);
+    for (let i = meshes.length - 1; i >= 0; i--) {
+      if (set.has(meshes[i])) meshes.splice(i, 1);
+    }
+    pIdx.clear();
+    for (let i = 0; i < meshes.length; i++) pIdx.set(meshes[i], i);
+    for (const m of oldMeshes) {
+      pendingSmooth.delete(m);
+      for (const child of m.children.slice()) {
+        if (child.userData?.__outline) m.remove(child);
+      }
+    }
+    for (let i = garmentMats.length - 1; i >= 0; i--) {
+      if (!set.has(garmentMats[i].mesh)) continue;
+      const mat = garmentMats[i].mat;
+      garmentMats.splice(i, 1);
+      if (mat) {
+        const ai = artMats.indexOf(mat);
+        if (ai >= 0) artMats.splice(ai, 1);
+        mat.dispose?.();
+      }
+    }
+    for (const m of oldMeshes) {
+      const g = m.geometry;
+      if (g) {
+        if (g.morphAttributes) {
+          delete g.morphAttributes.position;
+          delete g.morphAttributes.normal;
+        }
+        g.morphTargetsRelative = false;
+        g.dispose?.();
+      }
+    }
+    info.outlines = meshes.length;
+  };
   info.setWardrobeColors = nextColors => {
     if (nextColors && typeof nextColors === 'object') curColors = { ...curColors, ...nextColors };
     for (const entry of garmentMats) applyColorToEntry(entry);
