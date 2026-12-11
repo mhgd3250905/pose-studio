@@ -150,6 +150,8 @@ const stage = document.getElementById('stage');
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+// 避免 Three.js 在每个材质 linkProgram 后同步调用 gl.getProgramInfoLog 阻塞 Windows D3D11 并行编译（调试用 ?gldebug=1）
+renderer.debug.checkShaderErrors = QS.get('gldebug') === '1';
 stage.appendChild(renderer.domElement);
 const labelRenderer = new CSS2DRenderer();
 Object.assign(labelRenderer.domElement.style, { position: 'absolute', top: '0', left: '0', pointerEvents: 'none' });
@@ -230,27 +232,100 @@ let wardrobe = null, wardrobeError = null;
 let armContact = null;
 let toonCtrl = null;
 const ART_STORE = 'ps4-art-style';
-const ART_MODES = ['cel', 'watercolor', 'oil', 'gouache'];
-const ART_NAMES = { cel: '精绘平涂', watercolor: '透明水彩', oil: '厚涂油画', gouache: '绘本水粉' };
-const ART_SHORT = { cel: '平涂', watercolor: '水彩', oil: '油画', gouache: '水粉' };
+const ART_CATALOG = [
+  { id: 'cel',         short: '平涂',     name: '原版平涂',   sub: '干净利落两阶赛璐璐',     sw: 'linear-gradient(135deg,#f8d8c0 0%,#4874dc 62%,#2b2f45 100%)' },
+  { id: 'shinkai',     short: '新海诚',   name: '新海诚日漫', sub: '暖阳冷影与日光泛光',     sw: 'linear-gradient(135deg,#ffe7b3 0%,#63a8f2 52%,#34438c 100%)' },
+  { id: 'indie',       short: '日系手绘', name: '日系手绘',   sub: '复古低饱和平涂手绘线',   sw: 'linear-gradient(135deg,#fbf5ec 0%,#83acc2 52%,#3d332d 100%)' },
+  { id: 'pen',         short: '钢笔画',   name: '钢笔速写',   sub: '白纸松弛草图线轻排线',   sw: 'repeating-linear-gradient(-45deg,#33333a 0 1px,#fcfbf8 1px 5.5px)' },
+  { id: 'sketch',      short: '素描',     name: '炭笔素描',   sub: '安格尔色纸炭笔白粉',     sw: 'linear-gradient(135deg,#faf6ed 0%,#bfb29f 52%,#1f1d1d 100%)' },
+  { id: 'watercolor',  short: '水彩',     name: '透明水彩',   sub: '铅笔起稿湿画飞白留白',   sw: 'linear-gradient(135deg,#f1efe9 0%,#6089bc 50%,#b86d4b 100%)' },
+  { id: 'oil',         short: '厚油画',   name: '厚涂油画',   sub: '无描边刮刀大笔触浮雕',   sw: 'linear-gradient(135deg,#f6c978 0%,#b86544 50%,#2d426c 100%)' },
+  { id: 'oil-classic', short: '柔油画',   name: '柔绘油画',   sub: '经典细腻油画亚麻布纹',   sw: 'linear-gradient(135deg,#f3d9a4 0%,#c78962 52%,#46567c 100%)' },
+  { id: 'gouache',     short: '水粉',     name: '复古水粉',   sub: '无描边浓郁海报色块',     sw: 'linear-gradient(135deg,#f8e4be 0%,#df785a 52%,#3c396a 100%)' },
+];
+const ART_MODES = ART_CATALOG.map(x => x.id);
+const ART_MAP = Object.fromEntries(ART_CATALOG.map(x => [x.id, x]));
+const ART_NAMES = Object.fromEntries(ART_CATALOG.map(x => [x.id, x.name]));
+const ART_SHORT = Object.fromEntries(ART_CATALOG.map(x => [x.id, x.short]));
 let artStyle = (() => {
   const q = QS.get('art'); if (ART_MODES.includes(q)) return q;
   try { const s = localStorage.getItem(ART_STORE); if (ART_MODES.includes(s)) return s; } catch {}
   return 'cel';
 })();
+function syncArtUI() {
+  const meta = ART_MAP[artStyle] || ART_CATALOG[0];
+  const nm = $('artCurName'), dot = $('artDot');
+  if (nm) nm.textContent = meta.short;
+  if (dot) dot.style.background = meta.sw;
+  document.querySelectorAll('#artPop [data-art]').forEach(b => b.classList.toggle('on', b.dataset.art === artStyle));
+}
+function closeArtPop() {
+  const pop = $('artPop'), btn = $('artPickBtn');
+  if (pop) pop.hidden = true;
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+function openArtPop() {
+  const pop = $('artPop'), btn = $('artPickBtn');
+  if (!pop || !btn) return;
+  const open = !pop.hidden;
+  if (open) { closeArtPop(); return; }
+  pop.hidden = false;
+  btn.setAttribute('aria-expanded', 'true');
+  const sr = stage.getBoundingClientRect(), br = btn.getBoundingClientRect();
+  const pw = pop.offsetWidth || 340, ph = pop.offsetHeight || 220;
+  let left = br.left - sr.left;
+  left = Math.max(8, Math.min(sr.width - pw - 8, left));
+  const below = br.bottom - sr.top + 8;
+  const top = (below + ph <= sr.height - 8) ? below : Math.max(8, br.top - sr.top - ph - 8);
+  pop.style.left = left + 'px';
+  pop.style.top = top + 'px';
+}
 function setArtStyle(mode, { silent = false } = {}) {
   artStyle = ART_MODES.includes(mode) ? mode : 'cel';
   stage.dataset.art = artStyle;
   toonCtrl?.setArtStyle?.(artStyle);
-  document.querySelectorAll('#artSeg button').forEach(b => b.classList.toggle('on', b.dataset.art === artStyle));
+  syncArtUI();
   try { localStorage.setItem(ART_STORE, artStyle); } catch {}
   dispatchEvent(new Event('ps-art'));
   if (!silent) toast('画风：' + (ART_NAMES[artStyle] || artStyle));
   return artStyle;
 }
-document.querySelectorAll('#artSeg button').forEach(b => { b.onclick = () => setArtStyle(b.dataset.art); });
+if ($('artPop')) {
+  $('artPop').innerHTML = ART_CATALOG.map(a => `<button type="button" data-art="${a.id}" class="${a.id === artStyle ? 'on' : ''}" role="menuitem"><i style="background:${a.sw}"></i><span><b>${a.name}</b><small>${a.sub}</small></span></button>`).join('');
+  $('artPop').querySelectorAll('[data-art]').forEach(b => { b.onclick = () => { setArtStyle(b.dataset.art); closeArtPop(); }; });
+}
+if ($('artPickBtn')) $('artPickBtn').onclick = e => { e.stopPropagation(); closeMenus(); openArtPop(); };
+addEventListener('click', e => { if (!e.target.closest('#artPop') && !e.target.closest('#artPickBtn')) closeArtPop(); });
+addEventListener('keydown', e => { if (e.key === 'Escape') closeArtPop(); });
 stage.dataset.art = artStyle;
-document.querySelectorAll('#artSeg button').forEach(b => b.classList.toggle('on', b.dataset.art === artStyle));
+syncArtUI();
+
+const SCENE_STORE = 'ps4-live-scene';
+const LIVE_SCENE_IDS = ['none', 'dancehall', 'rooftop', 'court', 'stage'];
+const LIVE_SCENE_NAMES = { none: '极简', dancehall: '阳光练舞室', rooftop: '日落天台', court: '街头球场', stage: '聚光舞台' };
+let liveScene = (() => {
+  const q = QS.get('scene'); if (LIVE_SCENE_IDS.includes(q)) return q;
+  try { const s = localStorage.getItem(SCENE_STORE); if (LIVE_SCENE_IDS.includes(s)) return s; } catch {}
+  return 'none';
+})();
+function setLiveScene(id, { silent = false } = {}) {
+  liveScene = LIVE_SCENE_IDS.includes(id) ? id : 'none';
+  stage.dataset.scene = liveScene;
+  document.querySelectorAll('#sceneSeg button').forEach(b => b.classList.toggle('on', b.dataset.sc === liveScene));
+  if (liveScene !== 'none') photoOpt.theme = liveScene;
+  if (ready) {
+    getPhotoEngine().setLiveScene(liveScene, { toonCtrl });
+    getPhotoEngine().markLiveShadowDirty(true);
+    floor.visible = liveScene === 'none' || !!(ref && ref.url && ref.behind);
+  }
+  try { localStorage.setItem(SCENE_STORE, liveScene); } catch {}
+  dispatchEvent(new Event('ps-scene'));
+  if (!silent) toast('场景：' + (LIVE_SCENE_NAMES[liveScene] || liveScene));
+  return liveScene;
+}
+document.querySelectorAll('#sceneSeg button').forEach(b => { b.onclick = () => setLiveScene(b.dataset.sc); });
+stage.dataset.scene = liveScene;
+document.querySelectorAll('#sceneSeg button').forEach(b => b.classList.toggle('on', b.dataset.sc === liveScene));
 
 const HAND_PRESETS = Object.freeze({ open: '张开', relaxed: '放松', support: '撑地', fist: '握拳' });
 const HAND_SIDES = ['left', 'right'];
@@ -382,6 +457,7 @@ async function initModel(gltf, apparel) {
   if (anim?.static) { goFrame(0, { silent: true }); fitView('video'); }
   romAfterLoad(); refreshUI();   // rom-r2：底版超限 → 对它临时关（数据原样、标红）
   ready = true;
+  if (liveScene !== 'none') setLiveScene(liveScene, { silent: true });
   // 启动顺序：#p= 链接 > 换底版刷新前留下的待载入 > 本地草稿（由姿势库模块恢复）
   let restored = false;
   const pending = sessionStorage.getItem('ps4-pending'); sessionStorage.removeItem('ps4-pending');
@@ -398,7 +474,7 @@ async function loadModel() {
   if (wardrobeRequested) {
     try {
       const { prepareWardrobe } = await import('./wardrobe.js');
-      apparel = await prepareWardrobe({ loader, onChange: () => { armContact?.update(); scheduleAnalysis(true); } });
+      apparel = await prepareWardrobe({ loader, onChange: () => { armContact?.update(); photoEngine?.markLiveShadowDirty(true); scheduleAnalysis(true); } });
     } catch (error) {
       console.warn('wardrobe load failed', error);
       wardrobeError = '换装资源暂时无法加载，已显示原版人体';
@@ -518,7 +594,7 @@ const r4 = x => Math.round(x * 1e4) / 1e4;
 /* ---------- 编辑过程：撤销点 + 固定支撑点 + 自动贴地 ---------- */
 let editing = false;
 function beginEdit() { pushUndo(); pinBegin(); romSnap(); supportAuthored = null; supportEditStart = multiSupportActive() ? bones.pelvis.position.clone() : null; editing = true; }
-function endEdit() { editing = false; finishSupportEdit(); if (autoGround && !multiSupportActive() && !isForefoot(pin)) groundNow(true); refreshUI(); scheduleAnalysis(true); }
+function endEdit() { editing = false; finishSupportEdit(); if (autoGround && !multiSupportActive() && !isForefoot(pin)) groundNow(true); photoEngine?.markLiveShadowDirty(true); refreshUI(); scheduleAnalysis(true); }
 let supportEnabled = false, supportSelected = null, supportAnchors = [], supportErrors = [];
 let supportAuthored = null, supportEditStart = null;
 const supportAvailable = () => supportOptions(bones, PIN_OFF);
@@ -901,6 +977,7 @@ $('jointNote').addEventListener('change', () => {
 function refreshUI(live) {
   if (!selected || !bones.pelvis) return;
   armContact?.update();
+  photoEngine?.markLiveShadowDirty(false);
   const j = J[selected], e = jointEuler(selected);
   const handShape = $('handShape'), handSide = handSideForJoint(selected);
   if (handShape) {
@@ -1842,10 +1919,40 @@ function hideForExport(transparent) {
   for (const j of JOINTS) hide(j.marker); hide(gizmo.getHelper()); hide(helpers); hide(grid);
   for (const n of notes) hide(n.dot); for (const a of arrows) { hide(a.line); hide(a.head); }
   hide(ghost);
+  const hadLive = liveScene !== 'none' && !!photoEngine;
+  if (hadLive) photoEngine.setLiveScene('none', { toonCtrl });
   if (transparent) hide(floor);
   const bg = scene.background; if (transparent) scene.background = null; else scene.background = new THREE.Color(sceneBg);
-  const fc = floor.material.color.getHex(), fo = floor.material.opacity; if (floor.userData.light) { floor.material.color.setHex(floor.userData.light[0]); floor.material.opacity = floor.userData.light[1]; }   // 导出/缩略图固定浅色底
-  return () => { for (const o of st) o.visible = true; scene.background = bg; floor.material.color.setHex(fc); floor.material.opacity = fo; };
+  const fc = floor.material.color.getHex(), fo = floor.material.opacity, fv = floor.visible;
+  if (!transparent) floor.visible = true;
+  if (floor.userData.light) { floor.material.color.setHex(floor.userData.light[0]); floor.material.opacity = floor.userData.light[1]; }   // 导出/缩略图固定浅色底
+  return () => {
+    for (const o of st) o.visible = true;
+    scene.background = bg;
+    floor.material.color.setHex(fc); floor.material.opacity = fo; floor.visible = fv;
+    if (hadLive) { photoEngine.setLiveScene(liveScene, { toonCtrl }); photoEngine.markLiveShadowDirty(true); }
+  };
+}
+function hideLiveAux() {
+  const st = [];
+  const hide = o => { if (o && o.visible) { o.visible = false; st.push(o); } };
+  for (const j of JOINTS) hide(j.marker); hide(gizmo.getHelper()); hide(helpers); hide(grid); hide(floor);
+  for (const n of notes) hide(n.dot); for (const a of arrows) { hide(a.line); hide(a.head); }
+  hide(ghost);
+  return () => { for (const o of st) o.visible = true; };
+}
+function bodyCenterAndRadius() {
+  if (!bones.pelvis) return { center: new V3(0, 0.85, 0), radius: 1.1 };
+  const P = jointPts(), pts = Object.values(P);
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const v of pts) {
+    x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x);
+    y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
+    z0 = Math.min(z0, v.z); z1 = Math.max(z1, v.z);
+  }
+  const center = isFinite(x0) ? new V3((x0 + x1) / 2, Math.max(0.25, (y0 + y1) / 2), (z0 + z1) / 2) : new V3(0, 0.85, 0);
+  const radius = isFinite(x0) ? Math.max(0.85, Math.hypot(x1 - x0, y1 - y0, z1 - z0) * 0.62) : 1.1;
+  return { center, radius };
 }
 function makeCam(dir, w, h, { ortho: isO = camera === ortho } = {}) {
   const f = fitParams(dir, w / h, persp.fov, isO);
@@ -1982,7 +2089,7 @@ document.querySelectorAll('.dd > button').forEach(b => b.onclick = e => { e.stop
 addEventListener('click', e => { if (!e.target.closest('.dd')) closeMenus(); });
 document.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => { closeMenus(); doExport(b.dataset.ex); });
 const PHOTO_THEMES = PHOTO_SCENES;
-const PHOTO_LEGACY = { dark: 'stage', sunset: 'rooftop', slate: 'gallery' };
+const PHOTO_LEGACY = { dark: 'stage', sunset: 'rooftop', slate: 'dancehall', studio: 'dancehall', gallery: 'dancehall' };
 const PHOTO_RATIOS = { '3:4': [1440, 1920, 600, 800], '1:1': [1600, 1600, 720, 720], '16:9': [1920, 1080, 880, 495] };
 const photoOpt = { theme: 'dancehall', ratio: innerWidth < 820 ? '3:4' : '1:1', keepCam: false, shadow: true, frame: true, anno: false };
 let photoEngine = null;
@@ -2009,16 +2116,7 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', keepCam = false, shad
   armContact?.update();
   bones.pelvis.updateWorldMatrix(true, true);
 
-  // 计算人物真实水平中心与包围半径，作为 3D 物理舞台与阴影相机锚点
-  const P = jointPts(), pts = Object.values(P);
-  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-  for (const v of pts) {
-    x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x);
-    y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
-    z0 = Math.min(z0, v.z); z1 = Math.max(z1, v.z);
-  }
-  const center = isFinite(x0) ? new V3((x0 + x1) / 2, Math.max(0.25, (y0 + y1) / 2), (z0 + z1) / 2) : new V3(0, 0.85, 0);
-  const radius = isFinite(x0) ? Math.max(0.85, Math.hypot(x1 - x0, y1 - y0, z1 - z0) * 0.62) : 1.1;
+  const { center, radius } = bodyCenterAndRadius();
 
   let cam;
   if (keepCam) cam = cloneCurCam(w, renH);
@@ -2040,7 +2138,6 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', keepCam = false, shad
       const { canvas: fg } = renderView({ w, h: renH, transparent: true, anno: false, cam });
       g.drawImage(fg, 0, 0, w, renH);
     } else {
-      // 同相机 3D 物理实景渲染：3D 场景 + 高度感知接触硬化真实投影 + 光照联动人物 + 风格化轮廓描边
       const eng = getPhotoEngine();
       const restoreVis = hideForExport(true);
       const pr = renderer.getPixelRatio();
@@ -2048,7 +2145,7 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', keepCam = false, shad
       const artIdx = Math.max(0, ART_MODES.indexOf(useArt));
       let restoreScene = null;
       try {
-        restoreScene = eng.begin({ sceneId, artIdx, cam, center, radius, shadow, toonCtrl });
+        restoreScene = eng.begin({ sceneId, artIdx, cam, center, radius, shadow, keepWorld: keepCam && sceneId === liveScene, toonCtrl });
         renderer.setPixelRatio(1);
         renderer.setSize(w, renH, false);
         renderer.setClearColor(0x000000, 1);
@@ -2062,7 +2159,6 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', keepCam = false, shad
         resize();
         renderer.render(scene, camera);
       }
-      // 2D 统一画纸/画布微肌理与克制暗角
       eng.postFinish(g, w, renH, { sceneId, artStyle: useArt });
     }
   } finally {
@@ -2093,11 +2189,13 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', keepCam = false, shad
   return c;
 }
 function openPhotoStudio() {
+  if (liveScene !== 'none' && PHOTO_SCENE_MAP[liveScene]) photoOpt.theme = liveScene;
+  else if (!PHOTO_SCENE_MAP[photoOpt.theme]) photoOpt.theme = 'dancehall';
   const wrap = document.createElement('div'); wrap.className = 'ps-photo';
   const hasAnno = notes.length > 0 || arrows.length > 0;
   wrap.innerHTML = `<div class="ps-ph-stage"><img id="psPhotoImg" alt="姿势拍照预览"><div class="ps-ph-tip">长按图片可直接保存到相册</div></div>
     <div class="ps-ph-ctrl">
-      <div class="ps-ph-row"><span class="ps-ph-lab">画风</span><div class="ps-rseg ps-art-seg">${ART_MODES.map(m => `<button type="button" data-pa="${m}" class="${artStyle === m ? 'on' : ''}">${ART_SHORT[m]}</button>`).join('')}</div></div>
+      <div class="ps-ph-row"><span class="ps-ph-lab">画风</span><div class="ps-swatches ps-art-sw">${ART_CATALOG.map(a => `<button type="button" data-pa="${a.id}" class="${artStyle === a.id ? 'on' : ''}" title="${a.name}：${a.sub}"><i style="background:${a.sw}"></i><span>${a.short}</span></button>`).join('')}</div></div>
       <div class="ps-ph-row"><span class="ps-ph-lab">场景</span><div class="ps-swatches">${PHOTO_THEMES.map(t => `<button type="button" data-pt="${t.id}" class="${photoOpt.theme === t.id ? 'on' : ''}" title="${t.name}"><i style="background:${t.sw}"></i><span>${t.name}</span></button>`).join('')}</div></div>
       <div class="ps-ph-row split">
         <div class="ps-ph-grp"><span class="ps-ph-lab">画幅</span><div class="ps-rseg">${['3:4', '1:1', '16:9'].map(r => `<button type="button" data-pr="${r}" class="${photoOpt.ratio === r ? 'on' : ''}">${r}</button>`).join('')}</div></div>
@@ -2248,6 +2346,12 @@ renderer.setAnimationLoop(ts => {
   if (tintGroup.visible || tintUntil) { if (tintUntil && performance.now() > tintUntil) tintUntil = 0; updateSideTint(); }
   if (tool === 'ik' && ikHandles.visible && bones.pelvis) { bones.pelvis.updateWorldMatrix(true, true); ikHandles.children.forEach(m => bones[m.userData.ik].getWorldPosition(m.position)); if (ikEnd && !gizmo.dragging) { bones[ikEnd].getWorldPosition(ikTarget.position); if (ikEnd === 'torso') bones.torso.getWorldQuaternion(ikTarget.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), Math.PI)); } }
   if (MOBH.on) { gizmo.getHelper().visible = false; MOBH.frame?.(); }   // v4r4 手机模式：不画圆环，由 mobile.js 接管触摸
+  if (ready && liveScene !== 'none') {
+    const refBehind = !!(ref && ref.url && ref.behind);
+    floor.visible = refBehind;
+    const { center, radius } = bodyCenterAndRadius();
+    getPhotoEngine().updateLive({ cam: camera, artIdx: Math.max(0, ART_MODES.indexOf(artStyle)), center, radius, toonCtrl, hideAux: hideLiveAux, supressed: refBehind });
+  }
   renderer.render(scene, camera); labelRenderer.render(scene, camera);
 });
 
@@ -2470,7 +2574,8 @@ window.__poseStudio = { ready: false, PS, setOutline: v => window.__setOutline?.
   setTool, solveIK, get ikTarget() { return ikTarget; }, setIkEnd, ikBegin, analyze, groundNow, setOrtho, fitView, gpuPick, pinSet(v) { $('pinSel').value = v; $('pinSel').onchange({ target: $('pinSel') }); }, beginEdit, endEdit, pinFix, addNote, addArrow, get notes() { return notes; }, get arrows() { return arrows; }, get jc() { return jc; }, setJc(id, t) { jc[id] = t; renderJc(); refreshUI(); }, renderView, contactSheet, keypoints2D, v5Pose, harkText, assetCode, get ref() { return ref; }, setRef, wp: id => wp(id).toArray(), pinPoint: () => pin ? pinWorld().toArray() : null, get camera() { return camera; }, mirror, switchBaseSync, changeBase, snapDeg: v => { $('snapSel').value = String(v); $('snapSel').onchange({ target: $('snapSel') }); }, applyCamState, camState,
   rom: { ROMJ, get on() { return limitsOn; }, get temp() { return romTemp; }, get pref() { return romPref; }, get prof() { return romProf; }, get ham() { return romHam; }, get table() { return romTable; },
     over: () => romOverList(), check: () => ROMJ.checkPose(poseQ(), romTable), set: (on, user = true) => setLimits(!!on, { user }), setTable: setRomTable, applyLimit, ranges: id => romRanges(id, jointEuler(id)), get frames() { return window.__romFrames || null; } },
-  art: { get style() { return artStyle; }, set: setArtStyle, modes: ART_MODES, names: ART_NAMES },
+  art: { get style() { return artStyle; }, set: setArtStyle, modes: ART_MODES, names: ART_NAMES, catalog: ART_CATALOG },
+  scene: { get id() { return liveScene; }, set: setLiveScene, ids: LIVE_SCENE_IDS, names: LIVE_SCENE_NAMES },
   photo: { render: renderPhoto, open: openPhotoStudio, scenes: PHOTO_SCENES, opt: photoOpt },
   handShapes,
   support,

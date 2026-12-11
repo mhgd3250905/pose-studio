@@ -121,12 +121,27 @@ function buildDom(wardrobe) {
             <label class="m-switch-ctrl" aria-label="开关生理限位"><input type="checkbox" id="mLimit"><i></i></label>
           </div>
           <div class="m-art-row">
-            <span>画面质感</span>
-            <div class="m-art-seg" id="mArtSeg">
+            <span>美学画风</span>
+            <div class="m-art-seg m-art-grid" id="mArtSeg">
               <button type="button" data-art="cel" class="on">平涂</button>
+              <button type="button" data-art="shinkai">新海诚</button>
+              <button type="button" data-art="indie">日系手绘</button>
+              <button type="button" data-art="pen">钢笔画</button>
+              <button type="button" data-art="sketch">素描</button>
               <button type="button" data-art="watercolor">水彩</button>
-              <button type="button" data-art="oil">油画</button>
+              <button type="button" data-art="oil">厚油画</button>
+              <button type="button" data-art="oil-classic">柔油画</button>
               <button type="button" data-art="gouache">水粉</button>
+            </div>
+          </div>
+          <div class="m-art-row">
+            <span>编辑场景</span>
+            <div class="m-art-seg m-sc-seg" id="mSceneSeg">
+              <button type="button" data-sc="none" class="on">极简</button>
+              <button type="button" data-sc="dancehall">练舞室</button>
+              <button type="button" data-sc="rooftop">天台</button>
+              <button type="button" data-sc="court">球场</button>
+              <button type="button" data-sc="stage">舞台</button>
             </div>
           </div>
         </div>
@@ -152,7 +167,7 @@ function buildDom(wardrobe) {
       <div class="m-lh">Breaking 定格与动画</div><div class="m-list" id="mNewBboyList"></div>
       <div class="m-lh">拍照与导出</div>
       <div class="m-list">
-        <button data-mm2="photo">${ICO('camera')}<span><b>实景棚拍出图</b><small>6 大 3D 物理场景、真实投影、4 种画风与海报脚签</small></span></button>
+        <button data-mm2="photo">${ICO('camera')}<span><b>实景棚拍出图</b><small>4 大舞者 3D 实景、物理投影、画风与海报脚签</small></span></button>
         <button data-mm2="png">${ICO('image')}<span><b>透明背景 PNG</b><small>当前视角，1600×1600</small></span></button>
         <button data-mm2="pngbg">${ICO('image')}<span><b>带背景 PNG</b><small>暖白底色</small></span></button>
         <button data-mm2="hark">${ICO('send')}<span><b>发给 Hark</b><small>复制名称、备注和资产码</small></span></button>
@@ -376,6 +391,7 @@ function syncNow() {
   $('mLimit').checked = $('limitToggle').checked;
   { const rb = $('mRomProf'), rm = window.__poseStudio?.rom; if (rb && rm) rb.textContent = rm.ROMJ.PROFILES[rm.prof] || '防反折'; }
   { const as = window.__poseStudio?.art?.style || 'cel'; document.querySelectorAll('#mArtSeg button').forEach(b => b.classList.toggle('on', b.dataset.art === as)); }
+  { const sc = window.__poseStudio?.scene?.id || 'none'; document.querySelectorAll('#mSceneSeg button').forEach(b => b.classList.toggle('on', b.dataset.sc === sc)); }
   document.querySelectorAll('#mMode [data-mm]').forEach(b => b.classList.toggle('on', b.dataset.mm === (ik ? 'ik' : 'rotate')));
   $('mFine').hidden = !sel && !ik; $('mFine').classList.toggle('on', MOB.fine || MOB.fineLatch); $('mFine').classList.toggle('latch', MOB.fineLatch);
   syncMap();
@@ -837,6 +853,8 @@ function wire() {
   };
   document.querySelectorAll('#mArtSeg button').forEach(b => { b.onclick = () => { window.__poseStudio?.art?.set(b.dataset.art); sync(); }; });
   addEventListener('ps-art', sync);
+  document.querySelectorAll('#mSceneSeg button').forEach(b => { b.onclick = () => { window.__poseStudio?.scene?.set(b.dataset.sc); sync(); }; });
+  addEventListener('ps-scene', sync);
   $('mCopyCode').onclick = copyCode; $('mPasteCode').onclick = pasteCode;
   // 手机专属骨架图：取离按下点最近的关节点（30 px 内），点中后保持在骨架页便于连续选关节或直接画面拖转
   {

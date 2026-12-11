@@ -154,15 +154,21 @@
           <button id="orthoBtn" class="tg" title="正交视图：没有透视，方便对比例" data-kbd="O"><svg class="i"><use href="#i-box"/></svg><span>正交</span></button>
           <button id="fitBtn" class="tg" title="自动取景，把人放在画面中间" data-kbd="F"><svg class="i"><use href="#i-focus"/></svg><span>对准</span></button>
         </div>
-        <div id="artBar" class="ov" title="切换 2D 渲染画风质感（实时预览与拍照同步生效）">
-          <span class="art-lbl">画风</span>
-          <div class="seg" id="artSeg">
-            <button data-art="cel" class="on" title="原版日漫平涂">平涂</button>
-            <button data-art="watercolor" title="水彩插画：晕染边界 + 水痕积色 + 冷压纸纹">水彩</button>
-            <button data-art="oil" title="厚涂油画：方向宽笔触 + 冷暖块面 + 亚麻画布">油画</button>
-            <button data-art="gouache" title="绘本水粉：扁平哑光色块 + 干笔纸纹">水粉</button>
+        <div id="artBar" class="ov" title="切换美学画风与实时 3D 场景（编辑画面与棚拍同步生效）">
+          <button type="button" id="artPickBtn" class="art-pick" aria-haspopup="true" aria-expanded="false" title="展开 8 种美学风格画廊">
+            <i id="artDot"></i><span class="art-lbl">画风</span><b id="artCurName">平涂</b><span class="art-caret">▾</span>
+          </button>
+          <span class="vsep"></span>
+          <span class="art-lbl">场景</span>
+          <div class="seg" id="sceneSeg">
+            <button data-sc="none" class="on" title="极简编辑背景">极简</button>
+            <button data-sc="dancehall" title="阳光练舞室：橡木地板、窗格日光与镜壁">练舞室</button>
+            <button data-sc="rooftop" title="日落天台：水泥天台、矮栏与晚霞天空">天台</button>
+            <button data-sc="court" title="街头球场：复古涂装球场地面与晴空">球场</button>
+            <button data-sc="stage" title="聚光舞台：Cypher 发光圆环与顶聚光">舞台</button>
           </div>
         </div>
+        <div id="artPop" class="ov art-pop" hidden role="menu" aria-label="美学画风画廊"></div>
         <div id="dispbar" class="ov rail">
           <button id="tgMarkers" class="on" title="显示关节圆点" aria-label="关节点"><svg class="i"><use href="#i-joints"/></svg><em>关节点</em></button>
           <button id="tgBalance" class="on" title="显示重心与支撑面" data-kbd="B" aria-label="重心"><svg class="i"><use href="#i-target"/></svg><em>重心</em></button>

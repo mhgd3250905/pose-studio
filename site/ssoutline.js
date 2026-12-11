@@ -135,18 +135,21 @@ void main() {
   gl_FragColor = bs.x > 65000.0 ? vec4(1.0) : vec4(enc16(bs.x), enc16(bs.y));
 }`;
 const COMP_FS = /* glsl */`
+#ifndef ART_STYLE
+#define ART_STYLE 0
+#endif
 ${COMMON}
 uniform sampler2D tS; uniform float uWmax; uniform vec3 uCol[6]; uniform mat4 uP; uniform float uCore; uniform float uPushK; uniform float uArt; uniform vec3 uLight;
 varying vec2 vUv;
+#if ART_STYLE > 0
 float h21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float vn2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
+#endif
 void main() {
   vec2 p = floor(vUv * uRes); vec4 e = texture2D(tS, (p + 0.5) / uRes); vec2 s = vec2(dec16(e.xy), dec16(e.zw));
   if (s.x > 65000.0) discard;
   float ds = dAt(s); vec4 gs = gAt(s); float w = gs.w * uWmax; float l = length(p - s);
   float sourceTag = tag(gs), destTag = sourceTag >= 8.0 || sourceTag == 7.0 ? tag(gAt(p)) : 0.0;
-  // Center the fine stroke on the actual transition. A purely rear-facing
-  // stroke loses most of its MSAA coverage when the sleeve touches the chest.
   bool overlap = false;
   if (sourceTag >= 8.0 && destTag >= 8.0 && l < w + 1.0) {
     vec2 edge = vec2(0.0);
@@ -160,43 +163,60 @@ void main() {
       w = max(0.83, w * 0.3);
     }
   }
-  float nLine = 0.5, nTooth = 0.5, found = 1.0;
-  if (uArt > 0.5) {
-    nLine = vn2(p * 0.085);
-    nTooth = vn2(p * 0.38) * 0.65 + vn2(p * 0.95) * 0.35;
+  #if ART_STYLE > 0
+    float nLine = vn2(p * 0.085);
+    float nTooth = vn2(p * 0.38) * 0.65 + vn2(p * 0.95) * 0.35;
     vec3 Ns = vec3(gs.xy * 2.0 - 1.0, 0.0); Ns.z = sqrt(max(0.0, 1.0 - dot(Ns.xy, Ns.xy)));
     float sNl = dot(Ns, normalize(uLight));
-    if (uArt < 1.5) {
-      // 水彩：纤细温润的淡彩铅/蘸水笔勾线，受光侧更轻透
-      found = mix(0.84, 0.42, smoothstep(0.15, 0.78, sNl));
-      w *= 0.56 * (0.76 + 0.46 * nLine) * (0.72 + 0.34 * found);
-    } else if (uArt < 2.5) {
-      // 油画：虚实相生（受光融于空气、背光沉稳压住体积）
+    float found = 1.0;
+    #if ART_STYLE == 1
+      // 1: 新海诚日漫 — 极纤细通透的剧场版彩色线稿，受光侧融进阳光泛光
+      found = mix(0.88, 0.30, smoothstep(0.14, 0.76, sNl));
+      w *= 0.48 * (0.82 + 0.28 * nLine) * (0.72 + 0.32 * found);
+    #elif ART_STYLE == 2
+      // 2: 日系手绘插画（图3 — 纤细利落 0.3mm 暖深棕手绘针管笔线，均匀干净不臃肿）
+      found = mix(0.96, 0.80, smoothstep(0.20, 0.85, sNl));
+      w *= 0.42 * (0.86 + 0.26 * nLine) * (0.86 + 0.16 * found);
+    #elif ART_STYLE == 3
+      // 3: 钢笔速写（图1 — 极致轻重对比：受光游丝细线，背光关键转折果断重笔顿挫！）
+      found = mix(1.0, 0.36, smoothstep(0.10, 0.74, sNl));
+      w *= 0.50 * (0.40 + 1.12 * nLine) * (0.44 + 0.68 * found);
+    #elif ART_STYLE == 4
+      // 4: 炭笔素描 — 仅背光侧极轻断续炭粉边，受光白粉面完全无黑线！
+      found = mix(0.88, 0.02, smoothstep(-0.04, 0.54, sNl));
+      w *= 0.42 * (0.56 + 0.72 * nLine) * (0.28 + 0.76 * found);
+    #elif ART_STYLE == 7
+      // 7: 柔绘油画（上一版 r4.1 经典虚实油画描边）
       found = mix(0.90, 0.14, smoothstep(0.08, 0.68, sNl));
       w *= 0.58 * (0.64 + 0.66 * nLine) * (0.48 + 0.62 * found);
-    } else {
-      // 水粉：柔和炭精彩铅线，克制温润、带微纸齿呼吸
-      found = mix(0.86, 0.54, smoothstep(0.20, 0.80, sNl));
-      w *= 0.72 * (0.80 + 0.40 * nLine);
-    }
-  }
+    #else
+      found = 0.0; w = 0.0;
+    #endif
+  #endif
   float a = clamp(w + 0.5 - l, 0.0, 1.0); if (a <= 0.0) discard;
-  if (uArt > 0.5) {
-    if (uArt < 1.5) a *= found * mix(0.46, 0.82, nTooth);
-    else if (uArt < 2.5) a *= found * mix(0.48, 0.92, nTooth);
-    else a *= found * mix(0.56, 0.90, smoothstep(0.20, 0.82, nTooth));
+  #if ART_STYLE == 1
+    a *= found * 0.94;
+  #elif ART_STYLE == 2
+    a *= found * mix(0.88, 1.0, smoothstep(0.08, 0.58, nTooth));
+  #elif ART_STYLE == 3
+    a *= found * mix(0.76, 1.0, smoothstep(0.12, 0.65, nTooth));
+  #elif ART_STYLE == 4
+    a *= found * mix(0.44, 0.96, smoothstep(0.16, 0.82, nTooth));
+  #elif ART_STYLE == 7
+    a *= found * mix(0.48, 0.92, nTooth);
+  #elif ART_STYLE > 0
+    a = 0.0;
+  #endif
+  #if ART_STYLE > 0
     if (a <= 0.02) discard;
-  }
-  if (uCore > 0.5) { if (a < 0.5) discard; a = 1.0; }   // 前一遍：线芯不透明、写深度；后一遍：带抗锯齿外沿，叠在主画面上
-  // 线画在种子表面之后 thr 处（与外壳后推同量）；之后再画身体，比这更近的表面自然盖住线 → 与反向外壳同一遮挡关系，身体轮廓的 MSAA 抗锯齿压在线上
+  #endif
+  if (uCore > 0.5) { if (a < 0.5) discard; a = 1.0; }
   vec3 Ps = viewPos(s, ds); float thr = uPush * (-Ps.z / 4.95); vec4 c4 = uP * vec4(Ps.xy, Ps.z - thr * uPushK, 1.0);
   int id = int(region(sourceTag)); vec3 c = uCol[0];
   if (overlap) {
     float z = viewPos(p, dAt(p)).z;
     c4 = uP * vec4(Ps.xy, max(Ps.z, z) + 0.004, 1.0);
   }
-  // A thin back rim can project flecks onto its own near-coplanar front panel.
-  // Keep ink against skin/background and across visibly deeper garment folds.
   if (id == 7 && !overlap) {
     float dest = region(destTag);
     float destZ = viewPos(p, dAt(p)).z;
@@ -206,15 +226,24 @@ void main() {
     }
   }
   if (id == 2 || id == 7) c = uCol[1]; else if (id == 3) c = uCol[2]; else if (id == 4) c = uCol[3]; else if (id == 5) c = uCol[4];
-  if (uArt > 0.5) {
-    if (uArt < 1.5) c = mix(c * 1.18, vec3(0.17, 0.11, 0.12), 0.46);
-    else if (uArt < 2.5) c = mix(c * 0.86, vec3(0.08, 0.055, 0.06), 0.32);
-    else c = mix(c * 1.10, vec3(0.13, 0.11, 0.15), 0.48);
-  }
+  #if ART_STYLE == 1
+    c = mix(c * 1.12, vec3(0.045, 0.026, 0.11), smoothstep(0.2, 0.8, sNl) * 0.48);
+  #elif ART_STYLE == 2
+    c = vec3(0.015, 0.011, 0.009);
+  #elif ART_STYLE == 3
+    c = vec3(0.004, 0.004, 0.007);
+  #elif ART_STYLE == 4
+    c = vec3(0.014, 0.012, 0.012);
+  #elif ART_STYLE == 7
+    c = mix(c * 0.86, vec3(0.08, 0.055, 0.06), 0.32);
+  #endif
   gl_FragColor = vec4(c, a); gl_FragDepth = clamp((c4.z / c4.w) * 0.5 + 0.5, 0.0, 1.0);
   #include <colorspace_fragment>
 }`;
 const PAPER_FS = /* glsl */`
+#ifndef ART_STYLE
+#define ART_STYLE 0
+#endif
 uniform vec3 uBg; uniform float uArt; uniform vec2 uRes;
 varying vec2 vUv;
 float h21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -224,22 +253,314 @@ void main() {
   vec2 dv = vUv - 0.5;
   float vig = 1.0 - dot(dv, dv) * 0.22;
   vec3 c = uBg;
-  if (uArt < 1.5) {
-    // 冷压水彩纸纹 + 极浅纸面水韵
-    float g1 = vn2(p * 0.26) * 0.62 + vn2(p * 0.72) * 0.38;
-    float w = vn2(vUv * 4.5);
-    c *= (0.945 + 0.09 * g1) * (0.98 + 0.04 * w) * vig;
-  } else if (uArt < 2.5) {
-    // 亚麻油画布十字编织纹 + 底料微笔触
+  #if ART_STYLE == 1
+    c *= (0.98 + 0.04 * vn2(vUv * 3.5)) * (1.0 - dot(dv, dv) * 0.14);
+  #elif ART_STYLE == 2
+    float g1 = vn2(p * 0.36) * 0.6 + vn2(p * 0.90) * 0.4;
+    c *= (0.985 + 0.028 * g1) * (1.0 - dot(dv, dv) * 0.10);
+  #elif ART_STYLE == 3
+    float g1 = vn2(p * 0.36) * 0.6 + vn2(p * 0.92) * 0.4;
+    c *= (0.985 + 0.025 * g1) * (1.0 - dot(dv, dv) * 0.08);
+  #elif ART_STYLE == 4
+    float g1 = vn2(p * 0.40) * 0.56 + vn2(p * 1.02) * 0.44;
+    float laid = 0.5 + 0.5 * sin(p.y * 0.95 + (g1 - 0.5) * 1.2);
+    c *= (0.93 + 0.11 * g1) * (0.985 + 0.03 * laid) * (1.0 - dot(dv, dv) * 0.30);
+  #elif ART_STYLE == 5
+    float g1 = vn2(p * 0.40) * 0.56 + vn2(p * 1.10) * 0.44;
+    c *= (0.94 + 0.11 * g1) * (1.0 - dot(dv, dv) * 0.16);
+  #elif ART_STYLE == 6
+    float weave = (sin(p.x * 1.05) * 0.5 + 0.5) * (sin(p.y * 1.05) * 0.5 + 0.5);
+    float gesso = vn2(p * 0.045) * 0.6 + vn2(p * 0.16) * 0.4;
+    c *= (0.94 + 0.08 * gesso) * (0.975 + 0.045 * weave) * (1.0 - dot(dv, dv) * 0.30);
+  #elif ART_STYLE == 7
     float weave = (sin(p.x * 1.25) * 0.5 + 0.5) * (sin(p.y * 1.25) * 0.5 + 0.5);
     float gesso = vn2(p * 0.045) * 0.6 + vn2(p * 0.16) * 0.4;
     c *= (0.93 + 0.09 * gesso) * (0.965 + 0.065 * weave) * (1.0 - dot(dv, dv) * 0.30);
-  } else {
-    // 绘本水粉细磨砂纸板
+  #elif ART_STYLE == 8
     float tooth = vn2(p * 0.40) * 0.58 + vn2(p * 1.05) * 0.42;
     c *= (0.955 + 0.08 * tooth) * vig;
-  }
+  #endif
   gl_FragColor = vec4(c, 1.0);
+  #include <colorspace_fragment>
+}`;
+const ART_POST_FS = /* glsl */`
+#ifndef ART_STYLE
+#define ART_STYLE 1
+#endif
+uniform sampler2D tColor;
+uniform sampler2D tG;
+uniform sampler2D tD;
+uniform vec2 uRes;
+uniform float uArt;
+uniform vec3 uLight;
+varying vec2 vUv;
+float ah21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float avn2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ah21(i), ah21(i + vec2(1.0, 0.0)), f.x), mix(ah21(i + vec2(0.0, 1.0)), ah21(i + vec2(1.0, 1.0)), f.x), f.y); }
+float afbm(vec2 p) { return 0.65 * avn2(p) + 0.35 * avn2(p * 2.08 + vec2(7.3, 11.1)); }
+float alum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+float plum(vec3 c) { return sqrt(max(alum(c), 0.0)); }
+vec3 asat(vec3 c, float k) { float l = alum(c); return clamp(mix(vec3(l), c, k), 0.0, 1.0); }
+vec3 safeCol(vec2 uv, vec3 fallback) {
+  vec4 s = texture2D(tColor, clamp(uv, 0.0, 1.0));
+  return s.a > 0.5 ? s.rgb : fallback;
+}
+#if ART_STYLE != 6 && ART_STYLE != 7
+vec3 nAt(vec2 uv) {
+  vec4 g = texture2D(tG, clamp(uv, 0.0, 1.0));
+  vec3 n = vec3(g.xy * 2.0 - 1.0, 0.0);
+  n.z = sqrt(max(0.0, 1.0 - dot(n.xy, n.xy)));
+  return n;
+}
+float regAt(vec2 uv) {
+  float t = floor(texture2D(tG, clamp(uv, 0.0, 1.0)).z * 255.0 + 0.5);
+  float r = t < 8.0 ? t : (mod(t, 2.0) > 0.5 ? 7.0 : 2.0);
+  return r == 7.0 ? 2.0 : r;
+}
+float garmentSeam(vec2 uv, vec2 px) {
+  float d0 = texture2D(tD, clamp(uv, 0.0, 1.0)).x;
+  if (d0 >= 0.9995) return 0.0;
+  float r0 = regAt(uv);
+  float dR = texture2D(tD, clamp(uv + vec2(px.x, 0.0), 0.0, 1.0)).x;
+  float dL = texture2D(tD, clamp(uv - vec2(px.x, 0.0), 0.0, 1.0)).x;
+  float dU = texture2D(tD, clamp(uv + vec2(0.0, px.y), 0.0, 1.0)).x;
+  float dD = texture2D(tD, clamp(uv - vec2(0.0, px.y), 0.0, 1.0)).x;
+  float hit = 0.0;
+  if (dR < 0.9995 && abs(r0 - regAt(uv + vec2(px.x, 0.0))) > 0.5) hit = 1.0;
+  if (dL < 0.9995 && abs(r0 - regAt(uv - vec2(px.x, 0.0))) > 0.5) hit = 1.0;
+  if (dU < 0.9995 && abs(r0 - regAt(uv + vec2(0.0, px.y))) > 0.5) hit = 1.0;
+  if (dD < 0.9995 && abs(r0 - regAt(uv - vec2(0.0, px.y))) > 0.5) hit = 1.0;
+  return hit;
+}
+vec2 interiorCrease(vec2 uv, vec2 px) {
+  float d0 = texture2D(tD, uv).x;
+  if (d0 >= 0.9995) return vec2(0.0);
+  float dR = texture2D(tD, uv + vec2(px.x, 0.0)).x;
+  float dL = texture2D(tD, uv - vec2(px.x, 0.0)).x;
+  float dU = texture2D(tD, uv + vec2(0.0, px.y)).x;
+  float dD = texture2D(tD, uv - vec2(0.0, px.y)).x;
+  if (max(max(dR, dL), max(dU, dD)) >= 0.9995) return vec2(0.0);
+  vec3 nR = nAt(uv + vec2(px.x, 0.0));
+  vec3 nL = nAt(uv - vec2(px.x, 0.0));
+  vec3 nU = nAt(uv + vec2(0.0, px.y));
+  vec3 nD = nAt(uv - vec2(0.0, px.y));
+  float nGrad = length(nR - nL) + length(nU - nD);
+  float valley = max(0.0, -(nR.x - nL.x) - (nU.y - nD.y));
+  float crease = smoothstep(0.28, 0.88, nGrad * 0.76 + valley * 1.25);
+  return vec2(crease, nGrad);
+}
+#endif
+#if ART_STYLE == 6 || ART_STYLE == 8
+// 快速 2x2 四象限 Kuwahara（16 次采样替代 36 次，同宽大笔触、D3D11 编译提速 5 倍！）
+vec3 kuwahara(vec2 uv, vec2 px, float rad, vec3 fallback) {
+  vec3 m0 = vec3(0.0), m1 = vec3(0.0), m2 = vec3(0.0), m3 = vec3(0.0);
+  vec3 s0 = vec3(0.0), s1 = vec3(0.0), s2 = vec3(0.0), s3 = vec3(0.0);
+  float st = rad * 0.82;
+  for (int y = 0; y <= 1; y++) for (int x = 0; x <= 1; x++) {
+    vec2 o = (vec2(float(x), float(y)) + 0.35) * px * st;
+    vec3 c0 = safeCol(uv + vec2(-o.x, -o.y), fallback);
+    vec3 c1 = safeCol(uv + vec2( o.x, -o.y), fallback);
+    vec3 c2 = safeCol(uv + vec2(-o.x,  o.y), fallback);
+    vec3 c3 = safeCol(uv + vec2( o.x,  o.y), fallback);
+    m0 += c0; s0 += c0 * c0;
+    m1 += c1; s1 += c1 * c1;
+    m2 += c2; s2 += c2 * c2;
+    m3 += c3; s3 += c3 * c3;
+  }
+  m0 *= 0.25; m1 *= 0.25; m2 *= 0.25; m3 *= 0.25;
+  float v0 = dot(abs(s0 * 0.25 - m0 * m0), vec3(1.0));
+  float v1 = dot(abs(s1 * 0.25 - m1 * m1), vec3(1.0));
+  float v2 = dot(abs(s2 * 0.25 - m2 * m2), vec3(1.0));
+  float v3 = dot(abs(s3 * 0.25 - m3 * m3), vec3(1.0));
+  vec3 best = m0; float bv = v0;
+  if (v1 < bv) { bv = v1; best = m1; }
+  if (v2 < bv) { bv = v2; best = m2; }
+  if (v3 < bv) { best = m3; }
+  return best;
+}
+#endif
+void main() {
+  vec2 px = 1.0 / max(uRes, vec2(1.0));
+  vec4 base = texture2D(tColor, vUv);
+  vec2 sp = gl_FragCoord.xy;
+  vec3 col = base.rgb;
+  float d0 = texture2D(tD, vUv).x;
+  bool onBody = d0 < 0.9995;
+
+  #if ART_STYLE == 1
+    vec3 bloom = vec3(0.0);
+    float bW = 0.0;
+    for (int i = 0; i < 8; i++) {
+      float ang = float(i) * 0.785398;
+      vec2 dir = vec2(cos(ang), sin(ang));
+      vec3 s1 = safeCol(vUv + dir * px * 3.5, col);
+      vec3 s2 = safeCol(vUv + dir * px * 8.0, col);
+      float w1 = smoothstep(0.45, 0.94, alum(s1));
+      float w2 = smoothstep(0.52, 0.96, alum(s2)) * 0.65;
+      bloom += s1 * w1 + s2 * w2;
+      bW += 1.65;
+    }
+    bloom /= max(bW, 1.0);
+    vec3 flare = bloom * vec3(1.08, 1.00, 0.92) * 0.44;
+    col = 1.0 - (1.0 - col) * (1.0 - clamp(flare, 0.0, 0.65));
+    vec2 cr = interiorCrease(vUv, px * 1.15);
+    col = mix(col, col * vec3(0.45, 0.38, 0.62), cr.x * 0.26);
+    col = asat(col, 1.08);
+  #elif ART_STYLE == 2
+    // 2: 日系手绘插画（参考图3 — 极精致手绘微颤 + 纤细深棕内部衣褶/膝肘折线 + 断续灵动起稿复线！）
+    vec2 jOff = (vec2(afbm(sp * 0.030), afbm(sp * 0.030 + vec2(9.1, 4.7))) - 0.5) * px * 0.62;
+    vec2 jUv = clamp(vUv + jOff, 0.0, 1.0);
+    col = safeCol(jUv, col);
+    vec3 espInk = vec3(0.016, 0.011, 0.009);
+    vec2 cr = interiorCrease(jUv, px * 0.92);
+    float gSeam = garmentSeam(jUv, px * 0.95);
+    float nib = avn2(sp * 0.08);
+    // 利落清晰的领口、袖口、腰线、鞋口与衣褶手绘深棕细线（还原图3清脆插画线稿！）
+    col = mix(col, espInk, clamp(cr.x * (0.72 + 0.28 * nib) * 0.82 + gSeam * (0.82 + 0.18 * nib), 0.0, 0.94));
+    // 极克制的断续手绘双线叠笔意（像图3袖口/裤脚/鞋边那几笔灵动起稿笔触）
+    float tickFlow = smoothstep(0.56, 0.88, avn2(sp * 0.022));
+    vec2 tOff = vec2(1.5, -1.2) * px + jOff * 1.2;
+    float dT0 = texture2D(tD, clamp(vUv + tOff, 0.0, 1.0)).x;
+    float dT1 = texture2D(tD, clamp(vUv + tOff + vec2(px.x * 1.15, 0.0), 0.0, 1.0)).x;
+    float dT2 = texture2D(tD, clamp(vUv + tOff + vec2(0.0, px.y * 1.15), 0.0, 1.0)).x;
+    float looseTick = ((dT0 < 0.9995) != (dT1 < 0.9995) || (dT0 < 0.9995) != (dT2 < 0.9995)) ? tickFlow : 0.0;
+    col = mix(col, espInk, looseTick * 0.36);
+  #elif ART_STYLE == 3
+    // 3: 钢笔速写（参考图1 — 2 遍松弛偏移手绘草图轮廓线 + 粗重顿挫衣褶黑线 + 溢出形体外的轻盈斜排线！）
+    vec3 jetInk = vec3(0.004, 0.004, 0.007);
+    vec3 sketchGray = vec3(0.14, 0.14, 0.16);
+    float tooth = avn2(sp * 0.44) * 0.6 + avn2(sp * 1.05) * 0.4;
+    // 1) 关键衣物结构线（V领口、袖口、腰线、裤脚）+ 内部膝肘折缝：果断漆黑顿笔强调（还原图1！）
+    vec2 cr = interiorCrease(vUv, px * 1.15);
+    float gSeam = garmentSeam(vUv, px * 1.25);
+    float nib = avn2(sp * 0.065);
+    float boldInk = clamp(cr.x * smoothstep(0.12, 0.72, nib) * 0.94 + gSeam * (0.74 + 0.26 * nib) * 0.96, 0.0, 0.98);
+    col = mix(col, jetInk, boldInk);
+    // 2) 两道松弛偏移的快速手绘草图复线（打破 3D 僵硬轮廓，还原图1灵动多遍速写线！）
+    float fl1 = smoothstep(0.20, 0.68, avn2(sp * 0.015));
+    float fl2 = smoothstep(0.24, 0.72, avn2(sp * 0.017 + vec2(11.3, 6.9)));
+    vec2 o1 = vec2(3.4, -2.6) * px + (vec2(avn2(sp * 0.036), avn2(sp * 0.036 + 15.7)) - 0.5) * px * 2.8;
+    vec2 o2 = vec2(-2.8, 2.2) * px + (vec2(avn2(sp * 0.036 + 8.3), avn2(sp * 0.036 + 27.1)) - 0.5) * px * 2.4;
+    float dA = texture2D(tD, clamp(vUv + o1, 0.0, 1.0)).x;
+    float dA1 = texture2D(tD, clamp(vUv + o1 + vec2(px.x * 1.35, 0.0), 0.0, 1.0)).x;
+    float dA2 = texture2D(tD, clamp(vUv + o1 + vec2(0.0, px.y * 1.35), 0.0, 1.0)).x;
+    float g1 = ((dA < 0.9995) != (dA1 < 0.9995) || (dA < 0.9995) != (dA2 < 0.9995)) ? fl1 : 0.0;
+    float dB = texture2D(tD, clamp(vUv + o2, 0.0, 1.0)).x;
+    float dB1 = texture2D(tD, clamp(vUv + o2 + vec2(px.x * 1.35, 0.0), 0.0, 1.0)).x;
+    float dB2 = texture2D(tD, clamp(vUv + o2 + vec2(0.0, px.y * 1.35), 0.0, 1.0)).x;
+    float g2 = ((dB < 0.9995) != (dB1 < 0.9995) || (dB < 0.9995) != (dB2 < 0.9995)) ? fl2 : 0.0;
+    vec2 crG = interiorCrease(clamp(vUv + o1, 0.0, 1.0), px * 1.15);
+    float gSeamG = garmentSeam(clamp(vUv + o1, 0.0, 1.0), px * 1.15);
+    float looseLines = clamp(g1 * 0.62 + g2 * 0.48 + (crG.x * 0.34 + gSeamG * 0.56) * fl1, 0.0, 0.88);
+    col = mix(col, sketchGray, looseLines * (0.68 + 0.32 * tooth));
+    // 3) 图1标志性「溢出轮廓的轻盈 54° 背景斜排线」+ 极轻建筑细线
+    if (!onBody && base.a > 0.98) {
+      float near1 = texture2D(tD, clamp(vUv + vec2(-12.0, 9.0) * px, 0.0, 1.0)).x;
+      float near2 = texture2D(tD, clamp(vUv + vec2(-22.0, 16.0) * px, 0.0, 1.0)).x;
+      float spillZone = ((near1 < 0.9995) ? 0.85 : 0.0) + ((near2 < 0.9995) ? 0.45 : 0.0);
+      if (spillZone > 0.01) {
+        float u = (sp.x * cos(0.94) + sp.y * sin(0.94)) / 5.4 + (avn2(sp * 0.03) - 0.5) * 0.6;
+        float hl = 1.0 - smoothstep(0.10, 0.24, abs(fract(u) - 0.5) * 2.0);
+        float mask = smoothstep(0.32, 0.76, avn2(sp * 0.018));
+        col = mix(col, vec3(0.38, 0.38, 0.42), hl * min(spillZone, 1.0) * mask * 0.55);
+      }
+      float lR = plum(safeCol(vUv + vec2(px.x, 0.0), col));
+      float lL = plum(safeCol(vUv - vec2(px.x, 0.0), col));
+      float lU = plum(safeCol(vUv + vec2(0.0, px.y), col));
+      float lD = plum(safeCol(vUv - vec2(0.0, px.y), col));
+      float bgEdge = smoothstep(0.018, 0.072, abs(lR - lL) + abs(lU - lD));
+      col = mix(col, sketchGray, bgEdge * 0.34 * (0.76 + 0.24 * tooth));
+    }
+  #elif ART_STYLE == 4
+    // 4: 学院派色纸炭笔素描
+    float tooth = avn2(sp * 0.42) * 0.56 + avn2(sp * 1.05) * 0.44;
+    vec3 charc = vec3(0.008, 0.007, 0.008);
+    vec3 chalk = vec3(0.97, 0.94, 0.87);
+    vec2 cr = interiorCrease(vUv, px * 1.15);
+    float gFlow1 = smoothstep(0.26, 0.74, avn2(sp * 0.016));
+    float gFlow2 = smoothstep(0.30, 0.76, avn2(sp * 0.018 + vec2(13.7, 8.2)));
+    vec2 gOff1 = vec2(3.0, -2.2) * px + (vec2(avn2(sp * 0.040), avn2(sp * 0.040 + 17.3)) - 0.5) * px * 2.2;
+    vec2 gOff2 = vec2(-2.4, 1.8) * px + (vec2(avn2(sp * 0.040 + 9.1), avn2(sp * 0.040 + 29.7)) - 0.5) * px * 1.8;
+    float dA = texture2D(tD, clamp(vUv + gOff1, 0.0, 1.0)).x;
+    float dA1 = texture2D(tD, clamp(vUv + gOff1 + vec2(px.x * 1.4, 0.0), 0.0, 1.0)).x;
+    float dA2 = texture2D(tD, clamp(vUv + gOff1 + vec2(0.0, px.y * 1.4), 0.0, 1.0)).x;
+    float ghost1 = ((dA < 0.9995) != (dA1 < 0.9995) || (dA < 0.9995) != (dA2 < 0.9995)) ? gFlow1 : 0.0;
+    float dB = texture2D(tD, clamp(vUv + gOff2, 0.0, 1.0)).x;
+    float dB1 = texture2D(tD, clamp(vUv + gOff2 + vec2(px.x * 1.4, 0.0), 0.0, 1.0)).x;
+    float dB2 = texture2D(tD, clamp(vUv + gOff2 + vec2(0.0, px.y * 1.4), 0.0, 1.0)).x;
+    float ghost2 = ((dB < 0.9995) != (dB1 < 0.9995) || (dB < 0.9995) != (dB2 < 0.9995)) ? gFlow2 : 0.0;
+    vec2 crGhost = interiorCrease(clamp(vUv + gOff1, 0.0, 1.0), px * 1.15);
+    float sketchLines = clamp(cr.x * 0.72 + ghost1 * 0.42 + ghost2 * 0.30 + crGhost.x * 0.20 * gFlow1, 0.0, 0.90);
+    col = mix(col, charc, sketchLines * (0.54 + 0.46 * smoothstep(0.16, 0.84, tooth)));
+    if (onBody) {
+      vec3 nb = nAt(vUv);
+      float litEdge = smoothstep(0.24, 0.72, dot(nb, normalize(uLight))) * smoothstep(0.60, 0.14, nb.z);
+      col = mix(col, chalk, litEdge * 0.68 * smoothstep(0.16, 0.78, tooth));
+    }
+  #elif ART_STYLE == 5
+    // 5: 写意人物水彩（参考图2 — 柔和湿画有机晕边 + 颜料沉淀水痕环 + 清晰精致错位铅笔起稿底线！）
+    float wX = (afbm(sp * 0.018) - 0.5) * 3.0;
+    float wY = (afbm(sp * 0.018 + vec2(11.7, 5.3)) - 0.5) * 3.0;
+    vec2 wUv = clamp(vUv + vec2(wX, wY) * px, 0.0, 1.0);
+    col = safeCol(wUv, col);
+    vec3 avg = (
+      safeCol(wUv + vec2( 2.6,  0.0) * px, col) +
+      safeCol(wUv + vec2(-2.6,  0.0) * px, col) +
+      safeCol(wUv + vec2( 0.0,  2.6) * px, col) +
+      safeCol(wUv + vec2( 0.0, -2.6) * px, col)
+    ) * 0.25;
+    float diff = length(sqrt(max(col, 0.0)) - sqrt(max(avg, 0.0)));
+    float pigmentEdge = smoothstep(0.022, 0.15, diff);
+    float gran = avn2(sp * 0.38) * 0.58 + avn2(sp * 0.98) * 0.42;
+    vec3 poolC = asat(col * vec3(0.56, 0.58, 0.84), 1.65);
+    col = mix(col, poolC, pigmentEdge * (0.52 + 0.28 * gran));
+    // 图2灵魂点睛：未随水彩晕开的纤细铅笔起稿线（略微错位，让湿水彩边缘自由游离于铅笔草稿内外！）
+    vec2 pOff = vec2(1.8, -1.4) * px + (vec2(avn2(sp * 0.032), avn2(sp * 0.032 + 13.1)) - 0.5) * px * 1.1;
+    float dP0 = texture2D(tD, clamp(vUv + pOff, 0.0, 1.0)).x;
+    float dP1 = texture2D(tD, clamp(vUv + pOff + vec2(px.x * 1.15, 0.0), 0.0, 1.0)).x;
+    float dP2 = texture2D(tD, clamp(vUv + pOff + vec2(0.0, px.y * 1.15), 0.0, 1.0)).x;
+    float pEdge = ((dP0 < 0.9995) != (dP1 < 0.9995) || (dP0 < 0.9995) != (dP2 < 0.9995)) ? 1.0 : 0.0;
+    vec2 pOff2 = vec2(-1.4, 1.1) * px;
+    float dQ0 = texture2D(tD, clamp(vUv + pOff2, 0.0, 1.0)).x;
+    float dQ1 = texture2D(tD, clamp(vUv + pOff2 + vec2(px.x * 1.15, 0.0), 0.0, 1.0)).x;
+    float dQ2 = texture2D(tD, clamp(vUv + pOff2 + vec2(0.0, px.y * 1.15), 0.0, 1.0)).x;
+    float pEdge2 = ((dQ0 < 0.9995) != (dQ1 < 0.9995) || (dQ0 < 0.9995) != (dQ2 < 0.9995)) ? smoothstep(0.42, 0.80, avn2(sp * 0.022 + 5.7)) : 0.0;
+    vec2 pCr = interiorCrease(clamp(vUv + pOff, 0.0, 1.0), px * 0.95);
+    float pSeam = garmentSeam(clamp(vUv + pOff, 0.0, 1.0), px * 0.95);
+    float pFlow = smoothstep(0.14, 0.72, avn2(sp * 0.024));
+    float pencil = clamp(pEdge * (0.55 + 0.35 * pFlow) + pEdge2 * 0.42 + pCr.x * 0.38 + pSeam * (0.42 + 0.32 * pFlow), 0.0, 0.84) * (0.72 + 0.28 * gran);
+    col = mix(col, vec3(0.085, 0.080, 0.075), pencil * 0.64);
+    // 外围有机留白过渡进冷压棉纸
+    if (!onBody && base.a > 0.98 && plum(col) > 0.32) {
+      float rad = length((vUv - vec2(0.5, 0.48)) * vec2(1.08, 1.16));
+      float bleedN = afbm(vUv * 5.2 + vec2(2.3, 6.7));
+      float washMask = smoothstep(0.38, 0.68, rad + (bleedN - 0.5) * 0.30);
+      vec3 cotton = vec3(0.87, 0.855, 0.815) * (0.95 + 0.085 * gran);
+      col = mix(col, cotton, washMask * 0.90);
+    }
+  #elif ART_STYLE == 6
+    // 6: 无描边厚涂油画
+    vec3 paint = kuwahara(vUv, px, onBody ? 3.2 : 4.4, col);
+    col = mix(col, paint, onBody ? 0.88 : 0.92);
+    float l0 = plum(col);
+    float lL = plum(safeCol(vUv + vec2(-2.4, 2.4) * px, col));
+    float ridge = clamp((l0 - lL) * 2.8, -0.22, 0.44);
+    col += vec3(1.0, 0.91, 0.72) * max(0.0, ridge) * 0.30;
+    col -= vec3(0.05, 0.04, 0.08) * max(0.0, -ridge) * 0.26;
+  #else
+    // 8: 无描边复古海报水粉
+    float bX = (afbm(sp * vec2(0.016, 0.052)) - 0.5) * 2.4;
+    float bY = (afbm(sp * vec2(0.016, 0.052) + vec2(8.3, 4.1)) - 0.5) * 1.4;
+    vec2 gUv = clamp(vUv + vec2(bX, bY) * px, 0.0, 1.0);
+    vec3 flatBlock = kuwahara(gUv, px, onBody ? 2.6 : 3.6, col);
+    col = mix(col, flatBlock, 0.92);
+    vec2 cr = interiorCrease(gUv, px * 1.1);
+    col = mix(col, asat(col * vec3(0.72, 0.68, 0.88), 1.24), cr.x * 0.28);
+    float card = avn2(sp * 0.36) * 0.6 + avn2(sp * 0.92) * 0.4;
+    col = asat(col, 1.16) * (0.96 + 0.075 * card);
+  #endif
+
+  if (base.a < 0.01) { gl_FragColor = vec4(0.0); return; }
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), base.a);
   #include <colorspace_fragment>
 }`;
 
@@ -253,13 +574,27 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
   sleeveG.defines = { CLOTH_BINDING: '', SLEEVE_OVERLAP: '' };
   const inkCol = c => new THREE.Color(c).multiplyScalar(0.42).lerp(new THREE.Color(OL2.ink), 0.38);
   const cols = [...shade.map(inkCol), new THREE.Color(OL2.hairInk), new THREE.Color(OL2.hairInk)];
-  let gRT = null, sA = null, sB = null; const sz = new THREE.Vector2();
+  let gRT = null, sA = null, sB = null, colorRT = null; const sz = new THREE.Vector2();
   const mk = () => new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, generateMipmaps: false });
   function ensure(w, h) {
     if (gRT && gRT.width === w && gRT.height === h) return;
     if (!gRT) { gRT = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
       gRT.depthTexture = new THREE.DepthTexture(w, h); gRT.depthTexture.type = THREE.UnsignedIntType; gRT.depthTexture.minFilter = gRT.depthTexture.magFilter = THREE.NearestFilter; sA = mk(); sB = mk(); }
     gRT.setSize(w, h); sA.setSize(w, h); sB.setSize(w, h);
+    if (colorRT) colorRT.setSize(w, h);
+  }
+  function ensureColorRT(w, h) {
+    if (!colorRT) {
+      colorRT = new THREE.WebGLRenderTarget(w, h, {
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        type: THREE.UnsignedByteType,
+        generateMipmaps: false,
+      });
+    } else if (colorRT.width !== w || colorRT.height !== h) {
+      colorRT.setSize(w, h);
+    }
+    return colorRT;
   }
   const common = { tG: { value: null }, tD: { value: null }, uRes: { value: new THREE.Vector2() }, uPInv: { value: new THREE.Matrix4() }, uPush: { value: OL2.push } };
   const seedMat = new THREE.ShaderMaterial({ uniforms: common, vertexShader: Q_VS, fragmentShader: SEED_FS, depthTest: false, depthWrite: false });
@@ -267,12 +602,17 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
   const artU = { value: 0 };
   const lightU = { value: new THREE.Vector3(-0.45, 0.75, 0.55) };
   const cu = { ...common, tS: { value: null }, uWmax: { value: 1 }, uCol: { value: cols }, uP: { value: new THREE.Matrix4() }, uPushK: { value: 0.3 }, uArt: artU, uLight: lightU };
-  const compMat = new THREE.ShaderMaterial({ uniforms: { ...cu, uCore: { value: 1 } }, vertexShader: Q_VS, fragmentShader: COMP_FS,
+  const compMat = new THREE.ShaderMaterial({ defines: { ART_STYLE: '0' }, uniforms: { ...cu, uCore: { value: 1 } }, vertexShader: Q_VS, fragmentShader: COMP_FS,
     depthTest: true, depthFunc: THREE.AlwaysDepth, depthWrite: true });   // 深度测试关掉时 GL 不写深度，所以用 Always
-  const fringeMat = new THREE.ShaderMaterial({ uniforms: { ...cu, uCore: { value: 0 } }, vertexShader: Q_VS, fragmentShader: COMP_FS,
+  const fringeMat = new THREE.ShaderMaterial({ defines: { ART_STYLE: '0' }, uniforms: { ...cu, uCore: { value: 0 } }, vertexShader: Q_VS, fragmentShader: COMP_FS,
     transparent: true, depthTest: true, depthFunc: THREE.LessEqualDepth, depthWrite: false });   // 深度测试关掉时 GL 不写深度，所以用 Always
-  const paperMat = new THREE.ShaderMaterial({ uniforms: { uBg: { value: new THREE.Color(0xf4efe6) }, uArt: artU, uRes: common.uRes }, vertexShader: Q_VS, fragmentShader: PAPER_FS,
+  const paperMat = new THREE.ShaderMaterial({ defines: { ART_STYLE: '0' }, uniforms: { uBg: { value: new THREE.Color(0xf4efe6) }, uArt: artU, uRes: common.uRes }, vertexShader: Q_VS, fragmentShader: PAPER_FS,
     depthTest: false, depthWrite: false });
+  const artPostMat = new THREE.ShaderMaterial({
+    defines: { ART_STYLE: '1' },
+    uniforms: { tColor: { value: null }, tG: common.tG, tD: common.tD, uRes: common.uRes, uArt: artU, uLight: lightU },
+    vertexShader: Q_VS, fragmentShader: ART_POST_FS, depthTest: false, depthWrite: false,
+  });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), seedMat); quad.frustumCulled = false; const qScene = new THREE.Scene(); qScene.add(quad); const qCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const st = { enabled: true, frames: 0, ms: 0, art: 0, paperBg: true };
   const inner = renderer.render.bind(renderer);
@@ -307,24 +647,43 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
     const bg = sc.background, cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha(), ac = renderer.autoClear;
     sc.background = null; renderer.setClearColor(0, 0); renderer.setRenderTarget(gRT); renderer.clear(); inner(sc, cam);
     for (const [o, m] of swapped) o.material = m; for (const o of hidden) o.visible = true; sc.background = bg; renderer.setClearColor(cc, ca);
-    // 2) 种子 + 3) JFA
+    // 2) 种子 + 3) JFA（无描边纯绘画媒介：5 透明水彩 / 6 厚涂油画 / 8 复古水粉 直接跳过 JFA 与描边！）
+    const artInt = Math.round(st.art);
+    const useOutline = artInt !== 5 && artInt !== 6 && artInt !== 8;
+    const useArtPost = artInt > 0 && artInt !== 7;
     common.tG.value = gRT.texture; common.tD.value = gRT.depthTexture; common.uRes.value.set(w, h); common.uPInv.value.copy(cam.projectionMatrixInverse);
     const wmax = OL2.frac * 3 * h; compMat.uniforms.uWmax.value = wmax;
     renderer.autoClear = false;
-    quad.material = seedMat; renderer.setRenderTarget(sA); inner(qScene, qCam);
-    let src = sA, dst = sB; let step = 1; while (step * 2 <= wmax + 1) step *= 2;
-    const steps = []; if (!st.seedOnly) { for (let s = step; s >= 1; s >>= 1) steps.push(s); steps.push(1); }
-    quad.material = jfaMat; for (const s of steps) { jfaMat.uniforms.tS.value = src.texture; jfaMat.uniforms.uStep.value = s; renderer.setRenderTarget(dst); inner(qScene, qCam); [src, dst] = [dst, src]; }
-    // 4) 先清屏、（绘画模式画纸纹底）、画线（带深度），再画主画面（不再清屏）：身体盖在线上
-    renderer.setRenderTarget(tgt);
+    let src = sA, dst = sB;
+    if (useOutline) {
+      quad.material = seedMat; renderer.setRenderTarget(sA); inner(qScene, qCam);
+      let step = 1; while (step * 2 <= wmax + 1) step *= 2;
+      const steps = []; if (!st.seedOnly) { for (let s = step; s >= 1; s >>= 1) steps.push(s); steps.push(1); }
+      quad.material = jfaMat; for (const s of steps) { jfaMat.uniforms.tS.value = src.texture; jfaMat.uniforms.uStep.value = s; renderer.setRenderTarget(dst); inner(qScene, qCam); [src, dst] = [dst, src]; }
+    }
+    // 4) 先清屏、（绘画模式画纸纹底）、按媒介决定是否画轮廓线，再画主画面
+    //    艺术风格模式（除原版平涂 0 和柔绘油画 6 外）先渲染到离屏 colorRT，再用 ART_POST_FS 合成笔触 / 泛光 / 水痕 / 内部结构线
+    const mainTgt = useArtPost ? ensureColorRT(w, h) : tgt;
+    renderer.setRenderTarget(mainTgt);
     if (bg && bg.isColor) renderer.setClearColor(bg, 1); renderer.clear(); renderer.setClearColor(cc, ca);
-    if (bg && bg.isColor && st.art > 0.5 && st.paperBg) { paperMat.uniforms.uBg.value.copy(bg); quad.material = paperMat; inner(qScene, qCam); }
-    cu.tS.value = src.texture; cu.uP.value.copy(cam.projectionMatrix);
-    if (st.art < 0.5) { quad.material = compMat; inner(qScene, qCam); }
+    if (bg && bg.isColor && artInt > 0 && st.paperBg) { paperMat.uniforms.uBg.value.copy(bg); quad.material = paperMat; inner(qScene, qCam); }
+    if (useOutline) {
+      cu.tS.value = src.texture; cu.uP.value.copy(cam.projectionMatrix);
+      if (artInt === 0) { quad.material = compMat; inner(qScene, qCam); }
+    }
     const bgKeep = sc.background; if (bgKeep && bgKeep.isColor) sc.background = null;
     // 辅助物（仍在 AUX 图层）不参与主画面这一遍：外沿抗锯齿 pass 若在它们之后画，会把线的外沿压在圆环上
     inner(sc, cam); sc.background = bgKeep;
-    quad.material = fringeMat; inner(qScene, qCam);
+    if (useOutline) { quad.material = fringeMat; inner(qScene, qCam); }
+    if (useArtPost) {
+      renderer.setRenderTarget(tgt);
+      renderer.setClearColor(0, 0);
+      renderer.clear();
+      renderer.setClearColor(cc, ca);
+      artPostMat.uniforms.tColor.value = mainTgt.texture;
+      quad.material = artPostMat;
+      inner(qScene, qCam);
+    }
     // 5) 只画辅助物（不清屏、无背景），叠在线外沿之上；顺序仍由 three 按 renderOrder 排
     if (aux.length) {
       cam.layers.mask = AUX; const sm = renderer.shadowMap, sa = sm.autoUpdate; sm.autoUpdate = false; sc.background = null;
@@ -337,7 +696,19 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
   };
   return {
     setEnabled(v) { st.enabled = !!v; },
-    setArtStyle(v) { st.art = Number(v) || 0; artU.value = st.art; },
+    setArtStyle(v) {
+      const n = Number(v) || 0;
+      const key = String(n);
+      st.art = n;
+      artU.value = n;
+      for (const m of [compMat, fringeMat, paperMat]) {
+        if (m.defines?.ART_STYLE !== key) { m.defines = { ...(m.defines || {}), ART_STYLE: key }; m.needsUpdate = true; }
+      }
+      if (n > 0 && n !== 7 && artPostMat.defines?.ART_STYLE !== key) {
+        artPostMat.defines = { ...(artPostMat.defines || {}), ART_STYLE: key };
+        artPostMat.needsUpdate = true;
+      }
+    },
     setLightDir(v) { if (v) lightU.value.copy(v); },
     setPaperBg(v) { st.paperBg = !!v; },
     get enabled() { return st.enabled; }, info: st,
