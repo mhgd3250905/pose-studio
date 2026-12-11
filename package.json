@@ -9,7 +9,8 @@
     "test:smoke": "node tests/smoke.mjs site tests/out/smoke",
     "test": "bash tests/run-local.sh site tests/out",
     "test:quick": "SKIP_SLIDER=1 bash tests/run-local.sh site tests/out",
-    "decode": "node tools/decode.mjs"
+    "decode": "node tools/decode.mjs",
+    "pose-cli": "node tools/pose-cli.mjs"
   },
   "devDependencies": {
     "lz-string": "^1.5.0",

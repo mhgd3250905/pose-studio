@@ -13,6 +13,7 @@
  * - 脸：豆豆眼 + 等宽粗直眉（挂 head 骨骼），抹平鼻孔与人中 */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/GLTFLoader.js';
+import { buildFaceRig, DEFAULT_FACE } from './face-expr.js';
 
 const PAL = {
   base: ['#f7d9c4', '#3f6fd8', '#2b2f45', '#f3f1ee'],   // 皮肤 上衣 裤 鞋
@@ -40,8 +41,40 @@ const SNEAKER_FABRIC = {
   'sneaker-trim': [3, '#47586a', '#2e3845'],
   'sneaker-sole': [3, '#bd9364', '#85664c'],
 };
-const HAIRC = { black: ['#363044', '#18141f', '#6f6c8e'], brown: ['#5a3a2c', '#2c1a16', '#a77a5e'] };   // 亮 暗 高光
-const HAIR = ['spiky', 'mid', 'beanie'].includes(QS.get('hair')) ? QS.get('hair') : 'none';
+const HAIRC = {
+  black:  ['#363044', '#18141f', '#6f6c8e'],
+  brown:  ['#5a3a2c', '#2c1a16', '#a77a5e'],
+  silver: ['#9fa5b5', '#5c6273', '#dfe4f0'],
+  navy:   ['#2b3d63', '#151f38', '#6582bd'],
+  wine:   ['#6e2c3b', '#39141d', '#b46072'],
+};   // 亮 暗 高光
+const CAPC = {
+  red:      ['#d8343a', '#8e1d2c'],
+  charcoal: ['#2a2830', '#141219'],
+  navy:     ['#2c446e', '#192845'],
+  khaki:    ['#b59a72', '#786243'],
+};
+const HAIR_STYLES = [
+  { id: 'spiky', name: '刺猬头', sub: '动感立体短发' },
+  { id: 'mid', name: '中分短发', sub: '清爽日漫中分' },
+  { id: 'beanie', name: '毛线帽', sub: '街头冷帽造型' },
+  { id: 'none', name: '无发型', sub: '光头便于观察头骨' },
+];
+const HAIR_COLORS = [
+  { id: 'black', name: '酷黑', hex: '#363044' },
+  { id: 'brown', name: '暖棕', hex: '#5a3a2c' },
+  { id: 'silver', name: '银灰', hex: '#9fa5b5' },
+  { id: 'navy', name: '深蓝', hex: '#2b3d63' },
+  { id: 'wine', name: '酒红', hex: '#6e2c3b' },
+];
+const CAP_COLORS = [
+  { id: 'red', name: '经典红', hex: '#d8343a' },
+  { id: 'charcoal', name: '炭黑', hex: '#2a2830' },
+  { id: 'navy', name: '藏蓝', hex: '#2c446e' },
+  { id: 'khaki', name: '卡其', hex: '#b59a72' },
+];
+const HAIR_PARAM = QS.get('hair');
+const HAIR = ['spiky', 'mid', 'beanie', 'none'].includes(HAIR_PARAM) ? HAIR_PARAM : 'spiky';
 const OUTFIT = OUTFITS[QS.get('outfit')] ? QS.get('outfit') : 'default';
 const ART_MODES = ['cel', 'shinkai', 'indie', 'pen', 'sketch', 'watercolor', 'oil', 'oil-classic', 'gouache'];
 const ART_INIT = ART_MODES.includes(QS.get('art')) ? QS.get('art') : 'cel';
@@ -671,110 +704,238 @@ function restMatrix(mesh, boneName) {
 }
 
 
-/* glb 法线噪声很大（三渲二会把它放大成碎斑、描边也会被顶穿）：按位置焊接后重算平滑法线 */
-function smoothNormals(g, iters = 12) {
-  const P = g.attributes.position, n = P.count, v = new THREE.Vector3();
-  const key = i => { v.fromBufferAttribute(P, i); return Math.round(v.x * 2e4) + ',' + Math.round(v.y * 2e4) + ',' + Math.round(v.z * 2e4); };
+/* glb 法线噪声很大（三渲二会把它放大成碎斑、描边也会被顶穿）：按位置焊接后重算平滑法线（单次建图、双阶段输出 normal + toonN） */
+function smoothNormalsDual(g, baseIters = 12, extraIters = 0) {
+  const P = g.attributes.position, n = P.count;
+  const idx = g.index ? g.index.array : null, tc = idx ? idx.length : n;
   const id = new Map(), rep = new Int32Array(n);
-  for (let i = 0; i < n; i++) { const k = key(i); if (!id.has(k)) id.set(k, id.size); rep[i] = id.get(k); }
-  const acc = new Float32Array(id.size * 3), idx = g.index ? g.index.array : null, tc = idx ? idx.length : n;
-  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  let fallback = null;
+  for (let i = 0; i < n; i++) {
+    const px = P.getX(i), py = P.getY(i), pz = P.getZ(i);
+    const qx = Math.round(px * 2e4) + 65536, qy = Math.round(py * 2e4) + 65536, qz = Math.round(pz * 2e4) + 65536;
+    if (qx >= 0 && qx < 131072 && qy >= 0 && qy < 131072 && qz >= 0 && qz < 131072) {
+      const k = (qx * 131072 + qy) * 131072 + qz;
+      let u = id.get(k);
+      if (u === undefined) { u = id.size; id.set(k, u); }
+      rep[i] = u;
+    } else {
+      if (!fallback) fallback = new Map();
+      const k = qx + ',' + qy + ',' + qz;
+      let u = fallback.get(k);
+      if (u === undefined) { u = id.size + fallback.size; fallback.set(k, u); }
+      rep[i] = u;
+    }
+  }
+  const U = id.size + (fallback ? fallback.size : 0);
+  const acc = new Float32Array(U * 3);
+  const deg = new Int32Array(U);
+  const T = (tc / 3) | 0;
+  const eu = new Int32Array(T * 6), ev = new Int32Array(T * 6);
+  let ec = 0;
   for (let t = 0; t < tc; t += 3) {
     const i0 = idx ? idx[t] : t, i1 = idx ? idx[t + 1] : t + 1, i2 = idx ? idx[t + 2] : t + 2;
-    a.fromBufferAttribute(P, i0); b.fromBufferAttribute(P, i1); c.fromBufferAttribute(P, i2);
-    c.sub(b); a.sub(b); c.cross(a);   // 面积加权面法线
-    for (const i of [i0, i1, i2]) { const r = rep[i] * 3; acc[r] += c.x; acc[r + 1] += c.y; acc[r + 2] += c.z; }
+    const bx = P.getX(i1), by = P.getY(i1), bz = P.getZ(i1);
+    const abx = P.getX(i0) - bx, aby = P.getY(i0) - by, abz = P.getZ(i0) - bz;
+    const cbx = P.getX(i2) - bx, cby = P.getY(i2) - by, cbz = P.getZ(i2) - bz;
+    const nx = cby * abz - cbz * aby, ny = cbz * abx - cbx * abz, nz = cbx * aby - cby * abx;
+    const r0 = rep[i0], r1 = rep[i1], r2 = rep[i2];
+    acc[r0 * 3] += nx; acc[r0 * 3 + 1] += ny; acc[r0 * 3 + 2] += nz;
+    acc[r1 * 3] += nx; acc[r1 * 3 + 1] += ny; acc[r1 * 3 + 2] += nz;
+    acc[r2 * 3] += nx; acc[r2 * 3 + 1] += ny; acc[r2 * 3 + 2] += nz;
+    if (r0 !== r1) { eu[ec] = r0; ev[ec] = r1; ec++; deg[r0]++; eu[ec] = r1; ev[ec] = r0; ec++; deg[r1]++; }
+    if (r1 !== r2) { eu[ec] = r1; ev[ec] = r2; ec++; deg[r1]++; eu[ec] = r2; ev[ec] = r1; ec++; deg[r2]++; }
+    if (r2 !== r0) { eu[ec] = r2; ev[ec] = r0; ec++; deg[r2]++; eu[ec] = r0; ev[ec] = r2; ec++; deg[r0]++; }
   }
-  // 表面本身有雕刻级的细碎起伏（边长 ~6 mm、起伏 ~1.5 mm），两段硬色阶会把它放大成碎斑：
-  // 在焊接后的网格上做法线扩散（只改法线，不动位置），去掉高频起伏
-  const U = id.size, nbS = [], nbC = new Int32Array(U + 1);
-  { const sets = Array.from({ length: U }, () => new Set());
-    for (let t = 0; t < tc; t += 3) { const x = rep[idx ? idx[t] : t], y = rep[idx ? idx[t + 1] : t + 1], z = rep[idx ? idx[t + 2] : t + 2]; sets[x].add(y).add(z); sets[y].add(x).add(z); sets[z].add(x).add(y); }
-    for (let u = 0; u < U; u++) { nbC[u + 1] = nbC[u] + sets[u].size; for (const k of sets[u]) nbS.push(k); } }
-  let cur = new Float32Array(acc), nxt = new Float32Array(U * 3);
-  for (let u = 0; u < U; u++) { const l = Math.hypot(cur[3 * u], cur[3 * u + 1], cur[3 * u + 2]) || 1; cur[3 * u] /= l; cur[3 * u + 1] /= l; cur[3 * u + 2] /= l; }
-  for (let it = 0; it < iters; it++) {
-    for (let u = 0; u < U; u++) {
-      let x = cur[3 * u], y = cur[3 * u + 1], z = cur[3 * u + 2];
-      for (let j = nbC[u]; j < nbC[u + 1]; j++) { const k = nbS[j]; x += cur[3 * k]; y += cur[3 * k + 1]; z += cur[3 * k + 2]; }
-      const l = Math.hypot(x, y, z) || 1; nxt[3 * u] = x / l; nxt[3 * u + 1] = y / l; nxt[3 * u + 2] = z / l;
+  const off = new Int32Array(U + 1);
+  for (let u = 0; u < U; u++) off[u + 1] = off[u] + deg[u];
+  const nbS = new Int32Array(ec), ptr = new Int32Array(off);
+  for (let i = 0; i < ec; i++) { const u = eu[i]; nbS[ptr[u]++] = ev[i]; }
+  const nbC = new Int32Array(U + 1);
+  let writePos = 0;
+  for (let u = 0; u < U; u++) {
+    const s = off[u], e = off[u + 1];
+    for (let a = s + 1; a < e; a++) {
+      const key = nbS[a]; let b = a - 1;
+      while (b >= s && nbS[b] > key) { nbS[b + 1] = nbS[b]; b--; }
+      nbS[b + 1] = key;
     }
-    [cur, nxt] = [nxt, cur];
+    let prev = -1;
+    for (let a = s; a < e; a++) { const v = nbS[a]; if (v !== prev) { nbS[writePos++] = v; prev = v; } }
+    nbC[u + 1] = writePos;
   }
+  let cur = acc, nxt = new Float32Array(U * 3);
+  for (let u = 0; u < U; u++) {
+    const o = u * 3, l = Math.hypot(cur[o], cur[o + 1], cur[o + 2]) || 1;
+    cur[o] /= l; cur[o + 1] /= l; cur[o + 2] /= l;
+  }
+  const stepOnce = () => {
+    for (let u = 0; u < U; u++) {
+      const o = u * 3;
+      let x = cur[o], y = cur[o + 1], z = cur[o + 2];
+      for (let j = nbC[u], je = nbC[u + 1]; j < je; j++) {
+        const ko = nbS[j] * 3;
+        x += cur[ko]; y += cur[ko + 1]; z += cur[ko + 2];
+      }
+      const l = Math.hypot(x, y, z) || 1;
+      nxt[o] = x / l; nxt[o + 1] = y / l; nxt[o + 2] = z / l;
+    }
+    const tmp = cur; cur = nxt; nxt = tmp;
+  };
+  for (let it = 0; it < baseIters; it++) stepOnce();
   const N = g.attributes.normal;
   for (let i = 0; i < n; i++) { const r = rep[i] * 3; N.setXYZ(i, cur[r], cur[r + 1], cur[r + 2]); }
   N.needsUpdate = true;
+  if (extraIters > 0) {
+    for (let it = 0; it < extraIters; it++) stepOnce();
+    const tn = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const r = rep[i] * 3, o = i * 3;
+      tn[o] = cur[r]; tn[o + 1] = cur[r + 1]; tn[o + 2] = cur[r + 2];
+    }
+    return tn;
+  }
+  return null;
 }
 
-/* ---------- 脸 ---------- */
-function faceFix(mesh, head, opt) {   // 抹平鼻孔与人中：head 局部 |x|<hx、y0~y1 拉普拉斯平滑 + 重算法线
+/* ---------- 脸（局部 ROI 快速平滑 + 2D 网格人脸高度查找） ---------- */
+function faceFix(mesh, head, opt) {   // 抹平鼻孔与人中：head 局部 |x|<hx、y0~y1 拉普拉斯平滑
   const sk = mesh.skeleton, hi = sk.bones.indexOf(head);
   const M = new THREE.Matrix4().multiplyMatrices(sk.boneInverses[hi], mesh.bindMatrix), Mi = M.clone().invert();
-  const g = mesh.geometry, P = g.attributes.position, N = g.attributes.normal, n = P.count, v3 = new THREE.Vector3();
-  const hl = []; for (let i = 0; i < n; i++) hl.push(v3.fromBufferAttribute(P, i).applyMatrix4(M).clone());
+  const me = M.elements, m00 = me[0], m01 = me[4], m02 = me[8], m03 = me[12];
+  const m10 = me[1], m11 = me[5], m12 = me[9], m13 = me[13];
+  const m20 = me[2], m21 = me[6], m22 = me[10], m23 = me[14];
+  const g = mesh.geometry, P = g.attributes.position, n = P.count;
   const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  const w = hl.map(p => p.z < 0.06 ? 0 : (1 - sm(opt.hx, opt.hx + opt.f, Math.abs(p.x))) * sm(opt.y0 - opt.f, opt.y0, p.y) * (1 - sm(opt.y1, opt.y1 + opt.f, p.y)));
-  const key = p => Math.round(p.x * 1e5) + ',' + Math.round(p.y * 1e5) + ',' + Math.round(p.z * 1e5);
-  const id = new Map(), rep = [];
-  for (let i = 0; i < n; i++) { const k = key(hl[i]); if (!id.has(k)) id.set(k, id.size); rep.push(id.get(k)); }
-  const U = id.size, pos = new Array(U), W = new Float32Array(U), nb = Array.from({ length: U }, () => new Set());
-  for (let i = 0; i < n; i++) { pos[rep[i]] = hl[i].clone(); W[rep[i]] = Math.max(W[rep[i]], w[i]); }
+  const rxLim = opt.hx + opt.f + 0.025, ryLo = opt.y0 - opt.f - 0.025, ryHi = opt.y1 + opt.f + 0.025;
+  const roiVerts = [];
+  const roiMap = new Int32Array(n).fill(-1);
+  const localPos = [];
+  const localW = [];
+  for (let i = 0; i < n; i++) {
+    const px = P.getX(i), py = P.getY(i), pz = P.getZ(i);
+    const hx = m00 * px + m01 * py + m02 * pz + m03;
+    if (hx < -rxLim || hx > rxLim) continue;
+    const hy = m10 * px + m11 * py + m12 * pz + m13;
+    if (hy < ryLo || hy > ryHi) continue;
+    const hz = m20 * px + m21 * py + m22 * pz + m23;
+    if (hz < 0.03) continue;
+    roiMap[i] = roiVerts.length;
+    roiVerts.push(i);
+    localPos.push(hx, hy, hz);
+    const w = hz < 0.06 ? 0 : (1 - sm(opt.hx, opt.hx + opt.f, Math.abs(hx))) * sm(opt.y0 - opt.f, opt.y0, hy) * (1 - sm(opt.y1, opt.y1 + opt.f, hy));
+    localW.push(w);
+  }
+  const id = new Map(), rep = new Int32Array(roiVerts.length);
+  for (let r = 0; r < roiVerts.length; r++) {
+    const k = Math.round(localPos[r * 3] * 1e5) + ',' + Math.round(localPos[r * 3 + 1] * 1e5) + ',' + Math.round(localPos[r * 3 + 2] * 1e5);
+    let u = id.get(k);
+    if (u === undefined) { u = id.size; id.set(k, u); }
+    rep[r] = u;
+  }
+  const U = id.size;
+  let cur = new Float32Array(U * 3), nxt = new Float32Array(U * 3);
+  const W = new Float32Array(U), nb = Array.from({ length: U }, () => new Set());
+  for (let r = 0; r < roiVerts.length; r++) {
+    const u = rep[r], o = u * 3, ro = r * 3;
+    cur[o] = localPos[ro]; cur[o + 1] = localPos[ro + 1]; cur[o + 2] = localPos[ro + 2];
+    if (localW[r] > W[u]) W[u] = localW[r];
+  }
   const idx = g.index ? g.index.array : null, tc = idx ? idx.length : n;
-  for (let t = 0; t < tc; t += 3) { const a = rep[idx ? idx[t] : t], b = rep[idx ? idx[t + 1] : t + 1], c = rep[idx ? idx[t + 2] : t + 2]; nb[a].add(b).add(c); nb[b].add(a).add(c); nb[c].add(a).add(b); }
+  for (let t = 0; t < tc; t += 3) {
+    const r0 = roiMap[idx ? idx[t] : t], r1 = roiMap[idx ? idx[t + 1] : t + 1], r2 = roiMap[idx ? idx[t + 2] : t + 2];
+    if (r0 < 0 || r1 < 0 || r2 < 0) continue;
+    const a = rep[r0], b = rep[r1], c = rep[r2];
+    if (a !== b) { nb[a].add(b); nb[b].add(a); }
+    if (b !== c) { nb[b].add(c); nb[c].add(b); }
+    if (c !== a) { nb[c].add(a); nb[a].add(c); }
+  }
+  const nbArr = nb.map(s => Int32Array.from(s));
   let act = 0; for (let u = 0; u < U; u++) if (W[u] > 0) act++;
   for (let it = 0; it < opt.iters; it++) {
-    const np = pos.map(p => p.clone());
-    for (let u = 0; u < U; u++) { if (!(W[u] > 0)) continue; const avg = new THREE.Vector3(); for (const k of nb[u]) avg.add(pos[k]); avg.multiplyScalar(1 / nb[u].size); np[u].lerp(avg, 0.6 * W[u]); }
-    for (let u = 0; u < U; u++) pos[u] = np[u];
+    nxt.set(cur);
+    for (let u = 0; u < U; u++) {
+      const wu = W[u]; if (!(wu > 0)) continue;
+      const list = nbArr[u], len = list.length; if (!len) continue;
+      let sx = 0, sy = 0, sz = 0;
+      for (let j = 0; j < len; j++) { const ko = list[j] * 3; sx += cur[ko]; sy += cur[ko + 1]; sz += cur[ko + 2]; }
+      const inv = 1 / len, o = u * 3, alpha = 0.6 * wu;
+      nxt[o] = cur[o] + (sx * inv - cur[o]) * alpha;
+      nxt[o + 1] = cur[o + 1] + (sy * inv - cur[o + 1]) * alpha;
+      nxt[o + 2] = cur[o + 2] + (sz * inv - cur[o + 2]) * alpha;
+    }
+    const tmp = cur; cur = nxt; nxt = tmp;
   }
-  for (let i = 0; i < n; i++) if (W[rep[i]] > 0) { v3.copy(pos[rep[i]]).applyMatrix4(Mi); P.setXYZ(i, v3.x, v3.y, v3.z); }
+  const v3 = new THREE.Vector3();
+  for (let r = 0; r < roiVerts.length; r++) {
+    const u = rep[r];
+    if (W[u] > 0) {
+      const o = u * 3;
+      v3.set(cur[o], cur[o + 1], cur[o + 2]).applyMatrix4(Mi);
+      P.setXYZ(roiVerts[r], v3.x, v3.y, v3.z);
+    }
+  }
   P.needsUpdate = true;
-  smoothNormals(g);   // 法线整体重新扩散，平滑区与周围一致
-  g.computeBoundingSphere();
   return { verts: n, welded: U, active: act };
 }
 
-function headLocalProxy(mesh, head) {   // 静止姿势、head 局部坐标的不蒙皮代理网格，用于沿 -z 射线取脸面
+function headLocalProxy(mesh, head) {   // 静止姿势、head 局部坐标的 2D 网格加速器，毫秒级求脸面 Z 深度
   const sk = mesh.skeleton, hi = sk.bones.indexOf(head);
   const M = new THREE.Matrix4().multiplyMatrices(sk.boneInverses[hi], mesh.bindMatrix);
-  const g = new THREE.BufferGeometry(); const P = mesh.geometry.attributes.position, a = new Float32Array(P.count * 3), v = new THREE.Vector3();
-  for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(M); a.set([v.x, v.y, v.z], 3 * i); }
-  g.setAttribute('position', new THREE.BufferAttribute(a, 3)); g.setIndex(mesh.geometry.index); g.computeBoundingSphere();
-  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })); m.updateMatrixWorld(true);
-  const rc = new THREE.Raycaster();
-  return (x, y) => { rc.set(new THREE.Vector3(x, y, 0.4), new THREE.Vector3(0, 0, -1)); const h = rc.intersectObject(m, false)[0]; return h ? h.point.z : null; };
-}
-
-function addFace(head, zAt) {
-  const ink = new THREE.MeshBasicMaterial({ color: FACE_INK });
-  const out = { eyes: [], brows: [], inkMat: ink };
-  // 豆豆眼：扁椭圆，head 局部 (±0.032, 0.069)，贴脸面外 0.002（toon-face 定稿值 z≈0.1045）
-  for (const s of [-1, 1]) {
-    const x = s * 0.032, y = 0.069, zs = zAt(x, y);
-    const e = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), ink);
-    e.position.set(x, y, zs != null ? zs + 0.002 : 0.1045);
-    e.quaternion.set(-0.020044549351510503, 0, 0, 0.9997990878377991);
-    e.scale.set(0.00819, 0.013125, 0.00315);
-    e.userData.__face = true; head.add(e); out.eyes.push({ p: e.position.toArray().map(v => +v.toFixed(4)), surf: zs });
+  const me = M.elements, m00 = me[0], m01 = me[4], m02 = me[8], m03 = me[12];
+  const m10 = me[1], m11 = me[5], m12 = me[9], m13 = me[13];
+  const m20 = me[2], m21 = me[6], m22 = me[10], m23 = me[14];
+  const P = mesh.geometry.attributes.position, n = P.count;
+  const idx = mesh.geometry.index ? mesh.geometry.index.array : null, tc = idx ? idx.length : n;
+  const X0 = -0.14, X1 = 0.14, Y0 = -0.12, Y1 = 0.22;
+  const GW = 32, GH = 40;
+  const invW = GW / (X1 - X0), invH = GH / (Y1 - Y0);
+  const cells = Array.from({ length: GW * GH }, () => []);
+  const tris = [];
+  const lx = new Float32Array(n), ly = new Float32Array(n), lz = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const px = P.getX(i), py = P.getY(i), pz = P.getZ(i);
+    lx[i] = m00 * px + m01 * py + m02 * pz + m03;
+    ly[i] = m10 * px + m11 * py + m12 * pz + m13;
+    lz[i] = m20 * px + m21 * py + m22 * pz + m23;
   }
-  // 等宽粗直眉：粗 0.0105、长 0.046、y 0.104、x ±0.034，贴额头曲面外 0.004
-  const th = 0.0105, L = 0.046, Y = 0.104, X = 0.034, OFF = 0.004, NX = 6;
-  for (const s of [-1, 1]) {
-    const xc = s * X;
-    const geo = new THREE.CapsuleGeometry(th / 2, L - th, 6, 12); geo.rotateZ(Math.PI / 2); geo.scale(1, 1, 0.25);
-    const G = [-th / 2, 0, th / 2].map(dy => Array.from({ length: NX + 1 }, (_, k) => zAt(xc - L / 2 - 0.002 + (L + 0.004) * k / NX, Y + dy)));
-    const gz = (x, y) => {
-      const u = Math.min(NX, Math.max(0, (x + L / 2 + 0.002) / (L + 0.004) * NX)), k = Math.min(NX - 1, Math.floor(u)), f = u - k;
-      const vv = Math.min(2, Math.max(0, (y + th / 2) / (th / 2))), j = Math.min(1, Math.floor(vv)), g = vv - j;
-      const r = jj => (G[jj][k] ?? 0.1) * (1 - f) + (G[jj][k + 1] ?? 0.1) * f; return r(j) * (1 - g) + r(j + 1) * g;
-    };
-    const gp = geo.attributes.position;
-    for (let i = 0; i < gp.count; i++) { const x = gp.getX(i); const zs = Math.max(gz(x, -th / 2), gz(x, 0), gz(x, th / 2)); gp.setZ(i, gp.getZ(i) + zs + OFF); }
-    gp.needsUpdate = true; geo.computeVertexNormals();
-    const b = new THREE.Mesh(geo, ink); b.position.set(xc, Y, 0); b.userData.__face = true; head.add(b);
-    out.brows.push({ xc, z: G[1].map(z => z == null ? null : +z.toFixed(4)) });
+  for (let t = 0; t < tc; t += 3) {
+    const i0 = idx ? idx[t] : t, i1 = idx ? idx[t + 1] : t + 1, i2 = idx ? idx[t + 2] : t + 2;
+    const az = lz[i0], bz = lz[i1], cz = lz[i2];
+    if (az < -0.02 && bz < -0.02 && cz < -0.02) continue;
+    const ax = lx[i0], ay = ly[i0], bx = lx[i1], by = ly[i1], cx = lx[i2], cy = ly[i2];
+    const maxX = Math.max(ax, bx, cx), minX = Math.min(ax, bx, cx);
+    if (maxX < X0 || minX > X1) continue;
+    const maxY = Math.max(ay, by, cy), minY = Math.min(ay, by, cy);
+    if (maxY < Y0 || minY > Y1) continue;
+    const denom = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    if (Math.abs(denom) < 1e-14) continue;
+    const ti = tris.length;
+    tris.push(ax, ay, az, bx - ax, by - ay, cx - ax, cy - ay, bz, cz, 1 / denom);
+    const c0 = Math.max(0, Math.floor((minX - X0) * invW)), c1 = Math.min(GW - 1, Math.floor((maxX - X0) * invW));
+    const r0 = Math.max(0, Math.floor((minY - Y0) * invH)), r1 = Math.min(GH - 1, Math.floor((maxY - Y0) * invH));
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) cells[r * GW + c].push(ti);
   }
-  return out;
+  return (x, y) => {
+    const c = Math.floor((x - X0) * invW), r = Math.floor((y - Y0) * invH);
+    if (c < 0 || c >= GW || r < 0 || r >= GH) return null;
+    const list = cells[r * GW + c];
+    let bestZ = -Infinity, hit = false;
+    for (let k = 0; k < list.length; k++) {
+      const o = list[k];
+      const v2x = x - tris[o], v2y = y - tris[o + 1];
+      const v0x = tris[o + 3], v0y = tris[o + 4], v1x = tris[o + 5], v1y = tris[o + 6];
+      const invD = tris[o + 9];
+      const beta = (v2x * v1y - v2y * v1x) * invD;
+      if (beta < -1e-6) continue;
+      const gamma = (v0x * v2y - v0y * v2x) * invD;
+      if (gamma < -1e-6) continue;
+      const alpha = 1 - beta - gamma;
+      if (alpha < -1e-6) continue;
+      const z = alpha * tris[o + 2] + beta * tris[o + 7] + gamma * tris[o + 8];
+      if (z <= 0.4 && z > bestZ) { bestZ = z; hit = true; }
+    }
+    return hit ? bestZ : null;
+  };
 }
 
 /* ---------- 入口 ---------- */
@@ -785,6 +946,7 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
   if (grid) grid.removeFromParent();
   if (floor) floor.material = new THREE.MeshBasicMaterial({ color: 0xe6dccd, transparent: true, opacity: .6 });
   const head = bones.head;
+  const hairGlbP = head ? new GLTFLoader().loadAsync('./model/hair-v3r5.glb') : null;
   // primitive 编号按 glb 顺序（three 拆成同名多网格，按遍历顺序）
   const meshes = skinned.slice();
   const pIdx = new Map(meshes.map((m, i) => [m, i]));
@@ -804,24 +966,69 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
   if (OF.sock) { sockMat = makeToonMaterial({ base: OF.base.map((c, i) => i === 3 ? OF.sock[0] : c), shade: OF.shade.map((c, i) => i === 3 ? OF.sock[1] : c) }, envU, artMats); }
   // SS-B（2026-12-05，audit-a1 #10）：v6j 的鞋是单层开口壳，跖屈时鞋口朝前上、内壁是背面被剔除 → 看穿到背景。
   //   只给鞋帮单独一份材质：双面渲染、背面画暗色（SHOEIN 分支）；其他材质、几何、描边（G 缓冲 / 外壳）不动。?shoein=0 关。V5/v3r3 不变。
-  const BODYQ = ['v6j', 'v5', 'v3r3'].includes(QS.get('body')) ? QS.get('body') : 'v6j';
+  const BODYQ = ['v6j', 'v5', 'v3r3'].includes(QS.get('body')) ? QS.get('body') : (QS.get('model') === 'v5' ? 'v5' : 'v6j');
   //   只用在鞋帮（材质名 shoe 的图元里静止最高的那个 = 含鞋口的鞋面壳；鞋带/装饰、鞋底不改）：试验里只鞋帮双面即可让鞋口透空像素归零，鞋带/鞋底双面只增加轮廓抗锯齿处的像素差。
   let shoeMat = null, shoeUpper = null;
   { let my = -Infinity; for (const m of meshes) { if (m.material?.name !== 'shoe') continue; const A = m.geometry.attributes.position; let y = -Infinity; for (let i = 0; i < A.count; i++) y = Math.max(y, A.getY(i)); if (y > my) { my = y; shoeUpper = m; } } }   // 不写 geometry.boundingBox（不影响其他逻辑）
   if (BODYQ === 'v6j' && QS.get('shoein') !== '0') { shoeMat = makeToonMaterial(OF, envU, artMats); shoeMat.name = 'toon3r2-shoe'; shoeMat.side = THREE.DoubleSide; shoeMat.defines = { ...(shoeMat.defines || {}), SHOEIN: '' }; shoeMat.uniforms.uInk = { value: new THREE.Color(OL2.ink) }; }
   info.outfit = OUTFIT; info.hair = HAIR; info.shoeIn = shoeMat && shoeUpper ? { verts: shoeUpper.geometry.attributes.position.count } : null;
+  const hm = meshes.find(m => m.geometry.attributes._region && m.name.includes('skin')) || meshes.find(m => m.geometry.attributes._region && Math.round(m.geometry.attributes._region.getX(0)) === 0 && m.geometry.attributes.position.count > 20000) || meshes[8];
+  if (hm && head) {
+    info.faceFix = faceFix(hm, head, { hx: 0.026, y0: -0.036, y1: 0.045, f: 0.012, iters: 60 });
+    info.face = buildFaceRig(head, headLocalProxy(hm, head));
+    info.face.setArtStyle(curArt);
+  }
+  const extraNormalIters = STYLE2 && !RIM && TSM > 0 ? TSM : 0;
+  const pendingSmooth = new Set();
+  const runNormalsFor = m => {
+    const g = m.geometry;
+    const tn = smoothNormalsDual(g, 12, extraNormalIters);
+    if (tn) g.setAttribute('toonN', new THREE.BufferAttribute(tn, 3));
+  };
+  const ensureMeshNormals = target => {
+    if (!pendingSmooth.size) return;
+    const list = Array.isArray(target) ? target : [target];
+    for (const m of list) {
+      if (pendingSmooth.delete(m)) runNormalsFor(m);
+    }
+  };
+  const warmIdleNormals = () => {
+    const step = () => {
+      const it = pendingSmooth.values().next();
+      if (it.done) return;
+      const m = it.value;
+      pendingSmooth.delete(m);
+      runNormalsFor(m);
+      if (pendingSmooth.size) setTimeout(step, 40);
+    };
+    if (pendingSmooth.size) setTimeout(step, 80);
+  };
+  const tN0 = performance.now();
   for (const m of meshes) {
     const prim = pIdx.get(m), g = m.geometry, P = g.attributes.position, J = g.attributes.skinIndex, Wt = g.attributes.skinWeight;
-    const R = restMatrix(m, 'pelvis'), v = new THREE.Vector3(), tw = new Float32Array(P.count * 4), names = m.skeleton.bones.map(b => b.name);
-    for (let i = 0; i < P.count; i++) {
-      let bi = 0, bw = -1; for (let k = 0; k < 4; k++) { const w = Wt.getComponent(i, k); if (w > bw) { bw = w; bi = J.getComponent(i, k); } }
-      v.fromBufferAttribute(P, i).applyMatrix4(R);
-      const RA = g.attributes._region; const w = RA ? one(Math.round(RA.getX(i))) : regionOf(prim, names[bi], v, collar); tw.set(w, 4 * i); info.counts[w.indexOf(Math.max(...w))]++;
+    const RA = g.attributes._region, tw = new Float32Array(P.count * 4);
+    if (RA) {
+      for (let i = 0; i < P.count; i++) {
+        const r = Math.min(3, Math.max(0, Math.round(RA.getX(i))));
+        tw[4 * i + r] = 1;
+        info.counts[r]++;
+      }
+    } else {
+      const R = restMatrix(m, 'pelvis'), v = new THREE.Vector3(), names = m.skeleton.bones.map(b => b.name);
+      for (let i = 0; i < P.count; i++) {
+        let bi = 0, bw = -1; for (let k = 0; k < 4; k++) { const w = Wt.getComponent(i, k); if (w > bw) { bw = w; bi = J.getComponent(i, k); } }
+        v.fromBufferAttribute(P, i).applyMatrix4(R);
+        const w = regionOf(prim, names[bi], v, collar); tw.set(w, 4 * i); info.counts[w.indexOf(Math.max(...w))]++;
+      }
     }
     g.setAttribute('toonW', new THREE.BufferAttribute(tw, 4));
-    smoothNormals(g);
+    if (m.visible !== false) runNormalsFor(m);
+    else {
+      pendingSmooth.add(m);
+      if (extraNormalIters > 0) g.setAttribute('toonN', g.attributes.normal);
+    }
     const srcName = m.material && m.material.name;
-    m.material = (!g.attributes._region && (prim === 5 || prim === 6)) ? ribMat : (sockMat && srcName === 'sock') ? sockMat : (shoeMat && m === shoeUpper) ? shoeMat : toonMat;
+    m.material = (!RA && (prim === 5 || prim === 6)) ? ribMat : (sockMat && srcName === 'sock') ? sockMat : (shoeMat && m === shoeUpper) ? shoeMat : toonMat;
     const garment = m.userData.wardrobe?.id;
     const fabric = garment === 'low-sneakers' ? SNEAKER_FABRIC[srcName] : OUTFIT === 'default' && FABRIC[garment];
     if (fabric) {
@@ -839,31 +1046,29 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
     }
     info.prims.push({ prim, name: PRIM[prim], verts: P.count });
   }
-  // 脸（在描边之前改几何，描边共享几何）
-  const hm = meshes.find(m => m.geometry.attributes._region && m.name.includes('skin')) || meshes.find(m => m.geometry.attributes._region && Math.round(m.geometry.attributes._region.getX(0)) === 0 && m.geometry.attributes.position.count > 20000) || meshes[8];
-  if (hm && head) {
-    info.faceFix = faceFix(hm, head, { hx: 0.026, y0: -0.036, y1: 0.045, f: 0.012, iters: 60 });
-    info.face = addFace(head, headLocalProxy(hm, head));
-  }
-  // r4：明暗专用平滑法线 toonN（只在默认两阶模式；原 normal 不变，描边/其它不受影响）
-  const tN0 = performance.now();
-  if (STYLE2 && !RIM && TSM > 0) for (const m of meshes) {
-    const g = m.geometry, N = g.attributes.normal, keep = new Float32Array(N.count * 3);
-    for (let i = 0; i < N.count; i++) { keep[3 * i] = N.getX(i); keep[3 * i + 1] = N.getY(i); keep[3 * i + 2] = N.getZ(i); }
-    smoothNormals(g, 12 + TSM);
-    const tn = new Float32Array(N.count * 3); for (let i = 0; i < N.count; i++) { tn[3 * i] = N.getX(i); tn[3 * i + 1] = N.getY(i); tn[3 * i + 2] = N.getZ(i); N.setXYZ(i, keep[3 * i], keep[3 * i + 1], keep[3 * i + 2]); }
-    N.needsUpdate = true; g.setAttribute('toonN', new THREE.BufferAttribute(tn, 3));
-  }
-  info.toonN = { iters: STYLE2 && !RIM ? TSM : 0, ms: +(performance.now() - tN0).toFixed(0) };
+  info.toonN = { iters: extraNormalIters, ms: +(performance.now() - tN0).toFixed(0), deferred: pendingSmooth.size };
   // 描边：每个蒙皮网格挂一个反向外壳
   const olMat = STYLE2
     ? new THREE.ShaderMaterial({ name: 'toon-outline-r2', uniforms: { ...ol2Uniforms(), uShade: { value: outlineShade.map(c => new THREE.Color(c)) }, uInk: { value: new THREE.Color(OL2.ink) } }, vertexShader: outline2VS, fragmentShader: outline2FS, side: THREE.BackSide })
     : new THREE.ShaderMaterial({ name: 'toon3r2-outline', uniforms: { uColor: { value: new THREE.Color(LINE) } }, vertexShader: outlineVS, fragmentShader: outlineFS, side: THREE.BackSide });
-  if (STYLE2) for (const m of meshes) {   // 每顶点粗细系数：手 / 头 / 鞋按骨骼权重插值
+  if (STYLE2) for (const m of meshes) {   // 每顶点粗细系数：手 / 头 / 鞋按骨骼权重插值（按骨名表一次预计算）
     const g = m.geometry, J = g.attributes.skinIndex, Wt = g.attributes.skinWeight, RA = g.attributes._region, n = J.count, w = new Float32Array(n), names = m.skeleton.bones.map(b => b.name);
     const NBEND = names.filter(nm => /^leftWristBend\d+$/.test(nm)).length + 1;
+    const boneHand = new Float32Array(names.length), boneHead = new Uint8Array(names.length);
+    for (let bi = 0; bi < names.length; bi++) {
+      const nm = names[bi];
+      let wb;
+      if (/Hand$/.test(nm)) boneHand[bi] = 1;
+      else if ((wb = /WristBend(\d+)$/.exec(nm))) boneHand[bi] = (+wb[1]) / NBEND;
+      else if (nm === 'head') boneHead[bi] = 1;
+    }
     for (let i = 0; i < n; i++) {
-      let hand = 0, hd = 0; for (let k = 0; k < 4; k++) { const nm = names[J.getComponent(i, k)], x = Wt.getComponent(i, k); let wb; if (/Hand$/.test(nm)) hand += x; else if ((wb = /WristBend(\d+)$/.exec(nm))) hand += x * (+wb[1]) / NBEND; else if (nm === 'head') hd += x; }   // r6：腕弯辅助骨 k 按 k/NB 折算回原手权重 → 描边粗细与 r5 逐顶点相同
+      let hand = 0, hd = 0;
+      for (let k = 0; k < 4; k++) {
+        const bi = J.getComponent(i, k), x = Wt.getComponent(i, k);
+        hand += x * boneHand[bi];
+        if (boneHead[bi]) hd += x;
+      }
       const shoe = RA ? Math.round(RA.getX(i)) === 3 : false;
       w[i] = Math.min(shoe ? OL2.shoe : 1, 1 + (OL2.hand - 1) * Math.min(1, hand * 1.2), 1 + (OL2.head - 1) * Math.min(1, hd * 1.2));
     }
@@ -886,14 +1091,16 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
     renderer.setPixelRatio(1); renderer.setSize(w, h, false); if (hideUi) hideUi(true); renderer.render(scene, cam);
     const u = renderer.domElement.toDataURL('image/png'); if (hideUi) hideUi(false); renderer.setPixelRatio(pr); renderer.setSize(ow / pr, oh / pr, false); return u;
   };
-  if (HAIR !== 'none' && head) info.hairReady = loadHair(head, info, OF, envU, artMats);
+  let curHair = {
+    style: HAIR,
+    color: HAIRC[QS.get('hairc')] ? QS.get('hairc') : 'black',
+    cap: /^[0-9a-f]{6}$/i.test(QS.get('cap') || '') ? '#' + QS.get('cap') : (CAPC[QS.get('cap')] ? QS.get('cap') : 'red'),
+  };
+  let hairRuntime = null;
+  if (head) info.hairReady = loadHair(head, info, OF, envU, artMats, () => curHair, () => olOn, () => ss, hairGlbP).then(rt => { hairRuntime = rt; hairRuntime.apply(curHair); return rt.out; });
   // r3 · D：屏幕空间描边（默认）；?ssol=0 回反向外壳。setOutline(false) = 完全不画描边（扫描用），true = 按当前模式画
   const hulls = () => { const a = []; root.traverse(o => { if (o.userData.__outline) a.push(o); }); return a; };
   let olOn = true, ss = null;
-  const FACE_BY_ART = {
-    cel: FACE_INK, shinkai: '#221a38', indie: '#28201d', pen: '#141419', sketch: '#181617',
-    watercolor: '#5a4339', oil: '#1f161d', 'oil-classic': '#261d24', gouache: '#281e34',
-  };
   const BG_BY_ART = {
     cel: BG, shinkai: '#ebf3fc', indie: '#fbf6ee', pen: '#fdfcf9', sketch: '#c4b7a4',
     watercolor: '#eceae4', oil: '#e8dfd0', 'oil-classic': '#ede5d6', gouache: '#f1e9da',
@@ -915,7 +1122,8 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
       }
     }
     if (ss?.setArtStyle) ss.setArtStyle(idx);
-    if (info.face?.inkMat) info.face.inkMat.color.set(FACE_BY_ART[curArt] || FACE_INK);
+    if (info.face?.setArtStyle) info.face.setArtStyle(curArt);
+    else if (info.face?.inkMat) info.face.inkMat.color.set(FACE_INK);
     if (scene.background && scene.background.isColor) scene.background.set(BG_BY_ART[curArt] || BG);
     if (floor && floor.userData?.light) {
       floor.userData.light[0] = FLOOR_BY_ART[curArt] ?? 0xe6dccd;
@@ -950,14 +1158,30 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
     if (typeof opt.paperBg === 'boolean') ss?.setPaperBg?.(opt.paperBg);
   };
   info.outlineReady = (STYLE2 && QS.get('ssol') !== '0') ? import('./ssoutline.js').then(({ installSSOutline }) => {
-    ss = installSSOutline({ renderer, scene, meshes, hairMeshes: () => hulls().filter(h => !h.isSkinnedMesh).map(h => h.parent), OL2, shade: outlineShade, hullMeshes: hulls });
+    ss = installSSOutline({ renderer, scene, meshes, hairMeshes: () => hulls().filter(h => !h.isSkinnedMesh && (!h.parent || h.parent.visible)).map(h => h.parent), OL2, shade: outlineShade, hullMeshes: hulls });
     info.ss = window.__ssOutline = ss.info; ss.setEnabled(olOn); if (ss.setArtStyle) ss.setArtStyle(artUni.value); for (const h of hulls()) h.visible = false; return 'ss';
   }).catch(e => { console.error('ssoutline failed', e); return 'hull'; }) : Promise.resolve('hull');
-  info.setOutline = v => { olOn = !!v; if (ss) { ss.setEnabled(olOn); for (const h of hulls()) h.visible = false; } else for (const h of hulls()) h.visible = olOn; };
+  info.setOutline = v => { olOn = !!v; if (ss) { ss.setEnabled(olOn); for (const h of hulls()) h.visible = false; } else for (const h of hulls()) h.visible = olOn && (!h.parent || h.parent.visible); };
   info.outlineMode = () => (ss ? 'ss' : 'hull');
   info.setArtStyle = applyArt;
   info.getArtStyle = () => curArt;
   info.setSceneLighting = setSceneLighting;
+  info.setFaceExpr = expr => info.face ? info.face.set(expr) : { ...DEFAULT_FACE };
+  info.getFaceExpr = () => info.face ? { ...info.face.state } : { ...DEFAULT_FACE };
+  info.setHair = patch => {
+    curHair = {
+      style: ['spiky', 'mid', 'beanie', 'none'].includes(patch?.style) ? patch.style : curHair.style,
+      color: HAIRC[patch?.color] ? patch.color : curHair.color,
+      cap: patch?.cap ? patch.cap : curHair.cap,
+    };
+    hairRuntime?.apply(curHair);
+    info.hair = curHair.style;
+    return { ...curHair };
+  };
+  info.getHair = () => ({ ...curHair });
+  info.hairCatalog = { styles: HAIR_STYLES, colors: HAIR_COLORS, caps: CAP_COLORS };
+  info.ensureMeshNormals = ensureMeshNormals;
+  info.warmIdleNormals = warmIdleNormals;
   info.artModes = ART_MODES;
   return info;
 }
@@ -1062,10 +1286,17 @@ void main() { gl_Position = ol2Clip(modelViewMatrix * vec4(position, 1.0), norma
 const hairOlVS = /* glsl */`
 attribute vec3 _oln;
 void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position + normalize(_oln) * ${HAIR_LINE_W.toFixed(4)}, 1.0); }`;
-async function loadHair(head, info, OF, envU, artMats) {
-  const gltf = await new GLTFLoader().loadAsync('./model/hair-v3r5.glb');
-  const hc = HAIRC[QS.get('hairc')] || HAIRC.black;
-  const capC = /^[0-9a-f]{6}$/i.test(QS.get('cap') || '') ? ['#' + QS.get('cap'), '#' + new THREE.Color('#' + QS.get('cap')).multiplyScalar(0.55).getHexString()] : OF.cap;
+async function loadHair(head, info, OF, envU, artMats, getInitHair, isOlOn, getSS, hairGlbP) {
+  const gltf = await (hairGlbP || new GLTFLoader().loadAsync('./model/hair-v3r5.glb'));
+  const resolveCap = cap => {
+    if (CAPC[cap]) return CAPC[cap];
+    const h = String(cap || '').replace(/^#/, '');
+    if (/^[0-9a-f]{6}$/i.test(h)) return ['#' + h, '#' + new THREE.Color('#' + h).multiplyScalar(0.55).getHexString()];
+    return OF.cap || CAPC.red;
+  };
+  const init = getInitHair ? getInitHair() : { style: HAIR, color: 'black', cap: 'red' };
+  const hc = HAIRC[init.color] || HAIRC.black;
+  const capC = resolveCap(init.cap);
   const mk = (base, shade, hi, rib) => {
     const m = new THREE.ShaderMaterial({ name: 'toon-hair', defines: { ...(STYLE2 && !RIM ? { NORIM: '' } : {}), ART_STYLE: String(envU.uArt.value || 0) }, uniforms: { uBase: { value: new THREE.Color(base) }, uShade: { value: new THREE.Color(shade) }, uHi: { value: new THREE.Color(hi) }, uLight: envU.uLight, uUpDir: envU.uUpDir, uKeyCol: envU.uKeyCol, uAmbTint: envU.uAmbTint, uBounceCol: envU.uBounceCol, uRimCol: envU.uRimCol, uRimDir: envU.uRimDir, uRib: { value: rib }, uArt: envU.uArt }, vertexShader: hairVS, fragmentShader: hairFS });
     if (artMats) artMats.push(m);
@@ -1075,19 +1306,48 @@ async function loadHair(head, info, OF, envU, artMats) {
   const olMat = STYLE2
     ? new THREE.ShaderMaterial({ name: 'toon-hair-outline-r2', uniforms: { ...ol2Uniforms(), uColor: { value: new THREE.Color(OL2.hairInk) } }, vertexShader: hairOl2VS, fragmentShader: outlineFS, side: THREE.BackSide })
     : new THREE.ShaderMaterial({ name: 'toon-hair-outline', uniforms: { uColor: { value: new THREE.Color(LINE) } }, vertexShader: hairOlVS, fragmentShader: outlineFS, side: THREE.BackSide });
-  const grp = new THREE.Group(); grp.name = 'hair-' + HAIR; grp.userData.__hair = true;
-  const out = { style: HAIR, meshes: [] };
+  const grp = new THREE.Group(); grp.name = 'hair-root'; grp.userData.__hair = true;
+  const groups = { spiky: [], mid: [], beanie: [] };
+  const out = { style: init.style, meshes: [] };
   gltf.scene.traverse(o => {
     if (!o.isMesh) return;
     const style = (o.parent && o.parent.name.startsWith('hair_') ? o.parent.name : o.name).replace(/^hair_/, '').replace(/_\d+$/, '');
-    if (style !== HAIR) return;
+    if (!groups[style]) return;
     const region = (o.material.userData && o.material.userData.region) || o.material.name;
-    const m = new THREE.Mesh(o.geometry, mats[region] || mats.hair); m.name = o.name; m.userData.region = region; m.frustumCulled = false; m.raycast = () => { };
-    const ol = new THREE.Mesh(o.geometry, olMat); ol.userData.__outline = true; ol.frustumCulled = false; ol.renderOrder = -1; ol.raycast = () => { };
+    const m = new THREE.Mesh(o.geometry, mats[region] || mats.hair);
+    m.name = o.name; m.userData.region = region; m.userData.hairStyle = style; m.frustumCulled = false; m.raycast = () => { };
+    const ol = new THREE.Mesh(o.geometry, olMat);
+    ol.userData.__outline = true; ol.frustumCulled = false; ol.renderOrder = -1; ol.raycast = () => { };
     m.add(ol); grp.add(m);
-    out.meshes.push({ name: o.name, region, verts: o.geometry.attributes.position.count, tris: o.geometry.index.count / 3 });
+    groups[style].push({ mesh: m, ol, region, meta: { name: o.name, region, style, verts: o.geometry.attributes.position.count, tris: o.geometry.index.count / 3 } });
   });
+  const apply = st => {
+    const s = st?.style && (groups[st.style] || st.style === 'none') ? st.style : 'spiky';
+    const c = HAIRC[st?.color] || HAIRC.black;
+    const cp = resolveCap(st?.cap);
+    mats.hair.uniforms.uBase.value.set(c[0]);
+    mats.hair.uniforms.uShade.value.set(c[1]);
+    mats.hair.uniforms.uHi.value.set(c[2]);
+    mats.beanie.uniforms.uBase.value.set(cp[0]);
+    mats.beanie.uniforms.uShade.value.set(cp[1]);
+    mats.beanie.uniforms.uHi.value.set(cp[0]);
+    const ssActive = !!getSS?.();
+    const olActive = isOlOn ? !!isOlOn() : true;
+    out.style = s;
+    out.meshes = [];
+    for (const [k, items] of Object.entries(groups)) {
+      const vis = k === s;
+      for (const it of items) {
+        it.mesh.visible = vis;
+        it.ol.visible = vis && olActive && !ssActive;
+        if (vis) out.meshes.push(it.meta);
+      }
+    }
+    grp.name = 'hair-' + s;
+    info.hair = s;
+  };
+  apply(init);
   head.add(grp);   // 几何已是 head 局部坐标（静止时 head 无旋转），随头骨刚性运动
   info.hairInfo = out;
-  return out;
+  return { out, apply, grp, mats };
 }

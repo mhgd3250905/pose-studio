@@ -7,6 +7,7 @@ import { MeshoptDecoder } from 'three/addons/meshopt_decoder.module.js';
 import * as ROMJ from './rom.js';
 import { captureSupports, solveSupports, supportOptions, supportResiduals } from './support-pins.js';
 import { PHOTO_SCENES, PHOTO_SCENE_MAP, createPhotoSceneEngine } from './photo-scenes.js';
+import { FACE_EYES, FACE_MOUTHS, FACE_BROWS, FACE_PRESETS, DEFAULT_FACE, normalizeFace, isDefaultFace, matchFacePreset, faceMiniSvg } from './face-expr.js';
 
 // 2026-12-06 rom-r2「生理限位」：开关改为按人体关节活动范围限位（rom.js，swing-twist 判定，替换逐欧拉轴硬夹的「解剖学限位」）。
 //   默认开、记在 localStorage ps4-rom（?rom=0 本页强制关，不写入）；底版/动画/预设/分享码原样载入，超限则对该姿势临时关并标红；分享码加 rom:1（lim 保留）。
@@ -20,14 +21,15 @@ import { PHOTO_SCENES, PHOTO_SCENE_MAP, createPhotoSceneEngine } from './photo-s
 // 2026-12-03 model-joint-r1（候选，预览分支 joint）：人体模型版本 body=v6j（关节优化 r1，默认）| v5（V5 = v3r3 + 腕修复）| v3r3（旧 v3r7 线上模型）。
 // 2026-12-04 W-A（手腕第一步）：v6j 腕部驱动换 wristfix-r3.js（前臂旋前旋后由 6 节扭转链从肘到腕分摊，见该文件头）；V5/v3r3 仍是 wristfix-r2.js。
 // 2026-12-04 关节根治 r3：v6j 槽位换成 r3g2（髋/裆按关节极角重布线 + 折缝集中，jointfix.js 支持 extras.jointFix.adapt）；描边默认屏幕空间（ssoutline.js），?ssol=0 回反向外壳；?model=v5 切回 V5。
-//   都用 v3r3 骨架（20 关节名/静止姿/层级逐值相同），分享码/工程码/底版不用转换；?model=v6j / ?model=v5 是 ?model=v3r3&body=… 的简写。
-{ const q = new URLSearchParams(location.search); const m0 = q.get('model'); if (m0 === 'v6j' || m0 === 'v5') { q.set('model', 'v3r3'); q.set('body', m0); if (!q.has('skin')) q.set('skin', 'toon'); if (!q.has('anim')) q.set('anim', 'bboy-airchair-a'); if (!q.has('hair')) q.set('hair', 'spiky'); history.replaceState(null, '', location.pathname + '?' + q.toString() + location.hash); } }
-{ const q = new URLSearchParams(location.search); if (!q.has('model')) { q.set('model', 'v3r3'); if (!q.has('skin')) q.set('skin', 'toon'); if (!q.has('anim')) q.set('anim', 'bboy-airchair-a'); if (!q.has('hair')) q.set('hair', 'spiky'); history.replaceState(null, '', location.pathname + '?' + q.toString() + location.hash); } }
+//   都用 v3r3 骨架（20 关节名/静止姿/层级逐值相同），分享码/工程码/底版不用转换；?model=v6j / ?model=v5 仍可直接解析。
 const QS = new URLSearchParams(location.search);
-const __M = () => { const m = QS.get('model') || ''; return m === 'r17' ? '' : m; };
-const MODEL_ID = (QS.get('model') || '').startsWith('v3') ? 'v3-armfix-r2' : 'r17-real2';
+const RAW_MODEL = QS.get('model') || '';
+const IS_R17 = RAW_MODEL === 'r17';
+const MODEL = IS_R17 ? '' : (!RAW_MODEL || RAW_MODEL === 'v6j' || RAW_MODEL === 'v5') ? 'v3r3' : RAW_MODEL.replace(/[^a-z0-9-]/g, '');
+const __M = () => MODEL;
+const MODEL_ID = MODEL.startsWith('v3') ? 'v3-armfix-r2' : 'r17-real2';
 const CODE_PREFIX = 'PS1.', ASSET_PREFIX = 'PSA1.', PROJ_PREFIX = 'PSK1.';
-const TOON = (QS.get('model') || '').startsWith('v3') && QS.get('skin') === 'toon';
+const TOON = MODEL.startsWith('v3') && (QS.get('skin') || 'toon') === 'toon';
 const D = THREE.MathUtils.RAD2DEG, R = THREE.MathUtils.DEG2RAD;
 const V3 = THREE.Vector3;
 const BG_HEX = TOON ? 0xf4efe6 : 0xe9ecf1;
@@ -131,12 +133,12 @@ const BASES = [
 const isStaticId = id => id.startsWith('bboy-') || id.startsWith('base-');
 const BASE_NAME = Object.fromEntries(BASES.map(([id, lab]) => [id, lab]));
 const STATIC_IDS = BASES.filter(b => isStaticId(b[0])).map(b => b[0]);
-const MODEL = __M().replace(/[^a-z0-9-]/g, '');
 const BODY_DEFAULT = 'v6j';   // 主线人体为关节 r3；V5 对照用 ?body=v5 或界面「模型」按钮
 const BODIES = { v6j: { glb: 'coach-v6j', wf: true, wa: true, jf: true, name: '关节优化 r3' }, v5: { glb: 'coach-v3r3-wristfix', wf: true, name: 'V5' }, v3r3: { glb: 'coach-v3r3', name: 'v3r3（v3r7 线上）' } };
-const BODY = MODEL === 'v3r3' ? (BODIES[QS.get('body')] ? QS.get('body') : BODY_DEFAULT) : null;
+const RAW_BODY = (RAW_MODEL === 'v6j' || RAW_MODEL === 'v5') ? RAW_MODEL : QS.get('body');
+const BODY = MODEL === 'v3r3' ? (BODIES[RAW_BODY] ? RAW_BODY : BODY_DEFAULT) : null;
 const BODY_CFG = BODY ? BODIES[BODY] : {};
-let ANIM_NAME = (QS.get('anim') || 'flare').replace(/[^a-z0-9-]/g, '');
+let ANIM_NAME = (QS.get('anim') || (IS_R17 ? 'flare' : 'bboy-airchair-a')).replace(/[^a-z0-9-]/g, '');
 const animUrl = id => MODEL ? fetch('./anim/' + id + '-' + MODEL + '.json').then(r => r.ok ? r : fetch('./anim/' + id + '.json')) : fetch('./anim/' + id + '.json');
 const animCache = {};
 const fetchAnim = id => animCache[id] ??= animUrl(id).then(r => r.ok ? r.json() : null).catch(() => null);
@@ -202,13 +204,16 @@ function resize() {
   persp.aspect = w / h; persp.updateProjectionMatrix(); updateOrthoFrustum();
 }
 function updateOrthoFrustum() { const a = (stage.clientWidth / stage.clientHeight) || 1, hh = ortho.userData.hh || 1.2; ortho.left = -hh * a; ortho.right = hh * a; ortho.top = hh; ortho.bottom = -hh; ortho.updateProjectionMatrix(); }
-new ResizeObserver(() => { resize(); stage.classList.toggle('narrow', stage.clientWidth < 790); }).observe(stage); resize();
+new ResizeObserver(() => { resize(); stage.classList.toggle('narrow', stage.clientWidth < 790); clampRigFloat(); clampCamPad(); }).observe(stage); resize();
 
 /* ---------- 状态 ---------- */
 const bones = {};
 let pelvisRest = new V3();
 const restWorld = {};
 let selected = null, limitsOn = true /* rom 段按偏好重设 */, tool = 'rotate', snapDeg = 0, pin = '', autoGround = false;
+let gizmoVisible = true, cleanPreview = false, cleanBackup = null;
+let camPanMode = false, spacePan = false;
+const isPanActive = () => camPanMode || spacePan;
 const notes = [];   // {bone, p:Vector3(local), text, obj, el, dot}
 const arrows = [];  // {a:{b,p}, z:{b,p}, t, line, head, obj, el}
 let jc = {};        // 关节备注 {骨骼: 文字}
@@ -227,10 +232,49 @@ const emit = (k, ...a) => { for (const f of listeners[k] || []) try { f(...a); }
 
 /* ---------- 加载模型 ---------- */
 const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
-const wardrobeRequested = BODY === 'v6j' && QS.get('wardrobe') === '1';
+const wardrobeRequested = BODY === 'v6j' && QS.get('wardrobe') !== '0';
 let wardrobe = null, wardrobeError = null;
 let armContact = null;
 let toonCtrl = null;
+const STUDIO_POPS = [
+  ['artPop', 'artPickBtn'],
+  ['scenePop', 'scenePickBtn'],
+  ['wardrobePop', 'wardrobePickBtn'],
+  ['hairPop', 'hairPickBtn'],
+  ['facePop', 'facePickBtn'],
+];
+function closeStudioPops(exceptPop = '') {
+  for (const [pid, bid] of STUDIO_POPS) {
+    if (pid === exceptPop) continue;
+    const pop = $(pid), btn = $(bid);
+    if (pop) pop.hidden = true;
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+}
+function toggleStudioPop(pid, bid) {
+  const pop = $(pid), btn = $(bid);
+  if (!pop || !btn) return;
+  const wasOpen = !pop.hidden;
+  closeStudioPops();
+  if (wasOpen) return;
+  pop.hidden = false;
+  btn.setAttribute('aria-expanded', 'true');
+  const sr = stage.getBoundingClientRect(), br = btn.getBoundingClientRect();
+  const pw = pop.offsetWidth || 340, ph = pop.offsetHeight || 240;
+  let left = br.left - sr.left;
+  left = Math.max(8, Math.min(sr.width - pw - 8, left));
+  const below = br.bottom - sr.top + 8;
+  const top = (below + ph <= sr.height - 8) ? below : Math.max(8, br.top - sr.top - ph - 8);
+  pop.style.left = left + 'px';
+  pop.style.top = top + 'px';
+}
+addEventListener('click', e => { if (!e.target.closest('.art-pick, .art-pop, .scene-pop, .studio-pop, .face-pop')) closeStudioPops(); });
+addEventListener('keydown', e => { if (e.key === 'Escape') closeStudioPops(); });
+if (!wardrobeRequested) {
+  if ($('wardrobePickBtn')) $('wardrobePickBtn').hidden = true;
+  const ws = document.querySelector('#artBar [data-sep="wardrobe"]'); if (ws) ws.hidden = true;
+}
+
 const ART_STORE = 'ps4-art-style';
 const ART_CATALOG = [
   { id: 'cel',         short: '平涂',     name: '原版平涂',   sub: '干净利落两阶赛璐璐',     sw: 'linear-gradient(135deg,#f8d8c0 0%,#4874dc 62%,#2b2f45 100%)' },
@@ -259,27 +303,7 @@ function syncArtUI() {
   if (dot) dot.style.background = meta.sw;
   document.querySelectorAll('#artPop [data-art]').forEach(b => b.classList.toggle('on', b.dataset.art === artStyle));
 }
-function closeArtPop() {
-  const pop = $('artPop'), btn = $('artPickBtn');
-  if (pop) pop.hidden = true;
-  if (btn) btn.setAttribute('aria-expanded', 'false');
-}
-function openArtPop() {
-  const pop = $('artPop'), btn = $('artPickBtn');
-  if (!pop || !btn) return;
-  const open = !pop.hidden;
-  if (open) { closeArtPop(); return; }
-  pop.hidden = false;
-  btn.setAttribute('aria-expanded', 'true');
-  const sr = stage.getBoundingClientRect(), br = btn.getBoundingClientRect();
-  const pw = pop.offsetWidth || 340, ph = pop.offsetHeight || 220;
-  let left = br.left - sr.left;
-  left = Math.max(8, Math.min(sr.width - pw - 8, left));
-  const below = br.bottom - sr.top + 8;
-  const top = (below + ph <= sr.height - 8) ? below : Math.max(8, br.top - sr.top - ph - 8);
-  pop.style.left = left + 'px';
-  pop.style.top = top + 'px';
-}
+function closeArtPop() { closeStudioPops(); }
 function setArtStyle(mode, { silent = false } = {}) {
   artStyle = ART_MODES.includes(mode) ? mode : 'cel';
   stage.dataset.art = artStyle;
@@ -292,26 +316,38 @@ function setArtStyle(mode, { silent = false } = {}) {
 }
 if ($('artPop')) {
   $('artPop').innerHTML = ART_CATALOG.map(a => `<button type="button" data-art="${a.id}" class="${a.id === artStyle ? 'on' : ''}" role="menuitem"><i style="background:${a.sw}"></i><span><b>${a.name}</b><small>${a.sub}</small></span></button>`).join('');
-  $('artPop').querySelectorAll('[data-art]').forEach(b => { b.onclick = () => { setArtStyle(b.dataset.art); closeArtPop(); }; });
+  $('artPop').querySelectorAll('[data-art]').forEach(b => { b.onclick = () => { setArtStyle(b.dataset.art); closeStudioPops(); }; });
 }
-if ($('artPickBtn')) $('artPickBtn').onclick = e => { e.stopPropagation(); closeMenus(); openArtPop(); };
-addEventListener('click', e => { if (!e.target.closest('#artPop') && !e.target.closest('#artPickBtn')) closeArtPop(); });
-addEventListener('keydown', e => { if (e.key === 'Escape') closeArtPop(); });
+if ($('artPickBtn')) $('artPickBtn').onclick = e => { e.stopPropagation(); closeMenus(); toggleStudioPop('artPop', 'artPickBtn'); };
 stage.dataset.art = artStyle;
 syncArtUI();
 
 const SCENE_STORE = 'ps4-live-scene';
-const LIVE_SCENE_IDS = ['none', 'dancehall', 'rooftop', 'court', 'stage'];
-const LIVE_SCENE_NAMES = { none: '极简', dancehall: '阳光练舞室', rooftop: '日落天台', court: '街头球场', stage: '聚光舞台' };
+const LIVE_SCENE_CATALOG = [
+  { id: 'none',      short: '极简',   name: '极简背景',   sub: '干净工作台纯色渐变',     sw: 'linear-gradient(135deg,#f6f1e8 0%,#e5ddd0 100%)' },
+  { id: 'dancehall', short: '练舞室', name: '阳光练舞室', sub: '橡木地板、窗格日光与镜壁', sw: 'linear-gradient(135deg,#ffe9c4 0%,#d8b07b 55%,#7d6247 100%)' },
+  { id: 'rooftop',   short: '天台',   name: '日落天台',   sub: '水泥天台、矮栏与晚霞天空', sw: 'linear-gradient(135deg,#ffbe7a 0%,#e27664 52%,#4c4b6e 100%)' },
+  { id: 'court',     short: '球场',   name: '街头球场',   sub: '复古涂装球场地面与晴空',   sw: 'linear-gradient(135deg,#8ec9f5 0%,#4f80a8 52%,#b96548 100%)' },
+  { id: 'stage',     short: '舞台',   name: '聚光舞台',   sub: 'Cypher 发光圆环与顶聚光', sw: 'linear-gradient(135deg,#5a78b8 0%,#26304c 55%,#121521 100%)' },
+];
+const LIVE_SCENE_IDS = LIVE_SCENE_CATALOG.map(x => x.id);
+const LIVE_SCENE_MAP = Object.fromEntries(LIVE_SCENE_CATALOG.map(x => [x.id, x]));
+const LIVE_SCENE_NAMES = Object.fromEntries(LIVE_SCENE_CATALOG.map(x => [x.id, x.name]));
 let liveScene = (() => {
   const q = QS.get('scene'); if (LIVE_SCENE_IDS.includes(q)) return q;
   try { const s = localStorage.getItem(SCENE_STORE); if (LIVE_SCENE_IDS.includes(s)) return s; } catch {}
   return 'none';
 })();
+function syncSceneUI() {
+  const meta = LIVE_SCENE_MAP[liveScene] || LIVE_SCENE_CATALOG[0];
+  if ($('sceneCurName')) $('sceneCurName').textContent = meta.short;
+  if ($('sceneDot')) $('sceneDot').style.background = meta.sw;
+  if ($('scenePop')) $('scenePop').querySelectorAll('[data-sc]').forEach(b => b.classList.toggle('on', b.dataset.sc === liveScene));
+}
 function setLiveScene(id, { silent = false } = {}) {
   liveScene = LIVE_SCENE_IDS.includes(id) ? id : 'none';
   stage.dataset.scene = liveScene;
-  document.querySelectorAll('#sceneSeg button').forEach(b => b.classList.toggle('on', b.dataset.sc === liveScene));
+  syncSceneUI();
   if (liveScene !== 'none') photoOpt.theme = liveScene;
   if (ready) {
     getPhotoEngine().setLiveScene(liveScene, { toonCtrl });
@@ -323,9 +359,191 @@ function setLiveScene(id, { silent = false } = {}) {
   if (!silent) toast('场景：' + (LIVE_SCENE_NAMES[liveScene] || liveScene));
   return liveScene;
 }
-document.querySelectorAll('#sceneSeg button').forEach(b => { b.onclick = () => setLiveScene(b.dataset.sc); });
+if ($('scenePop')) {
+  $('scenePop').innerHTML = LIVE_SCENE_CATALOG.map(s => `<button type="button" data-sc="${s.id}" class="${s.id === liveScene ? 'on' : ''}" role="menuitem"><i style="background:${s.sw}"></i><span><b>${s.name}</b><small>${s.sub}</small></span></button>`).join('');
+  $('scenePop').querySelectorAll('[data-sc]').forEach(b => { b.onclick = () => { setLiveScene(b.dataset.sc); closeStudioPops(); }; });
+}
+if ($('scenePickBtn')) $('scenePickBtn').onclick = e => { e.stopPropagation(); closeMenus(); toggleStudioPop('scenePop', 'scenePickBtn'); };
 stage.dataset.scene = liveScene;
-document.querySelectorAll('#sceneSeg button').forEach(b => b.classList.toggle('on', b.dataset.sc === liveScene));
+syncSceneUI();
+
+if ($('wardrobePickBtn')) $('wardrobePickBtn').onclick = e => { e.stopPropagation(); closeMenus(); toggleStudioPop('wardrobePop', 'wardrobePickBtn'); };
+
+// ---------- 发型 / 发色 / 帽色（运行时即时切换） ----------
+const HAIR_STORE = 'ps4-hair';
+const HAIR_STYLES = [
+  { id: 'spiky', name: '刺猬头', sub: '动感立体短发' },
+  { id: 'mid', name: '中分短发', sub: '清爽日漫中分' },
+  { id: 'beanie', name: '毛线帽', sub: '街头冷帽造型' },
+  { id: 'none', name: '无发型', sub: '光头方便调头骨' },
+];
+const HAIR_COLORS = [
+  { id: 'black', name: '酷黑', hex: '#363044' },
+  { id: 'brown', name: '暖棕', hex: '#5a3a2c' },
+  { id: 'silver', name: '银灰', hex: '#9fa5b5' },
+  { id: 'navy', name: '深蓝', hex: '#2b3d63' },
+  { id: 'wine', name: '酒红', hex: '#6e2c3b' },
+];
+const CAP_COLORS = [
+  { id: 'red', name: '经典红', hex: '#d8343a' },
+  { id: 'charcoal', name: '炭黑', hex: '#2a2830' },
+  { id: 'navy', name: '藏蓝', hex: '#2c446e' },
+  { id: 'khaki', name: '卡其', hex: '#b59a72' },
+];
+let hairState = (() => {
+  const def = { style: 'spiky', color: 'black', cap: 'red' };
+  let st = { ...def };
+  if (QS.get('clean') !== '1') {
+    try {
+      const saved = JSON.parse(localStorage.getItem(HAIR_STORE) || 'null');
+      if (saved && typeof saved === 'object') st = { ...st, ...saved };
+    } catch {}
+  }
+  const qStyle = QS.get('hair'); if (HAIR_STYLES.some(x => x.id === qStyle)) st.style = qStyle;
+  const qColor = QS.get('hairc'); if (HAIR_COLORS.some(x => x.id === qColor)) st.color = qColor;
+  const qCap = QS.get('cap'); if (CAP_COLORS.some(x => x.id === qCap) || /^[0-9a-f]{6}$/i.test(qCap || '')) st.cap = qCap;
+  if (!HAIR_STYLES.some(x => x.id === st.style)) st.style = 'spiky';
+  if (!HAIR_COLORS.some(x => x.id === st.color)) st.color = 'black';
+  if (!CAP_COLORS.some(x => x.id === st.cap) && !/^#?[0-9a-f]{6}$/i.test(st.cap || '')) st.cap = 'red';
+  return st;
+})();
+function syncHairUI() {
+  const sMeta = HAIR_STYLES.find(x => x.id === hairState.style) || HAIR_STYLES[0];
+  const cMeta = HAIR_COLORS.find(x => x.id === hairState.color) || HAIR_COLORS[0];
+  const pMeta = CAP_COLORS.find(x => x.id === hairState.cap);
+  if ($('hairCurName')) $('hairCurName').textContent = sMeta.name;
+  if ($('hairDot')) $('hairDot').style.background = hairState.style === 'none' ? 'transparent' : (hairState.style === 'beanie' ? (pMeta?.hex || hairState.cap) : cMeta.hex);
+  const pop = $('hairPop');
+  if (pop) {
+    pop.querySelectorAll('[data-hs]').forEach(b => b.classList.toggle('on', b.dataset.hs === hairState.style));
+    pop.querySelectorAll('[data-hc]').forEach(b => b.classList.toggle('on', b.dataset.hc === hairState.color));
+    pop.querySelectorAll('[data-cap]').forEach(b => b.classList.toggle('on', b.dataset.cap === hairState.cap));
+    const capSec = pop.querySelector('.hp-cap-sec');
+    if (capSec) capSec.hidden = hairState.style !== 'beanie';
+    const colSec = pop.querySelector('.hp-color-sec');
+    if (colSec) colSec.classList.toggle('dim', hairState.style === 'none');
+  }
+}
+function setHairStyle(patch, { silent = false } = {}) {
+  hairState = {
+    style: HAIR_STYLES.some(x => x.id === patch?.style) ? patch.style : hairState.style,
+    color: HAIR_COLORS.some(x => x.id === patch?.color) ? patch.color : hairState.color,
+    cap: patch?.cap ? patch.cap : hairState.cap,
+  };
+  const info = toonCtrl?.setHair?.(hairState);
+  if (window.__toonInfo && info) window.__toonInfo.hair = info.style;
+  photoEngine?.markLiveShadowDirty(true);
+  syncHairUI();
+  if (QS.get('clean') !== '1') { try { localStorage.setItem(HAIR_STORE, JSON.stringify(hairState)); } catch {} }
+  dispatchEvent(new Event('ps-hair'));
+  if (!silent) {
+    const sMeta = HAIR_STYLES.find(x => x.id === hairState.style);
+    toast('发型：' + (sMeta?.name || hairState.style));
+  }
+  return { ...hairState };
+}
+if ($('hairPop')) {
+  $('hairPop').innerHTML = `
+    <div class="fp-sec"><b>发型款式</b><div class="hp-styles">${HAIR_STYLES.map(s => `<button type="button" data-hs="${s.id}"><b>${s.name}</b><small>${s.sub}</small></button>`).join('')}</div></div>
+    <div class="fp-sec hp-color-sec"><b>发色</b><div class="hp-colors">${HAIR_COLORS.map(c => `<button type="button" data-hc="${c.id}" title="${c.name}"><i style="background:${c.hex}"></i><span>${c.name}</span></button>`).join('')}</div></div>
+    <div class="fp-sec hp-cap-sec" hidden><b>毛线帽配色</b><div class="hp-colors hp-caps">${CAP_COLORS.map(c => `<button type="button" data-cap="${c.id}" title="${c.name}"><i style="background:${c.hex}"></i><span>${c.name}</span></button>`).join('')}</div></div>
+  `;
+  $('hairPop').querySelectorAll('[data-hs]').forEach(b => { b.onclick = () => setHairStyle({ style: b.dataset.hs }); });
+  $('hairPop').querySelectorAll('[data-hc]').forEach(b => { b.onclick = () => setHairStyle({ color: b.dataset.hc }); });
+  $('hairPop').querySelectorAll('[data-cap]').forEach(b => { b.onclick = () => setHairStyle({ cap: b.dataset.cap }); });
+}
+if ($('hairPickBtn')) $('hairPickBtn').onclick = e => { e.stopPropagation(); closeMenus(); toggleStudioPop('hairPop', 'hairPickBtn'); };
+syncHairUI();
+
+// ---------- 漫画表情（豆豆眼眼型 / 嘴型 / 眉型 / 快捷预设） ----------
+let faceExpr = (() => {
+  const pId = QS.get('expr');
+  const p = FACE_PRESETS.find(x => x.id === pId);
+  return normalizeFace({
+    eye: QS.get('eye') || p?.eye || DEFAULT_FACE.eye,
+    mouth: QS.get('mouth') || p?.mouth || DEFAULT_FACE.mouth,
+    brow: QS.get('brow') || p?.brow || DEFAULT_FACE.brow,
+  });
+})();
+const FACE_EYE_MAP = Object.fromEntries(FACE_EYES.map(x => [x.id, x]));
+const FACE_MOUTH_MAP = Object.fromEntries(FACE_MOUTHS.map(x => [x.id, x]));
+const FACE_BROW_MAP = Object.fromEntries(FACE_BROWS.map(x => [x.id, x]));
+const FACE_PRESET_MAP = Object.fromEntries(FACE_PRESETS.map(x => [x.id, x]));
+function faceSummaryName(v = faceExpr) {
+  const pid = matchFacePreset(v);
+  if (pid) return FACE_PRESET_MAP[pid].name;
+  return `${FACE_EYE_MAP[v.eye]?.name || ''}${v.mouth !== 'none' ? ' · ' + (FACE_MOUTH_MAP[v.mouth]?.name || '') : ''}`.replace(/^ · /, '');
+}
+function syncFaceUI() {
+  const cur = normalizeFace(faceExpr);
+  const pid = matchFacePreset(cur);
+  const ico = $('faceBtnIco'), nm = $('faceCurName');
+  if (ico) ico.innerHTML = faceMiniSvg(cur);
+  if (nm) nm.textContent = pid ? FACE_PRESET_MAP[pid].name : (FACE_EYE_MAP[cur.eye]?.name || '自定义');
+  if ($('facePop')) {
+    $('facePop').querySelectorAll('[data-fp]').forEach(b => b.classList.toggle('on', b.dataset.fp === pid));
+    $('facePop').querySelectorAll('[data-fe]').forEach(b => b.classList.toggle('on', b.dataset.fe === cur.eye));
+    $('facePop').querySelectorAll('[data-fm]').forEach(b => b.classList.toggle('on', b.dataset.fm === cur.mouth));
+    $('facePop').querySelectorAll('[data-fb]').forEach(b => b.classList.toggle('on', b.dataset.fb === cur.brow));
+  }
+  if ($('faceBoxPresets')) $('faceBoxPresets').querySelectorAll('[data-fp]').forEach(b => b.classList.toggle('on', b.dataset.fp === pid));
+  if ($('faceEyeSel')) $('faceEyeSel').value = cur.eye;
+  if ($('faceMouthSel')) $('faceMouthSel').value = cur.mouth;
+  if ($('faceBrowSel')) $('faceBrowSel').value = cur.brow;
+}
+function restoreFaceExpr(next) {
+  faceExpr = normalizeFace(next);
+  toonCtrl?.setFaceExpr?.(faceExpr);
+  syncFaceUI();
+  dispatchEvent(new Event('ps-face'));
+  return { ...faceExpr };
+}
+function setFaceExpr(patch, { undoable = true, silent = false } = {}) {
+  const next = normalizeFace({ ...faceExpr, ...(patch || {}) });
+  if (next.eye === faceExpr.eye && next.mouth === faceExpr.mouth && next.brow === faceExpr.brow) return { ...faceExpr };
+  if (undoable && ready) pushUndo();
+  restoreFaceExpr(next);
+  if (ready) emit('change');
+  if (!silent) toast('表情：' + faceSummaryName(faceExpr));
+  return { ...faceExpr };
+}
+function setFacePreset(id, opt = {}) {
+  const p = FACE_PRESET_MAP[id];
+  if (!p) return { ...faceExpr };
+  return setFaceExpr({ eye: p.eye, mouth: p.mouth, brow: p.brow }, opt);
+}
+function closeFacePop() { closeStudioPops(); }
+if ($('facePop')) {
+  $('facePop').innerHTML = `
+    <div class="fp-sec"><b>快捷表情</b><div class="fp-grid fp-presets">${FACE_PRESETS.map(p => `<button type="button" data-fp="${p.id}" title="${p.name}">${faceMiniSvg(p)}<span>${p.name}</span></button>`).join('')}</div></div>
+    <div class="fp-sec"><b>眼型</b><div class="fp-grid fp-parts">${FACE_EYES.map(e => `<button type="button" data-fe="${e.id}" title="${e.name}"><svg viewBox="0 0 36 16" aria-hidden="true">${e.svg}</svg><span>${e.name}</span></button>`).join('')}</div></div>
+    <div class="fp-sec"><b>嘴型</b><div class="fp-grid fp-parts">${FACE_MOUTHS.map(m => `<button type="button" data-fm="${m.id}" title="${m.name}"><svg viewBox="0 0 36 18" aria-hidden="true">${m.svg}</svg><span>${m.name}</span></button>`).join('')}</div></div>
+    <div class="fp-sec"><b>眉型</b><div class="fp-brow-row">${FACE_BROWS.map(b => `<button type="button" data-fb="${b.id}">${b.name}</button>`).join('')}</div></div>
+  `;
+  $('facePop').querySelectorAll('[data-fp]').forEach(b => { b.onclick = () => { setFacePreset(b.dataset.fp); closeStudioPops(); }; });
+  $('facePop').querySelectorAll('[data-fe]').forEach(b => { b.onclick = () => setFaceExpr({ eye: b.dataset.fe }); });
+  $('facePop').querySelectorAll('[data-fm]').forEach(b => { b.onclick = () => setFaceExpr({ mouth: b.dataset.fm }); });
+  $('facePop').querySelectorAll('[data-fb]').forEach(b => { b.onclick = () => setFaceExpr({ brow: b.dataset.fb }); });
+}
+if ($('facePickBtn')) $('facePickBtn').onclick = e => { e.stopPropagation(); closeMenus(); toggleStudioPop('facePop', 'facePickBtn'); };
+if ($('faceBoxPresets')) {
+  $('faceBoxPresets').innerHTML = FACE_PRESETS.map(p => `<button type="button" data-fp="${p.id}" title="${p.name}">${faceMiniSvg(p)}<span>${p.name}</span></button>`).join('');
+  $('faceBoxPresets').querySelectorAll('[data-fp]').forEach(b => { b.onclick = () => setFacePreset(b.dataset.fp); });
+}
+if ($('faceEyeSel')) {
+  FACE_EYES.forEach(x => $('faceEyeSel').add(new Option(x.name, x.id)));
+  $('faceEyeSel').onchange = () => setFaceExpr({ eye: $('faceEyeSel').value });
+}
+if ($('faceMouthSel')) {
+  FACE_MOUTHS.forEach(x => $('faceMouthSel').add(new Option(x.name, x.id)));
+  $('faceMouthSel').onchange = () => setFaceExpr({ mouth: $('faceMouthSel').value });
+}
+if ($('faceBrowSel')) {
+  FACE_BROWS.forEach(x => $('faceBrowSel').add(new Option(x.name, x.id)));
+  $('faceBrowSel').onchange = () => setFaceExpr({ brow: $('faceBrowSel').value });
+}
+if ($('faceBoxMore')) $('faceBoxMore').onclick = e => { e.stopPropagation(); closeMenus(); toggleStudioPop('facePop', 'facePickBtn'); };
+syncFaceUI();
 
 const HAND_PRESETS = Object.freeze({ open: '张开', relaxed: '放松', support: '撑地', fist: '握拳' });
 const HAND_SIDES = ['left', 'right'];
@@ -410,7 +628,11 @@ async function initModel(gltf, apparel) {
   if (BODY_CFG.wf) { try { const { installWristFix } = await import(BODY_CFG.wa ? './wristfix-r3.js' : './wristfix-r2.js'); window.__wristFix = installWristFix({ bones, renderer }); if (window.__wristFix) preSkin.push(window.__wristFix.update); } catch (e) { console.error('wristfix failed', e); } }
   if (BODY_CFG.jf) { try { const { installJointFix } = await import('./jointfix.js'); window.__jointFix = installJointFix({ bones, renderer, skinned, json: gltf.parser.json, meshCorrectives: apparel?.meshCorrectives }); if (window.__jointFix) preSkin.push(window.__jointFix.update); } catch (e) { console.error('jointfix failed', e); } }
   let toon = null;
-  if (TOON || wardrobe) { try { const { applyToon } = await import((QS.get('model') === 'v3r3') ? (BODY_CFG.wf ? './toon-r6.js' : './toon-r5.js') : './toon.js'); toon = applyToon({ scene, root, bones, skinned, grid, floor, renderer, camera }); toonCtrl = toon; if (toon.hairReady) { try { await toon.hairReady; } catch (e) { console.error('hair failed', e); } } window.__toonInfo = { counts: toon.counts, prims: toon.prims, outlines: toon.outlines, hair: toon.hair, outfit: toon.outfit, hairInfo: toon.hairInfo }; if (toon.outlineReady) window.__toonInfo.outline = await toon.outlineReady; window.__setOutline = toon.setOutline; setArtStyle(artStyle, { silent: true }); } catch (e) { console.error('toon skin failed', e); } }
+  if (TOON || wardrobe) { try { const { applyToon } = await import((MODEL === 'v3r3') ? (BODY_CFG.wf ? './toon-r6.js' : './toon-r5.js') : './toon.js'); toon = applyToon({ scene, root, bones, skinned, grid, floor, renderer, camera }); toonCtrl = toon; if (toon.hairReady) { try { await toon.hairReady; } catch (e) { console.error('hair failed', e); } } toon.setHair?.(hairState); syncHairUI(); window.__toonInfo = { counts: toon.counts, prims: toon.prims, outlines: toon.outlines, hair: toon.hair, outfit: toon.outfit, hairInfo: toon.hairInfo, toonN: toon.toonN, faceFix: toon.faceFix }; if (toon.outlineReady) window.__toonInfo.outline = await toon.outlineReady; window.__setOutline = toon.setOutline; setArtStyle(artStyle, { silent: true }); toon.setFaceExpr?.(faceExpr); syncFaceUI(); } catch (e) { console.error('toon skin failed', e); } }
+  if ($('facePickBtn')) $('facePickBtn').hidden = !toonCtrl?.face;
+  const fs = document.querySelector('#artBar [data-sep="face"]'); if (fs) fs.hidden = !toonCtrl?.face;
+  if ($('hairPickBtn')) $('hairPickBtn').hidden = !toonCtrl?.setHair;
+  const hs = document.querySelector('#artBar [data-sep="hair"]'); if (hs) hs.hidden = !toonCtrl?.setHair;
   bindHandShapes();
   pelvisRest.copy(bones.pelvis.position);
   for (const j of JOINTS) {
@@ -466,15 +688,23 @@ async function initModel(gltf, apparel) {
   updateUndoBtns(); refreshUI(); scheduleAnalysis(true); setHint();
   try { const { initLibrary } = await import('./lib.js'); await initLibrary(PS, restored); } catch (e) { console.error('library failed', e); toast('姿势库加载失败：' + e.message); }
   window.__poseStudio.ready = true;
+  toonCtrl?.warmIdleNormals?.();
   if ((!localStorage.getItem('ps4-welcome') && !QS.has('clean') && !navigator.webdriver) || QS.get('welcome') === '1') { localStorage.setItem('ps4-welcome', '1'); showWelcome(); }
   else if (!localStorage.getItem('ps4-ui3') && !QS.has('clean') && !navigator.webdriver) { localStorage.setItem('ps4-ui3', '1'); setTimeout(() => toast('界面焕新：P 收起右侧面板 · \\ 专注模式 · 顶栏月亮切深色', { label: '看快捷键', fn: showHelp }), 1200); }
 }
 async function loadModel() {
+  if (BODY_CFG.wf) import(BODY_CFG.wa ? './wristfix-r3.js' : './wristfix-r2.js').catch(() => {});
+  if (BODY_CFG.jf) import('./jointfix.js').catch(() => {});
+  if (TOON || BODY === 'v6j') {
+    import((MODEL === 'v3r3') ? (BODY_CFG.wf ? './toon-r6.js' : './toon-r5.js') : './toon.js').catch(() => {});
+    if (QS.get('ol') !== '0' && QS.get('ssol') !== '0' && MODEL === 'v3r3') import('./ssoutline.js').catch(() => {});
+  }
+  if (wardrobeRequested) import('./arm-contact.js').catch(() => {});
   let apparel = null;
   if (wardrobeRequested) {
     try {
       const { prepareWardrobe } = await import('./wardrobe.js');
-      apparel = await prepareWardrobe({ loader, onChange: () => { armContact?.update(); photoEngine?.markLiveShadowDirty(true); scheduleAnalysis(true); } });
+      apparel = await prepareWardrobe({ loader, onChange: () => { toonCtrl?.ensureMeshNormals?.(skinned.filter(m => m.visible)); armContact?.update(); photoEngine?.markLiveShadowDirty(true); scheduleAnalysis(true); } });
     } catch (error) {
       console.warn('wardrobe load failed', error);
       wardrobeError = '换装资源暂时无法加载，已显示原版人体';
@@ -566,7 +796,7 @@ function applyLimit(id, { quiet } = {}) {
 function romRanges(id, e) { const P = poseQ(); return [0, 1, 2].map(i => ROMJ.axisRange(id, e, i, P, romTable)); }
 function setJointEuler(id, deg) {
   const lim = limitsOn && ROMJ.isLimited(id);
-  const e = deg.map(v => THREE.MathUtils.clamp(+v || 0, -180, 180));
+  const e = deg.map(v => !J[id]?.lim ? (+v || 0) : THREE.MathUtils.clamp(+v || 0, -180, 180));
   if (J[id].hinge) { e[1] = 0; e[2] = 0; }
   let said = null;
   if (lim) {
@@ -765,12 +995,25 @@ function invDragChange() {
   setWorldQ('pelvis', d.multiply(S.Qp0)); invFromPelvis(S);
 }
 function invPinWarn() { if (pin && movingSet().has(pin)) toast(`固定支撑点「${PIN_NAME[pin]}」在会动的一侧，转${sideNames(selected)[1]}时不保持它`); }
+function syncGizmoVisibility() {
+  const show = gizmoVisible && !MOBH.on;
+  const allowDrag = show && !isPanActive();
+  gizmo.getHelper().visible = show;
+  gizmo.enabled = allowDrag;
+  ikHandles.visible = tool === 'ik' && show;
+  if (!allowDrag) {
+    gizmo.axis = null;
+    hl.visible = false;
+    tintGroup.visible = false;
+  }
+}
 function attachGizmo() {
-  if (!selected || !(tool === 'rotate' || tool === 'note' || tool === 'arrow')) return;
+  if (!selected || !(tool === 'rotate' || tool === 'note' || tool === 'arrow')) { syncGizmoVisibility(); return; }
   const hinge = !!J[selected].hinge;
   gizmo.setSpace(hinge ? 'local' : $('spaceSel').value);
   gizmo.showY = gizmo.showZ = !hinge;
   if (invOn()) { syncProxy(); if (gizmo.object !== sideProxy) gizmo.attach(sideProxy); } else if (gizmo.object !== bones[selected]) gizmo.attach(bones[selected]);
+  syncGizmoVisibility();
 }
 function setInv(v, { temp } = {}) {
   if (gizmo.dragging) return;
@@ -781,7 +1024,7 @@ function setInv(v, { temp } = {}) {
 function updateSideUI() {
   const box = $('sideTg'); if (!box || !selected) return;
   const [a, b] = sideNames(selected), inv = invOn();
-  box.hidden = tool !== 'rotate';
+  box.hidden = tool !== 'rotate' || cleanPreview || !gizmoVisible;
   box.querySelector('[data-side=child]').textContent = '转' + a; box.querySelector('[data-side=parent]').textContent = '转' + b;
   box.querySelector('[data-side=child]').classList.toggle('on', !inv); box.querySelector('[data-side=parent]').classList.toggle('on', inv);
   box.classList.toggle('inv', inv);
@@ -794,7 +1037,7 @@ const tintMat = new THREE.MeshBasicMaterial({ color: 0xf2b705, transparent: true
 const tintGroup = new THREE.Group(); helpers.add(tintGroup); let tintUntil = 0;
 function tintFlash() { tintUntil = performance.now() + 1500; updateSideTint(); }
 function updateSideTint() {
-  const show = !!selected && !!bones.pelvis && tool === 'rotate' && (invOn() || gizmo.dragging || gizmo.axis || performance.now() < tintUntil);
+  const show = gizmoVisible && !cleanPreview && !!selected && !!bones.pelvis && tool === 'rotate' && (invOn() || (gizmo.enabled && (gizmo.dragging || gizmo.axis)) || performance.now() < tintUntil);
   tintGroup.visible = show; if (!show) return;
   const ms = [...movingSet()];
   while (tintGroup.children.length < ms.length) { const m = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 10, 1, true), tintMat); m.renderOrder = 997; tintGroup.add(m); }
@@ -821,7 +1064,7 @@ function getState(authored = false) {
     b: ANIM_NAME,
     q,
     p: bones.pelvis.position.toArray(), f: curFrame,
-    hands: { ...handPose }, support: supportState(),
+    hands: { ...handPose }, face: { ...faceExpr }, support: supportState(),
     n: notes.map(n => ({ b: n.bone, p: n.p.toArray(), t: n.text })),
     ar: arrows.map(a => ({ a: { b: a.a.b, p: a.a.p.toArray() }, z: { b: a.z.b, p: a.z.p.toArray() }, t: a.t })),
     jc: { ...jc },
@@ -838,6 +1081,7 @@ function setState(s) {
   for (const [id, q] of Object.entries(s.q)) if (bones[id] && (!isForefoot(id) || J[id])) bones[id].quaternion.fromArray(q);
   bones.pelvis.position.fromArray(s.p);
   restoreHandPose(s.hands);
+  if ('face' in s) restoreFaceExpr(s.face);
   restoreSupport(s.support);
   clearNotes(); for (const n of s.n || []) addNote(n.b, new V3(...n.p), n.t);
   clearArrows(); for (const a of s.ar || []) addArrow(a.a.b, new V3(...a.a.p), a.z.b, new V3(...a.z.p), a.t);
@@ -852,15 +1096,14 @@ function updateUndoBtns() { $('undo').disabled = !undoStack.length; $('redo').di
 
 /* ---------- UI：关节 ---------- */
 function $(id) { return document.getElementById(id); }
-// 精致人体剪影骨架选关节图（画面左边是模型右侧）；比例 340×200，悬停显示全名，选中高亮骨段
-const BM_W = 340, BM_H = 200;
+// 左侧悬浮竖版人体剪影骨架选关节图（画面左边是模型右侧）；比例 184×296，自然修长，悬停显示全名，选中高亮骨段
+const BM_W = 184, BM_H = 296;
 const BM_POS = {
-  head: [170, 19], neck: [170, 38], torso: [170, 56], spineUpper: [170, 76], spineLower: [170, 96], pelvis: [170, 116],
-  rightScapula: [142, 51], rightUpperArm: [114, 56], rightForearm: [74, 68], rightHand: [34, 80],
-  leftScapula: [198, 51], leftUpperArm: [226, 56], leftForearm: [266, 68], leftHand: [306, 80],
-  rightThigh: [148, 128], rightShin: [141, 158], rightFoot: [134, 187],
-  leftThigh: [192, 128], leftShin: [199, 158], leftFoot: [206, 187],
-  rightToe: [118, 191], leftToe: [222, 191],
+  head: [92, 22], neck: [92, 44], torso: [92, 64], spineUpper: [92, 88], spineLower: [92, 114], pelvis: [92, 140],
+  rightScapula: [72, 58], rightUpperArm: [54, 68], rightForearm: [37, 108], rightHand: [24, 148],
+  leftScapula: [112, 58], leftUpperArm: [130, 68], leftForearm: [147, 108], leftHand: [160, 148],
+  rightThigh: [72, 156], rightShin: [65, 214], rightFoot: [59, 268], rightToe: [42, 279],
+  leftThigh: [112, 156], leftShin: [119, 214], leftFoot: [125, 268], leftToe: [142, 279],
 };
 const BM_SEGS = [
   ['head', 'neck', 'head'], ['neck', 'torso', 'neck'], ['torso', 'spineUpper', 'torso'],
@@ -871,7 +1114,82 @@ const BM_SEGS = [
     ['pelvis', s + 'Thigh', s + 'Thigh'], [s + 'Thigh', s + 'Shin', s + 'Thigh'], [s + 'Shin', s + 'Foot', s + 'Shin'], [s + 'Foot', s + 'Toe', s + 'Foot'],
   ]),
 ];
-const BM_SIL = 'M163 34 C156 39 149 41 140 42 C127 43 116 44 109 47 L71 59 L32 71 C24 74 17 77 17 81 C17 85 24 88 35 87 L76 77 L115 67 C124 65 131 66 135 69 C137 78 139 89 141 101 C138 111 132 119 132 129 L128 158 L124 184 C121 186 113 188 114 192 C115 196 126 196 136 195 C142 194 145 191 146 185 L153 158 L161 134 C164 130 167 129 170 129 C173 129 176 130 179 134 L187 158 L194 185 C195 191 198 194 204 195 C214 196 225 196 226 192 C227 188 219 186 216 184 L212 158 L208 129 C208 119 202 111 199 101 C201 89 203 78 205 69 C209 66 216 65 225 67 L264 77 L305 87 C316 88 323 85 323 81 C323 77 316 74 308 71 L269 59 L231 47 C224 44 213 43 200 42 C191 41 184 39 177 34 Z';
+const BM_SIL = 'M85 34 C79 43 66 48 51 57 C46 60 44 65 42 71 L29 106 L17 145 C15 152 17 157 21 158 C26 159 30 154 32 147 L45 110 L60 79 C64 76 68 78 69 84 C70 96 71 106 70 117 C66 129 61 142 61 156 L55 214 L50 264 C44 269 37 274 37 280 C37 285 45 286 55 284 C63 283 68 278 69 269 L76 215 L84 162 C87 158 90 156 92 156 C94 156 97 158 100 162 L108 215 L115 269 C116 278 121 283 129 284 C139 286 147 285 147 280 C147 274 140 269 134 264 L129 214 L123 156 C123 142 118 129 114 117 C113 106 114 96 115 84 C116 78 120 76 124 79 L139 110 L152 147 C154 154 158 159 163 158 C167 157 169 152 167 145 L155 106 L142 71 C140 65 138 60 133 57 C118 48 105 43 99 34 Z';
+const RIG_POS_STORE = 'ps4-rig-pos';
+const RIG_OPEN_STORE = 'ps4-rig-open';
+let rigFloatReady = false;
+function rigDefaultPos() {
+  return { x: 64, y: 100 };
+}
+function clampRigFloat(nx, ny, { persist = false } = {}) {
+  const rf = $('rigFloat');
+  if (!rf || rf.hidden || !stage) return;
+  const sw = stage.clientWidth, sh = stage.clientHeight;
+  const rw = rf.offsetWidth || 184, rh = rf.offsetHeight || 320;
+  if (!sw || !sh) return;
+  const curX = Number.isFinite(nx) ? nx : (parseFloat(rf.style.left) || rigDefaultPos().x);
+  const curY = Number.isFinite(ny) ? ny : (parseFloat(rf.style.top) || rigDefaultPos().y);
+  const x = Math.round(Math.max(8, Math.min(Math.max(8, sw - rw - 8), curX)));
+  const y = Math.round(Math.max(8, Math.min(Math.max(8, sh - rh - 8), curY)));
+  rf.style.left = x + 'px';
+  rf.style.top = y + 'px';
+  if (persist) { try { localStorage.setItem(RIG_POS_STORE, JSON.stringify({ x, y })); } catch {} }
+}
+function setRigOpen(on, { persist = true, silent = false } = {}) {
+  const rf = $('rigFloat'), btn = $('tgRig');
+  const open = !!on;
+  if (rf) rf.hidden = !open;
+  if (btn) btn.classList.toggle('on', open);
+  if (persist) { try { localStorage.setItem(RIG_OPEN_STORE, open ? '1' : '0'); } catch {} }
+  if (open) requestAnimationFrame(() => clampRigFloat());
+  if (!silent) toast(open ? '已显示悬浮骨架图（标题栏可拖拽）' : '已收起悬浮骨架图（按 M 恢复）');
+  return open;
+}
+function initRigFloat() {
+  const rf = $('rigFloat'), head = $('rfHandle'), closeBtn = $('rfClose');
+  if (!rf || !head || rigFloatReady) return;
+  rigFloatReady = true;
+  let pos = rigDefaultPos();
+  if (QS.get('clean') !== '1') {
+    try {
+      const saved = JSON.parse(localStorage.getItem(RIG_POS_STORE) || 'null');
+      if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) pos = saved;
+    } catch {}
+  }
+  const openPref = QS.get('clean') === '1' ? true : (lsGet(RIG_OPEN_STORE, '1') !== '0');
+  setRigOpen(openPref, { persist: false, silent: true });
+  requestAnimationFrame(() => clampRigFloat(pos.x, pos.y));
+  if (closeBtn) closeBtn.onclick = e => { e.stopPropagation(); setRigOpen(false); };
+  if ($('tgRig')) $('tgRig').onclick = () => setRigOpen(!!rf.hidden);
+  let drag = null;
+  head.addEventListener('pointerdown', e => {
+    if (e.button > 0 || e.target.closest('#rfClose')) return;
+    e.preventDefault(); e.stopPropagation();
+    try { head.setPointerCapture(e.pointerId); } catch {}
+    drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, ox: parseFloat(rf.style.left) || pos.x, oy: parseFloat(rf.style.top) || pos.y };
+    rf.classList.add('dragging');
+  });
+  head.addEventListener('pointermove', e => {
+    if (!drag || drag.id !== e.pointerId) return;
+    e.stopPropagation();
+    clampRigFloat(drag.ox + e.clientX - drag.x0, drag.oy + e.clientY - drag.y0);
+  });
+  const endDrag = e => {
+    if (!drag || drag.id !== e.pointerId) return;
+    drag = null;
+    rf.classList.remove('dragging');
+    clampRigFloat(undefined, undefined, { persist: true });
+  };
+  head.addEventListener('pointerup', endDrag);
+  head.addEventListener('pointercancel', endDrag);
+  head.addEventListener('lostpointercapture', endDrag);
+  head.addEventListener('dblclick', e => {
+    if (e.target.closest('#rfClose')) return;
+    const d = rigDefaultPos();
+    clampRigFloat(d.x, d.y, { persist: true });
+    toast('骨架图已回到左侧默认位置');
+  });
+}
 function buildJointList() {
   const box = $('jointList'); box.innerHTML = '';
   const card = document.createElement('div'); card.className = 'bm-card';
@@ -882,8 +1200,8 @@ function buildJointList() {
     return `<line class="bone${spine ? ' spine' : ''}" data-seg="${seg}" x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}"/>`;
   }).join('');
   bm.innerHTML = `<svg class="bones" viewBox="0 0 ${BM_W} ${BM_H}" aria-hidden="true">
-    <line class="axis" x1="170" y1="6" x2="170" y2="194"/>
-    <ellipse class="sil" cx="170" cy="19" rx="11.5" ry="13.5"/>
+    <line class="axis" x1="92" y1="6" x2="92" y2="288"/>
+    <ellipse class="sil" cx="92" cy="22" rx="11.5" ry="13.5"/>
     <path class="sil" d="${BM_SIL}"/>
     <g class="bone-grp">${lines}</g>
   </svg><span class="side r" title="模型的右侧（正面看在左边）">右</span><span class="side l" title="模型的左侧（正面看在右边）">左</span>`;
@@ -896,6 +1214,8 @@ function buildJointList() {
   card.appendChild(bm);
   box.appendChild(card);
   const leg = document.createElement('div'); leg.className = 'bm-leg'; leg.innerHTML = '<span><i></i>原样</span><span><i class="mv"></i>已改</span><span><i class="sl"></i>选中</span><span><i class="nt"></i>备注</span><span title="生理限位关着（或对这个姿势临时关）时，超出生理活动范围的关节"><i class="ov"></i>超限</span>'; box.appendChild(leg);
+  initRigFloat();
+  initCamPad();
 }
 function select(id) {
   if (!bones[id]) return;
@@ -966,6 +1286,8 @@ function buildSliders() {
       if (ikb) ikb.onclick = () => { setTool('ik'); setIkEnd('torso'); };
     }
   }
+  const fb = $('faceBox');
+  if (fb) fb.hidden = selected !== 'head' || !toonCtrl?.face;
   const jn = $('jointNote'); jn.value = jc[selected] || ''; jn.placeholder = `给「${j.name}」写一句备注（例如：肘要再锁直一点）`;
 }
 $('jointNote').addEventListener('focus', () => { $('jointNote')._before = JSON.stringify(getState()); });
@@ -999,6 +1321,7 @@ function refreshUI(live) {
     for (const jj of JOINTS) { jj.btn.classList.toggle('sel', jj.id === selected); jj.btn.classList.toggle('moved', isMoved(jj.id)); jj.btn.classList.toggle('hasnote', !!jc[jj.id]); }
     romMarks();
     $('jointList').querySelectorAll('line.bone').forEach(ln => ln.classList.toggle('sel', ln.dataset.seg === selected));
+    if ($('rfCur')) $('rfCur').textContent = j.s || j.name;
     if (document.activeElement !== $('jointNote')) $('jointNote').value = jc[selected] || '';
   } else { j.btn.classList.toggle('moved', isMoved(selected)); if (!limitsOn) romMarks(); }
   updateInfo(); scheduleAnalysis(!live);
@@ -1011,10 +1334,10 @@ function refreshUI(live) {
 function setTool(t) {
   const prev = tool; tool = t;
   document.querySelectorAll('#toolbar [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
-  ikHandles.visible = t === 'ik';
   if (t === 'move') { gizmo.showX = gizmo.showY = gizmo.showZ = true; if (selected !== 'pelvis') { selected = 'pelvis'; for (const j of JOINTS) j.marker.material = j.id === 'pelvis' ? markerSelMat : markerMat; buildSliders(); refreshUI(); } gizmo.setMode('translate'); gizmo.setSpace('world'); gizmo.attach(bones.pelvis); }
   else if (t === 'ik') { gizmo.setMode('translate'); setIkEnd(limbOf(selected) || ikEnd || 'rightHand'); }
   else { gizmo.showX = gizmo.showY = gizmo.showZ = true; gizmo.setMode('rotate'); gizmo.setSpace($('spaceSel').value); if (selected) attachGizmo(); }
+  syncGizmoVisibility();
   updateSideUI(); updateSideTint();
   if (t !== 'arrow') arrowStart = null;
   tempDot.visible = false;
@@ -1023,7 +1346,7 @@ function setTool(t) {
 }
 function setHint() {
   const H = {
-    rotate: (selected && invOn()) ? `转${sideNames(selected)[1]}：黄色部分会动，其余在空间里不动 · Tab 切回转${sideNames(selected)[0]} · 按住 Alt 临时反过来` : '点身体选关节 · 拖彩色圆环旋转 · 拖空白处转视角 · 右键平移 · 滚轮缩放 · Tab 转上身/下身',
+    rotate: (selected && invOn()) ? `转${sideNames(selected)[1]}：黄色部分会动，其余在空间里不动 · Tab 切回转${sideNames(selected)[0]} · 按住 Alt 临时反过来` : '点身体选关节 · 拖彩色圆环旋转 · 拖空白处转视角 · 右键或「平移」拖移镜头 · 方向键微调 · 滚轮缩放 · Tab 转上身/下身',
     ik: ikEnd === 'torso' ? '拖胸背：沿蓝箭头上下拖即可顶背拱起或下沉夹背，支撑姿双手双脚自动贴地' : `拖手脚：拖箭头移动「${IK_NAME[ikEnd] || ''}」，肩肘/髋膝自动跟随；点手/脚或胸背切换`,
     move: '平移：拖箭头整体移动身体',
     note: '加标签：在身上点一下要标注的位置（Esc 取消）',
@@ -1050,7 +1373,7 @@ $('resetOne').onclick = () => { if (!selected) return; poseOp(() => {
   const side = handSideForJoint(selected);
   if (side) restoreHandPose({ ...handPose, [side]: 'open' });
 }); if (limitsOn && romOverList().length) { romAfterLoad(); refreshUI(); } updateTimeline(); toast(`「${J[selected].name}」已复位`); };
-$('resetAll').onclick = () => { pushUndo(); restoreHandPose(); applyBase(); romAfterLoad(); refreshUI(); updateTimeline(); scheduleAnalysis(true); toast(curFrame == null ? '已全部复位' : anim?.static ? `已复位到底版「${anim.short}」原样` : `已复位到第 ${curFrame} 帧原样`); };
+$('resetAll').onclick = () => { pushUndo(); restoreHandPose(); restoreFaceExpr(DEFAULT_FACE); applyBase(); romAfterLoad(); refreshUI(); updateTimeline(); scheduleAnalysis(true); toast(curFrame == null ? '已全部复位' : anim?.static ? `已复位到底版「${anim.short}」原样` : `已复位到第 ${curFrame} 帧原样`); };
 const LIMBS = { leftArm: ['leftScapula', 'leftUpperArm', 'leftForearm', 'leftHand'], rightArm: ['rightScapula', 'rightUpperArm', 'rightForearm', 'rightHand'], leftLeg: ['leftThigh', 'leftShin', 'leftFoot'], rightLeg: ['rightThigh', 'rightShin', 'rightFoot'], trunk: ['spineLower', 'spineUpper', 'torso', 'neck', 'head'] };
 const LIMB_NAME = { leftArm: '左臂', rightArm: '右臂', leftLeg: '左腿', rightLeg: '右腿', trunk: '躯干（腰到头）' };
 const limbKey = id => Object.keys(LIMBS).find(k => LIMBS[k].includes(id)) || null;
@@ -1125,8 +1448,85 @@ if ($('romHam')) { $('romHam').checked = romHam; $('romHam').onchange = e => set
 if ($('romHamRow')) $('romHamRow').hidden = romProf === 'guard';
 if ($('romFix')) $('romFix').onclick = () => setLimits(true, { user: true });
 $('limitToggle').checked = limitsOn;
-const setMarkers = on => { for (const j of JOINTS) j.marker.visible = on; $('tgMarkers').classList.toggle('on', on); };
-$('tgMarkers').onclick = () => setMarkers(!$('tgMarkers').classList.contains('on'));
+const exitCleanLock = () => {
+  if (!cleanPreview) return;
+  cleanPreview = false;
+  cleanBackup = null;
+  $('tgClean')?.classList.remove('on', 'clean-on');
+  stage.classList.remove('clean-preview');
+};
+const setMarkers = (on, { silent = true } = {}) => {
+  const vis = !!on;
+  for (const j of JOINTS) j.marker.visible = vis;
+  $('tgMarkers')?.classList.toggle('on', vis);
+  if (vis) exitCleanLock();
+  if (!silent) toast(vis ? '已显示关节点' : '已隐藏关节点');
+};
+function setGizmoVisible(on, { silent = false } = {}) {
+  gizmoVisible = !!on;
+  $('tgGizmo')?.classList.toggle('on', gizmoVisible);
+  if (gizmoVisible) exitCleanLock();
+  syncGizmoVisibility();
+  updateSideUI();
+  updateSideTint();
+  if (!silent) toast(gizmoVisible ? '已显示操作环与拖拽柄（H）' : '已关闭 3D 操作环（仍可点选关节并调滑块）');
+  return gizmoVisible;
+}
+function setCleanPreview(on, { silent = false } = {}) {
+  on = !!on;
+  if (on === cleanPreview) return cleanPreview;
+  if (on) {
+    cleanBackup = {
+      markers: $('tgMarkers')?.classList.contains('on') ?? true,
+      gizmo: gizmoVisible,
+      balance: $('tgBalance')?.classList.contains('on') ?? true,
+      hud: $('tgHud')?.classList.contains('on') ?? true,
+      anno: annoOn,
+      ghost: ghost.visible,
+    };
+    cleanPreview = true;
+    for (const j of JOINTS) j.marker.visible = false;
+    $('tgMarkers')?.classList.remove('on');
+    gizmoVisible = false;
+    $('tgGizmo')?.classList.remove('on');
+    syncGizmoVisibility();
+    $('tgBalance')?.classList.remove('on');
+    balGroup.visible = false;
+    $('tgHud')?.classList.remove('on');
+    updateHud();
+    if (annoOn) { annoOn = false; $('tgAnno')?.classList.remove('on'); renderNotes(); updateArrows(); }
+    if (ghost.visible) { ghost.visible = false; $('tgGhost')?.classList.remove('on'); }
+    updateSideUI();
+  } else {
+    const bk = cleanBackup || { markers: true, gizmo: true, balance: true, hud: true, anno: true, ghost: false };
+    cleanPreview = false;
+    cleanBackup = null;
+    for (const j of JOINTS) j.marker.visible = bk.markers;
+    $('tgMarkers')?.classList.toggle('on', bk.markers);
+    gizmoVisible = bk.gizmo;
+    $('tgGizmo')?.classList.toggle('on', bk.gizmo);
+    syncGizmoVisibility();
+    $('tgBalance')?.classList.toggle('on', bk.balance);
+    drawBalance();
+    $('tgHud')?.classList.toggle('on', bk.hud);
+    updateHud();
+    annoOn = bk.anno;
+    $('tgAnno')?.classList.toggle('on', bk.anno);
+    renderNotes(); updateArrows();
+    ghost.visible = bk.ghost;
+    $('tgGhost')?.classList.toggle('on', bk.ghost);
+    if (ghost.visible) drawGhost();
+    updateSideUI();
+  }
+  $('tgClean')?.classList.toggle('on', cleanPreview);
+  $('tgClean')?.classList.toggle('clean-on', cleanPreview);
+  stage.classList.toggle('clean-preview', cleanPreview);
+  if (!silent) toast(cleanPreview ? '纯净预览：已隐藏操作环与关节点（X 键或再点恢复）' : '已恢复编辑参考显示');
+  return cleanPreview;
+}
+$('tgMarkers').onclick = () => setMarkers(!$('tgMarkers').classList.contains('on'), { silent: false });
+if ($('tgGizmo')) $('tgGizmo').onclick = () => setGizmoVisible(!gizmoVisible);
+if ($('tgClean')) $('tgClean').onclick = () => setCleanPreview(!cleanPreview);
 $('snapSel').onchange = e => { snapDeg = +e.target.value; gizmo.setRotationSnap(snapDeg ? snapDeg * R : null); refreshUI(); toast(snapDeg ? `角度吸附 ${snapDeg}°` : '角度吸附：关'); };
 $('spaceSel').onchange = () => { if (tool === 'rotate') attachGizmo(); };
 $('pinSel').onchange = e => { pin = e.target.value; toast(pin ? `已固定「${PIN_NAME[pin]}」：转关节时它不动，身体绕它转` : '支撑点：不固定'); scheduleAnalysis(true); };
@@ -1271,8 +1671,8 @@ function drawBalance() {
     if (a.hull.length >= 3) { const sh = new THREE.Shape(a.hull.map(([x, z]) => new THREE.Vector2(x, -z))); const g = new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2); g.translate(0, 0.003, 0); hullFill.geometry.dispose(); hullFill.geometry = g; hullFill.visible = true; } else hullFill.visible = false;
   } else { hullLine.visible = false; hullFill.visible = false; }
 }
-$('tgBalance').onclick = () => { $('tgBalance').classList.toggle('on'); drawBalance(); updateHud(); };
-$('tgHud').onclick = () => { $('tgHud').classList.toggle('on'); updateHud(); };
+$('tgBalance').onclick = () => { const on = !$('tgBalance').classList.contains('on'); $('tgBalance').classList.toggle('on', on); if (on) exitCleanLock(); drawBalance(); updateHud(); };
+$('tgHud').onclick = () => { const on = !$('tgHud').classList.contains('on'); $('tgHud').classList.toggle('on', on); if (on) exitCleanLock(); updateHud(); };
 const _p3 = [new V3(), new V3(), new V3()];
 function angP(P, a, b, c) { return _p3[0].subVectors(P[a], P[b]).angleTo(_p3[1].subVectors(P[c], P[b])) * D; }
 function limbAngles(P = jointPts()) {
@@ -1331,6 +1731,7 @@ function setIkEnd(e) {
     gizmo.setSpace('world'); gizmo.showX = true; gizmo.showY = true; gizmo.showZ = true;
   }
   gizmo.attach(ikTarget);
+  syncGizmoVisibility();
   ikHandles.children.forEach(m => m.material = m.userData.ik === e ? ikHandleSel : (m.userData.ik === 'torso' ? ikChestMat : ikHandleMat));
   setHint(); updateSideUI();
 }
@@ -1520,7 +1921,7 @@ hl.renderOrder = 997; hl.visible = false; helpers.add(hl);
 let hoverJ = null;
 function segOf(id) { const a = wp(id), b = CHILD[id] ? wp(CHILD[id]) : TIP[id] ? new V3(...TIP[id]).applyMatrix4(bones[id].matrixWorld) : a.clone().add(new V3(0, 0.08, 0)); return [a, b]; }
 function updateHl() {
-  if (!hoverJ || !bones[hoverJ]) { hl.visible = false; return; }
+  if (!gizmoVisible || cleanPreview || !hoverJ || !bones[hoverJ]) { hl.visible = false; return; }
   const [a, b] = segOf(hoverJ), d = b.clone().sub(a), L = Math.max(d.length(), 0.05);
   hl.position.copy(a).addScaledVector(d, .5); hl.quaternion.setFromUnitVectors(new V3(0, 1, 0), d.normalize()); hl.scale.set(hoverJ === 'pelvis' || hoverJ.startsWith('spine') || hoverJ === 'torso' ? 0.11 : 0.045, L, hoverJ === 'pelvis' || hoverJ.startsWith('spine') || hoverJ === 'torso' ? 0.11 : 0.045); hl.visible = true;
 }
@@ -1531,6 +1932,7 @@ let downXY = null, hoverPending = null, refDrag = null;
 const cvs = renderer.domElement;
 cvs.addEventListener('pointerdown', e => {
   downXY = [e.clientX, e.clientY];
+  if (isPanActive() && e.button === 0) stage.classList.add('cam-panning');
   if (refMoving && ref) { refDrag = { x: e.clientX, y: e.clientY, ox: ref.x, oy: ref.y }; orbit.enabled = false; cvs.setPointerCapture(e.pointerId); }
 });
 cvs.addEventListener('pointermove', e => {
@@ -1541,8 +1943,11 @@ cvs.addEventListener('pointermove', e => {
   setTimeout(() => { const [x, y] = hoverPending; hoverPending = null; doHover(x, y); }, 50);
 });
 cvs.addEventListener('pointerleave', () => { hoverJ = null; hl.visible = false; $('hoverTip').hidden = true; });
+addEventListener('pointerup', () => stage.classList.remove('cam-panning'));
+addEventListener('pointercancel', () => stage.classList.remove('cam-panning'));
 function doHover(x, y) {
-  if (gizmo.axis) { hoverJ = null; hl.visible = false; $('hoverTip').hidden = true; return; }
+  if (isPanActive()) { hoverJ = null; hl.visible = false; $('hoverTip').hidden = true; cvs.style.cursor = ''; return; }
+  if ((gizmo.enabled && gizmo.axis) || cleanPreview) { hoverJ = null; hl.visible = false; $('hoverTip').hidden = true; return; }
   let id = null;
   ndcFrom(x, y); ray.setFromCamera(ndc, camera);
   if (tool === 'ik' && ikHandles.visible) { const h = ray.intersectObjects(ikHandles.children, false); if (h.length) id = h[0].object.userData.ik; }
@@ -1554,14 +1959,17 @@ function doHover(x, y) {
 }
 function ndcFrom(x, y) { const r = cvs.getBoundingClientRect(); ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1); }
 cvs.addEventListener('pointerup', e => {
+  stage.classList.remove('cam-panning');
   if (refDrag) { refDrag = null; orbit.enabled = true; emit('change'); return; }
+  if (isPanActive()) return;
   if (!downXY || Math.hypot(e.clientX - downXY[0], e.clientY - downXY[1]) > 5 || gizmo.dragging || !ready) return;
-  if (gizmo.axis && tool !== 'note' && tool !== 'arrow') return;
+  if (gizmo.enabled && gizmo.axis && tool !== 'note' && tool !== 'arrow') return;
   ndcFrom(e.clientX, e.clientY); ray.setFromCamera(ndc, camera);
   if (tool === 'note' || tool === 'arrow') {
     const visibleSkin = wardrobe ? skinned.filter(m => m.visible) : skinned;
+    const visibleRigid = rigidPick.filter(m => m.visible);
     for (const m of visibleSkin) m.computeBoundingSphere();
-    const hits = ray.intersectObjects([...visibleSkin, ...rigidPick], false); if (!hits.length) { toast('要点在身体上'); return; }
+    const hits = ray.intersectObjects([...visibleSkin, ...visibleRigid], false); if (!hits.length) { toast('要点在身体上'); return; }
     const pt = hits[0].point, id = nearestJoint(pt), local = bones[id].worldToLocal(pt.clone());
     if (tool === 'note') {
       openModal('添加标签', `钉在「${J[id].name}」上，会跟着关节一起动。`, '', '例如：这里肘应该微弯', text => {
@@ -1667,7 +2075,7 @@ function renderJc() {
   updateAnnoCount();
 }
 function updateAnnoCount() { const n = notes.length + arrows.length + Object.keys(jc).length; $('annoCount').textContent = n ? n : ''; }
-function setAnno(on) { annoOn = on; $('tgAnno').classList.toggle('on', on); renderNotes(); updateArrows(); }
+function setAnno(on) { annoOn = on; $('tgAnno').classList.toggle('on', on); if (on) exitCleanLock(); renderNotes(); updateArrows(); }
 $('tgAnno').onclick = () => setAnno(!annoOn);
 $('addNoteBtn').onclick = () => setTool('note'); $('addArrowBtn').onclick = () => setTool('arrow');
 
@@ -1779,6 +2187,196 @@ $('orthoBtn').onclick = () => setOrtho(camera !== ortho);
 function camState() { const c = camera === ortho ? (() => { const t = orbit.target, d = (ortho.userData.hh / ortho.zoom) / Math.tan(persp.fov * R / 2); return t.clone().add(ortho.position.clone().sub(t).normalize().multiplyScalar(d)); })() : camera.position; return { p: c.toArray().map(r4), t: orbit.target.toArray().map(r4), f: persp.fov, ...(camera === ortho ? { o: 1 } : {}) }; }
 function applyCamState(c) { if (!c) return; setOrtho(false, true); persp.position.fromArray(c.p); orbit.target.fromArray(c.t); if (c.f) { persp.fov = c.f; persp.updateProjectionMatrix(); } orbit.update(); if (c.o) setOrtho(true, true); document.querySelectorAll('[data-view]').forEach(b => b.classList.remove('on')); }
 
+/* ---------- 镜头方向平移与控制盘 ---------- */
+const _camRight = new V3(), _camUp = new V3(), _camDelta = new V3();
+function camViewHeight() {
+  if (camera === ortho) return (ortho.top - ortho.bottom) / Math.max(0.01, ortho.zoom);
+  return 2 * persp.position.distanceTo(orbit.target) * Math.tan(persp.fov * R / 2);
+}
+function panCamera(dx = 0, dy = 0, { unit = 'view' } = {}) {
+  camera.updateMatrixWorld();
+  _camRight.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+  _camUp.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+  const scale = unit === 'world' ? 1 : camViewHeight();
+  _camDelta.copy(_camRight).multiplyScalar(dx * scale).addScaledVector(_camUp, dy * scale);
+  orbit.target.add(_camDelta);
+  camera.position.add(_camDelta);
+  orbit.update();
+  document.querySelectorAll('[data-view]').forEach(b => b.classList.remove('on'));
+}
+function zoomCamera(factor = 1) {
+  const f = Math.max(0.25, Math.min(4, Number(factor) || 1));
+  if (camera === ortho) {
+    ortho.zoom = Math.max(0.2, Math.min(8, ortho.zoom * f));
+    ortho.updateProjectionMatrix();
+  } else {
+    const off = persp.position.clone().sub(orbit.target);
+    const d = Math.max(0.35, Math.min(14, off.length() / f));
+    persp.position.copy(orbit.target).add(off.setLength(d));
+  }
+  orbit.update();
+  document.querySelectorAll('[data-view]').forEach(b => b.classList.remove('on'));
+}
+function syncCamPanMode() {
+  const active = isPanActive();
+  orbit.mouseButtons.LEFT = active ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+  const vb = $('camPanBtn'), pb = $('cpPanBtn'), pt = $('cpPanTxt');
+  if (vb) { vb.classList.toggle('on', active); vb.setAttribute('aria-pressed', active ? 'true' : 'false'); }
+  if (pb) { pb.classList.toggle('on', active); pb.setAttribute('aria-pressed', active ? 'true' : 'false'); }
+  if (pt) pt.textContent = spacePan && !camPanMode ? '空格平移中…' : active ? '平移中 · 点此切回旋转' : '左键拖画面平移';
+  stage.classList.toggle('cam-pan', active);
+  if (!active) stage.classList.remove('cam-panning');
+  syncGizmoVisibility();
+}
+function setCamPanMode(on, { silent = false } = {}) {
+  const next = !!on;
+  if (next === camPanMode) { syncCamPanMode(); return camPanMode; }
+  camPanMode = next;
+  syncCamPanMode();
+  if (!silent) toast(camPanMode ? '已开启镜头平移：左键拖动画面直接上下左右移动（Esc 退出）' : '已切回旋转视角模式');
+  return camPanMode;
+}
+
+const CAMPAD_POS_STORE = 'ps4-campad-pos';
+const CAMPAD_OPEN_STORE = 'ps4-campad-open';
+let camPadReady = false;
+function camPadDefaultPos() {
+  const cp = $('camPad');
+  const sw = stage?.clientWidth || 900, sh = stage?.clientHeight || 660;
+  const pw = cp?.offsetWidth || 152, ph = cp?.offsetHeight || 256;
+  return {
+    x: Math.max(8, sw - pw - 64),
+    y: Math.max(8, sh - ph - (sw < 790 ? 62 : 54)),
+  };
+}
+function clampCamPad(nx, ny, { persist = false } = {}) {
+  const cp = $('camPad');
+  if (!cp || cp.hidden || !stage) return;
+  const sw = stage.clientWidth, sh = stage.clientHeight;
+  const pw = cp.offsetWidth || 152, ph = cp.offsetHeight || 256;
+  if (!sw || !sh) return;
+  const def = camPadDefaultPos();
+  const curX = Number.isFinite(nx) ? nx : (parseFloat(cp.style.left) || def.x);
+  const curY = Number.isFinite(ny) ? ny : (parseFloat(cp.style.top) || def.y);
+  const x = Math.round(Math.max(8, Math.min(Math.max(8, sw - pw - 8), curX)));
+  const y = Math.round(Math.max(8, Math.min(Math.max(8, sh - ph - 8), curY)));
+  cp.style.left = x + 'px';
+  cp.style.top = y + 'px';
+  if (persist) { try { localStorage.setItem(CAMPAD_POS_STORE, JSON.stringify({ x, y })); } catch {} }
+}
+function setCamPadOpen(on, { persist = true, silent = false } = {}) {
+  const cp = $('camPad'), btn = $('tgCamPad');
+  const open = !!on;
+  if (cp) cp.hidden = !open;
+  if (btn) btn.classList.toggle('on', open);
+  if (persist) { try { localStorage.setItem(CAMPAD_OPEN_STORE, open ? '1' : '0'); } catch {} }
+  if (open) requestAnimationFrame(() => clampCamPad());
+  if (!silent) toast(open ? '已显示镜头移动控制盘（标题栏可拖拽）' : '已收起镜头移动控制盘');
+  return open;
+}
+function initCamPad() {
+  const cp = $('camPad'), head = $('cpHandle'), closeBtn = $('cpClose');
+  if (!cp || camPadReady) return;
+  camPadReady = true;
+  let savedPos = null;
+  if (QS.get('clean') !== '1') {
+    try {
+      const p = JSON.parse(localStorage.getItem(CAMPAD_POS_STORE) || 'null');
+      if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) savedPos = p;
+    } catch {}
+  }
+  const openPref = QS.get('clean') === '1' ? true : (lsGet(CAMPAD_OPEN_STORE, '1') !== '0');
+  setCamPadOpen(openPref, { persist: false, silent: true });
+  requestAnimationFrame(() => { const p = savedPos || camPadDefaultPos(); clampCamPad(p.x, p.y); });
+  if (closeBtn) closeBtn.onclick = e => { e.stopPropagation(); setCamPadOpen(false); };
+  if ($('tgCamPad')) $('tgCamPad').onclick = () => setCamPadOpen(!!cp.hidden);
+  if ($('cpFit')) $('cpFit').onclick = () => fitCurrent();
+  if ($('camPanBtn')) $('camPanBtn').onclick = () => setCamPanMode(!camPanMode);
+  if ($('cpPanBtn')) $('cpPanBtn').onclick = () => setCamPanMode(!camPanMode);
+
+  if (head) {
+    let drag = null;
+    head.addEventListener('pointerdown', e => {
+      if (e.button > 0 || e.target.closest('#cpClose')) return;
+      e.preventDefault(); e.stopPropagation();
+      try { head.setPointerCapture(e.pointerId); } catch {}
+      const def = camPadDefaultPos();
+      drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, ox: parseFloat(cp.style.left) || def.x, oy: parseFloat(cp.style.top) || def.y };
+      cp.classList.add('dragging');
+    });
+    head.addEventListener('pointermove', e => {
+      if (!drag || drag.id !== e.pointerId) return;
+      e.stopPropagation();
+      clampCamPad(drag.ox + e.clientX - drag.x0, drag.oy + e.clientY - drag.y0);
+    });
+    const endDrag = e => {
+      if (!drag || drag.id !== e.pointerId) return;
+      drag = null;
+      cp.classList.remove('dragging');
+      clampCamPad(undefined, undefined, { persist: true });
+    };
+    head.addEventListener('pointerup', endDrag);
+    head.addEventListener('pointercancel', endDrag);
+    head.addEventListener('lostpointercapture', endDrag);
+    head.addEventListener('dblclick', e => {
+      if (e.target.closest('#cpClose')) return;
+      const d = camPadDefaultPos();
+      clampCamPad(d.x, d.y, { persist: true });
+      toast('镜头控制盘已回到右下默认位置');
+    });
+  }
+
+  const bindHold = (el, stepFn, holdFn) => {
+    let timer = 0, raf = 0, last = 0, pid = null;
+    const stop = () => {
+      if (timer) { clearTimeout(timer); timer = 0; }
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      pid = null;
+      el.classList.remove('holding');
+    };
+    const tick = ts => {
+      if (pid == null) return;
+      const dt = Math.min(0.05, Math.max(0, (ts - last) / 1000));
+      last = ts;
+      if (dt > 0) holdFn(dt);
+      raf = requestAnimationFrame(tick);
+    };
+    el.addEventListener('pointerdown', e => {
+      if (e.button > 0) return;
+      e.preventDefault(); e.stopPropagation();
+      stop();
+      pid = e.pointerId;
+      try { el.setPointerCapture(e.pointerId); } catch {}
+      el.classList.add('holding');
+      stepFn();
+      timer = setTimeout(() => {
+        timer = 0;
+        if (pid == null) return;
+        last = performance.now();
+        raf = requestAnimationFrame(tick);
+      }, 160);
+    });
+    el.addEventListener('pointerup', e => { if (pid === e.pointerId) stop(); });
+    el.addEventListener('pointercancel', stop);
+    el.addEventListener('lostpointercapture', stop);
+    el.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); stepFn(); }
+    });
+    addEventListener('blur', stop);
+  };
+
+  const PAN_DIRS = { up: [0, 1], down: [0, -1], left: [-1, 0], right: [1, 0] };
+  cp.querySelectorAll('[data-cpan]').forEach(btn => {
+    const [dx, dy] = PAN_DIRS[btn.dataset.cpan] || [0, 0];
+    bindHold(btn, () => panCamera(dx * 0.055, dy * 0.055), dt => panCamera(dx * 0.55 * dt, dy * 0.55 * dt));
+  });
+  cp.querySelectorAll('[data-czoom]').forEach(btn => {
+    const dir = Number(btn.dataset.czoom) || 1;
+    bindHold(btn, () => zoomCamera(dir > 0 ? 1.12 : 1 / 1.12), dt => zoomCamera(Math.pow(1.75, dir * dt)));
+  });
+  syncCamPanMode();
+}
+
 /* ---------- 分享码 / 资产码 ----------
  * PS1.<lz(JSON)>：{ v:1, m, a?, b?, f?, lim, rom?（rom-r2：1 = 按生理限位判定；旧页面忽略）, q:{骨骼:[x,y,z,w]}（非单位的关节）, p:[骨盆相对静止位移], c:{p,t,f,o?}, n:[{b,p,t}],
  *                   ar?:[{a:{b,p},z:{b,p},t}]（v4 箭头）, jc?:{骨骼:文字}（v4 关节备注）, h?:{left,right}（手型，默认张开） }
@@ -1791,6 +2389,7 @@ function poseObj() {
   if (arrows.length) o.ar = arrows.map(a => ({ a: { b: a.a.b, p: a.a.p.toArray().map(r4) }, z: { b: a.z.b, p: a.z.p.toArray().map(r4) }, t: a.t }));
   if (Object.keys(jc).length) o.jc = { ...jc };
   if (hasHandPose()) o.h = { ...handPose };
+  if (!isDefaultFace(faceExpr)) o.fe = { e: faceExpr.eye, m: faceExpr.mouth, b: faceExpr.brow };
   return o;
 }
 function exportCode() { return CODE_PREFIX + LZString.compressToEncodedURIComponent(JSON.stringify(poseObj())); }
@@ -1830,6 +2429,7 @@ function importObj(o, undoable = true) {
   for (const [id, q] of Object.entries(o.q || {})) if (bones[id] && (!isForefoot(id) || J[id])) bones[id].quaternion.fromArray(q).normalize();
   bones.pelvis.position.copy(pelvisRest).add(new V3(...(o.p || [0, 0, 0])));
   restoreHandPose(o.h);
+  restoreFaceExpr(o.fe ? { eye: o.fe.e ?? o.fe.eye, mouth: o.fe.m ?? o.fe.mouth, brow: o.fe.b ?? o.fe.brow } : DEFAULT_FACE);
   rebaseSupport();
   if (o.c) applyCamState(o.c);
   clearNotes(); for (const n of o.n || []) if (bones[n.b]) addNote(n.b, new V3(...n.p), n.t);
@@ -1861,7 +2461,7 @@ function switchBaseSync(id, { keepPose } = {}) {
   const A = staticCache[id]; if (!A) return false;
   anim = A; ANIM_NAME = id; curFrame = 0; setBaseFrame(0);
   if (!keepPose) { restoreHandPose(); applyBase(); }
-  const q = new URLSearchParams(location.search); q.set('anim', id); history.replaceState(null, '', location.pathname + '?' + q.toString());
+  const q = new URLSearchParams(location.search); if (q.has('anim')) { q.set('anim', id); history.replaceState(null, '', location.pathname + '?' + q.toString()); }
   updateBaseBar(); updateTimeline(); emit('base', id);
   return true;
 }
@@ -2103,7 +2703,7 @@ function cloneCurCam(w, h) {
   }
   const c = persp.clone(); c.aspect = asp; c.updateProjectionMatrix(); c.updateMatrixWorld(); return c;
 }
-function renderPhoto({ theme = 'dancehall', ratio = '1:1', keepCam = false, shadow = true, frame = true, anno = false, hiRes = false, art = null } = {}) {
+function renderPhoto({ theme = 'dancehall', ratio = '1:1', keepCam = false, shadow = true, frame = true, anno = false, hiRes = false, art = null, expr = null, title: customTitle = null, stageOrigin = null } = {}) {
   const sceneId = PHOTO_SCENE_MAP[theme] ? theme : (PHOTO_LEGACY[theme] || 'dancehall');
   const sceneCfg = PHOTO_SCENE_MAP[sceneId];
   const useArt = ART_MODES.includes(art) ? art : artStyle;
@@ -2132,6 +2732,8 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', keepCam = false, shad
   const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
   const prevArt = artStyle;
   if (useArt !== prevArt) toonCtrl?.setArtStyle?.(useArt);
+  const prevFace = expr ? { ...faceExpr } : null;
+  if (expr) toonCtrl?.setFaceExpr?.(expr);
 
   try {
     if (transparent) {
@@ -2145,7 +2747,7 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', keepCam = false, shad
       const artIdx = Math.max(0, ART_MODES.indexOf(useArt));
       let restoreScene = null;
       try {
-        restoreScene = eng.begin({ sceneId, artIdx, cam, center, radius, shadow, keepWorld: keepCam && sceneId === liveScene, toonCtrl });
+        restoreScene = eng.begin({ sceneId, artIdx, cam, center, radius, shadow, keepWorld: keepCam && (sceneId === liveScene || !!stageOrigin), stageOrigin, toonCtrl });
         renderer.setPixelRatio(1);
         renderer.setSize(w, renH, false);
         renderer.setClearColor(0x000000, 1);
@@ -2163,12 +2765,13 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', keepCam = false, shad
     }
   } finally {
     if (useArt !== prevArt) toonCtrl?.setArtStyle?.(prevArt);
+    if (prevFace) toonCtrl?.setFaceExpr?.(prevFace);
   }
 
   if (anno && annoOn) drawAnno(g, cam, w, renH);
   if (showFrame) {
     const dark = !!sceneCfg?.dark, meta = PS.lib?.meta() || {};
-    const title = meta.name || BASE_NAME[ANIM_NAME] || 'Pose Studio';
+    const title = customTitle || meta.name || BASE_NAME[ANIM_NAME] || 'Pose Studio';
     const d = new Date(), dt = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
     const px = Math.round(w * 0.045), cy = renH + footH * 0.52;
     g.fillStyle = sceneCfg?.frameBg || (dark ? 'rgba(16,18,24,0.92)' : 'rgba(255,253,249,0.92)');
@@ -2197,6 +2800,7 @@ function openPhotoStudio() {
     <div class="ps-ph-ctrl">
       <div class="ps-ph-row"><span class="ps-ph-lab">画风</span><div class="ps-swatches ps-art-sw">${ART_CATALOG.map(a => `<button type="button" data-pa="${a.id}" class="${artStyle === a.id ? 'on' : ''}" title="${a.name}：${a.sub}"><i style="background:${a.sw}"></i><span>${a.short}</span></button>`).join('')}</div></div>
       <div class="ps-ph-row"><span class="ps-ph-lab">场景</span><div class="ps-swatches">${PHOTO_THEMES.map(t => `<button type="button" data-pt="${t.id}" class="${photoOpt.theme === t.id ? 'on' : ''}" title="${t.name}"><i style="background:${t.sw}"></i><span>${t.name}</span></button>`).join('')}</div></div>
+      ${toonCtrl?.face ? `<div class="ps-ph-row"><span class="ps-ph-lab">表情</span><div class="ps-swatches ps-face-sw">${FACE_PRESETS.map(p => `<button type="button" data-pfe="${p.id}" class="${matchFacePreset(faceExpr) === p.id ? 'on' : ''}" title="${p.name}">${faceMiniSvg(p)}<span>${p.name}</span></button>`).join('')}</div></div>` : ''}
       <div class="ps-ph-row split">
         <div class="ps-ph-grp"><span class="ps-ph-lab">画幅</span><div class="ps-rseg">${['3:4', '1:1', '16:9'].map(r => `<button type="button" data-pr="${r}" class="${photoOpt.ratio === r ? 'on' : ''}">${r}</button>`).join('')}</div></div>
         <div class="ps-ph-tgs">
@@ -2217,6 +2821,7 @@ function openPhotoStudio() {
   };
   wrap.querySelectorAll('[data-pa]').forEach(b => b.onclick = () => { setArtStyle(b.dataset.pa, { silent: true }); wrap.querySelectorAll('[data-pa]').forEach(x => x.classList.toggle('on', x === b)); redraw(); });
   wrap.querySelectorAll('[data-pt]').forEach(b => b.onclick = () => { photoOpt.theme = b.dataset.pt; wrap.querySelectorAll('[data-pt]').forEach(x => x.classList.toggle('on', x === b)); redraw(); });
+  wrap.querySelectorAll('[data-pfe]').forEach(b => b.onclick = () => { setFacePreset(b.dataset.pfe, { undoable: false, silent: true }); wrap.querySelectorAll('[data-pfe]').forEach(x => x.classList.toggle('on', x === b)); redraw(); });
   wrap.querySelectorAll('[data-pr]').forEach(b => b.onclick = () => { photoOpt.ratio = b.dataset.pr; wrap.querySelectorAll('[data-pr]').forEach(x => x.classList.toggle('on', x === b)); redraw(); });
   wrap.querySelectorAll('[data-po]').forEach(b => b.onclick = () => { const k = b.dataset.po; photoOpt[k] = !photoOpt[k]; b.classList.toggle('on', photoOpt[k]); redraw(); });
   const meta = PS.lib?.meta() || {}, nm = safeName(meta.name || BASE_NAME[ANIM_NAME]);
@@ -2289,7 +2894,7 @@ function showHelp() {
 <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>撤销</td></tr><tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td><td>重做（也可 Ctrl+Y）</td></tr>
 <tr><td><kbd>L</kbd></td><td>显示/收起姿势库</td></tr><tr><td><kbd>P</kbd></td><td>显示/收起右侧面板</td></tr><tr><td><kbd>\\</kbd></td><td>专注模式（收起两侧，只留画面）</td></tr><tr><td><kbd>PgUp</kbd> <kbd>PgDn</kbd></td><td>打开库里上一个/下一个姿势</td></tr><tr><td><kbd>?</kbd></td><td>本说明</td></tr><tr><td><kbd>Esc</kbd></td><td>取消标注 / 关闭弹窗</td></tr></table></div>
 <div><h4>工具</h4><table><tr><td><kbd>R</kbd></td><td>旋转关节</td></tr><tr><td><kbd>I</kbd></td><td>拖手脚（IK）</td></tr><tr><td><kbd>T</kbd></td><td>平移身体</td></tr><tr><td><kbd>N</kbd></td><td>加标签</td></tr><tr><td><kbd>A</kbd></td><td>加箭头</td></tr><tr><td><kbd>G</kbd></td><td>贴地</td></tr><tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>上一个/下一个关节</td></tr><tr><td><kbd>Backspace</kbd></td><td>复位选中关节</td></tr><tr><td>按住 <kbd>Shift</kbd> 拖圆环</td><td>每次跳 15°（拖箭头每次 1 cm）</td></tr><tr><td><kbd>Tab</kbd></td><td>转上身 ⇄ 转下身（固定哪一侧）</td></tr><tr><td>按住 <kbd>Alt</kbd> 拖圆环</td><td>临时反过来（松开恢复）</td></tr></table></div>
-<div><h4>视角</h4><table><tr><td><kbd>1</kbd>–<kbd>6</kbd></td><td>正 / 背 / 左 / 右 / 俯 / 3/4</td></tr><tr><td><kbd>7</kbd></td><td>视频机位</td></tr><tr><td><kbd>F</kbd></td><td>对准（自动取景）</td></tr><tr><td><kbd>O</kbd></td><td>正交 / 透视</td></tr><tr><td><kbd>B</kbd></td><td>重心与支撑面</td></tr><tr><td><kbd>V</kbd></td><td>底版对照（细线）</td></tr><tr><td>鼠标</td><td>左键拖空白处转视角 · 右键拖平移 · 滚轮缩放</td></tr></table>
+<div><h4>视角与预览</h4><table><tr><td><kbd>1</kbd>–<kbd>6</kbd></td><td>正 / 背 / 左 / 右 / 俯 / 3/4</td></tr><tr><td><kbd>7</kbd></td><td>视频机位</td></tr><tr><td><kbd>F</kbd></td><td>对准（自动取景）</td></tr><tr><td><kbd>O</kbd></td><td>正交 / 透视</td></tr><tr><td><kbd>H</kbd></td><td>显示/隐藏 3D 操作环</td></tr><tr><td><kbd>X</kbd></td><td>纯净预览（隐藏辅助线/点）</td></tr><tr><td><kbd>M</kbd></td><td>显示/收起悬浮骨架图</td></tr><tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd></td><td>镜头上/下/左/右平移（按住 <kbd>Shift</kbd> 细调）</td></tr><tr><td><kbd>+</kbd> / <kbd>-</kbd></td><td>镜头拉近 / 拉远</td></tr><tr><td>按住 <kbd>空格</kbd> + 左键拖</td><td>临时左键平移镜头（松开恢复）</td></tr><tr><td><kbd>B</kbd></td><td>重心与支撑面</td></tr><tr><td><kbd>V</kbd></td><td>底版对照（细线）</td></tr><tr><td>鼠标</td><td>左键拖空白处转视角 · 右键（或「平移」模式左键）平移 · 滚轮缩放</td></tr></table>
 <h4>托马斯底版</h4><table><tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>上一帧/下一帧</td></tr><tr><td><kbd>空格</kbd></td><td>播放/暂停</td></tr><tr><td><kbd>K</kbd></td><td>存为关键帧</td></tr></table>
 </div></div><div class="tips"><h4>小技巧</h4><ul><li>照片可以直接拖进画面，或复制后 Ctrl+V。</li><li>单手撑地的定格：先在「关节」页把支撑手设为「固定支撑点」，再转躯干和腿，手不会离地。</li><li>手脚位置不对时用「拖手脚」，比一个个转关节快。</li><li>想上身不动、只摆下身（骨盆+双腿）：选骨盆或腰椎，点画面左上「转下身」（或按 Tab），再拖圆环。膝/肘同理：选膝盖切「转身体」，脚不动、身体绕膝转。</li><li>姿势库存在本浏览器里，记得偶尔点顶栏的备份状态做备份。</li><li>顶栏月亮/太阳按钮切换深色/浅色界面（导出图片和缩略图始终是暖白底）。</li></ul></div>`;
   const bt = [{ label: '新版说明', fn: () => { setTimeout(showWelcome, 0); } }, { label: '好', primary: true }];
@@ -2302,22 +2907,39 @@ function showHelp() {
 let shiftSnap = false;
 addEventListener('keydown', e => { if (e.key === 'Shift' && !shiftSnap && !snapDeg) { shiftSnap = true; gizmo.setRotationSnap(15 * R); gizmo.setTranslationSnap(0.01); } });
 addEventListener('keyup', e => { if (e.key === 'Shift' && shiftSnap) { shiftSnap = false; gizmo.setRotationSnap(snapDeg ? snapDeg * R : null); gizmo.setTranslationSnap(null); } });
-addEventListener('blur', () => { if (shiftSnap) { shiftSnap = false; gizmo.setRotationSnap(snapDeg ? snapDeg * R : null); gizmo.setTranslationSnap(null); } });
+addEventListener('blur', () => {
+  stage.classList.remove('cam-panning');
+  if (shiftSnap) { shiftSnap = false; gizmo.setRotationSnap(snapDeg ? snapDeg * R : null); gizmo.setTranslationSnap(null); }
+  if (spacePan) { spacePan = false; syncCamPanMode(); }
+});
 addEventListener('keydown', e => { if (e.key === 'Alt' && !e.repeat) { e.preventDefault(); if (!altFlip) setInv(true, { temp: true }); } });
 addEventListener('keyup', e => { if (e.key === 'Alt') { e.preventDefault(); if (altFlip) setInv(false, { temp: true }); } });
 addEventListener('blur', () => { if (altFlip) setInv(false, { temp: true }); });
+addEventListener('keyup', e => { if (e.code === 'Space' && spacePan) { spacePan = false; syncCamPanMode(); } });
 addEventListener('keydown', e => {
   const tag = e.target.tagName, typing = tag === 'TEXTAREA' || (tag === 'INPUT' && !['range', 'checkbox'].includes(e.target.type)) || tag === 'SELECT';
   const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
   if (mod && k === 's') { e.preventDefault(); e.shiftKey ? PS.lib?.saveAs() : PS.lib?.save(); return; }
-  if (e.key === 'Escape') { if (!$('modal').hidden) { closeModal(false); return; } closeMenus(); if (tool === 'note' || tool === 'arrow') setTool('rotate'); return; }
+  if (e.key === 'Escape') { if (!$('modal').hidden) { closeModal(false); return; } if (camPanMode) { setCamPanMode(false); return; } closeMenus(); if (tool === 'note' || tool === 'arrow') setTool('rotate'); return; }
   if (typing || !$('modal').hidden) return;
   if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && k === 'y') { e.preventDefault(); redo(); return; }
   if (mod || e.altKey) return;
+  if (e.code === 'Space' && (!anim || anim.static) && !gizmo.dragging && !['BUTTON', 'A', 'SELECT', 'INPUT'].includes(tag)) {
+    e.preventDefault();
+    if (!spacePan) { spacePan = true; syncCamPanMode(); }
+    return;
+  }
+  const panStep = e.shiftKey ? 0.02 : 0.055;
   if (e.key === 'Tab' && !e.shiftKey && tool === 'rotate') { e.preventDefault(); setInv(!invMode); return; }
-  if (anim && !anim.static && e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
-  else if (anim && !anim.static && e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+  if (anim && !anim.static && !e.shiftKey && e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+  else if (anim && !anim.static && !e.shiftKey && e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); panCamera(0, panStep); }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); panCamera(0, -panStep); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); panCamera(-panStep, 0); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); panCamera(panStep, 0); }
+  else if (e.key === '=' || e.key === '+') { e.preventDefault(); zoomCamera(1.12); }
+  else if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomCamera(1 / 1.12); }
   else if (anim && !anim.static && e.key === ' ' && !['BUTTON'].includes(tag)) { e.preventDefault(); togglePlay(); }
   else if (k === 'k' && anim && !anim.static) { e.preventDefault(); saveKey(); }
   else if ('1234567'.includes(e.key) && e.key.length === 1) fitView(['front', 'back', 'left', 'right', 'top', 'q34', 'video'][+e.key - 1]);
@@ -2330,6 +2952,9 @@ addEventListener('keydown', e => {
   else if (k === 'l') $('libToggle').click();
   else if (e.key === 'PageDown' || e.key === 'PageUp') { e.preventDefault(); PS.lib?.openRel(e.key === 'PageDown' ? 1 : -1); }
   else if (k === 'v') $('tgGhost').click();
+  else if (k === 'h') $('tgGizmo')?.click();
+  else if (k === 'x') $('tgClean')?.click();
+  else if (k === 'm') $('tgRig')?.click();
   else if (k === 'p') $('panelToggle').click();
   else if (k === 'c') openPhotoStudio();
   else if (e.key === '\\') $('focusBtn').click();
@@ -2345,7 +2970,7 @@ renderer.setAnimationLoop(ts => {
   if (gizmo.object === sideProxy && !gizmo.dragging) syncProxy();
   if (tintGroup.visible || tintUntil) { if (tintUntil && performance.now() > tintUntil) tintUntil = 0; updateSideTint(); }
   if (tool === 'ik' && ikHandles.visible && bones.pelvis) { bones.pelvis.updateWorldMatrix(true, true); ikHandles.children.forEach(m => bones[m.userData.ik].getWorldPosition(m.position)); if (ikEnd && !gizmo.dragging) { bones[ikEnd].getWorldPosition(ikTarget.position); if (ikEnd === 'torso') bones.torso.getWorldQuaternion(ikTarget.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), Math.PI)); } }
-  if (MOBH.on) { gizmo.getHelper().visible = false; MOBH.frame?.(); }   // v4r4 手机模式：不画圆环，由 mobile.js 接管触摸
+  if (MOBH.on) { gizmo.getHelper().visible = false; gizmo.enabled = false; MOBH.frame?.(); }   // v4r4 手机模式：不画圆环，由 mobile.js 接管触摸
   if (ready && liveScene !== 'none') {
     const refBehind = !!(ref && ref.url && ref.behind);
     floor.visible = refBehind;
@@ -2434,7 +3059,7 @@ function updateInfo() {
 }
 
 /* ---------- 托马斯：关键帧编辑（与 v3r8 相同） ---------- */
-let KEY_STORE = 'ps-keys-' + ANIM_NAME + (__M() ? '-' + __M().replace(/[^a-z0-9-]/g, '') : '');
+let KEY_STORE = 'ps-keys-' + ANIM_NAME + (MODEL ? '-' + MODEL : '');
 let keys = {}, edFrames = null, showEdited = true, blendR = 8, linkGap = 24;
 const CLEAN = QS.get('clean') === '1';
 const IS_STATIC_START = STATIC_IDS.includes(ANIM_NAME);
@@ -2557,7 +3182,7 @@ function updateKeyUI() {
 /* ---------- 供姿势库模块与测试使用的接口 ---------- */
 const PS = {
   get base() { return ANIM_NAME; }, get baseName() { return BASE_NAME[ANIM_NAME] || ANIM_NAME; }, BASES, BASE_NAME, STATIC_IDS,
-  get isStatic() { return !!anim?.static; }, get ref() { return ref; }, setRef, get edited() { return anyEdited() || hasHandPose(); },
+  get isStatic() { return !!anim?.static; }, get ref() { return ref; }, setRef, get edited() { return anyEdited() || hasHandPose() || !isDefaultFace(faceExpr); },
   exportCode, loadCode, importObj, parseCode, sig, poseObj, assetCode, harkText, changeBase, reloadWithBase, fitView,
   renderView, contactSheet, keypoints2D, v5Pose, analyze, groundNow, toast, dialog, openModal, copy, download, downloadText, stamp, safeName,
   getState, setState, pushUndo, clearAnno() { clearNotes(); clearArrows(); jc = {}; renderJc(); }, showTab, closeMenus,
@@ -2570,13 +3195,617 @@ const PS = {
   },
   canRender(code) { try { const P = parseCode(code), b = codeBase(P.pose); return !b || b === ANIM_NAME || (staticCache[b] && anim?.static); } catch (e) { return false; } },
 };
+/* ---------- AI Agent 声明式接口 ---------- */
+function orbitCamera(dAzimuthDeg = 0, dElevationDeg = 0) {
+  const t = orbit.target, off = camera.position.clone().sub(t);
+  const sp = new THREE.Spherical().setFromVector3(off);
+  sp.theta += (+dAzimuthDeg || 0) * R;
+  sp.phi = Math.max(0.05, Math.min(Math.PI - 0.05, sp.phi - (+dElevationDeg || 0) * R));
+  off.setFromSpherical(sp);
+  camera.position.copy(t).add(off);
+  camera.lookAt(t);
+  if (camera === ortho) syncOrthoFromPersp();
+  orbit.update();
+  document.querySelectorAll('[data-view]').forEach(b => b.classList.remove('on'));
+}
+function agentDescribe() {
+  return {
+    version: 'pose-agent@1',
+    coordinateSystem: '+X model-left, +Y up, +Z front, units meters; Euler XYZ local degrees; T-pose rest = 0 deg',
+    bases: BASES.filter(b => isStaticId(b[0])).map(([id, name, group, note]) => ({ id, name, group, note })),
+    joints: JOINTS.map(j => ({
+      id: j.id, name: j.name, group: j.g, parent: PARENT[j.id] || null, hinge: !!j.hinge,
+      axes: j.ax, limits: j.lim || null, currentDeg: bones[j.id] ? jointEuler(j.id).map(x => +x.toFixed(1)) : [0, 0, 0],
+    })),
+    hands: { sides: HAND_SIDES, presets: HAND_PRESETS },
+    art: ART_CATALOG.map(({ id, short, name, sub }) => ({ id, short, name, sub })),
+    scenes: LIVE_SCENE_CATALOG.map(({ id, short, name, sub }) => ({ id, short, name, sub })),
+    photoThemes: [...PHOTO_SCENES.map(({ id, name, short, dark }) => ({ id, name, short, dark: !!dark })), { id: 'none', name: '纯色工作台', short: '纯色', dark: false }],
+    photoRatios: Object.keys(PHOTO_RATIOS),
+    wardrobe: wardrobe ? { available: true, slots: wardrobe.catalog.slots, selection: wardrobe.selection } : { available: false },
+    hair: { available: !!toonCtrl?.setHair, styles: HAIR_STYLES, colors: HAIR_COLORS, caps: CAP_COLORS, state: { ...hairState } },
+    face: { available: !!toonCtrl?.face, presets: FACE_PRESETS, eyes: FACE_EYES.map(({ id, name }) => ({ id, name })), mouths: FACE_MOUTHS.map(({ id, name }) => ({ id, name })), brows: FACE_BROWS, expr: { ...faceExpr } },
+    views: Object.keys(VIEW_DIR).concat(['video']),
+    romProfiles: ROMJ.PROFILES,
+  };
+}
+function agentInspect() {
+  armContact?.update();
+  if (bones.pelvis) bones.pelvis.updateWorldMatrix(true, true);
+  const a = analyze();
+  const over = romOverList();
+  const joints = {}, moved = [], sparsePose = {};
+  for (const j of JOINTS) {
+    const e = bones[j.id] ? jointEuler(j.id).map(x => +x.toFixed(1)) : [0, 0, 0];
+    joints[j.id] = e;
+    if (bones[j.id] && isMoved(j.id)) {
+      moved.push(j.id);
+      sparsePose[j.id] = e;
+    }
+  }
+  const pOff = bones.pelvis ? bones.pelvis.position.clone().sub(pelvisRest).toArray().map(r4) : [0, 0, 0];
+  const shareCode = ready ? exportCode() : '';
+  const look = {
+    art: artStyle,
+    scene: liveScene,
+    wardrobe: wardrobe ? { ...wardrobe.selection } : null,
+    hair: { ...hairState },
+    face: { ...faceExpr, preset: matchFacePreset(faceExpr) },
+  };
+  return {
+    base: ANIM_NAME,
+    baseName: BASE_NAME[ANIM_NAME] || ANIM_NAME,
+    rom: {
+      on: limitsOn,
+      profile: romProf,
+      profileName: ROMJ.PROFILES[romProf] || romProf,
+      overCount: over.length,
+      over: over.map(o => ({
+        id: o.id,
+        name: J[o.id]?.name || o.id,
+        worstDeg: +o.worst.toFixed(1),
+        items: o.items.map(i => ({ key: i.k, label: ROMJ.ITEM_NAME[i.k] || i.k, overDeg: +(i.over || 0).toFixed(1) })),
+      })),
+    },
+    analysis: {
+      floating: !!a.floating,
+      minY_cm: +(a.minY * 100).toFixed(2),
+      insideSupport: !!a.inside,
+      margin_cm: a.margin == null ? null : +(a.margin * 100).toFixed(2),
+      contacts: a.contacts || [],
+      com: a.com.map(r4),
+      angles: Object.fromEntries(Object.entries(a.angles).map(([k, v]) => [k, +v.toFixed(1)])),
+    },
+    pelvisOffset: pOff,
+    moved,
+    joints,
+    hands: { ...handPose },
+    look,
+    camera: camState(),
+    spec: {
+      base: ANIM_NAME,
+      ...(pOff.some(v => Math.abs(v) > 1e-4) ? { pelvisOffset: pOff } : {}),
+      pose: sparsePose,
+      ...(hasHandPose() ? { hands: { ...handPose } } : {}),
+      look,
+    },
+    shareCode,
+    previewHash: shareCode ? '#p=' + shareCode : '',
+  };
+}
+function mergeJointInput(id, val, baseDeg = null) {
+  const cur = baseDeg || jointEuler(id);
+  if (typeof val === 'number') return [val, J[id]?.hinge ? 0 : cur[1], J[id]?.hinge ? 0 : cur[2]];
+  if (Array.isArray(val)) return [val[0] ?? cur[0], val[1] ?? cur[1], val[2] ?? cur[2]];
+  if (val && typeof val === 'object') return [val.x ?? cur[0], val.y ?? cur[1], val.z ?? cur[2]];
+  return cur;
+}
+function mergeDeltaInput(val) {
+  if (typeof val === 'number') return [val, 0, 0];
+  if (Array.isArray(val)) return [+val[0] || 0, +val[1] || 0, +val[2] || 0];
+  if (val && typeof val === 'object') return [+val.x || 0, +val.y || 0, +val.z || 0];
+  return [0, 0, 0];
+}
+async function agentApplySpec(spec = {}, { reset = true } = {}) {
+  if (!ready || !bones.pelvis) throw new Error('模型尚未就绪');
+  const warnings = [];
+  if (spec && typeof spec === 'object') {
+    pause();
+    if (typeof spec.code === 'string' && spec.code.trim()) {
+      await loadCode(spec.code, { undoable: false });
+    } else if (reset) {
+      if (spec.base) {
+        if (staticCache[spec.base] && anim?.static) switchBaseSync(spec.base, { keepPose: false });
+        else warnings.push(`未知或非静态底版: ${spec.base}`);
+      }
+      if (!spec.base && anim?.static) applyBase();
+      restoreHandPose();
+      restoreFaceExpr(DEFAULT_FACE);
+      clearNotes(); clearArrows(); jc = {}; renderJc();
+      romSnap();
+    } else if (spec.base && spec.base !== ANIM_NAME) {
+      if (staticCache[spec.base] && anim?.static) switchBaseSync(spec.base, { keepPose: false });
+      else warnings.push(`未知或非静态底版: ${spec.base}`);
+      romSnap();
+    }
+
+    if (spec.rom && typeof spec.rom === 'object') {
+      const nextProf = ROM_PROFS.includes(spec.rom.profile) ? spec.rom.profile : romProf;
+      const nextHam = 'ham' in spec.rom ? !!spec.rom.ham : romHam;
+      if (nextProf !== romProf || nextHam !== romHam) {
+        romProf = nextProf; romHam = nextHam;
+        romTable = ROMJ.makeTable({ prof: romProf, ham: romHam });
+        romFramesDirty = true;
+      }
+      if ('on' in spec.rom) { limitsOn = !!spec.rom.on; romTemp = false; }
+      syncRomUI();
+    }
+
+    if (Array.isArray(spec.pelvisOffset) && spec.pelvisOffset.length >= 3) {
+      bones.pelvis.position.set(
+        pelvisRest.x + (+spec.pelvisOffset[0] || 0),
+        pelvisRest.y + (+spec.pelvisOffset[1] || 0),
+        pelvisRest.z + (+spec.pelvisOffset[2] || 0),
+      );
+    }
+    if (Array.isArray(spec.pelvisOffsetDelta) && spec.pelvisOffsetDelta.length >= 3) {
+      bones.pelvis.position.x += +spec.pelvisOffsetDelta[0] || 0;
+      bones.pelvis.position.y += +spec.pelvisOffsetDelta[1] || 0;
+      bones.pelvis.position.z += +spec.pelvisOffsetDelta[2] || 0;
+    }
+
+    if (spec.pose && typeof spec.pose === 'object') {
+      for (const [id, val] of Object.entries(spec.pose)) {
+        if (!bones[id] || !J[id]) { warnings.push(`未知关节: ${id}`); continue; }
+        setJointEuler(id, mergeJointInput(id, val));
+      }
+    }
+    if (spec.poseDelta && typeof spec.poseDelta === 'object') {
+      for (const [id, val] of Object.entries(spec.poseDelta)) {
+        if (!bones[id] || !J[id]) { warnings.push(`未知关节: ${id}`); continue; }
+        const cur = jointEuler(id), d = mergeDeltaInput(val);
+        setJointEuler(id, [cur[0] + d[0], cur[1] + d[1], cur[2] + d[2]]);
+      }
+    }
+
+    if (spec.ik && typeof spec.ik === 'object') {
+      if (Number.isFinite(spec.ik.torsoDelta)) {
+        chestBegin();
+        applyChestDelta(spec.ik.torsoDelta);
+        chestSnap = null;
+      }
+      for (const end of Object.keys(IKCH)) {
+        const pt = spec.ik[end];
+        if (Array.isArray(pt) && pt.length >= 3) solveIK(end, new V3(+pt[0] || 0, +pt[1] || 0, +pt[2] || 0));
+      }
+    }
+
+    if (spec.hands && typeof spec.hands === 'object') {
+      restoreHandPose({ ...handPose, ...spec.hands });
+    }
+    if (spec.mirror === true || spec.mirror === 'lr') {
+      for (const j of JOINTS) {
+        const o = otherSide(j.id);
+        if (!o || j.id > o) continue;
+        const a = bones[j.id].quaternion.clone(), b = bones[o].quaternion.clone();
+        bones[j.id].quaternion.set(b.x, -b.y, -b.z, b.w);
+        bones[o].quaternion.set(a.x, -a.y, -a.z, a.w);
+      }
+      restoreHandPose({ left: handPose.right, right: handPose.left });
+      for (const k in eulC) delete eulC[k];
+    }
+    if (spec.ground) groundNow(true);
+
+    if (spec.look && typeof spec.look === 'object') {
+      const L = spec.look;
+      if (L.art) {
+        if (ART_MODES.includes(L.art)) setArtStyle(L.art, { silent: true });
+        else warnings.push(`未知画风: ${L.art}`);
+      }
+      if (L.scene) {
+        if (LIVE_SCENE_IDS.includes(L.scene)) setLiveScene(L.scene, { silent: true });
+        else warnings.push(`未知场景: ${L.scene}`);
+      }
+      if (L.wardrobe && typeof L.wardrobe === 'object' && wardrobe) {
+        for (const slot of ['top', 'bottom', 'footwear']) {
+          const gid = L.wardrobe[slot];
+          if (!gid) continue;
+          try { await wardrobe.setGarment(slot, gid); }
+          catch (err) { warnings.push(`换装(${slot}=${gid}): ${err?.message || err}`); }
+        }
+      }
+      if (L.hair && typeof L.hair === 'object') setHairStyle(L.hair, { silent: true });
+      if (typeof L.face === 'string') {
+        if (FACE_PRESETS.some(x => x.id === L.face)) setFacePreset(L.face, { silent: true });
+        else warnings.push(`未知表情预设: ${L.face}`);
+      } else if (L.face && typeof L.face === 'object') {
+        setFaceExpr(L.face, { silent: true });
+      }
+    }
+
+    if (spec.camera && typeof spec.camera === 'object') {
+      const C = spec.camera;
+      if (C.state) applyCamState(C.state);
+      if ('ortho' in C) setOrtho(!!C.ortho, true);
+      if (C.view) fitView(C.view);
+      if (C.fit) fitCurrent();
+      if (Array.isArray(C.orbit)) orbitCamera(C.orbit[0] || 0, C.orbit[1] || 0);
+      if (Array.isArray(C.pan)) panCamera(C.pan[0] || 0, C.pan[1] || 0);
+      if (Number.isFinite(C.zoom)) zoomCamera(C.zoom);
+    }
+  }
+
+  armContact?.update();
+  bones.pelvis.updateWorldMatrix(true, true);
+  photoEngine?.markLiveShadowDirty(true);
+  refreshUI();
+  scheduleAnalysis(true);
+  const res = agentInspect();
+  if (warnings.length) res.warnings = warnings;
+  return res;
+}
+function agentRenderInspectSheet(opts = {}) {
+  const CW = 456, CH = 408, PAD = 16, HEAD = 58, FOOT = 58;
+  const W = PAD * 3 + CW * 2, H = HEAD + CH * 2 + PAD * 2 + FOOT;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fbf8f3'; g.fillRect(0, 0, W, H);
+  const F = s => `${s}px "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif`;
+  const a = analyze(), over = romOverList(), r = Math.round;
+  g.fillStyle = '#1f1a24'; g.font = 'bold ' + F(20); g.textBaseline = 'top';
+  g.fillText(opts.title || `AI 自检四视图 · ${BASE_NAME[ANIM_NAME] || ANIM_NAME}`, PAD, 14);
+  g.fillStyle = '#736a7a'; g.font = F(12.5);
+  g.fillText(`画风:${ART_NAMES[artStyle] || artStyle}  场景:${LIVE_SCENE_NAMES[liveScene] || liveScene}  表情:${matchFacePreset(faceExpr) || `${faceExpr.eye}/${faceExpr.mouth}`}`, PAD, 38);
+
+  const curCell = liveScene !== 'none'
+    ? renderPhoto({ theme: liveScene, ratio: '1:1', keepCam: true, frame: false, shadow: true, hiRes: false, anno: !!opts.anno })
+    : renderView({ w: CW, h: CH, transparent: false, anno: !!opts.anno, cam: cloneCurCam(CW, CH) }).canvas;
+  const cells = [
+    { label: '1 · 当前视角 / 成片构图', cv: curCell },
+    { label: '2 · 正面（front）', cv: renderView({ w: CW, h: CH, view: 'front', transparent: false, anno: false }).canvas },
+    { label: '3 · 右侧（right）', cv: renderView({ w: CW, h: CH, view: 'right', transparent: false, anno: false }).canvas },
+    { label: '4 · 背面（back）', cv: renderView({ w: CW, h: CH, view: 'back', transparent: false, anno: false }).canvas },
+  ];
+  cells.forEach((cell, i) => {
+    const col = i % 2, row = Math.floor(i / 2);
+    const x = PAD + col * (CW + PAD), y = HEAD + row * (CH + PAD);
+    g.drawImage(cell.cv, x, y, CW, CH);
+    g.strokeStyle = '#e5ddd0'; g.lineWidth = 1.5; g.strokeRect(x, y, CW, CH);
+    g.fillStyle = 'rgba(28,26,23,0.74)';
+    g.fillRect(x + 8, y + 8, 172, 24);
+    g.fillStyle = '#ffffff'; g.font = '600 ' + F(12); g.textBaseline = 'middle';
+    g.fillText(cell.label, x + 15, y + 20);
+  });
+
+  const fy = HEAD + CH * 2 + PAD + 14;
+  g.fillStyle = over.length ? '#c9343b' : '#1b7a4a';
+  g.font = '600 ' + F(13); g.textBaseline = 'top';
+  const romMsg = over.length ? `ROM 超限 ${over.length} 项 (${over.slice(0, 3).map(o => J[o.id]?.s || o.id).join('、')})` : 'ROM 正常';
+  const phyMsg = a.floating ? `悬空 ${(a.minY * 100).toFixed(1)} cm` : `${a.inside ? '重心在支撑面内' : `重心偏出 ${(-a.margin * 100).toFixed(1)} cm`} · 触地:${(a.contacts || []).join('、') || '—'}`;
+  g.fillText(`${romMsg}   |   ${phyMsg}`, PAD, fy);
+  g.fillStyle = '#4a4352'; g.font = F(12);
+  const A = a.angles;
+  g.fillText(`肘 L${r(A.leftElbow)}° R${r(A.rightElbow)}°  膝 L${r(A.leftKnee)}° R${r(A.rightKnee)}°  髋 L${r(A.leftHip)}° R${r(A.rightHip)}°  肩 L${r(A.leftShoulder)}° R${r(A.rightShoulder)}°  躯干倾角 ${r(A.trunkTilt)}°`, PAD, fy + 20);
+  return c;
+}
+function agentRender(opts = {}) {
+  const mode = opts.mode || 'view';
+  let cv;
+  if (mode === 'inspect') {
+    cv = agentRenderInspectSheet(opts);
+  } else if (mode === 'sheet') {
+    cv = contactSheet({ name: opts.title || '' });
+  } else if (mode === 'photo') {
+    const theme = opts.theme || (liveScene !== 'none' ? liveScene : 'dancehall');
+    if (theme === 'none') {
+      const [hw, hh, pw, ph] = PHOTO_RATIOS[opts.ratio || '3:4'] || PHOTO_RATIOS['3:4'];
+      const w = opts.hiRes ? hw : pw, h = opts.hiRes ? hh : ph;
+      cv = renderView({ w, h, transparent: false, anno: !!opts.anno, cam: opts.keepCam ? cloneCurCam(w, h) : null }).canvas;
+    } else {
+      cv = renderPhoto({
+        theme,
+        ratio: opts.ratio || '3:4',
+        keepCam: opts.keepCam ?? true,
+        shadow: opts.shadow ?? true,
+        frame: opts.frame ?? true,
+        anno: !!opts.anno,
+        hiRes: !!opts.hiRes,
+        art: opts.art || null,
+        expr: opts.expr || null,
+        title: opts.title || null,
+        stageOrigin: opts.stageOrigin || null,
+      });
+    }
+  } else {
+    const w = opts.w || 1024, h = opts.h || 1024;
+    cv = renderView({
+      w, h,
+      view: opts.view || null,
+      transparent: !!opts.transparent,
+      anno: !!opts.anno,
+      cam: opts.keepCam && !opts.view ? cloneCurCam(w, h) : null,
+    }).canvas;
+  }
+  return { mode, width: cv.width, height: cv.height, dataUrl: cv.toDataURL('image/png') };
+}
+let _agentSeq = null;
+function easeSegment(t, kind = 'linear') {
+  const u = Math.max(0, Math.min(1, t));
+  if (kind === 'in') return u * u;
+  if (kind === 'out') return 1 - (1 - u) * (1 - u);
+  if (kind === 'inout') return u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+  return u;
+}
+async function agentLoadSequence(seq = {}, opts = {}) {
+  if (!ready || !bones.pelvis) throw new Error('模型尚未就绪');
+  const kfsIn = Array.isArray(seq?.keyframes) ? seq.keyframes : [];
+  if (!kfsIn.length) throw new Error('动作序列缺少 keyframes 数组');
+
+  if (seq.rom || seq.look || seq.camera || seq.base) {
+    await agentApplySpec({
+      base: seq.base || 'bboy-stand',
+      rom: seq.rom,
+      look: seq.look,
+      camera: seq.camera,
+    }, { reset: true });
+  }
+  const fps = Math.max(8, Math.min(60, Number(opts.fps || seq.fps || 24)));
+  const holdStartFrames = Math.max(0, Number(opts.holdStartFrames ?? seq.holdStartFrames ?? 0));
+  const holdEndFrames = Math.max(0, Number(opts.holdEndFrames ?? seq.holdEndFrames ?? 0));
+  const stageOrigin = Array.isArray(seq.stageOrigin) ? seq.stageOrigin.slice(0, 3) : [0, 0, 0];
+
+  const baked = [];
+  const defaultBase = seq.base || 'bboy-stand';
+  for (let i = 0; i < kfsIn.length; i++) {
+    const kf = kfsIn[i];
+    const diag = await agentApplySpec({
+      base: kf.base || defaultBase,
+      pelvisOffset: kf.pelvisOffset,
+      pose: kf.pose,
+      poseDelta: kf.poseDelta,
+      ik: kf.ik,
+      hands: kf.hands,
+      mirror: kf.mirror,
+      ground: kf.ground,
+    }, { reset: true });
+    const qMap = {};
+    for (const j of JOINTS) qMap[j.id] = bones[j.id].quaternion.clone();
+    const pVec = bones.pelvis.position.clone();
+    const fallbackT = kfsIn.length > 1 ? (i / (kfsIn.length - 1)) * (Number(seq.duration) || 1.6) : 0;
+    baked.push({
+      index: i,
+      t: Number.isFinite(kf.t) ? kf.t : fallbackT,
+      label: kf.label || `阶段 ${i + 1}`,
+      ease: kf.ease || 'linear',
+      arcY: Number(kf.arcY) || 0,
+      q: qMap,
+      p: pVec,
+      hands: kf.hands ? { left: handPose.left, right: handPose.right } : { ...handPose },
+      face: kf.face ?? seq.look?.face ?? null,
+      diag,
+    });
+  }
+  baked.sort((a, b) => a.t - b.t);
+  const t0 = baked[0].t, tEnd = baked[baked.length - 1].t;
+  const duration = Math.max(0.05, Number(seq.duration) || (tEnd - t0) || 1.6);
+  const motionFrames = Math.max(2, Math.round(duration * fps) + 1);
+  const totalFrames = holdStartFrames + motionFrames + holdEndFrames;
+
+  if (seq.look) {
+    await agentApplySpec({ look: seq.look }, { reset: false });
+  }
+  if (seq.camera) {
+    await agentApplySpec({ camera: seq.camera }, { reset: false });
+  }
+
+  _agentSeq = {
+    title: seq.title || '动作演示',
+    fps,
+    duration,
+    tStart: t0,
+    tEnd,
+    motionFrames,
+    holdStartFrames,
+    holdEndFrames,
+    totalFrames,
+    stageOrigin,
+    look: seq.look || null,
+    keyframes: baked,
+  };
+  agentSampleSequenceTime(t0);
+
+  return {
+    title: _agentSeq.title,
+    fps,
+    duration,
+    holdStartFrames,
+    holdEndFrames,
+    totalFrames,
+    keyframeCount: baked.length,
+    keyframes: baked.map(k => ({
+      index: k.index,
+      t: +k.t.toFixed(3),
+      label: k.label,
+      romOverCount: k.diag.rom.overCount,
+      romOver: k.diag.rom.over,
+      floating: k.diag.analysis.floating,
+      minY_cm: k.diag.analysis.minY_cm,
+      insideSupport: k.diag.analysis.insideSupport,
+      contacts: k.diag.analysis.contacts,
+      angles: k.diag.analysis.angles,
+    })),
+  };
+}
+function agentSampleSequenceTime(timeVal) {
+  if (!_agentSeq) throw new Error('尚未加载动作序列');
+  const kfs = _agentSeq.keyframes;
+  let a = kfs[0], b = kfs[kfs.length - 1];
+  if (timeVal <= kfs[0].t) { a = b = kfs[0]; }
+  else if (timeVal >= kfs[kfs.length - 1].t) { a = b = kfs[kfs.length - 1]; }
+  else {
+    for (let i = 0; i < kfs.length - 1; i++) {
+      if (timeVal >= kfs[i].t && timeVal <= kfs[i + 1].t) { a = kfs[i]; b = kfs[i + 1]; break; }
+    }
+  }
+  const span = Math.max(1e-6, b.t - a.t);
+  const rawU = a === b ? 0 : Math.max(0, Math.min(1, (timeVal - a.t) / span));
+  const u = easeSegment(rawU, b.ease || a.ease);
+  for (const j of JOINTS) {
+    bones[j.id].quaternion.slerpQuaternions(a.q[j.id], b.q[j.id], u);
+  }
+  bones.pelvis.position.lerpVectors(a.p, b.p, u);
+  if (b.arcY && a !== b) {
+    bones.pelvis.position.y += 4 * u * (1 - u) * b.arcY;
+  }
+  const activeKf = u < 0.5 ? a : b;
+  restoreHandPose(activeKf.hands);
+  if (typeof activeKf.face === 'string') setFacePreset(activeKf.face, { silent: true });
+  else if (activeKf.face && typeof activeKf.face === 'object') setFaceExpr(activeKf.face, { silent: true });
+  armContact?.update();
+  bones.pelvis.updateWorldMatrix(true, true);
+  return { kf: activeKf, time: timeVal };
+}
+function agentRenderSequenceFrame(frameIdx, opts = {}) {
+  if (!_agentSeq) throw new Error('尚未加载动作序列');
+  const S = _agentSeq;
+  const idx = Math.max(0, Math.min(S.totalFrames - 1, Math.round(frameIdx)));
+  let timeVal;
+  if (idx < S.holdStartFrames) timeVal = S.tStart;
+  else if (idx >= S.holdStartFrames + S.motionFrames) timeVal = S.tEnd;
+  else {
+    const mIdx = idx - S.holdStartFrames;
+    const u = S.motionFrames > 1 ? mIdx / (S.motionFrames - 1) : 0;
+    timeVal = S.tStart + u * (S.tEnd - S.tStart);
+  }
+  const { kf, time } = agentSampleSequenceTime(timeVal);
+  const res = agentRender({
+    mode: opts.mode || 'photo',
+    theme: opts.theme || S.look?.scene || 'dancehall',
+    ratio: opts.ratio || '16:9',
+    keepCam: true,
+    frame: opts.frame ?? false,
+    hiRes: !!opts.hiRes,
+    shadow: opts.shadow ?? true,
+    art: opts.art || S.look?.art || null,
+    title: opts.title || S.title,
+    stageOrigin: S.stageOrigin,
+  });
+  return { frameIdx: idx, t: +time.toFixed(3), label: kf.label, ...res };
+}
+function agentRenderSequenceStrip(opts = {}) {
+  if (!_agentSeq) throw new Error('尚未加载动作序列');
+  const S = _agentSeq;
+  const kfs = S.keyframes;
+  const cols = Math.min(4, Math.max(1, Number(opts.cols) || (kfs.length <= 4 ? kfs.length : 4)));
+  const rows = Math.ceil(kfs.length / cols);
+  const CW = 440, CH = 248, PAD = 16, HEAD = 64, FOOT = 44, LAB_H = 26;
+  const W = PAD + cols * (CW + PAD), H = HEAD + rows * (CH + LAB_H + PAD) + FOOT;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f8f5ef'; g.fillRect(0, 0, W, H);
+  const F = s => `${s}px "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif`;
+
+  g.fillStyle = '#1d1924'; g.font = 'bold ' + F(24); g.textBaseline = 'top';
+  g.fillText(opts.title || S.title || '动作分步图解', PAD, 14);
+  g.fillStyle = '#6f6777'; g.font = F(13);
+  g.fillText(`共 ${kfs.length} 个关键阶段 · 时长 ${S.duration.toFixed(2)}s · 画风:${ART_NAMES[artStyle] || artStyle} · 场景:${LIVE_SCENE_NAMES[liveScene] || liveScene}`, PAD, 43);
+
+  const theme = opts.theme || S.look?.scene || 'dancehall';
+  const useArt = opts.art || S.look?.art || null;
+  let maxOver = 0;
+  for (let i = 0; i < kfs.length; i++) {
+    const kf = kfs[i];
+    if (kf.diag?.rom?.overCount > maxOver) maxOver = kf.diag.rom.overCount;
+    agentSampleSequenceTime(kf.t);
+    const cellCv = theme === 'none'
+      ? renderView({ w: CW * 2, h: CH * 2, transparent: false, anno: false, cam: cloneCurCam(CW * 2, CH * 2) }).canvas
+      : renderPhoto({
+          theme,
+          ratio: '16:9',
+          keepCam: true,
+          shadow: opts.shadow ?? true,
+          frame: false,
+          hiRes: false,
+          art: useArt,
+          stageOrigin: S.stageOrigin,
+        });
+    const col = i % cols, row = Math.floor(i / cols);
+    const x = PAD + col * (CW + PAD), y = HEAD + row * (CH + LAB_H + PAD);
+    g.drawImage(cellCv, x, y, CW, CH);
+    g.strokeStyle = '#e2d9cb'; g.lineWidth = 1.5; g.strokeRect(x, y, CW, CH);
+
+    g.fillStyle = 'rgba(24,22,26,0.78)';
+    g.fillRect(x + 8, y + 8, 60, 22);
+    g.fillStyle = '#ffffff'; g.font = '600 ' + F(11.5); g.textBaseline = 'middle';
+    g.fillText(`${kf.t.toFixed(2)}s`, x + 16, y + 19);
+
+    const overN = kf.diag?.rom?.overCount || 0;
+    const minY = kf.diag?.analysis?.minY_cm ?? 0;
+    const tag = overN ? `ROM超限${overN}` : (kf.diag?.analysis?.floating ? `离地${Math.round(minY)}cm` : '触地');
+    g.fillStyle = overN ? 'rgba(201,52,59,0.88)' : (kf.diag?.analysis?.floating ? 'rgba(42,102,196,0.85)' : 'rgba(27,122,74,0.85)');
+    g.fillRect(x + CW - 84, y + 8, 76, 22);
+    g.fillStyle = '#ffffff'; g.font = '600 ' + F(11);
+    g.fillText(tag, x + CW - 76, y + 19);
+
+    g.fillStyle = '#25202d'; g.font = '600 ' + F(14); g.textBaseline = 'top';
+    g.fillText(`${i + 1} · ${kf.label}`, x + 2, y + CH + 6);
+  }
+
+  const fy = HEAD + rows * (CH + LAB_H + PAD) + 8;
+  g.fillStyle = maxOver ? '#c9343b' : '#1b7a4a';
+  g.font = '600 ' + F(13.5); g.textBaseline = 'top';
+  g.fillText(maxOver ? `生理校验：存在超限关键帧（最多 ${maxOver} 项）` : `全序列 ${kfs.length} 个关键阶段生理校验全部通过（ROM 0 超限）`, PAD, fy);
+  return { width: W, height: H, dataUrl: c.toDataURL('image/png') };
+}
 window.__poseStudio = { ready: false, PS, setOutline: v => window.__setOutline?.(v), get outlineMode() { return window.__toonInfo?.outline || 'hull'; }, body: BODY, switchBody, setInv: v => setInv(!!v), get inv() { return invOn(); }, movingSet: id => [...movingSet(id)], get gizmoAxis() { return gizmo.axis; }, get gizmoTarget() { return gizmo.object === sideProxy ? 'proxy' : gizmo.object?.name; }, sideProxy, wq: id => wq(id).toArray(), get keys() { return keys; }, setKeys(k) { keys = k; recompute(); }, useEdited(v) { setShowEdited(v); }, bones, exportCode, importCode, loadCode, getState, setState, setJointEuler, jointEuler, select, goFrame, limbAngles: () => limbAngles(), setCam, get frame() { return curFrame; }, get anim() { return anim; }, get edFrames() { return edFrames; },
   setTool, solveIK, get ikTarget() { return ikTarget; }, setIkEnd, ikBegin, analyze, groundNow, setOrtho, fitView, gpuPick, pinSet(v) { $('pinSel').value = v; $('pinSel').onchange({ target: $('pinSel') }); }, beginEdit, endEdit, pinFix, addNote, addArrow, get notes() { return notes; }, get arrows() { return arrows; }, get jc() { return jc; }, setJc(id, t) { jc[id] = t; renderJc(); refreshUI(); }, renderView, contactSheet, keypoints2D, v5Pose, harkText, assetCode, get ref() { return ref; }, setRef, wp: id => wp(id).toArray(), pinPoint: () => pin ? pinWorld().toArray() : null, get camera() { return camera; }, mirror, switchBaseSync, changeBase, snapDeg: v => { $('snapSel').value = String(v); $('snapSel').onchange({ target: $('snapSel') }); }, applyCamState, camState,
   rom: { ROMJ, get on() { return limitsOn; }, get temp() { return romTemp; }, get pref() { return romPref; }, get prof() { return romProf; }, get ham() { return romHam; }, get table() { return romTable; },
     over: () => romOverList(), check: () => ROMJ.checkPose(poseQ(), romTable), set: (on, user = true) => setLimits(!!on, { user }), setTable: setRomTable, applyLimit, ranges: id => romRanges(id, jointEuler(id)), get frames() { return window.__romFrames || null; } },
   art: { get style() { return artStyle; }, set: setArtStyle, modes: ART_MODES, names: ART_NAMES, catalog: ART_CATALOG },
-  scene: { get id() { return liveScene; }, set: setLiveScene, ids: LIVE_SCENE_IDS, names: LIVE_SCENE_NAMES },
+  scene: { get id() { return liveScene; }, set: setLiveScene, ids: LIVE_SCENE_IDS, names: LIVE_SCENE_NAMES, catalog: LIVE_SCENE_CATALOG },
+  hair: {
+    get state() { return { ...hairState }; },
+    set: setHairStyle,
+    styles: HAIR_STYLES, colors: HAIR_COLORS, caps: CAP_COLORS,
+    get available() { return !!toonCtrl?.setHair; },
+  },
+  viewOverlay: {
+    get gizmo() { return gizmoVisible; }, setGizmo: setGizmoVisible,
+    get markers() { return $('tgMarkers')?.classList.contains('on') ?? true; }, setMarkers,
+    get clean() { return cleanPreview; }, setClean: setCleanPreview,
+    get rig() { return !$('rigFloat')?.hidden; }, setRig: setRigOpen,
+  },
+  cameraCtrl: {
+    pan: panCamera,
+    zoom: zoomCamera,
+    setPanMode: setCamPanMode,
+    get panMode() { return camPanMode; },
+    get panActive() { return isPanActive(); },
+    setPadOpen: setCamPadOpen,
+    get padOpen() { return !$('camPad')?.hidden; },
+  },
+  face: {
+    get expr() { return { ...faceExpr }; },
+    set: setFaceExpr,
+    setPreset: setFacePreset,
+    eyes: FACE_EYES, mouths: FACE_MOUTHS, brows: FACE_BROWS, presets: FACE_PRESETS,
+    matchPreset: () => matchFacePreset(faceExpr),
+    svg: faceMiniSvg,
+    get available() { return !!toonCtrl?.face; },
+    snap: (dx, w, h) => toonCtrl?.faceSnap?.(dx, w, h),
+  },
   photo: { render: renderPhoto, open: openPhotoStudio, scenes: PHOTO_SCENES, opt: photoOpt },
+  agent: {
+    describe: agentDescribe,
+    inspect: agentInspect,
+    applySpec: agentApplySpec,
+    patchSpec: (delta = {}) => agentApplySpec(delta, { reset: false }),
+    render: agentRender,
+    loadSequence: agentLoadSequence,
+    renderSequenceFrame: agentRenderSequenceFrame,
+    renderSequenceStrip: agentRenderSequenceStrip,
+    orbitCamera,
+  },
   handShapes,
   support,
   get wardrobe() { return wardrobe; },
@@ -2586,11 +3815,32 @@ window.__poseStudio = { ready: false, PS, setOutline: v => window.__setOutline?.
 // v4r4 手机模式（mobile.js）用的内部接口：只调用现有函数，不改电脑端逻辑
 window.__poseStudio.mob = {
   MOBH, THREE, bones, JOINTS, J, IKCH, IK_NAME, markerMat, markerSelMat, helpers, renderer, stage, cvs, orbit, gizmo, sideProxy, ikTarget, handShapes, support,
+  hair: {
+    get state() { return { ...hairState }; },
+    set: setHairStyle,
+    styles: HAIR_STYLES, colors: HAIR_COLORS, caps: CAP_COLORS,
+    get available() { return !!toonCtrl?.setHair; },
+  },
+  viewOverlay: {
+    get gizmo() { return gizmoVisible; }, setGizmo: setGizmoVisible,
+    get markers() { return $('tgMarkers')?.classList.contains('on') ?? true; }, setMarkers,
+    get clean() { return cleanPreview; }, setClean: setCleanPreview,
+    get balGroup() { return balGroup; },
+  },
+  face: {
+    get expr() { return { ...faceExpr }; },
+    set: setFaceExpr,
+    setPreset: setFacePreset,
+    eyes: FACE_EYES, mouths: FACE_MOUTHS, brows: FACE_BROWS, presets: FACE_PRESETS,
+    matchPreset: () => matchFacePreset(faceExpr),
+    svg: faceMiniSvg,
+    get available() { return !!toonCtrl?.face; },
+  },
   get camera() { return camera; }, get selected() { return selected; }, get tool() { return tool; }, get ikEnd() { return ikEnd; }, get anim() { return anim; },
   get invOn() { return invOn(); }, get invMode() { return invMode; }, get limitsOn() { return limitsOn; },
   select, setTool, setIkEnd, ikBegin, solveIK, chestBegin, applyChestDelta, chestEnd() { chestSnap = null; }, segOf, wq, wp, setWorldQ, applyLimit, pinFix, jointEuler, beginEdit, endEdit, pause, refreshUI, updateSideTint, tintFlash,
   sideNames, movingSet, invKey, invDragBegin, invApply(D) { if (!invSnap) return; setWorldQ('pelvis', D.clone().multiply(invSnap.Qp0)); invFromPelvis(invSnap); if (multiSupportActive()) pinFix(); }, invEnd() { invSnap = null; },
-  gpuPick, fitView, fitCurrent, setOrtho, updateOrthoFrustum, exportCode, loadCode, toast, openModal, dialog, copy, doExport, closeModal, undo, redo, attachGizmo,
+  gpuPick, fitView, fitCurrent, panCamera, zoomCamera, setOrtho, updateOrthoFrustum, exportCode, loadCode, toast, openModal, dialog, copy, doExport, closeModal, undo, redo, attachGizmo,
   unmark() { for (const j of JOINTS) j.marker.material = markerMat; },
   axisSet(i, v) { axSet[i]?.set(v); }, axisEnd(i) { axSet[i]?.end(); }, get snapDeg() { return snapDeg; },
 };

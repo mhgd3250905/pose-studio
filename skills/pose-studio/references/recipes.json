@@ -1,0 +1,266 @@
+{
+  "version": 1,
+  "recipes": [
+    {
+      "id": "rooftop-wave",
+      "title": "天台招手",
+      "tags": ["日常", "新海诚", "挥手"],
+      "description": "日落天台新海诚画风：宽松卫衣+阔腿裤+球鞋，右手举起挥手微笑打招呼",
+      "photo": { "theme": "rooftop", "ratio": "3:4" },
+      "spec": {
+        "base": "bboy-stand",
+        "pose": {
+          "spineLower": [2, -8, 4],
+          "spineUpper": [-4, -10, 4],
+          "torso": [0, -8, 3],
+          "neck": [2, 12, -3],
+          "head": [-4, 14, -4],
+          "leftUpperArm": [6, 0, -76],
+          "leftForearm": [0, -24, 0],
+          "rightScapula": [0, 0, -10],
+          "rightUpperArm": [-58, -12, -35],
+          "rightForearm": [-12, 82, 0],
+          "rightHand": [10, 0, -8],
+          "leftThigh": [-8, 12, 8],
+          "leftShin": [14, 0, 0],
+          "leftFoot": [-6, 0, 0],
+          "rightThigh": [4, -10, -6],
+          "rightShin": [6, 0, 0],
+          "rightFoot": [-10, 0, 0]
+        },
+        "hands": { "left": "relaxed", "right": "open" },
+        "ground": true,
+        "look": {
+          "art": "shinkai",
+          "scene": "rooftop",
+          "wardrobe": { "top": "sweatshirt", "bottom": "wide-pants", "footwear": "low-sneakers" },
+          "hair": { "style": "spiky", "color": "black" },
+          "face": "smile"
+        },
+        "camera": { "view": "q34", "pan": [0, 0.04], "zoom": 1.12 }
+      }
+    },
+    {
+      "id": "court-hero",
+      "title": "球场街头酷姿",
+      "tags": ["街头", "帅气", "站姿"],
+      "description": "街头球场平涂画风：毛线帽+落肩五分袖+九分裤，单手插兜感侧身酷帅站姿",
+      "photo": { "theme": "court", "ratio": "3:4" },
+      "spec": {
+        "base": "bboy-stand",
+        "pose": {
+          "pelvis": [2, 18, -3],
+          "spineLower": [-4, -6, 3],
+          "torso": [-4, -10, 4],
+          "neck": [4, 10, -2],
+          "head": [2, 14, -3],
+          "leftUpperArm": [12, 18, -68],
+          "leftForearm": [12, -58, 0],
+          "rightUpperArm": [-10, -8, 66],
+          "rightForearm": [-10, 42, 0],
+          "leftThigh": [-14, 16, 10],
+          "leftShin": [20, 0, 0],
+          "leftFoot": [-8, 0, 0],
+          "rightThigh": [6, -12, -8],
+          "rightShin": [4, 0, 0],
+          "rightFoot": [-8, 0, 0]
+        },
+        "hands": { "left": "fist", "right": "relaxed" },
+        "ground": true,
+        "look": {
+          "art": "cel",
+          "scene": "court",
+          "wardrobe": { "top": "box-tee", "bottom": "barrel-pants", "footwear": "low-sneakers" },
+          "hair": { "style": "beanie", "color": "black", "cap": "red" },
+          "face": "cool"
+        },
+        "camera": { "view": "q34", "orbit": [12, -6], "zoom": 1.15 }
+      }
+    },
+    {
+      "id": "dancehall-sit",
+      "title": "练舞室小憩",
+      "tags": ["坐姿", "俏皮", "日系手绘"],
+      "description": "阳光练舞室日系手绘风：微倾坐姿回看镜头，俏皮猫嘴表情",
+      "photo": { "theme": "dancehall", "ratio": "3:4" },
+      "spec": {
+        "base": "base-sit",
+        "pose": {
+          "spineLower": [10, 8, 4],
+          "spineUpper": [6, 8, 2],
+          "neck": [-6, -14, -3],
+          "head": [-8, -16, -4],
+          "leftUpperArm": [28, -12, -64],
+          "leftForearm": [10, -42, 0],
+          "rightUpperArm": [-24, 10, 62],
+          "rightForearm": [-12, 68, 0],
+          "leftThigh": [-92, 14, 10],
+          "leftShin": [96, 0, 0],
+          "rightThigh": [-82, -16, -8],
+          "rightShin": [76, 0, 0],
+          "rightFoot": [12, 0, 0]
+        },
+        "hands": { "left": "support", "right": "relaxed" },
+        "ground": true,
+        "look": {
+          "art": "indie",
+          "scene": "dancehall",
+          "wardrobe": { "top": "tee", "bottom": "joggers", "footwear": "low-sneakers" },
+          "hair": { "style": "mid", "color": "brown" },
+          "face": "wink"
+        },
+        "camera": { "view": "q34", "pan": [0, 0.04], "zoom": 1.15 }
+      }
+    },
+    {
+      "id": "stage-airchair",
+      "title": "舞台 Air Chair",
+      "tags": ["Breaking", "定格", "舞台"],
+      "description": "聚光舞台厚油画风：经典宽分腿 Air Chair 定格，发力神情",
+      "photo": { "theme": "stage", "ratio": "1:1" },
+      "spec": {
+        "base": "bboy-airchair-a",
+        "hands": { "left": "open", "right": "support" },
+        "ground": true,
+        "look": {
+          "art": "oil",
+          "scene": "stage",
+          "wardrobe": { "top": "tank", "bottom": "shorts", "footwear": "low-sneakers" },
+          "hair": { "style": "spiky", "color": "black" },
+          "face": "effort"
+        },
+        "camera": { "view": "video", "zoom": 1.08 }
+      }
+    },
+    {
+      "id": "stage-handstand",
+      "title": "单手倒立定格",
+      "tags": ["Breaking", "倒立", "舞台"],
+      "description": "聚光舞台：单手倒立定格配帅气冷帽与低视角张力构图",
+      "photo": { "theme": "stage", "ratio": "3:4" },
+      "spec": {
+        "base": "bboy-onehand",
+        "hands": { "left": "support", "right": "open" },
+        "ground": true,
+        "look": {
+          "art": "shinkai",
+          "scene": "stage",
+          "wardrobe": { "top": "box-tee", "bottom": "wide-pants", "footwear": "low-sneakers" },
+          "hair": { "style": "beanie", "color": "black", "cap": "charcoal" },
+          "face": "cool"
+        },
+        "camera": { "view": "q34", "orbit": [-14, -8], "zoom": 1.08 }
+      }
+    },
+    {
+      "id": "sketch-action-leap",
+      "title": "速写冲刺挥拳",
+      "tags": ["动态", "格斗", "钢笔画"],
+      "description": "钢笔速写风：弓步前压蓄力挥右拳，配合咬牙发力神情与低斜角取景",
+      "photo": { "theme": "none", "ratio": "3:4" },
+      "spec": {
+        "base": "bboy-stand",
+        "pose": {
+          "pelvis": [14, -22, 4],
+          "spineLower": [10, -10, 3],
+          "spineUpper": [8, -12, 2],
+          "torso": [8, -12, 2],
+          "neck": [-12, 24, -4],
+          "head": [-10, 22, -4],
+          "leftUpperArm": [22, -14, -56],
+          "leftForearm": [12, -96, 0],
+          "rightScapula": [0, 14, -6],
+          "rightUpperArm": [-84, -8, 68],
+          "rightForearm": [0, 18, 0],
+          "leftThigh": [-56, 10, 8],
+          "leftShin": [64, 0, 0],
+          "leftFoot": [-8, 0, 0],
+          "rightThigh": [22, -16, -8],
+          "rightShin": [24, 0, 0],
+          "rightFoot": [22, 0, 0]
+        },
+        "hands": { "left": "fist", "right": "fist" },
+        "ground": true,
+        "look": {
+          "art": "pen",
+          "scene": "none",
+          "wardrobe": { "top": "tee", "bottom": "joggers", "footwear": "low-sneakers" },
+          "hair": { "style": "spiky", "color": "black" },
+          "face": "effort"
+        },
+        "camera": { "view": "q34", "orbit": [16, -6], "zoom": 1.12 }
+      }
+    },
+    {
+      "id": "watercolor-lookback",
+      "title": "水彩回眸肖像",
+      "tags": ["肖像", "水彩", "情绪"],
+      "description": "透明水彩风：半身回眸微笑特写，日落天台柔和色光",
+      "photo": { "theme": "rooftop", "ratio": "3:4" },
+      "spec": {
+        "base": "bboy-stand",
+        "pose": {
+          "spineLower": [-2, 12, 2],
+          "spineUpper": [-4, 16, 3],
+          "torso": [-4, 18, 2],
+          "neck": [2, -26, -4],
+          "head": [-4, -24, -4],
+          "leftUpperArm": [-12, 10, -72],
+          "leftForearm": [0, -28, 0],
+          "rightUpperArm": [8, -6, 74],
+          "rightForearm": [0, 18, 0],
+          "leftThigh": [-6, 8, 5],
+          "leftShin": [10, 0, 0],
+          "rightThigh": [4, -6, -4],
+          "rightShin": [4, 0, 0]
+        },
+        "hands": { "left": "relaxed", "right": "relaxed" },
+        "ground": true,
+        "look": {
+          "art": "watercolor",
+          "scene": "rooftop",
+          "wardrobe": { "top": "sweatshirt", "bottom": "barrel-pants", "footwear": "low-sneakers" },
+          "hair": { "style": "mid", "color": "silver" },
+          "face": "smile"
+        },
+        "camera": { "view": "front", "orbit": [-28, 4], "pan": [0, 0.2], "zoom": 1.68 }
+      }
+    },
+    {
+      "id": "gouache-victory",
+      "title": "水粉高举欢呼",
+      "tags": ["活力", "欢呼", "水粉"],
+      "description": "复古水粉海报风：双臂高举大字欢呼、微蹲大笑、街头球场亮色对比",
+      "photo": { "theme": "court", "ratio": "3:4" },
+      "spec": {
+        "base": "bboy-stand",
+        "pose": {
+          "spineLower": [-6, -6, 2],
+          "spineUpper": [-8, -6, 2],
+          "neck": [-8, 8, 0],
+          "head": [-10, 8, 2],
+          "leftUpperArm": [-34, 8, 34],
+          "leftForearm": [12, -26, 0],
+          "rightUpperArm": [-38, -8, -36],
+          "rightForearm": [12, 24, 0],
+          "leftThigh": [-24, 14, 14],
+          "leftShin": [36, 0, 0],
+          "leftFoot": [-12, 0, 0],
+          "rightThigh": [-18, -14, -14],
+          "rightShin": [28, 0, 0],
+          "rightFoot": [-10, 0, 0]
+        },
+        "hands": { "left": "open", "right": "open" },
+        "ground": true,
+        "look": {
+          "art": "gouache",
+          "scene": "court",
+          "wardrobe": { "top": "tank", "bottom": "shorts", "footwear": "low-sneakers" },
+          "hair": { "style": "spiky", "color": "wine" },
+          "face": "laugh"
+        },
+        "camera": { "view": "q34", "orbit": [6, -4], "zoom": 1.1 }
+      }
+    }
+  ]
+}

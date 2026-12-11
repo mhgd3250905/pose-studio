@@ -102,8 +102,30 @@ function boxTeeCoverage(body, meshes) {
   return top => g.setIndex(top === 'box-tee' ? dressed : original);
 }
 
+const WARDROBE_STORE = 'ps4-wardrobe';
+
+function readStoredSelection(variants) {
+  const q = new URLSearchParams(location.search);
+  if (q.get('clean') === '1') return {};
+  try {
+    const raw = JSON.parse(localStorage.getItem(WARDROBE_STORE) || 'null');
+    if (!raw || typeof raw !== 'object') return {};
+    const out = {};
+    for (const [slot, options] of Object.entries(variants)) {
+      if (typeof raw[slot] === 'string' && options.has(raw[slot])) out[slot] = raw[slot];
+    }
+    return out;
+  } catch { return {}; }
+}
+
+function saveStoredSelection(selection) {
+  const q = new URLSearchParams(location.search);
+  if (q.get('clean') === '1') return;
+  try { localStorage.setItem(WARDROBE_STORE, JSON.stringify(selection)); } catch {}
+}
+
 function makeWardrobe(catalog, variants, onChange, coverage) {
-  const selection = { ...catalog.defaults };
+  const selection = { ...catalog.defaults, ...readStoredSelection(variants) };
   const query = new URLSearchParams(location.search);
   for (const [slot, options] of Object.entries(variants)) {
     if (options.has(query.get(slot))) selection[slot] = query.get(slot);
@@ -120,6 +142,7 @@ function makeWardrobe(catalog, variants, onChange, coverage) {
       for (const mesh of options.get(selection[slot])) mesh.visible = false;
       for (const mesh of options.get(id)) mesh.visible = true;
       selection[slot] = id;
+      saveStoredSelection(selection);
       if (slot === 'top') coverage(id);
       onChange?.();
       reportWardrobe();

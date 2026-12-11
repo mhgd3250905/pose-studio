@@ -24,7 +24,7 @@ $('libToggle').addEventListener('click', e => { if (app.classList.contains('focu
 function syncBtns() { const f = app.classList.contains('focus'); $('libToggle').classList.toggle('on', !app.classList.contains('lib-closed') && !f); $('panelToggle').classList.toggle('on', !app.classList.contains('panel-closed') && !f); }
 new MutationObserver(syncBtns).observe(app, { attributes: true, attributeFilter: ['class'] }); syncBtns();
 // 画面不够宽时，「转上身/转下身」移到第二行，避免和视角条挤在一起
-const stage = $('stage'); new ResizeObserver(() => stage.classList.toggle('cramped', stage.clientWidth < 900)).observe(stage);
+const stage = $('stage'); new ResizeObserver(() => stage.classList.toggle('cramped', stage.clientWidth < 790)).observe(stage);
 
 /* 提示气泡：读元素的 title（读完先藏起来，避免和系统提示重复），加上 data-kbd 快捷键 */
 const tip = $('tip'); let tipEl = null, tipT = 0;

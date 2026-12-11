@@ -1013,7 +1013,7 @@ export function createPhotoSceneEngine({ renderer, scene }) {
   }
 
   /* ---------- 高清棚拍模式（512×512 阴影 + 拍照构图 + 完好还原实时编辑态） ---------- */
-  function begin({ sceneId, artIdx, cam, center, radius = 1.1, shadow = true, keepWorld = false, toonCtrl }) {
+  function begin({ sceneId, artIdx, cam, center, radius = 1.1, shadow = true, keepWorld = false, stageOrigin = null, toonCtrl }) {
     const cfg = PHOTO_SCENE_MAP[sceneId];
     if (!cfg || cfg.sceneIdx < 0) return null;
 
@@ -1033,17 +1033,19 @@ export function createPhotoSceneEngine({ renderer, scene }) {
 
     // 拍照时若选择「当前机位」且正处于该实时场景，保留编辑世界朝向；否则自动朝向相机呈现最佳构图
     let yaw = 0;
+    const ox = Array.isArray(stageOrigin) ? (+stageOrigin[0] || 0) : center.x;
+    const oz = Array.isArray(stageOrigin) ? (+stageOrigin[2] || 0) : center.z;
     if (!keepWorld) {
-      const dx = cam.position.x - center.x, dz = cam.position.z - center.z;
+      const dx = cam.position.x - ox, dz = cam.position.z - oz;
       yaw = (dx * dx + dz * dz) > 1e-5 ? Math.atan2(dx, dz) : 0;
     }
-    stageGroup.position.set(center.x, 0, center.z);
+    stageGroup.position.set(ox, 0, oz);
     stageGroup.rotation.set(0, yaw, 0);
     stageGroup.visible = true;
 
     // 相机若在当前机位且绕到了世界墙后方，同样自动隐去挡路墙体
     const bw = backWalls[sceneId];
-    const relCamZ = keepWorld ? (cam.position.z - center.z) : 10;
+    const relCamZ = keepWorld ? (cam.position.z - oz) : 10;
     const showWall = !bw || relCamZ > bw.zLimit;
     backWallU.value = showWall ? 1 : 0;
     for (const [id, grp] of Object.entries(groups)) grp.visible = (id === sceneId) && (showWall || !bw);

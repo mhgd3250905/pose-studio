@@ -7,7 +7,7 @@ const server = await serve(process.argv[2] || 'site', port);
 const chromium = await browser();
 const errors = [];
 const address = (wardrobe = true, mobile = false) =>
-  `http://127.0.0.1:${port}/?clean=1&body=v6j&anim=base-tpose&ssol=0&mobile=${+mobile}${wardrobe ? '&wardrobe=1' : ''}`;
+  `http://127.0.0.1:${port}/?clean=1&body=v6j&anim=base-tpose&ssol=0&mobile=${+mobile}${wardrobe ? '' : '&wardrobe=0'}`;
 const DEFAULT = { top: 'tank', bottom: 'shorts', footwear: 'none' };
 const STREETWEAR = { top: 'sweatshirt', bottom: 'wide-pants', footwear: 'none' };
 const BOXY = { top: 'box-tee', bottom: 'barrel-pants' };
@@ -68,6 +68,7 @@ const optionIds = selector => selector.evaluate(el => Array.from(el.options, o =
 try {
   const desktop = await chromium.newContext({ viewport: { width: 1366, height: 850 } });
   const { page, requests } = await open(desktop);
+  await page.locator('#wardrobePickBtn').click();
   const top = page.locator('#wardrobePanel select[data-slot=top]');
   const bottom = page.locator('#wardrobePanel select[data-slot=bottom]');
   const footwear = page.locator('#wardrobePanel select[data-slot=footwear]');
@@ -197,6 +198,7 @@ try {
 
   const original = await open(desktop, { wardrobe: false });
   assert.equal((await config(original.page)).selection, null);
+  assert.equal(await original.page.locator('#wardrobePickBtn').isHidden(), true);
   assert.equal(await original.page.locator('#wardrobePanel').isHidden(), true);
   assert.ok(original.requests.has('/model/coach-v6j.glb'));
   assert.ok([...original.requests].every(url => !url.startsWith('/model/wardrobe/')));
@@ -205,6 +207,7 @@ try {
   const fallback = await open(desktop, { blockCatalog: true });
   assert.equal((await config(fallback.page)).selection, null);
   assert.ok(fallback.requests.has('/model/coach-v6j.glb'));
+  await fallback.page.locator('#wardrobePickBtn').click();
   await fallback.page.locator('#wardrobePanel .wardrobe-status.is-error').waitFor({ state: 'visible' });
   await desktop.close();
   console.log('PASS legacy default loads no wardrobe files, and a catalog failure preserves the original body');

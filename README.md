@@ -6,15 +6,19 @@
 
 ## 人体建模主线
 
-默认人体是 **关节 r3（`body=v6j`）**。后续人体网格、关节形变、手脚和服饰适配从 `main` 的 r3 继续开发。默认人体资源为 `site/model/coach-v6j.glb`。加上 `?body=v6j&wardrobe=1` 会使用独立底模和换装资源，目录由 `site/model/wardrobe/index.json` 定义。
+默认人体是 **关节 r3（`body=v6j`）**。打开首页 `/` 即默认启用 **关节 r3 + 独立换装（`site/model/wardrobe/`）+ 运行时发型切换（`hair-v3r5.glb`）+ 9 大画风与豆豆眼表情**，保持干净 URL；加上 `?wardrobe=0` 可回退加载原版合并人体模型 `site/model/coach-v6j.glb`。
 
 V5 通过 `?body=v5` 或顶部「模型」切换，可用于旧姿势兼容核对和同姿势视觉对照。改动共用骨架或姿势格式时，复查 V5 的旧分享码与导出。
 
 线上与预览部署号见 [版本总索引](docs/VERSIONS.md)，上传和回滚见 [部署说明](docs/DEPLOY.md)。
 
-## 功能概览（r4.2）
+## 功能概览（r4.3）
 
-- **摆姿势**：点身体任意部位选关节（GPU 拾取 + 悬停高亮），拖彩色圆环旋转；X/Y/Z 滑条与数值框精确输入；角度吸附 1/5/15°（Shift 临时 15°）；防反折 / 严格医学 / 训练者三档生理限位开关；撤销/重做。
+- **常驻五合一顶部造型栏**：顶部居中常驻 **画风 / 场景 / 换装 / 发型 / 表情** 五个弹窗菜单，无需拼 URL 参数即可随时切换 9 大画风、5 种实时 3D 场景、上装/下装/鞋独立穿搭（带手臂防穿贴合）、4 种发型×5 种发色×4 种毛线帽配色及 12×12×5 漫画表情。
+- **摆姿势与左侧悬浮竖版骨架图**：左侧预览区内置自然比例的 **竖版人体剪影悬浮骨架图**，支持拖拽摆放、记忆位置、双击回默认左侧位与一键收起（`M` 键）；点身体或骨架选关节（GPU 拾取 + 悬停高亮），拖彩色圆环旋转；X/Y/Z 滑条与数值框精确输入；角度吸附 1/5/15°（Shift 临时 15°）；防反折 / 严格医学 / 训练者三档生理限位开关；撤销/重做。
+- **无干扰纯净预览**：右侧工具栏新增 **操作环开关**（`H` 键，隐藏选中后的 3D 球形/XYZ 拖拽环与悬停高亮，同时保留点击选关节与滑块精调）及 **纯净预览**（`X` 键，一键隐藏操作环、骨骼点、重心面、标注与底版线，再点恢复）。
+- **镜头方向移动与平移**：右下角提供可拖拽的 **镜头移动控制盘**（↑↓←→ 上下左右连续平移、居中复位、拉远/拉近），顶栏与控制盘提供 **左键拖移镜头模式**（也可右键直接拖、按住 `空格 + 左键拖` 临时平移，或用键盘 `↑ ↓ ← →` / `+ -` 微调；手机端在底部「工具」页同步提供方向微调条与双指平移）。
+- **漫画表情**：12 套豆豆眼漫画预设（含经典、开心、大笑、酷帅、发力、俏皮、惊讶、呆萌、气鼓鼓、暴怒、委屈哭、大哭）+ 12 种眼型 / 12 种嘴型 / 5 种眉型自由组合，贴合人脸 3D 曲面水密构造并随 9 大画风自动配色；桌面顶栏、选中头骨面板、手机端及棚拍弹窗同步支持，进撤销栈与 `PS1.` 分享码，详见 [`docs/FACE-EXPRESSIONS.md`](docs/FACE-EXPRESSIONS.md)。
 - **拖手脚（IK）**、**胸背顶起/下沉 IK 联动**、**固定支撑点**（单手/多点撑地不动、身体绕它转）、**贴地**、**固定哪一侧**（转上身/转下身，Tab 或按住 Alt）。
 - **镜像**左右、单关节复制到另一侧、整条肢体复制/粘贴（跨姿势，异侧自动镜像）。
 - **读数**：肘/膝/髋/肩角度、躯干倾斜、重心（de Leva 分段质量估算）、支撑面与是否在内、触地部位。
@@ -25,7 +29,7 @@ V5 通过 `?body=v5` 或顶部「模型」切换，可用于旧姿势兼容核�
 - **画风与实时 3D 实景**：**9 大美学画风**（3×3 画风画廊：原版平涂 / 新海诚日漫 / 日系手绘 / 钢笔速写 / 炭笔素描 / 透明水彩 / 厚涂油画 / 柔绘油画 / 复古水粉）+ **4 套编辑区实时 3D 物理实景**（阳光练舞室 / 日落天台 / 街头球场 / 聚光舞台，360° 背墙自动隐藏 + 高度感知接触硬化投影），详见 [`docs/ART-AND-SCENES.md`](docs/ART-AND-SCENES.md)。
 - **导出**：实景棚拍出图（4 套 3D 物理实景 + 纯透明通道 + 9 大画风同步 + 多画幅/海报脚签）、透明 PNG、六视角 PNG、多视图拼图、2D 关键点 JSON、V5 姿势 JSON、分享码/链接（`PS1.`）、资产码（`PSA1.`，「发给 Hark」）。
 - **界面**：v4r3 重设计（中性外框 + 单一橙色强调、深色主题、P/\\ 收起面板，规范见 `docs/v4/UI-REDESIGN.md`）。
-- **手机/触屏模式**（`pointer:coarse` 且宽 < 1024 或宽 < 820 自动开，`?mobile=1/0` 强制）：单指拖转、双指拧自转、按住「细」1/4 精度、拖手脚放大镜、底部三分类抽屉（骨架剪影图 / 微调紧凑滑条 / 3×3 画风与场景工具栏）+ 可拖拽调高分隔条、横屏两栏。
+- **手机/触屏模式**（`pointer:coarse` 且宽 < 1024 或宽 < 820 自动开，`?mobile=1/0` 强制）：单指拖转、双指拧自转、按住「细」1/4 精度、拖手脚放大镜、画面左上角一键纯净预览按钮（隐藏骨骼点与选区）、底部常驻四分类抽屉（骨架 / 微调 / 工具 / 造型含换装与发型）+ 可拖拽调高分隔条、横屏两栏。
 - **兼容**：旧 PS1 / PSK1 码、`#p=` 链接、`?anim=`、`?model=r17`（r17 模型）、`?fx=0&ol=0`（v3r6b 画法）照旧可用。
 
 完整使用说明、数据格式与已知限制见 `docs/v4/RELEASE.md`；九大画风与 3D 实时场景专题说明见 [`docs/ART-AND-SCENES.md`](docs/ART-AND-SCENES.md)。
@@ -35,18 +39,19 @@ V5 通过 `?body=v5` 或顶部「模型」切换，可用于旧姿势兼容核�
 ```
 site/            应用源码，直接静态托管（上传目录）
   index.html  app.js（主逻辑） lib.js（姿势库/草稿/备份） store.js（IndexedDB） ui.js（界面组件） mobile.js（触屏模式）
-  toon*.js（9 大美学画风着色，按 #define ART_STYLE 分治编译） ssoutline.js（屏幕空间描边/无描边绘画通道/G-Buffer 衣缝/画纸与笔触后期） photo-scenes.js（4 套舞者周边 3D 实时场景与接触硬化投影） fx.js（特效） style.css  seed-assets.json（种子姿势）
+  toon*.js（9 大美学画风着色，按 #define ART_STYLE 分治编译） face-expr.js（12×12×5 豆豆眼漫画表情 3D 构造与目录） ssoutline.js（屏幕空间描边/无描边绘画通道/G-Buffer 衣缝/画纸与笔触后期） photo-scenes.js（4 套舞者周边 3D 实时场景与接触硬化投影） fx.js（特效） style.css  seed-assets.json（种子姿势）
   anim/          底版动画 JSON（基础姿态、托马斯全旋各版本、Breaking 定格）
   model/         人体模型 GLB（coach-v6j 为默认 r3，coach-v3r3-wristfix 为 V5），独立换装在 wardrobe/，发型在 hair-v3r5.glb
   jointfix.js wristfix-r3.js wristfix-r2.js toon-r6.js   r3 关节与手腕驱动、V5 腕修复、卡通与绘画着色
   vendor/        three.js r170 + addons、lz-string
   _headers robots.txt   noindex
-docs/            handoff/hark-sk/（交接文档入口）、ART-AND-SCENES.md（九大画风与 3D 实时实景功能说明）、CHANGELOG.md（唯一台账）、VERSIONS.md（版本索引 + 部署 md5 表）、DEPLOY.md（部署/校验/回滚）、RUNBOOK.md（环境、验收口径、开发流程、待决事项）、ARTIFACTS.md（Drive 大文件存档）、joint-r3/（关节优化 r3 各版本目录说明，INDEX.md）、v4/、v3r7/、v3r5/
+docs/            handoff/hark-sk/（交接文档入口）、ART-AND-SCENES.md（九大画风与 3D 实时实景功能说明）、FACE-EXPRESSIONS.md（豆豆眼漫画表情系统说明与接手指南）、CHANGELOG.md（唯一台账）、VERSIONS.md（版本索引 + 部署 md5 表）、DEPLOY.md（部署/校验/回滚）、RUNBOOK.md（环境、验收口径、开发流程、待决事项）、ARTIFACTS.md（Drive 大文件存档）、joint-r3/（关节优化 r3 各版本目录说明，INDEX.md）、v4/、v3r7/、v3r5/
 deploy/md5/      每次 joint 预览部署的逐文件 md5 清单
 tests/           Playwright 无头回归脚本 + fixtures/
-tools/           decode.mjs（分享码/资产码/库文件解码）、rest-v3.json（解码用静止骨盆位置）、pages_upload.py（旧部署脚本）
+tools/           pose-cli.mjs（AI Agent 暖机 CLI/守护进程）、decode.mjs（分享码/资产码/库文件解码）、rest-v3.json（解码用静止骨盆位置）、pages_upload.py（旧部署脚本）
   deploy/        部署工具（环境变量读账号/令牌/项目/分支；deploy.sh 上传→latest_stage→回读→noindex 检查）
   joint/         关节优化 r3 构建/扫描/验证脚本，按部位分目录（见 tools/joint/README.md）
+skills/          AI Agent 技能包（pose-studio/SKILL.md + 关节轴向字典 + 美学/服装目录 + 预置配方）
 package.json     playwright、lz-string 开发依赖与脚本
 ```
 
@@ -61,7 +66,24 @@ python3 -m http.server 8000 -d site
 
 注意：必须用 http 服务打开（ES 模块与 GLB 不能 file:// 直接打开）。姿势库存在**当前浏览器 + 当前网址**下，换端口/域名就是另一个库，需要「导出库文件 → 导入库文件」搬过去。
 
-常用 URL 参数：`?mobile=1|0`（强制手机/电脑模式）、`?clean=1`（干净启动：不弹说明、不读写本地托马斯关键帧，测试常用）、`?anim=flare-arm8legs`/`?anim=bboy-handstand`（指定底版）、`?model=r17`、`?fx=0&ol=0`、`?welcome=1`（再看一次新版说明）、`?body=v6j|v5|v3r3`（人体模型，默认 r3）、`?wardrobe=1`（独立换装）、`?art=cel|shinkai|indie|pen|sketch|watercolor|oil|oil-classic|gouache`（9 大实时画风）、`?scene=none|dancehall|rooftop|court|stage`（编辑区实时 3D 场景）、`?spinenorm=0`（关闭下胸椎中立化校正对照原版）、`?gldebug=1`（开启 WebGL 着色器同步编译校验）。
+常用 URL 参数：`?mobile=1|0`（强制手机/电脑模式）、`?clean=1`（干净启动：不弹说明、不读写本地持久化配置/关键帧，测试常用）、`?anim=flare-arm8legs`/`?anim=bboy-handstand`（指定底版）、`?model=r17`、`?fx=0&ol=0`、`?welcome=1`（再看一次新版说明）、`?body=v6j|v5|v3r3`（人体模型，默认 r3）、`?wardrobe=0`（关闭独立换装并回退合并模型）、`?hair=spiky|mid|beanie|none`、`?art=cel|shinkai|indie|pen|sketch|watercolor|oil|oil-classic|gouache`（9 大实时画风）、`?expr=<preset>` / `?eye=<id>&mouth=<id>&brow=<id>`（漫画表情）、`?scene=none|dancehall|rooftop|court|stage`（编辑区实时 3D 场景）、`?spinenorm=0`（关闭下胸椎中立化校正对照原版）、`?gldebug=1`（开启 WebGL 着色器同步编译校验）。
+
+## AI Agent 调用（CLI + Skill）
+
+针对 **Antigravity / Claude Code / Codex / Cursor** 等本机终端 Agent，项目内置了声明式 Agent 接口（`window.__poseStudio.agent`）、暖机渲染命令行与完整 Skill 知识包，无需模拟鼠标拖拽即可毫秒级迭代并出图：
+
+- **Skill 知识包**：[`skills/pose-studio/SKILL.md`](skills/pose-studio/SKILL.md)（含 [22 关节符号轴向表](skills/pose-studio/references/joint-axes.md)、[画风/场景/换装/发型/表情目录](skills/pose-studio/references/catalog.md) 与 [8 套动作配方](skills/pose-studio/references/recipes.json)）。可将该目录复制/软链到 `~/.agents/skills/pose-studio` 或 `.claude/skills/pose-studio` 供全局触发。
+- **常驻暖机 CLI**：[`tools/pose-cli.mjs`](tools/pose-cli.mjs)（`npm run pose-cli`），首次调用自动拉起本地静态服务 + ANGLE 暖机渲染守护进程，后续 `patch` / `inspect` / `render` 毫秒级返回，并同步产出 **ROM 生理校验 + 重心体检 + 2×2 四视图自检图 + `PS1.` 分享码网页链接**。
+
+```bash
+node tools/pose-cli.mjs recipes                                              # 查看预置语义动作配方
+node tools/pose-cli.mjs schema --section summary                             # 获取全部关节/画风/场景/穿搭枚举
+node tools/pose-cli.mjs apply --recipe rooftop-wave --out out/wave.png --inspect out/wave-inspect.png --photo
+node tools/pose-cli.mjs patch patch.json --out out/wave-v2.png --photo --hires
+node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --strip out/strip.png --gif out/demo.gif --mp4 out/demo.mp4 --ratio 16:9
+node tools/pose-cli.mjs export --format share                                # 导出 PS1. 分享码（/#p=... 可在浏览器打开微调）
+node tools/pose-cli.mjs stop                                                 # 结束常驻渲染进程
+```
 
 ## 测试
 

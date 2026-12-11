@@ -266,23 +266,34 @@ export function installJointFix({ bones, renderer, skinned, json, meshCorrective
       const normMat = new THREE.Matrix3().setFromMatrix4(restMat);
       const normInv = new THREE.Matrix3().setFromMatrix4(restInv);
       const P = G.attributes.position, N = G.attributes.normal, cnt = P.count;
+      const rm = restMat.elements, r00 = rm[0], r01 = rm[4], r02 = rm[8], r03 = rm[12];
+      const r10 = rm[1], r11 = rm[5], r12 = rm[9], r13 = rm[13];
+      const r20 = rm[2], r21 = rm[6], r22 = rm[10], r23 = rm[14];
+      const im = restInv.elements, i00 = im[0], i01 = im[4], i02 = im[8], i03 = im[12];
+      const i10 = im[1], i11 = im[5], i12 = im[9], i13 = im[13];
+      const i20 = im[2], i21 = im[6], i22 = im[10], i23 = im[14];
       let hit = false;
       for (let i = 0; i < cnt; i++) {
-        v0.fromBufferAttribute(P, i).applyMatrix4(restMat);
-        if (Math.abs(torsoDz(v0.x, v0.y)) > 1e-5) { hit = true; break; }
+        const px = P.getX(i), py = P.getY(i), pz = P.getZ(i);
+        const wx = r00 * px + r01 * py + r02 * pz + r03;
+        const wy = r10 * px + r11 * py + r12 * pz + r13;
+        if (Math.abs(torsoDz(wx, wy)) > 1e-5) { hit = true; break; }
       }
       if (!hit) continue;
       const pArr = new Float32Array(cnt * 3);
       const nArr = N ? new Float32Array(cnt * 3) : null;
       for (let i = 0; i < cnt; i++) {
-        v0.fromBufferAttribute(P, i);
-        v1.copy(v0).applyMatrix4(restMat);
-        const dz = torsoDz(v1.x, v1.y);
+        const px = P.getX(i), py = P.getY(i), pz = P.getZ(i);
+        const wx = r00 * px + r01 * py + r02 * pz + r03;
+        const wy = r10 * px + r11 * py + r12 * pz + r13;
+        const wz = r20 * px + r21 * py + r22 * pz + r23;
+        const dz = torsoDz(wx, wy);
         if (Math.abs(dz) > 1e-6) {
-          const ddzdy = (torsoDz(v1.x, v1.y + 0.002) - torsoDz(v1.x, v1.y - 0.002)) / 0.004;
-          v1.z += dz;
-          v1.applyMatrix4(restInv);
-          pArr[3 * i] = v1.x; pArr[3 * i + 1] = v1.y; pArr[3 * i + 2] = v1.z;
+          const ddzdy = (torsoDz(wx, wy + 0.002) - torsoDz(wx, wy - 0.002)) / 0.004;
+          const nzW = wz + dz;
+          pArr[3 * i] = i00 * wx + i01 * wy + i02 * nzW + i03;
+          pArr[3 * i + 1] = i10 * wx + i11 * wy + i12 * nzW + i13;
+          pArr[3 * i + 2] = i20 * wx + i21 * wy + i22 * nzW + i23;
           if (nArr) {
             n0.fromBufferAttribute(N, i).normalize();
             n1.copy(n0).applyMatrix3(normMat).normalize();
@@ -291,13 +302,15 @@ export function installJointFix({ bones, renderer, skinned, json, meshCorrective
             nArr[3 * i] = n1.x; nArr[3 * i + 1] = n1.y; nArr[3 * i + 2] = n1.z;
           }
         } else {
-          pArr[3 * i] = v0.x; pArr[3 * i + 1] = v0.y; pArr[3 * i + 2] = v0.z;
+          pArr[3 * i] = px; pArr[3 * i + 1] = py; pArr[3 * i + 2] = pz;
           if (nArr) { n0.fromBufferAttribute(N, i); nArr[3 * i] = n0.x; nArr[3 * i + 1] = n0.y; nArr[3 * i + 2] = n0.z; }
         }
       }
       G.setAttribute('position', new THREE.BufferAttribute(pArr, 3));
       if (nArr) G.setAttribute('normal', new THREE.BufferAttribute(nArr, 3));
-      G.computeBoundingBox(); G.computeBoundingSphere();
+      // 跳过 computeBoundingBox/computeBoundingSphere（全部 SkinnedMesh 均为 frustumCulled=false，避免扫描 882 个量化 morph）
+      if (G.boundingBox) G.boundingBox.min.z -= 0.03;
+      if (G.boundingSphere) G.boundingSphere.radius += 0.03;
     }
   }
   // 2026-12-09 胸椎拱背 / 含胸拔背（猫式顶脊柱）程序化修正 morph：
@@ -401,14 +414,33 @@ export function installJointFix({ bones, renderer, skinned, json, meshCorrective
   }
   const CG = GROUPS.filter(g => g.geom && g.fn); if (CG.length || BA_LIST.length || hand) patchMorphChunks();
   const CORR = CG.find(g => g.C === cfg.corr) || null;
+  let lastSkinnedChildren = -1;
+  const byGeom = new Map();
+  for (const g of CG) { let s = byGeom.get(g.geom); if (!s) byGeom.set(g.geom, s = []); s.push(g.meshes); }
+  for (const ba of BA_LIST) { let s = byGeom.get(ba.geom); if (!s) byGeom.set(ba.geom, s = []); s.push(ba.meshes); }
+  function syncCloneMeshes() {
+    let childSum = 0;
+    for (let i = 0; i < skinned.length; i++) childSum += skinned[i].children.length;
+    if (childSum === lastSkinnedChildren) return;
+    lastSkinnedChildren = childSum;
+    for (let i = 0; i < skinned.length; i++) {
+      const m = skinned[i];
+      for (let j = 0; j < m.children.length; j++) {
+        const c = m.children[j];
+        if (!c.morphTargetInfluences) continue;
+        const list = byGeom.get(c.geometry);
+        if (list) for (let k = 0; k < list.length; k++) list[k].add(c);
+      }
+    }
+  }
   function corrUpdate(scene) {
+    if (scene && byGeom.size) syncCloneMeshes();
     for (const g of CG) { for (const S of Object.values(g.C.sides)) for (const src of [S.src, S.scap, S.arm?.src]) { const b = src && bones[src]; if (b) { const q = b.quaternion; g.Q[src] = [q.x, q.y, q.z, q.w]; } } // S3r：corrS3 读本侧肩胛（scap）、corrP 读本侧上臂（arm.src），见 jointcorr-scap.js ③④
-      g.w = g.fn(g.C, g.Q); if (scene) scene.traverse(o => { if (o.geometry === g.geom && o.morphTargetInfluences) g.meshes.add(o); });
+      g.w = g.fn(g.C, g.Q);
       const nTot = g.geom.morphAttributes.position.length; for (const m of g.meshes) { let inf = m.morphTargetInfluences; if (inf && inf.length !== nTot) { m.updateMorphTargets(); inf = m.morphTargetInfluences; } if (inf) for (let k = 0; k < g.n; k++) inf[g.base + k] = g.w[k]; } }
     if (BA_LIST.length) {
       const w = backArchWeight();
       for (const ba of BA_LIST) {
-        if (scene) scene.traverse(o => { if (o.geometry === ba.geom && o.morphTargetInfluences) ba.meshes.add(o); });
         const nTot = ba.geom.morphAttributes.position.length;
         for (const m of ba.meshes) { let inf = m.morphTargetInfluences; if (inf && inf.length !== nTot) { m.updateMorphTargets(); inf = m.morphTargetInfluences; } if (inf) inf[ba.slot] = w; }
       }
