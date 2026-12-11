@@ -91,24 +91,247 @@ function bindGarment(source, body, slot, entry) {
   return mesh;
 }
 
-// Only the covered side-chest panels, measured on the independent body's
-// reconstructed torso in bind pose. Do not cut around the neck, arms or hem.
-function boxTeeCoverage(body, meshes) {
-  const prim = body.parser.json.extras?.wardrobeBody?.reconstructed;
-  const torso = Number.isInteger(prim) && meshes.find(m => body.parser.associations.get(m)?.primitives === prim);
-  if (!torso?.geometry?.index) return () => {};
-  const g = torso.geometry, original = g.index, p = new Vector3();
-  const covered = new Uint8Array(g.attributes.position.count);
-  for (let i = 0; i < covered.length; i++) {
-    torso.getVertexPosition(i, p).applyMatrix4(torso.matrixWorld);
-    covered[i] = Math.abs(p.x) > .082 && Math.abs(p.x) < .19 && p.y > 1.157 && p.y < 1.299;
+const ease = t => {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
+};
+
+const TOP_COVERAGE = {
+  tank: { sleeveX: 0, hemY: 0.967, waistCutY: 1.008, frontDrop: 0.088, backDrop: 0.048, tank: true },
+  tee: { sleeveX: 0.278, hemY: 0.979, waistCutY: 1.012, frontDrop: 0.066, backDrop: 0.020 },
+  'box-tee': { sleeveX: 0.370, hemY: 0.984, waistCutY: 1.012, frontDrop: 0.064, backDrop: 0.020 },
+  raglan: { sleeveX: 0.460, hemY: 0.954, waistCutY: 1.006, frontDrop: 0.068, backDrop: 0.020 },
+  sweatshirt: { sleeveX: 0.590, hemY: 0.973, waistCutY: 1.010, frontDrop: 0.064, backDrop: 0.020 },
+  jacket: { sleeveX: 0.590, hemY: 0.967, waistCutY: 1.010, frontDrop: 0.066, backDrop: 0.020 },
+};
+const TOP_FALLBACK = { sleeveX: 0.270, hemY: 0.980, waistCutY: 1.012, frontDrop: 0.066, backDrop: 0.020 };
+
+const BOTTOM_COVERAGE = {
+  shorts: { legY: 0.582 },
+  'barrel-pants': { legY: 0.218 },
+  joggers: { legY: 0.172, bootCutY: 0.205 },
+  'cargo-pants': { legY: 0.172 },
+  'denim-pants': { legY: 0.175 },
+  'track-pants': { legY: 0.122 },
+  'wide-pants': { legY: 0.122 },
+};
+const BOTTOM_FALLBACK = { legY: 0.580 };
+
+const FOOTWEAR_COVERAGE = {
+  'low-sneakers': { topY: 0.082, vampY: 0.096 },
+  'chunky-runners': { topY: 0.098, vampY: 0.112 },
+  'high-tops': { topY: 0.130, vampY: 0.140 },
+  boots: { topY: 0.198, vampY: 0.205 },
+};
+const FOOTWEAR_FALLBACK = { topY: 0.080, vampY: 0.094 };
+
+function specFor(map, fallback, id) {
+  if (!id || id === none.id) return null;
+  return map[id] || fallback;
+}
+
+// Masks skin triangles deeply covered by active garments plus buried waistband/boot-cuff
+// bottom overlaps via reusable index buffers (0 extra GPU allocation per switch, ?bodymask=0 disables).
+function createCoverageMasker(body, meshes, variants) {
+  const enabled = new URLSearchParams(location.search).get('bodymask') !== '0';
+  const p = new Vector3();
+  const bodyParts = [];
+  const sk = meshes[0]?.skeleton;
+  body.scene.updateMatrixWorld(true);
+  const restSkinMats = sk
+    ? sk.bones.map((b, bi) => b.matrixWorld.clone().multiply(sk.boneInverses[bi]))
+    : [];
+
+  for (const mesh of meshes) {
+    const prim = body.parser.associations.get(mesh)?.primitives;
+    if (prim !== 0 && prim !== 1) continue;
+    const g = mesh.geometry, original = g?.index, posAttr = g?.attributes?.position;
+    if (!original || !posAttr) continue;
+    const count = posAttr.count;
+    const pos = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      mesh.getVertexPosition(i, p).applyMatrix4(mesh.matrixWorld);
+      pos[3 * i] = p.x;
+      pos[3 * i + 1] = p.y;
+      pos[3 * i + 2] = p.z;
+    }
+    const maskedArray = new original.array.constructor(original.array.length);
+    const maskedAttr = new BufferAttribute(maskedArray, 1);
+    bodyParts.push({
+      prim,
+      geometry: g,
+      original,
+      raw: original.array,
+      maskedArray,
+      maskedAttr,
+      pos,
+      count,
+      covered: new Uint8Array(count),
+      culled: 0,
+      total: original.array.length / 3,
+    });
   }
-  const ix = original.array, retained = [];
-  for (let i = 0; i < ix.length; i += 3) {
-    if (!(covered[ix[i]] && covered[ix[i + 1]] && covered[ix[i + 2]])) retained.push(ix[i], ix[i + 1], ix[i + 2]);
+
+  let lastBottom = { culled: 0, total: 0 };
+
+  function ensureBottomCache(mesh) {
+    if (mesh.userData.__maskCache) return mesh.userData.__maskCache;
+    const g = mesh.geometry, original = g?.index, posAttr = g?.attributes?.position;
+    if (!original || !posAttr) return null;
+    const skIdx = g.attributes.skinIndex, skWt = g.attributes.skinWeight;
+    const count = posAttr.count;
+    const posY = new Float32Array(count);
+    const bindV = new Vector3(), tmpV = new Vector3(), accV = new Vector3();
+    for (let i = 0; i < count; i++) {
+      bindV.fromBufferAttribute(posAttr, i).applyMatrix4(mesh.bindMatrix);
+      accV.set(0, 0, 0);
+      if (skIdx && skWt && restSkinMats.length) {
+        for (let k = 0; k < 4; k++) {
+          const wk = skWt.getComponent(i, k);
+          if (wk <= 0) continue;
+          accV.addScaledVector(tmpV.copy(bindV).applyMatrix4(restSkinMats[skIdx.getComponent(i, k)]), wk);
+        }
+      } else {
+        accV.copy(bindV);
+      }
+      accV.applyMatrix4(mesh.bindMatrixInverse).applyMatrix4(mesh.matrix);
+      posY[i] = accV.y;
+    }
+    const maskedArray = new original.array.constructor(original.array.length);
+    const cache = {
+      original,
+      raw: original.array,
+      maskedArray,
+      maskedAttr: new BufferAttribute(maskedArray, 1),
+      posY,
+      count,
+      covered: new Uint8Array(count),
+    };
+    mesh.userData.__maskCache = cache;
+    return cache;
   }
-  const dressed = new BufferAttribute(new ix.constructor(retained), 1);
-  return top => g.setIndex(top === 'box-tee' ? dressed : original);
+
+  function apply(selection = {}) {
+    const topSpec = enabled ? specFor(TOP_COVERAGE, TOP_FALLBACK, selection.top) : null;
+    const botSpec = enabled ? specFor(BOTTOM_COVERAGE, BOTTOM_FALLBACK, selection.bottom) : null;
+    const shoeSpec = enabled ? specFor(FOOTWEAR_COVERAGE, FOOTWEAR_FALLBACK, selection.footwear) : null;
+    const bridgeWaist = !!(topSpec && botSpec);
+    const bridgeAnkle = !!(botSpec && shoeSpec && botSpec.legY <= shoeSpec.topY + 0.055);
+
+    for (const part of bodyParts) {
+      const { prim, geometry, original, raw, maskedArray, maskedAttr, pos, count, covered } = part;
+      const mayCover = enabled && (prim === 0 ? !!topSpec : !!(topSpec || botSpec || shoeSpec));
+      if (!mayCover) {
+        if (geometry.index !== original) geometry.setIndex(original);
+        geometry.setDrawRange(0, Infinity);
+        part.culled = 0;
+        continue;
+      }
+
+      for (let i = 0; i < count; i++) {
+        const x = pos[3 * i], y = pos[3 * i + 1], z = pos[3 * i + 2], ax = Math.abs(x);
+        let hit = false;
+        if (topSpec) {
+          const minY = bridgeWaist ? 0.94 : topSpec.hemY + 0.032;
+          if (y >= minY && y <= 1.452) {
+            const dz = z + 0.005, r = Math.hypot(x, dz) || 1e-5, cv = dz / r;
+            const yRim = 1.456
+              - topSpec.frontDrop * Math.pow(Math.max(0, cv), 1.85)
+              - topSpec.backDrop * Math.pow(Math.max(0, -cv), 1.85);
+            if (topSpec.tank) {
+              if (y < yRim - 0.026) {
+                const armX = 0.160 + 0.072 * (1 - ease((y - 1.245) / 0.135)) - 0.012 * ease((z + 0.014) / 0.085);
+                if (ax < armX - 0.026) hit = true;
+              }
+            } else {
+              const belowCollar = y < yRim - 0.024 || (Math.hypot(x / 0.118, dz / 0.115) > 1.0 && y < 1.448);
+              if (belowCollar && ax < topSpec.sleeveX) hit = true;
+            }
+          }
+        }
+        if (!hit && botSpec) {
+          const maxY = bridgeWaist ? 1.05 : 0.985;
+          const minY = bridgeAnkle ? 0.0 : botSpec.legY;
+          if (y >= minY && y <= maxY && ax < 0.22) hit = true;
+        }
+        if (!hit && shoeSpec) {
+          if (y < shoeSpec.topY || (y < shoeSpec.vampY && z > 0.025)) hit = true;
+        }
+        covered[i] = hit ? 1 : 0;
+      }
+
+      let out = 0;
+      for (let i = 0; i < raw.length; i += 3) {
+        const a = raw[i], b = raw[i + 1], c = raw[i + 2];
+        if (covered[a] && covered[b] && covered[c]) continue;
+        maskedArray[out++] = a;
+        maskedArray[out++] = b;
+        maskedArray[out++] = c;
+      }
+      if (out === raw.length) {
+        if (geometry.index !== original) geometry.setIndex(original);
+        geometry.setDrawRange(0, Infinity);
+        part.culled = 0;
+      } else {
+        maskedAttr.needsUpdate = true;
+        if (geometry.index !== maskedAttr) geometry.setIndex(maskedAttr);
+        geometry.setDrawRange(0, out);
+        part.culled = (raw.length - out) / 3;
+      }
+    }
+
+    let botCulled = 0, botTotal = 0;
+    const botMeshes = selection.bottom && selection.bottom !== none.id ? variants.bottom.get(selection.bottom) : null;
+    if (botMeshes?.length) {
+      const hasWaistMask = !!(enabled && topSpec);
+      const bootCutY = enabled && selection.footwear === 'boots' && botSpec?.bootCutY ? botSpec.bootCutY : -1;
+      for (const mesh of botMeshes) {
+        const cache = ensureBottomCache(mesh);
+        if (!cache) continue;
+        const g = mesh.geometry;
+        const triTotal = cache.raw.length / 3;
+        botTotal += triTotal;
+        if (!hasWaistMask && bootCutY < 0) {
+          if (g.index !== cache.original) g.setIndex(cache.original);
+          g.setDrawRange(0, Infinity);
+          continue;
+        }
+        const { posY, covered, raw, maskedArray, maskedAttr, count } = cache;
+        const waistCutY = topSpec?.waistCutY ?? 99;
+        for (let i = 0; i < count; i++) {
+          const y = posY[i];
+          covered[i] = ((hasWaistMask && y > waistCutY) || (bootCutY >= 0 && y < bootCutY)) ? 1 : 0;
+        }
+        let out = 0;
+        for (let i = 0; i < raw.length; i += 3) {
+          const a = raw[i], b = raw[i + 1], c = raw[i + 2];
+          if (covered[a] && covered[b] && covered[c]) continue;
+          maskedArray[out++] = a;
+          maskedArray[out++] = b;
+          maskedArray[out++] = c;
+        }
+        if (out === raw.length) {
+          if (g.index !== cache.original) g.setIndex(cache.original);
+          g.setDrawRange(0, Infinity);
+        } else {
+          maskedAttr.needsUpdate = true;
+          if (g.index !== maskedAttr) g.setIndex(maskedAttr);
+          g.setDrawRange(0, out);
+          botCulled += (raw.length - out) / 3;
+        }
+      }
+    }
+    lastBottom = { culled: botCulled, total: botTotal };
+  }
+
+  return {
+    apply,
+    stats: () => ({
+      enabled,
+      body: bodyParts.map(({ prim, culled, total }) => ({ prim, culled, total })),
+      bottom: { ...lastBottom },
+    }),
+  };
 }
 
 const WARDROBE_STORE = 'ps4-wardrobe';
@@ -194,6 +417,7 @@ function disposeMeshes(meshes) {
       if (child.userData?.__outline) mesh.remove(child);
     }
     const geom = mesh.geometry;
+    mesh.userData.__maskCache = null;
     if (geom) {
       if (geom.morphAttributes) {
         delete geom.morphAttributes.position;
@@ -249,6 +473,7 @@ function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, lo
     get selection() { return { ...selection }; },
     get colors() { return { ...colors }; },
     get busy() { return loadingCount > 0; },
+    get coverageStats() { return coverage.stats(); },
     async setGarment(slot, id) {
       const slotMap = Object.hasOwn(entryMap, slot) && entryMap[slot];
       if (!slotMap?.has(id)) throw new Error('这个选项不属于当前衣物类别');
@@ -258,7 +483,7 @@ function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, lo
         evictSlot(slot, selection[slot]);
         selection[slot] = none.id;
         saveStoredSelection(selection);
-        if (slot === 'top') coverage(none.id);
+        coverage.apply(selection);
         onChange?.();
         reportWardrobe();
         return true;
@@ -281,7 +506,7 @@ function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, lo
           } catch (err) {
             if (prevId && prevId !== none.id) {
               selection[slot] = none.id;
-              if (slot === 'top') coverage(none.id);
+              coverage.apply(selection);
               onChange?.();
               reportWardrobe();
             }
@@ -297,7 +522,7 @@ function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, lo
           selection[slot] = id;
           await onGarmentLoaded?.({ slot, id, meshes: bound, correctives });
           saveStoredSelection(selection);
-          if (slot === 'top') coverage(id);
+          coverage.apply(selection);
           onChange?.();
           reportWardrobe();
           return true;
@@ -402,7 +627,7 @@ export async function prepareWardrobe({ loader, onChange, onGarmentLoaded, onGar
     variants[slot].set(entry.id, bound);
   }
 
-  const coverage = boxTeeCoverage(body, baseMeshes);
+  const coverage = createCoverageMasker(body, baseMeshes, variants);
   body.scene.add(...initialMeshes);
   const controller = makeWardrobe({
     catalog,
@@ -419,5 +644,5 @@ export async function prepareWardrobe({ loader, onChange, onGarmentLoaded, onGar
     coverage,
   });
 
-  return { body, controller, meshCorrectives, applyCoverage: () => coverage(controller.selection.top) };
+  return { body, controller, meshCorrectives, applyCoverage: () => coverage.apply(controller.selection) };
 }

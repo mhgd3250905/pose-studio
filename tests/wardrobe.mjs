@@ -163,6 +163,11 @@ try {
   assert.ok(streetState.clothes.filter(m => m.slot === 'footwear' && m.id === 'high-tops').length > 1,
     'The high-tops contain multiple skinned primitives');
   assert.ok(streetState.clothes.every(mesh => mesh.skeleton === initial.skeleton && mesh.boneCount === 56 && mesh.pickable && mesh.shaded && mesh.outline));
+  const streetCover = await page.evaluate(() => window.__poseStudio.wardrobe.coverageStats);
+  assert.equal(streetCover.enabled, true, 'Anti-clipping body mask must be enabled by default');
+  assert.ok(streetCover.body.find(b => b.prim === 0)?.culled > 15000, `Expected prim 0 arm masking: ${JSON.stringify(streetCover)}`);
+  assert.ok(streetCover.body.find(b => b.prim === 1)?.culled > 100000, `Expected prim 1 torso/leg masking: ${JSON.stringify(streetCover)}`);
+  assert.ok(streetCover.bottom.culled > 0, `Expected buried waistband masking: ${JSON.stringify(streetCover)}`);
 
   const agentLook = await page.evaluate(async () => {
     await window.__poseStudio.agent.applySpec({ look: { wardrobe: { look: 'city-boy' } } });
@@ -274,6 +279,9 @@ try {
   const bare = await config(page);
   assert.deepEqual(active(bare), []);
   assert.equal(bare.bodyCount, initial.bodyCount);
+  const bareCover = await page.evaluate(() => window.__poseStudio.wardrobe.coverageStats);
+  assert.ok(bareCover.body.every(b => b.culled === 0) && bareCover.bottom.culled === 0,
+    `Undressing must restore all original triangles: ${JSON.stringify(bareCover)}`);
   await top.selectOption('tank');
   await page.waitForFunction(() => !window.__poseStudio.wardrobe.busy && window.__poseStudio.wardrobe.selection.top === 'tank');
   assert.deepEqual(active(await config(page)), [['top', 'tank']]);
