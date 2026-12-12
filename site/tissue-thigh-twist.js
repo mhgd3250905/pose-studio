@@ -8,7 +8,7 @@ const smooth=t=>(t=Math.max(0,Math.min(1,t)),t*t*(3-2*t));
 const vec=()=>new Vector3();
 const stats=()=>({left:0,right:0,maxMm:0,vertices:0});
 
-export function createThighTwist({bones,skinned,frames}) {
+export function createThighTwist({bones,skinned,frames,hipPlane}) {
   const mesh=skinned.filter(m=>!m.userData.wardrobe&&!m.userData.__outline)[1];
   const {geometry:g,skeleton:sk}=mesh,{position:pos,skinIndex,skinWeight}=g.attributes;
   const bind=new Matrix4().multiplyMatrices(bones.pelvis.matrixWorld,sk.boneInverses[sk.bones.indexOf(bones.pelvis)])
@@ -65,7 +65,15 @@ export function createThighTwist({bones,skinned,frames}) {
         // In an overhead straddle the two thighs load the shared bridge
         // from opposite sides. Keep the original straddle constraints.
         const raised=tmp.copy(axis).applyQuaternion(thigh.quaternion);
-        const straddle=smooth((raised.y-.055)/.28)*smooth((Math.abs(raised.x)-.52)/.30);
+        // Separate lateral elevation from rotation around the femur.
+        // Both the saddle and the two contact banks use this one frame.
+        // At a vertical femur the plane of elevation is undefined.
+        const reach=Math.hypot(raised.x,raised.z);
+        const outward=(leg===legs[0]?raised.x:-raised.x)/Math.max(.001,reach);
+        leg.frame.outward=hipPlane ? smooth((outward-.035)/.64)*smooth((raised.y+.68)/.77)*
+          smooth((raised.z+.35)/.35)*smooth((reach-.22)/.40) : 0;
+        const straddle=smooth((raised.y-.055)/.28)*smooth((Math.abs(raised.x)-.52)/.30)*
+          (1-leg.frame.outward*(1-spread));
         leg.frame.quaternion.copy(thigh.quaternion).slerp(leg.swing,leg.load*(1-straddle)*(1-spread));
         leg.frame.turn=smooth(Math.abs(leg.angle)*leg.load/.50);
       }

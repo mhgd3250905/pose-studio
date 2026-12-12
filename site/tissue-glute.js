@@ -55,7 +55,7 @@ function volumeMeter(faces) {
   };
 }
 
-export function createGluteTissue({bones,skinned}) {
+export function createGluteTissue({bones,skinned,hipPlane}) {
   const mesh=skinned.filter(m=>!m.userData.wardrobe&&!m.userData.__outline)[1];
   const {geometry:g,skeleton:sk}=mesh,pos=g.attributes.position;
   const bind=new Matrix4().multiplyMatrices(bones.pelvis.matrixWorld,sk.boneInverses[sk.bones.indexOf(bones.pelvis)])
@@ -65,7 +65,7 @@ export function createGluteTissue({bones,skinned}) {
   const tmp=vec(),a=vec(),b=vec(),c=vec(),origin=vec(),inv=new Matrix3();
   for(let id=0;id<pos.count;id++) {
     const {x,y,z}=tmp.fromBufferAttribute(pos,id).applyMatrix4(bind);
-    if(y<.70||y>1.02)continue;
+    if(y<.63||y>1.02)continue;
     const buffer=.004+.018*smooth((z+.068)/.05);
     const outer=smooth((Math.abs(x)-buffer)/.065)*smooth((.071-z)/.071);
     // When the thighs approach each other the shared rear saddle must
@@ -75,34 +75,56 @@ export function createGluteTissue({bones,skinned}) {
     const fair=saddle+smooth((Math.abs(x)-buffer)/.039)*smooth((.071-z)/.057)*
       smooth((y-.717)/.071)*smooth((1.014-y)/.063);
     const pressure=outer*smooth((y-.764)/.093)*smooth((.997-y)/.096);
-    if(!fair && (y<.831||y>.984) && (Math.abs(x)<.006||z>.08))continue;
-    const n={id,side:+(x<0),fair,pressure,rest:tmp.clone(),p:tmp.clone().sub(centre),
-      base:vec(),saved:vec(),dir:vec(),work:vec(),adj:new Map()};
+    const core=y>=.70 && (fair || (y>=.831 && y<=.984) || (Math.abs(x)>=.006 && z<=.08));
+    if(!core&&!hipPlane)continue;
+    const lateral=hipPlane?smooth((y-.63)/.093)*smooth((1.01-y)/.092):0;
+    const n={id,side:+(x<0),core,fair,lateral,pressure:fair?pressure:0,rest:tmp.clone(),p:tmp.clone().sub(centre),
+      share:smooth((x+.048)/.096),base:vec(),saved:vec(),dir:vec(),work:vec(),adj:new Map()};
     lookup[id]=n;
     nodes.push(n);
   }
   // Cotangent weights on the rest mesh remove the arbitrary diagonal
   // introduced by tessellating the quad strips.
   const ix=g.index.array;
-  for(let f=0;f<ix.length;f+=3){
-    const tri=[lookup[ix[f]],lookup[ix[f+1]],lookup[ix[f+2]]];
-    if(!tri[0]||!tri[1]||!tri[2])continue;
-    const h=(tri[0].rest.y+tri[1].rest.y+tri[2].rest.y)/3;
-    if(h>=.855&&h<.960)faces.push(tri);
-    for(let i=0;i<3;i++){
-      const u=tri[i],v=tri[(i+1)%3],w=tri[(i+2)%3].rest;
-      a.subVectors(u.rest,w);b.subVectors(v.rest,w);
-      const cot=a.dot(b)/Math.max(1e-9,c.crossVectors(a,b).length());
-      u.adj.set(v,(u.adj.get(v)||0)+cot);
-      v.adj.set(u,(v.adj.get(u)||0)+cot);
+  // A forward fold pins the medial wall. With an outward lift that wall
+  // becomes a stretched, exposed part of the thigh. Use a larger stencil
+  // spanning the shared saddle, keeping the old boundary for forward lifts.
+  function stencil(expand){
+    for(let f=0;f<ix.length;f+=3){
+      const tri=[lookup[ix[f]],lookup[ix[f+1]],lookup[ix[f+2]]];
+      if(tri.some(n=>!n||(!expand&&!n.core)))continue;
+      const h=(tri[0].rest.y+tri[1].rest.y+tri[2].rest.y)/3;
+      if(!expand&&h>=.855&&h<.960)faces.push(tri);
+      for(let i=0;i<3;i++){
+        const u=tri[i],v=tri[(i+1)%3],w=tri[(i+2)%3].rest;
+        a.subVectors(u.rest,w);b.subVectors(v.rest,w);
+        const cot=a.dot(b)/Math.max(1e-9,c.crossVectors(a,b).length());
+        u.adj.set(v,(u.adj.get(v)||0)+cot);
+        v.adj.set(u,(v.adj.get(u)||0)+cot);
+      }
+    }
+    for(const n of nodes){
+      const links=[];
+      let sum=0;
+      for(const w of n.adj.values())sum+=Math.max(0,w);
+      for(const [other,w] of n.adj)if(w>0)links.push({other,w:w/sum});
+      if(expand)n.wide=links;
+      else n.links=links;
+      n.adj.clear();
     }
   }
-  const measure=volumeMeter(faces),rest=measure(),active=nodes.filter(n=>n.fair);
-  for(const n of active){
-    let sum=0;
-    for(const w of n.adj.values())sum+=Math.max(0,w);
-    n.links=[];
-    for(const [other,w] of n.adj) if(w>0)n.links.push({other,w:w/sum});
+  stencil(false);
+  if(hipPlane)stencil(true);
+  const measure=volumeMeter(faces),rest=measure();
+  const rear=nodes.filter(n=>n.fair),surface=nodes.filter(n=>n.fair||n.lateral);
+  function relax(patch,passes,expand){
+    for(let j=0;j<passes;j++){
+      for(const n of patch){
+        n.work.setScalar(0);
+        for(const {other,w} of expand?n.wide:n.links)n.work.addScaledVector(other.p,w);
+      }
+      for(const n of patch)n.p.lerp(n.work,n.rate);
+    }
   }
   let report=stats();
   function restore(){
@@ -127,12 +149,17 @@ export function createGluteTissue({bones,skinned}) {
     // Round the acute crease, with fixed neighbours at the inner fold.
     const strength=load.map((v,i)=>v+.36*(1-v)*load[1-i]);
     const smoothing=Math.max(...strength);
-    for(let j=0;j<20;j++) {
-      for(const n of active){
-        n.work.set(0,0,0);
-        for(const {other,w} of n.links)n.work.addScaledVector(other.p,w);
+    for(const n of rear)n.rate=.82*n.fair*smoothing;
+    relax(rear,20,false);
+    const out=sides.map(s=>s.outward||0);
+    const active=out[0]||out[1]?surface:rear;
+    if(active===surface){
+      const patch=[];
+      for(const n of surface){
+        n.rate=.82*n.lateral*(out[0]*n.share+out[1]*(1-n.share));
+        if(n.rate)patch.push(n);
       }
-      for(const n of active)n.p.lerp(n.work,.82*n.fair*smoothing);
+      relax(patch,42,true);
     }
     const smoothMl=measure();
     for(const n of active) {

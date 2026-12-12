@@ -813,6 +813,7 @@ async function initModel(gltf, apparel) {
     tissue = createTissue({ version, bones, skinned, model: gltf.parser.json.extras.nextBody,
       hipSlide: QS.get('hipSolver') !== 'legacy',
       hipRoll: QS.get('hipSolver') !== 'original',
+      hipPlane: QS.get('hipSolver') !== 'sagittal',
       pelvicBend: QS.get('pelvisSolver') !== 'original',
       kneeFold: QS.get('kneeSolver') !== 'original',
       neckBend: QS.get('neckSolver') !== 'original',

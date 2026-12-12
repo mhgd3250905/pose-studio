@@ -78,7 +78,10 @@ export function createHipTissue({bones,skinned}) {
     const swing=ramp((Math.abs(x.z-y.z)-.15)/.72);
     const twist=Math.max(Math.abs(z.set(1,0,0).applyQuaternion(bones.leftThigh.quaternion).z),
       Math.abs(z.set(1,0,0).applyQuaternion(bones.rightThigh.quaternion).z));
-    const spread=ramp((Math.max(x.x,-y.x)-.40)/.42)*(1-ramp((twist-.44)/.32))*
+    // The pelvis X axis also rotates into Z during an oblique lift. A
+    // large Z component alone cannot distinguish this from an axial roll.
+    const lateral=Math.max(bones.leftThigh.outward||0,bones.rightThigh.outward||0);
+    const spread=ramp((Math.max(x.x,-y.x)-.40)/.42)*Math.max(lateral,1-ramp((twist-.44)/.32))*
       ramp((Math.abs(x.y-y.y)+Math.abs(x.z-y.z)-.25)/.50);
     const heightDiff=x.y-y.y;
     // When both thighs point forward but one rolls higher than the other,

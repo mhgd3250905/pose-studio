@@ -1,12 +1,12 @@
-// Deep flexion with adduction. Sample the opposing abdominal and thigh
-// surfaces along pelvis +Z. A continuous shared contact patch leaves each
+// Deep flexion and adduction. Project the abdomen and thigh along
+// their approach direction. A continuous shared contact patch leaves each
 // surface on its own side while preserving all authored joint orientations.
 import { Vector3, Matrix3, Matrix4, Quaternion } from 'three';
 
 const step=.008, width=65, size=width*width;
 const ramp=t=>(t=Math.max(0,Math.min(1,t)),t*t*(3-2*t));
 const clear=()=>({contacts:0, maxMm:0});
-export function createFlexionTissue({bones,skinned,version=2}) {
+export function createFlexionTissue({bones,skinned,version=2,hipPlane=false}) {
   const mesh=skinned.filter(m=>!m.userData.wardrobe&&!m.userData.__outline)[1];
   const {geometry:g,skeleton:sk}=mesh, pos=g.attributes.position;
   const bind=new Matrix4().multiplyMatrices(bones.pelvis.matrixWorld,
@@ -50,7 +50,7 @@ export function createFlexionTissue({bones,skinned,version=2}) {
         }
     }
   }
-  function apply(nodes,side,strength) {
+  function apply(nodes,side,strength,oblique=false) {
     for(const n of nodes) {
       const {p,u,v}=n;
       if(u<2||u>62||v<2||v>62) continue;
@@ -68,7 +68,8 @@ export function createFlexionTissue({bones,skinned,version=2}) {
       // Positive depths lie inside the wrong volume. The rounded
       // transition spreads pressure beyond the initial contact contour.
       const depth=(value/total-p.z)*side;
-      const amount=(.5*(Math.sqrt(depth*depth+.0001)+depth)+.0016)*strength*ramp(total*1.85)*n.fade;
+      const fade=oblique ? n.foldWeight : n.fade;
+      const amount=(.5*(Math.sqrt(depth*depth+.0001)+depth)+.0016)*strength*ramp(total*1.85)*fade;
       if(amount<.000005) continue;
       displace(n,side,amount);
     }
@@ -159,6 +160,49 @@ export function createFlexionTissue({bones,skinned,version=2}) {
       report.recovered++;
     }
   }
+  // When the leg approaches the torso from the side the crease runs
+  // through the hip itself. Split the skin at the pivot height and use
+  // the same two depth fields, rotated into the plane of the moving leg.
+  const wall=[],banks=[[],[]],across=new Quaternion();
+  if(hipPlane){
+    const pivotY=restCentre.y+hips[0].y;
+    for(const n of [...trunk,...legs[0],...legs[1]]){
+      const h=n.rest.y-pivotY;
+      n.foldWeight=ramp(Math.abs(h)/.024)*ramp((n.rest.y-.568)/.074)*ramp((1.29-n.rest.y)/.06);
+      (h>=0?wall:banks[+(n.rest.x<0)]).push(n);
+    }
+  }
+  function contact(i,strength,active){
+    const oblique=i>=0;
+    const surface=oblique?wall:trunk;
+    if(oblique){
+      const axis=temp.set(0,-1,0).applyQuaternion(pivots[i].quaternion);
+      across.setFromAxisAngle(a.set(0,1,0),Math.atan2(axis.x,axis.z));
+      bones.pelvis.getWorldQuaternion(invQ);
+      dir.set(0,0,1).applyQuaternion(across).applyQuaternion(invQ);
+      invQ.invert().premultiply(across.invert());
+    }
+    high.fill(-Infinity);low.fill(-Infinity);
+    sample(surface,high,1);
+    if(oblique)sample(banks[i],low,-1);
+    else for(let j=0;j<2;j++)if(strength[j])sample(legs[j],low,-1);
+    for(let k=0;k<size;k++){
+      const d=high[k]+low[k];
+      if(oblique){
+        const h=(Math.floor(k/width)-14)*step-hips[i].y;
+        weight[k]=ramp((d+.030)/.024)*ramp((h-.018)/.036);
+        if(weight[k])level[k]=.5*(high[k]-low[k]);
+      }else{
+        weight[k]=ramp((d+.034)/.024);
+        if(weight[k])level[k]=.44*high[k]-.56*low[k];
+      }
+      if(d>0&&weight[k])report.contacts++;
+    }
+    apply(surface,-1,active,oblique);
+    if(oblique)apply(banks[i],1,active,true);
+    else for(let j=0;j<2;j++)if(strength[j])apply(legs[j],1,strength[j]);
+    if(moved.length)pos.needsUpdate=true;
+  }
   function update() {
     report=clear();
     const strength=legs.map((_,i)=>{
@@ -171,7 +215,12 @@ export function createFlexionTissue({bones,skinned,version=2}) {
       return ramp((axis.y-.04)/.39)*ramp((axis.z-.32)/.34);
     });
     const active=Math.max(...strength);
-    if(!active && !Math.max(...recovery)) return;
+    const sideLoad=pivots.map(bone=>{
+      if(!bone.outward)return 0;
+      const axis=temp.set(0,-1,0).applyQuaternion(bone.quaternion);
+      return ramp((axis.y-.65)/.15)*ramp(bone.outward/.24);
+    });
+    if(!active && !Math.max(...recovery,...sideLoad)) return;
     bones.pelvis.getWorldPosition(centre);
     bones.pelvis.getWorldQuaternion(invQ);
     dir.set(0,0,1).applyQuaternion(invQ);
@@ -188,19 +237,8 @@ export function createFlexionTissue({bones,skinned,version=2}) {
       distribute();
       if(moved.length) pos.needsUpdate=true;
     }
-    if(!active) return;
-    high.fill(-Infinity);low.fill(-Infinity);
-    sample(trunk,high,1);
-    for(let i=0;i<2;i++) if(strength[i])sample(legs[i],low,-1);
-    for(let k=0;k<size;k++){
-      const d=high[k]+low[k];
-      weight[k]=ramp((d+.034)/.024);
-      if(weight[k]) level[k]=.44*high[k]-.56*low[k];
-      if(d>0) report.contacts++;
-    }
-    apply(trunk,-1,active);
-    for(let i=0;i<2;i++) if(strength[i])apply(legs[i],1,strength[i]);
-    if(moved.length) pos.needsUpdate=true;
+    if(active)contact(-1,strength,active);
+    for(let i=0;i<2;i++)if(sideLoad[i])contact(i,null,sideLoad[i]);
   }
   function setEnabled(){restore();report=clear();}
   return {restore,update,setEnabled,get report(){return report;}};

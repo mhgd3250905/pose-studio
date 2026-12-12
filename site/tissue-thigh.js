@@ -7,7 +7,7 @@ const vec=()=>new Vector3();
 const smooth=t=>(t=Math.max(0,Math.min(1,t)),t*t*(3-2*t));
 const stats=()=>({moved:0,maxMm:0,contacts:0,abdomenMm:0});
 
-export function createThighTissue({bones,skinned,frames}) {
+export function createThighTissue({bones,skinned,frames,hipPlane}) {
   const mesh=skinned.filter(m=>!m.userData.wardrobe&&!m.userData.__outline)[1];
   const {geometry:g,skeleton:sk}=mesh,pos=g.attributes.position;
   const bind=new Matrix4().multiplyMatrices(bones.pelvis.matrixWorld,sk.boneInverses[sk.bones.indexOf(bones.pelvis)])
@@ -16,12 +16,16 @@ export function createThighTissue({bones,skinned,frames}) {
   const a=vec(),b=vec(),c=vec(),origin=vec(),jac=new Matrix3();
   const p=vec(),axis=vec(),normal=vec(),world=vec();
   const sides=[bones.leftThigh,bones.rightThigh].map(bone=>({
-    bone,hip:bone.getWorldPosition(vec()).sub(centre),nodes:[],belly:[],fold:[]
+    bone,hip:bone.getWorldPosition(vec()).sub(centre),outer:[],nodes:[],belly:[],fold:[]
   }));
   const lookup=[],moved=[];
   for(let i=0;i<pos.count;i++) {
     const {x,y,z}=p.fromBufferAttribute(pos,i).applyMatrix4(bind);
-    if(y<.55||y>1.32||z<-.02)continue;
+    if(y<.55||y>1.32)continue;
+    if(hipPlane && y>.64 && y<1.18) {
+      sides[+(x<0)].outer.push({i,mid:Math.abs(x),saved:vec()});
+    }
+    if(z<-.02)continue;
     const side=sides[+(x<0)];
     if(frames && z>0) {
       const weight=smooth((y-.682)/.063)*smooth((1.073-y)/.073)*
@@ -101,6 +105,38 @@ export function createThighTissue({bones,skinned,frames}) {
     moved.push(n);
     report.maxMm=Math.max(report.maxMm,Math.abs(amount)*1000);
   }
+  // In the plane of elevation, t follows the femur, d points into the
+  // bend, x runs across the hinge. Intersect the rounded shaft section
+  // with the angle bisector. Both banks approach the same envelope and
+  // keep their depth order. The free flank can spread radially.
+  const lateral=vec();
+  function fitSection({hip,outer},load){
+    const reach=Math.hypot(axis.x,axis.z);
+    if(reach<1e-6)return;
+    lateral.set(axis.z/reach,0,-axis.x/reach);
+    normal.crossVectors(axis,lateral).normalize();
+    const slope=Math.min(1.4,reach/(1+axis.y));
+    for(const n of outer){
+      mesh.getVertexPosition(n.i,p).applyMatrix4(mesh.matrixWorld).sub(centre).applyQuaternion(inv).sub(hip);
+      const t=p.dot(axis);
+      if(t<=.025||t>=.228)continue;
+      const x=p.dot(lateral), d=p.dot(normal);
+      const cap=.084-6*x*x, plane=slope*t;
+      const target=.5*(plane+cap-Math.hypot(plane-cap,.016));
+      const inner=smooth(n.mid/.016)*smooth((t-.025)/.055)*smooth((.218-t)/.073)*
+        smooth((.082-Math.abs(x))/.054)*smooth((d+.080)/.075)*smooth((target+.032-d)/.030);
+      const r=Math.hypot(d,x);
+      const outerWeight=smooth(n.mid/.035)*smooth((t-.025)/.105)*smooth((.228-t)/.065)*
+        smooth((.053-d)/.070)*smooth((.135-r)/.036)*smooth((r-.01)/.04);
+      const width=.080+.010*smooth((.16-t)/.11);
+      const radial=outerWeight*(width-r)*.66/(r||1);
+      world.copy(normal).multiplyScalar(.88*inner*(target-d)+d*radial).addScaledVector(lateral,x*radial);
+      const amount=world.length()*load;
+      if(amount<1e-7)continue;
+      world.normalize().applyQuaternion(rot);
+      displace(n,amount);
+    }
+  }
   function update(){
     report=stats();
     bones.pelvis.getWorldPosition(centre);
@@ -109,13 +145,15 @@ export function createThighTissue({bones,skinned,frames}) {
     for(const side of sides){
       const {bone,hip,nodes,belly}=side;
       axis.set(0,-1,0).applyQuaternion(bone.quaternion);
-      const load=smooth(axis.z/.39)*smooth((.58-axis.y)/.37)*
+      const outward=bone.outward||0;
+      if(outward)fitSection(side,outward);
+      const load=(1-outward)*smooth(axis.z/.39)*smooth((.58-axis.y)/.37)*
         smooth((.68-Math.abs(axis.x))/.39);
       // The sagittal fold only carries pressure when the thigh is
       // facing the trunk. Leave wide splits to the pelvic bridge.
-      const deep=frames ? smooth((axis.y-.18)/.34)*smooth((.34-Math.abs(axis.x))/.25)*smooth((axis.z-.065)/.192) : 0;
+      const deep=frames ? (1-outward)*smooth((axis.y-.18)/.34)*smooth((.34-Math.abs(axis.x))/.25)*smooth((axis.z-.065)/.192) : 0;
       const bend=frames ? load*smooth((axis.z-.34)/.60)*smooth((.51-Math.abs(axis.x))/.22) : 0;
-      if(frames)bone.fold=Math.max(bend,deep);
+      if(frames)bone.fold=Math.max(bend,deep,outward);
       if(!load&&!deep)continue;
       normal.set(0,axis.z,-axis.y).normalize();
       world.copy(normal).applyQuaternion(rot);
@@ -160,7 +198,7 @@ export function createThighTissue({bones,skinned,frames}) {
       // the fold. The asymmetry of the abdomen and thigh tilts the plane
       // towards the femur. Round its intersection with the thigh cap
       // (all distances in metres). Keep a residual gap on either bank.
-      if(!frames || !bone.fold)continue;
+      if(!frames || (!bend&&!deep))continue;
       const slope=.53-.48*axis.y, open=1-smooth((axis.y+.56)/.50);
       for(const n of side.fold){
         if(!deep && !n.weight)continue;

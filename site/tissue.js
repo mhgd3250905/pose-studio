@@ -15,7 +15,7 @@ import { createGluteTissue } from './tissue-glute.js';
 import { createNapeTissue } from './tissue-nape.js';
 import { createNeckTissue } from './tissue-neck.js';
 
-export function createTissue({ bones, skinned, version = 2, hipSlide = true, hipRoll = true, pelvicBend = true, neckBend = true, neckYaw = true, kneeFold = true, enabled = true, onChange }) {
+export function createTissue({ bones, skinned, version = 2, hipSlide = true, hipRoll = true, hipPlane = true, pelvicBend = true, neckBend = true, neckYaw = true, kneeFold = true, enabled = true, onChange }) {
   const context = { bones, skinned, version };
   const slide = version === 3 && hipSlide;
   // Evaluate all hip constraints in the same frame as the sliding skin.
@@ -23,13 +23,13 @@ export function createTissue({ bones, skinned, version = 2, hipSlide = true, hip
   const frames = slide && hipRoll && [bones.leftThigh,bones.rightThigh].map(bone => ({
     quaternion: bone.quaternion.clone(), getWorldPosition: v => bone.getWorldPosition(v), turn: 0
   }));
-  const upper = frames ? { ...context, frames, bones: { ...bones, leftThigh: frames[0], rightThigh: frames[1] } } : context;
+  const upper = frames ? { ...context, frames, hipPlane, bones: { ...bones, leftThigh: frames[0], rightThigh: frames[1] } } : context;
   const normals = frames && createRollNormals(context);
   const modules = {
     knees: createLegTissue({ ...context, kneeFold: version === 3 && kneeFold }),
     arms: createArmTissue(context),
     support: createSupportTissue(context),
-    ...(slide ? { twist: createThighTwist({ ...context, frames }) } : {}),
+    ...(slide ? { twist: createThighTwist({ ...context, frames, hipPlane }) } : {}),
     hips: createHipTissue(upper),
     ...(frames && pelvicBend ? { pelvicBend: createSpineTissue(context) } : {}),
     waist: createWaistTissue(upper),
