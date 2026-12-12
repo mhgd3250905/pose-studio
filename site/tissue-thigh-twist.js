@@ -10,10 +10,10 @@ const stats=()=>({left:0,right:0,maxMm:0,vertices:0});
 
 export function createThighTwist({bones,skinned,frames,hipPlane}) {
   const mesh=skinned.filter(m=>!m.userData.wardrobe&&!m.userData.__outline)[1];
-  const {geometry:g,skeleton:sk}=mesh,{position:pos,skinIndex,skinWeight}=g.attributes;
+  const {geometry:g,skeleton:sk}=mesh,{position:pos,skinIndex,skinWeight,dqsW}=g.attributes;
   const bind=new Matrix4().multiplyMatrices(bones.pelvis.matrixWorld,sk.boneInverses[sk.bones.indexOf(bones.pelvis)])
     .multiply(mesh.bindMatrix);
-  const links=[],nodes=[],moved=[];
+  const links=[],nodes=[],moved=[],bridge=[],adjusted=[];
   const legs=['left','right'].map((side,index)=>{
     const thigh=bones[side+'Thigh'],shin=bones[side+'Shin'];
     const leg={side,thigh,shin,axis:shin.position.clone().normalize(),pivot:thigh.getWorldPosition(vec()),
@@ -35,10 +35,48 @@ export function createThighTwist({bones,skinned,frames,hipPlane}) {
       const joint=links[skinIndex.getComponent(id,k)],w=skinWeight.getComponent(id,k);
       if(w&&joint) influences.push({joint,w,r:tmp.clone().sub(joint.leg.pivot)});
     }
-    if(influences.length)nodes.push({id,y,influences,dq:g.attributes.dqsW?.getX(id)||0,saved:vec()});
+    if(!influences.length)continue;
+    const dq=dqsW?.getX(id)||0;
+    const node={id,y,influences,dq,saved:vec()};
+    nodes.push(node);
+    if(frames && hipPlane && dq){
+      // jointfix uses the first weight as the sign reference on CPU and GPU.
+      const ref=links[skinIndex.getX(id)];
+      if(!ref)continue;
+      const other=influences.filter(x=>x.joint.leg!==ref.leg).map(x=>x.joint.bone.quaternion);
+      if(other.length)bridge.push({node,base:dq,reference:ref.bone.quaternion,other});
+    }
+  }
+  // A vertex shared by both thighs can see opposite rotations. At 180°
+  // shortest-arc DQS flips one helper's sign. Fade its contribution to
+  // linear skinning as the two helpers lose their common hemisphere.
+  // Set the actual attribute before sampling, including the CPU inverse.
+  // One helper interval (pi/6) before the half turn. Quaternions
+  // encode half angles, so the dot at the start of this band is sin(pi/12).
+  const margin=Math.sin(Math.PI/12);
+  function blendBridge(){
+    for(const item of bridge){
+      const {node,base,reference,other}=item;
+      let agreement=1;
+      for(const v of other){
+        const dot=reference.dot(v);
+        agreement=Math.min(agreement,reference.w*v.w<0?-dot:dot);
+      }
+      if(agreement>=margin)continue;
+      dqsW.setX(node.id,base*smooth(agreement/margin));
+      node.dq=dqsW.getX(node.id);
+      adjusted.push(item);
+    }
+    if(adjusted.length)dqsW.needsUpdate=true;
   }
   let report=stats();
   function restore(){
+    for(const {node,base} of adjusted){
+      dqsW.setX(node.id,base);
+      node.dq=base;
+    }
+    if(adjusted.length)dqsW.needsUpdate=true;
+    adjusted.length=0;
     if(!moved.length)return;
     for(const {id,saved} of moved)pos.setXYZ(id,saved.x,saved.y,saved.z);
     pos.needsUpdate=true;
@@ -68,10 +106,12 @@ export function createThighTwist({bones,skinned,frames,hipPlane}) {
         // Separate lateral elevation from rotation around the femur.
         // Both the saddle and the two contact banks use this one frame.
         // At a vertical femur the plane of elevation is undefined.
+        // Blend from forward support over the first 30 degrees of azimuth.
+        // The outer flank stays loaded as the leg crosses the coronal plane.
         const reach=Math.hypot(raised.x,raised.z);
         const outward=(leg===legs[0]?raised.x:-raised.x)/Math.max(.001,reach);
-        leg.frame.outward=hipPlane ? smooth((outward-.035)/.64)*smooth((raised.y+.68)/.77)*
-          smooth((raised.z+.35)/.35)*smooth((reach-.22)/.40) : 0;
+        leg.frame.outward=hipPlane ? smooth(outward/.5)*smooth((raised.y+.87)/.75)*
+          smooth((reach-.22)/.40) : 0;
         const straddle=smooth((raised.y-.055)/.28)*smooth((Math.abs(raised.x)-.52)/.30)*
           (1-leg.frame.outward*(1-spread));
         leg.frame.quaternion.copy(thigh.quaternion).slerp(leg.swing,leg.load*(1-straddle)*(1-spread));
@@ -81,6 +121,7 @@ export function createThighTwist({bones,skinned,frames,hipPlane}) {
       leg.contact=smooth((shin.x*shin.x+shin.z*shin.z-.52)/.26);
       report[leg.side]=leg.angle*180/Math.PI;
     }
+    blendBridge();
     if(!legs.some(leg=>leg.load))return;
     bones.pelvis.getWorldQuaternion(root);
     prepareSkin();

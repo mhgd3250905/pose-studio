@@ -169,6 +169,12 @@ export function createGluteTissue({bones,skinned,hipPlane}) {
       invQ.identity().slerp(sides[n.side].quaternion,smooth((1.01-y)/.265));
       n.dir.set(x*.78,0,1.08*(z-.057))
         .normalize().applyQuaternion(invQ).multiplyScalar(n.pressure*strength[n.side]);
+      // Leave room for the opposing bank. Only the free flank may
+      // recover volume. Project before measuring the pressure response.
+      if(out[n.side]){
+        const normal=sides[n.side].inward;
+        n.dir.addScaledVector(normal,-out[n.side]*Math.max(0,n.dir.dot(normal)));
+      }
       n.work.copy(n.p);
       n.p.addScaledVector(n.dir,.005);
     }

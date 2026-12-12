@@ -4,19 +4,27 @@ import { Matrix3, Matrix4, Vector3, Quaternion } from 'three';
 const ramp=t=>(t=Math.min(1,Math.max(0,t)),t*t*(3-2*t));
 const clear=()=>({folded:0,maxMm:0});
 
-export function createWaistTissue({bones,skinned,segments}) {
+export function createWaistTissue({bones,skinned,segments,hipPlane}) {
   const mesh=skinned.filter(m=>!m.userData.wardrobe&&!m.userData.__outline)[1];
   const {geometry:g,skeleton:sk}=mesh, pos=g.attributes.position;
   const bind=new Matrix4().multiplyMatrices(bones.pelvis.matrixWorld,
     sk.boneInverses[sk.bones.indexOf(bones.pelvis)]).multiply(mesh.bindMatrix);
   const temp=new Vector3(), nodes=[], lookup=new Map(), moved=[];
+  const {skinIndex,skinWeight}=g.attributes;
+  const hipSide=hipPlane&&sk.bones.map(b=>/^(left|right)(HipBlend[0-9]+|Thigh)$/.test(b.name)
+    ? +b.name.startsWith('right') : -1);
   const [begin,end] = segments?.pelvis ?? [0,pos.count];
   for(let id=begin;id<end;id++) {
     const {y,z}=temp.fromBufferAttribute(pos,id).applyMatrix4(bind);
     if(y<.815||y>1.18) continue;
     const i=nodes.length;
     lookup.set(id,i);
-    nodes.push({id,i,p:new Vector3(),rest:temp.clone(),adj:new Set(),saved:new Vector3(),
+    const leg=[0,0];
+    if(hipSide)for(let j=0;j<4;j++){
+      const index=hipSide[skinIndex.getComponent(id,j)];
+      if(index>=0)leg[index]+=skinWeight.getComponent(id,j);
+    }
+    nodes.push({id,i,leg,p:new Vector3(),rest:temp.clone(),adj:new Set(),saved:new Vector3(),
       mobility:ramp((y-.815)/.066)*ramp((1.18-y)/.075)*
         (1-ramp((z+.015)/.065)*ramp((.977-y)/.074))});
   }
@@ -51,7 +59,13 @@ export function createWaistTissue({bones,skinned,segments}) {
     if(['leftThigh','rightThigh','spineLower','spineUpper'].every(k=>Math.abs(bones[k].quaternion.w)>.98)) return;
     bones.pelvis.getWorldPosition(centre);bones.pelvis.getWorldQuaternion(q);
     invQ.copy(q).invert();
-    for(const {p,id,i,rest} of nodes) {
+    // The waist uses a pelvis-space reference normal. On the moving
+    // flank this would mistake a normal rotating with the leg for a fold.
+    // Hand that part of the skin to the thigh's moving contact frame.
+    const left=bones.leftThigh.outward||0,right=bones.rightThigh.outward||0;
+    for(const node of nodes) {
+      const {p,id,i,rest,leg}=node;
+      node.waist=Math.max(0,1-left*leg[0]-right*leg[1]);
       mesh.getVertexPosition(id,p).applyMatrix4(mesh.matrixWorld).sub(centre).applyQuaternion(invQ);
       temp.subVectors(p,rest).toArray(init,4*i);
       init[4*i+3]=0;
@@ -61,7 +75,7 @@ export function createWaistTissue({bones,skinned,segments}) {
       if(jac>.24 || !(A.mobility || B.mobility || C.mobility)) continue;
       report.folded++;
       const load=ramp((.24-jac)/.3);
-      for(const {i} of [A,B,C]) init[4*i+3]=Math.max(init[4*i+3],load);
+      for(const {i,waist} of [A,B,C]) init[4*i+3]=Math.max(init[4*i+3],load*waist);
     }
     if(!report.folded) return;
     let src=buffer1,dst=buffer2;
@@ -84,7 +98,7 @@ export function createWaistTissue({bones,skinned,segments}) {
     }
     for(const node of nodes) {
       const {i,id,mobility,saved}=node,h=i*4;
-      const t=mobility*ramp(src[h+3]*21);
+      const t=mobility*node.waist*ramp(src[h+3]*21);
       if(!t) continue;
       temp.set(src[h]-init[h],src[h+1]-init[h+1],src[h+2]-init[h+2]).multiplyScalar(t).applyQuaternion(q);
       if(temp.lengthSq()<1e-12) continue;

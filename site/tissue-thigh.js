@@ -16,14 +16,23 @@ export function createThighTissue({bones,skinned,frames,hipPlane}) {
   const a=vec(),b=vec(),c=vec(),origin=vec(),jac=new Matrix3();
   const p=vec(),axis=vec(),normal=vec(),world=vec();
   const sides=[bones.leftThigh,bones.rightThigh].map(bone=>({
-    bone,hip:bone.getWorldPosition(vec()).sub(centre),outer:[],nodes:[],belly:[],fold:[]
+    bone,hip:bone.getWorldPosition(vec()).sub(centre),
+    waistRing:[],radiusSqSum:0,count:0,outer:[],nodes:[],belly:[],fold:[]
   }));
   const lookup=[],moved=[];
   for(let i=0;i<pos.count;i++) {
     const {x,y,z}=p.fromBufferAttribute(pos,i).applyMatrix4(bind);
     if(y<.55||y>1.32)continue;
     if(hipPlane && y>.64 && y<1.18) {
-      sides[+(x<0)].outer.push({i,mid:Math.abs(x),saved:vec()});
+      // Reference the uncompressed waist and the free shaft on this body.
+      // A single RMS radius avoids changing thickness with axial rotation.
+      const side=sides[+(x<0)], h=y-centre.y-side.hip.y;
+      if(Math.abs(h-.100)<.003)side.waistRing.push(p.clone().sub(centre).sub(side.hip));
+      if(Math.abs(h+.150)<.015){
+        side.radiusSqSum+=(x-centre.x-side.hip.x)**2+(z-centre.z-side.hip.z)**2;
+        side.count++;
+      }
+      side.outer.push({i,mid:Math.abs(x),saved:vec()});
     }
     if(z<-.02)continue;
     const side=sides[+(x<0)];
@@ -45,6 +54,10 @@ export function createThighTissue({bones,skinned,frames,hipPlane}) {
     const n={i,radius,weight,amount:0,near:[],saved:vec()};
     lookup[i]=n;
     side.nodes.push(n);
+  }
+  if(hipPlane)for(const side of sides){
+    side.radius=side.count?Math.sqrt(side.radiusSqSum/side.count):0;
+    side.bone.inward=vec();
   }
   const ix=g.index.array;
   for(let i=0;i<ix.length;i+=3)for(let k=0;k<3;k++){
@@ -105,32 +118,42 @@ export function createThighTissue({bones,skinned,frames,hipPlane}) {
     moved.push(n);
     report.maxMm=Math.max(report.maxMm,Math.abs(amount)*1000);
   }
-  // In the plane of elevation, t follows the femur, d points into the
-  // bend, x runs across the hinge. Intersect the rounded shaft section
-  // with the angle bisector. Both banks approach the same envelope and
-  // keep their depth order. The free flank can spread radially.
-  const lateral=vec();
-  function fitSection({hip,outer},load){
+  const lateral=vec(),out=vec();
+  // Directional support through the hip, with a rounded 10 mm footprint
+  // so the answer stays continuous between the waist ring's vertices.
+  function extent(ring){
+    let r=0;
+    for(const v of ring)r=Math.max(r,v.dot(out)-v.dot(lateral)**2/.020);
+    return r;
+  }
+  // t follows the femur, d points into the bend, x spans the crease.
+  // A contact surface gives both tissues equal compression. Equate their
+  // signed clearances d - radius = (reach*t - axis.y*d) - wall.
+  // The old angle bisector through the pivot only holds for equal widths.
+  function fitSection({bone,hip,outer,waistRing,radius:r0},load){
     const reach=Math.hypot(axis.x,axis.z);
     if(reach<1e-6)return;
     lateral.set(axis.z/reach,0,-axis.x/reach);
+    out.set(axis.x/reach,0,axis.z/reach);
     normal.crossVectors(axis,lateral).normalize();
-    const slope=Math.min(1.4,reach/(1+axis.y));
+    bone.inward.copy(normal);
+    if(!r0||!waistRing.length)return;
+    const wall=extent(waistRing);
     for(const n of outer){
       mesh.getVertexPosition(n.i,p).applyMatrix4(mesh.matrixWorld).sub(centre).applyQuaternion(inv).sub(hip);
       const t=p.dot(axis);
-      if(t<=.025||t>=.228)continue;
+      if(t<=.003||t>=.228)continue;
       const x=p.dot(lateral), d=p.dot(normal);
-      const cap=.084-6*x*x, plane=slope*t;
-      const target=.5*(plane+cap-Math.hypot(plane-cap,.016));
-      const inner=smooth(n.mid/.016)*smooth((t-.025)/.055)*smooth((.218-t)/.073)*
+      const cap=r0-x*x/(2*r0), plane=(reach*t+r0-wall)/(1+axis.y);
+      const target=.5*(plane+cap-Math.hypot(plane-cap,.010));
+      const inner=smooth(n.mid/.016)*smooth((t-.003)/(.55*r0))*smooth((.218-t)/.073)*
         smooth((.082-Math.abs(x))/.054)*smooth((d+.080)/.075)*smooth((target+.032-d)/.030);
       const r=Math.hypot(d,x);
       const outerWeight=smooth(n.mid/.035)*smooth((t-.025)/.105)*smooth((.228-t)/.065)*
         smooth((.053-d)/.070)*smooth((.135-r)/.036)*smooth((r-.01)/.04);
-      const width=.080+.010*smooth((.16-t)/.11);
+      const width=r0+.010*smooth((.16-t)/.11);
       const radial=outerWeight*(width-r)*.66/(r||1);
-      world.copy(normal).multiplyScalar(.88*inner*(target-d)+d*radial).addScaledVector(lateral,x*radial);
+      world.copy(normal).multiplyScalar(.975*inner*(target-d)+d*radial).addScaledVector(lateral,x*radial);
       const amount=world.length()*load;
       if(amount<1e-7)continue;
       world.normalize().applyQuaternion(rot);

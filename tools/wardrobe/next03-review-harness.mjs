@@ -72,6 +72,17 @@ async function capture(browser,origin,tag,job,reference){
   const frames={},errors=[];
   page.on('pageerror',err=>errors.push(err.message));
   try{
+    // Replay a previous solver without retaining dead production branches.
+    const overrides=new Set();
+    if(tag==='before'&&job.beforeSources){
+      for(const [path,body] of Object.entries(job.beforeSources)){
+        await page.route(url=>url.origin===origin&&url.pathname===path,
+          route=>{
+            overrides.add(path);
+            return route.fulfill({contentType:'text/javascript',body});
+          });
+      }
+    }
     const url=origin+'/'+queries[tag]+'&inspect=1&clean=1&anim=base-tpose';
     const [response]=await Promise.all([page.waitForResponse(origin+model),page.goto(url)]);
     assert.equal(hash(await response.body()),sha256);
@@ -94,6 +105,8 @@ async function capture(browser,origin,tag,job,reference){
       frames[key]=frame;
       save(tag+'-'+key+'.png',Buffer.from(dataUrl.split(',')[1],'base64'));
     }
+    if(tag==='before'&&job.beforeSources)
+      assert.equal(overrides.size,Object.keys(job.beforeSources).length,'Missing baseline modules');
     assert.deepEqual(errors,[]);
     return frames;
   }finally{await page.close();}
@@ -127,9 +140,9 @@ async function publish(browser,{baseline,boards,out}){
   }finally{await page.close();}
 }
 
-export async function reviewNext03({out,baseline=false,size,queries,shots,boards,checkFrame}){
+export async function reviewNext03({out,baseline=false,size,queries,shots,boards,checkFrame,beforeSources}){
   const save=(name,buf)=>writeFileSync(join(out,name),buf);
-  const job={queries,shots,size,checkFrame,save};
+  const job={queries,shots,size,checkFrame,save,beforeSources};
   mkdirSync(out,{recursive:true});
   const server=await serve('site',0);
   let browser;
