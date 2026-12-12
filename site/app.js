@@ -1962,7 +1962,8 @@ function chestBegin() {
   // 局部 -Z 指向背部正外方向（俯卧撑/猫牛式里即竖直向上）
   const backAxis0 = new V3(0, 0, -1).applyQuaternion(torsoQ0).normalize();
   const pins = [], T0 = {}, Q0 = {};
-  if (!supportEnabled) {
+  const next03 = tissue?.version === 3;
+  if (!supportEnabled && !(next03 && pin)) {
     const ys = { leftHand: wp('leftHand').y, rightHand: wp('rightHand').y, leftFoot: wp('leftFoot').y, rightFoot: wp('rightFoot').y };
     const minY = Math.min(ys.leftHand, ys.rightHand, ys.leftFoot, ys.rightFoot);
     const handsBelow = Math.min(ys.leftHand, ys.rightHand) < torsoPos0.y - 0.14;
@@ -1970,8 +1971,27 @@ function chestBegin() {
     for (const e of ['leftHand', 'rightHand']) if (handsBelow && ys[e] < minY + 0.28) { pins.push(e); T0[e] = wp(e); Q0[e] = wq(e); }
     for (const e of ['leftFoot', 'rightFoot']) if (feetBelow && ys[e] < minY + 0.28) { pins.push(e); T0[e] = wp(e); Q0[e] = wq(e); }
   }
+  // Keep the old rigs' separate support handling. Next 03 first lets
+  // the root follow any residual beyond the arms' reach, then pinFix
+  // refines the actual palm / forefoot contact points.
+  if (next03) {
+    for (const e of (supportEnabled ? supportAnchors.map(a => a.end) : [pin])) {
+      if (!IKCH[e] || pins.includes(e)) continue;
+      pins.push(e);
+      T0[e] = wp(e);
+      Q0[e] = wq(e);
+    }
+  }
   const handsPinned = pins.some(e => e.endsWith('Hand')) || supportAnchors.some(a => a.id.endsWith('Hand'));
-  chestSnap = { pelvisPos0: bones.pelvis.position.clone(), q0, torsoPos0, torsoQ0, backAxis0, pins, T0, Q0, handsPinned };
+  const freeArms = next03 ? {} : null;
+  if (next03) {
+    // Free arms follow shoulder translation without inheriting its spin.
+    for (const side of ['left', 'right']) {
+      if (!pins.includes(side + 'Hand')) freeArms[side + 'UpperArm'] = wq(side + 'UpperArm');
+    }
+    if (!handsPinned) pins.length = 0;
+  }
+  chestSnap = { pelvisPos0: bones.pelvis.position.clone(), q0, torsoPos0, torsoQ0, backAxis0, pins, T0, Q0, handsPinned, freeArms };
 }
 function mulLocalDeg(id, dx, dy, dz) {
   const b = bones[id]; if (!b) return;
@@ -1999,6 +2019,67 @@ function solveLimbIK(end, T, endQ0, { forceKeep = false, quiet = false } = {}) {
   if (limitsOn) applyLimit(e, { quiet: true });
   ikEndQ0 = prevQ0;
 }
+// Next 03. Measure the existing curve in the pose, so a new drag, the
+// stepper, undo and a reloaded pose all start from the same point. Local
+// X twist is additive under the right-multiplied rotations in mulLocalDeg.
+function bendChest03(S, u) {
+  const twist = q => 2 * Math.atan2(q.w < 0 ? -q.x : q.x, Math.abs(q.w)) / R;
+  const angle = twist(S.q0.spineUpper) + twist(S.q0.torso);
+  const supported = S.handsPinned;
+  // Angles in degrees. Positive control rounds the back, negative opens
+  // the chest. A planted hand needs a smaller arc and a mobile pelvis.
+  const arch = supported
+    ? { lower: 5, upper: 9, chest: 10, neck: -7, scap: 18, tilt: -10, lift: .0154 }
+    : { lower: -4, upper: 21, chest: 21, neck: -3, scap: 18 };
+  const open = supported
+    ? { lower: 2, upper: 4, chest: 5, neck: -3, scap: 15, tilt: -5, lift: .0196 }
+    : { lower: -1, upper: 12, chest: 15, neck: -6, scap: 14 };
+  if (limitsOn) {
+    for (const [key, joint] of [['upper', romTable.spineUpper], ['chest', romTable.torso]]) {
+      arch[key] = Math.min(arch[key], joint.flex);
+      open[key] = Math.min(open[key], joint.ext);
+    }
+  }
+  const channel = angle < 0 ? open : arch;
+  const start = angle / (channel.upper + channel.chest);
+  // Bound this gesture only. Never snap an imported or hand-posed back
+  // outside the working range to an endpoint when a drag begins.
+  let end = THREE.MathUtils.clamp(start + u, Math.min(-1, start), Math.max(1, start));
+  const change = (key, t = end) => arch[key] * (Math.max(t, 0) - Math.max(start, 0))
+    + open[key] * (Math.min(t, 0) - Math.min(start, 0));
+  // If an existing side bend leaves less room at one pivot, stop the
+  // whole gesture there. Otherwise each press ratchets the shoulders
+  // forward after the spine has already reached its joint limit.
+  if (limitsOn) {
+    const fits = (id, key, t) => {
+      const half = change(key, t) * R / 2;
+      const q = S.q0[id].clone().multiply(new THREE.Quaternion(Math.sin(half), 0, 0, Math.cos(half)));
+      return ROMJ.validWith(id, q, S.q0, romTable);
+    };
+    const reachable = t => fits('spineUpper', 'upper', t) && fits('torso', 'chest', t);
+    if (!reachable(end)) {
+      let good = start, bad = end;
+      for (let i = 0; i < 18; i++) {
+        const mid = (good + bad) / 2;
+        if (reachable(mid)) good = mid;
+        else bad = mid;
+      }
+      end = good;
+    }
+  }
+  if (Math.abs(end - start) < 1e-6) return false;
+  if (supported) {
+    bones.pelvis.position.addScaledVector(S.backAxis0, change('lift'));
+    mulLocalDeg('pelvis', change('tilt'), 0, 0);
+  }
+  mulLocalDeg('spineLower', change('lower'), 0, 0);
+  mulLocalDeg('spineUpper', change('upper'), 0, 0);
+  mulLocalDeg('torso', change('chest'), 0, 0);
+  mulLocalDeg('neck', change('neck'), 0, 0);
+  mulLocalDeg('leftScapula', 0, -change('scap'), 0);
+  mulLocalDeg('rightScapula', 0, change('scap'), 0);
+  return true;
+}
 function applyChestDelta(uRaw) {
   if (!chestSnap) chestBegin();
   const S = chestSnap;
@@ -2006,8 +2087,18 @@ function applyChestDelta(uRaw) {
   bones.pelvis.position.copy(S.pelvisPos0);
   for (const j of JOINTS) bones[j.id].quaternion.copy(S.q0[j.id]);
   const pos = u >= 0;
-  // 顶背：停在 corrP 最顺滑的 ±25° 甜点区 + 柔和三段脊柱圆弧（零胸前剪切折痕、零领口拉扯）；沉胸：保留清晰下沉夹背感
-  if (S.handsPinned) {
+  if (S.freeArms) {
+    const changed = bendChest03(S, u);
+    if (!changed) {
+      window.__jointFix?.update?.();
+      bones.pelvis.updateWorldMatrix(true, true);
+      return;
+    }
+    for (const [id, orientation] of Object.entries(S.freeArms)) {
+      setWorldQ(id, orientation);
+      if (limitsOn) applyLimit(id, { quiet: true });
+    }
+  } else if (S.handsPinned) {
     bones.pelvis.position.addScaledVector(S.backAxis0, (pos ? 0.022 : 0.028) * u * 0.7);
     mulLocalDeg('pelvis', (pos ? -10 : -5) * u, 0, 0);
     mulLocalDeg('spineLower', (pos ? 5 : 2) * u, 0, 0);
@@ -2028,8 +2119,9 @@ function applyChestDelta(uRaw) {
   window.__jointFix?.update?.();
   bones.pelvis.updateWorldMatrix(true, true);
   if (S.pins.length) {
-    // 2 轮松弛投影：双肩向前推/向后收后，用 IK 把贴地手脚钉回原位，同时让平直的躯干顺势整体抬高或下沉
-    for (let pass = 0; pass < 2; pass++) {
+    // 双肩滑动后，用 IK 把贴地手脚钉回原位，同时让躯干在可达范围内升降。
+    const passes = S.freeArms ? 4 : 2;
+    for (let pass = 0; pass < passes; pass++) {
       for (const e of S.pins) solveLimbIK(e, S.T0[e], S.Q0[e]);
       bones.pelvis.updateWorldMatrix(true, true);
       const corr = new V3(); let cnt = 0;
@@ -3651,6 +3743,7 @@ async function agentApplySpec(spec = {}, { reset = true } = {}) {
 
     if (spec.ik && typeof spec.ik === 'object') {
       if (Number.isFinite(spec.ik.torsoDelta)) {
+        if (tissue?.version === 3) { pinBegin(); romSnap(); }
         chestBegin();
         applyChestDelta(spec.ik.torsoDelta);
         chestSnap = null;

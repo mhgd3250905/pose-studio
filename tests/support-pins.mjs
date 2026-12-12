@@ -1,23 +1,13 @@
 // node tests/support-pins.mjs [site]
 import assert from 'node:assert/strict';
 import { browser, serve } from './harness.mjs';
+import { pushUp } from './support-fixture.mjs';
 
 const port = Number(process.env.PORT || 8979);
 const server = await serve(process.argv[2] || 'site', port);
 const chromium = await browser();
 const url = (body, mobile = 0) => `http://127.0.0.1:${port}/?clean=1&body=${body}&anim=base-tpose&mobile=${mobile}${mobile ? '&ssol=0' : ''}`;
 const ids = ['leftHand', 'rightHand', 'leftToe', 'rightToe'];
-const pushUp = {
-  v: 1, b: 'base-tpose', a: 'base-tpose', f: 0, p: [0, -0.5825, 0],
-  q: {
-    pelvis: [0.6067, 0, 0, 0.7949],
-    leftUpperArm: [0, -0.7071, 0, 0.7071], rightUpperArm: [0, 0.7071, 0, 0.7071],
-    leftForearm: [0, -0.0087, 0, 1], rightForearm: [0, 0.0087, 0, 1],
-    leftHand: [0.0053, 0.0069, 0.6067, 0.7949], rightHand: [0.0053, -0.0069, -0.6067, 0.7949],
-    leftFoot: [-0.1797, 0, 0, 0.9837], rightFoot: [-0.1797, 0, 0, 0.9837],
-    leftToe: [-0.454, 0, 0, 0.891], rightToe: [-0.454, 0, 0, 0.891],
-  },
-};
 const distance = (a, b) => Math.hypot(...a.map((x, i) => x - b[i]));
 const contacts = page => page.evaluate(() => window.__poseStudio.support.saved().anchors.map(a => a.target));
 const state = page => page.evaluate(() => {

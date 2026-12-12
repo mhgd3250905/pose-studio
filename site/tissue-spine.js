@@ -5,6 +5,7 @@ import { Vector3, Quaternion } from 'three';
 import { createSkinDifferential } from './tissue-skin.js';
 
 const vec=()=>new Vector3();
+const transverse=d=>d.x*d.x+d.z*d.z;
 const smooth=t=>(t=Math.min(1,Math.max(0,t)),t*t*(3-2*t));
 
 export function createSpineTissue({bones,skinned}) {
@@ -42,11 +43,14 @@ export function createSpineTissue({bones,skinned}) {
     const slide=seat*(.030+.052*rear)*Math.exp(-(((p.y-.973)/.140)**2));
     const drop=seat*(.027-.014*rear)*Math.exp(-(((p.y-.955)/.133)**2));
     const edge=smooth((.215-Math.abs(p.x))/.062)*smooth((1.44-p.y)/.055);
-    if(influences.length)nodes.push({id:i,
+    // The centre of the ribs bows off the waist-to-neck chord. Move
+    // both surfaces together and fade out before the shoulder sockets.
+    const rib=Math.sin(Math.PI*Math.max(0,(p.y-1.00)/.44))**2*smooth((.185-Math.abs(p.x))/.08);
+    if(influences.length)nodes.push({id:i,rib,
       influences,slide,drop,saved:vec(),edge});
   }
   const {prepareSkin,invertSkin}=createSkinDifferential(mesh);
-  const delta=vec();
+  const delta=vec(),bow=vec();
   // The arm solver has already resolved contact on the ribs. When the
   // elbow or forearm braces the torso, keep that span pinned. The proximal
   // shoulder is always close to the chest so start halfway along the arm.
@@ -86,13 +90,23 @@ export function createSpineTissue({bones,skinned}) {
     }
     for(const arm of arms)for(const {bone,p} of arm)p.setFromMatrixPosition(bone.matrixWorld);
     hip.setFromMatrixPosition(bones.pelvis.matrixWorld);
+    for(const joint of joints)joint.dir.copy(up).applyQuaternion(joint.bone.quaternion);
+    // A distributed chest bend can be substantial while each pivot still
+    // lies below its own threshold. Only count shared sagittal curvature.
+    const a=joints[1].dir,b=joints[2].dir;
+    // Use alignment, not the total angle, so even a short drag travels
+    // along the same arc. Fade out for side bends and opposing swings.
+    const shared=2*a.z*b.z;
+    const upper=Math.max(.0004,transverse(a),transverse(b));
+    const curve=smooth(shared/upper);
     for(const joint of joints){
       const {bone,dir,swing}=joint;
-      dir.copy(up).applyQuaternion(bone.quaternion);
       const angle=up.angleTo(dir);
       // Leave small bends to the existing skin weights. Imported motion
       // can also exceed the interactive range and approach a reversal.
-      joint.load=smooth((angle-.175)/.235)*smooth((1.65-angle)/.52);
+      const local=smooth((angle-.175)/.235);
+      const coordinated=joint===joints[0]?smooth(shared/Math.max(upper,transverse(dir))):curve;
+      joint.load=(local+(1-local)*coordinated)*smooth((1.65-angle)/.52);
       if(!joint.load)continue;
       center.setFromMatrixPosition(bone.matrixWorld);
       joint.load*=Math.min(clearance(center),joint===joints[0]?clearance(hip):1);
@@ -104,9 +118,12 @@ export function createSpineTissue({bones,skinned}) {
     if(!report.load)return;
     prepareSkin();
     const lumbar=joints[0];
+    // Small-angle sagitta of the rib arc. The open chest has less travel.
+    const bend=(a.z+b.z)*Math.min(joints[1].load,joints[2].load)*curve;
+    bow.set(0,0,-Math.max(-.016,Math.min(.024,.032*bend))).applyQuaternion(joints[1].parent);
     const flex=(free+.16*tuck+.84*deep)*lumbar.dir.z*smooth(lumbar.dir.z/.48)*lumbar.load/.725;
     for(const n of nodes){
-      delta.setScalar(0);
+      delta.copy(bow).multiplyScalar(n.rib);
       for(const {joint,r,w,t,h} of n.influences){
         const {load,dir,swing,parent}=joint;
         if(!load)continue;
