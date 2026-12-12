@@ -177,7 +177,7 @@ def fitted_core(old, triangles):
     return relax_lower(points, faces), faces, kept
 
 
-def append_lower(add, bridge, faces, points, loop):
+def append_lower(add, bridge, faces, points, loop, *, thigh_rings=None):
     """Append the waist, pelvis, legs and feet below the last rib ring."""
     count, span = 80, 60
     phi = np.arange(span*2)*np.pi/span
@@ -207,6 +207,8 @@ def append_lower(add, bridge, faces, points, loop):
             shape[:, [0, 2]] += alpha*(saddle[:, [0, 2]]-leg(870, s, c, side)[:, [0, 2]])
             shape[:, 1] += alpha*(saddle[:, 1]-870)
             ring = add(shape)
+            if thigh_rings is not None and 465 <= h <= 795:
+                thigh_rings[side].append((h, ring))
             if h >= 700:
                 strips[side].append(ring[1:span])
             bridge(loop, ring)

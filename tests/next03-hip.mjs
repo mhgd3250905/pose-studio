@@ -60,8 +60,8 @@ async function scan(version) {
   }
   // Ray/triangle intersections, not differences between projected outlines.
   // Measure along the pelvis Z axis, at fixed X/Y in this unrotated pelvis.
-  function clearance(pts,x,y) {
-    let front=-Infinity, leg=Infinity;
+  function trace(pts,x,y) {
+    let front=-Infinity, leg=Infinity, outer=-Infinity;
     for(const [i,j,k,h] of triangles) {
       const a=pts[i],b=pts[j],c=pts[k];
       const det=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
@@ -70,12 +70,20 @@ async function scan(version) {
       const v=((y-a.y)*(b.x-a.x)-(x-a.x)*(b.y-a.y))/det;
       if(u<0||v<0||u+v>1)continue;
       const z=a.z+u*(b.z-a.z)+v*(c.z-a.z);
+      outer=Math.max(outer,z);
       if(h>=915)front=Math.max(front,z);
       if(h<864)leg=Math.min(leg,z);
     }
+    return {front,leg,outer};
+  }
+  function clearance(pts,x,y) {
+    const {front,leg}=trace(pts,x,y);
     if(!Number.isFinite(leg-front))throw Error('Incomplete gap sample');
     return {x,y,gap:leg-front};
   }
+  // Fixed front meridian, independent of the rear oblique silhouette.
+  const front=Array.from({length:35},(_,i)=>trace(rest,80,750+5*i).outer);
+  const frontDip=Math.max(...front.map((z,i)=>front[0]+(front.at(-1)-front[0])*i/(front.length-1)-z));
   const poses={
     rest:{},
     tuck:{leftThigh:[-124,0,12],rightThigh:[-124,0,-12],leftShin:[142,0,0],rightShin:[142,0,0],
@@ -83,7 +91,7 @@ async function scan(version) {
     up:{leftThigh:[-106,0,7],leftShin:[120,0,0],rightThigh:[10,0,-20]},
     open:{leftThigh:[0,0,65],rightThigh:[0,0,-65]}
   };
-  const data={version,dip,kink,profile,poses:{},links:{}}, images={};
+  const data={version,dip,kink,profile,frontDip,poses:{},links:{}}, images={};
   for(const [name,pose] of Object.entries(poses)){
     const result=await s.agent.applySpec({base:'base-tpose',pose});
     for(const [id,q] of Object.entries(pose)) {
@@ -129,6 +137,12 @@ try {
   for(const pose of Object.keys(prev.poses))assert.deepEqual(next.poses[pose].joints,prev.poses[pose].joints);
   assert.ok(prev.resetMm<.001 && next.resetMm<.001);
   assert.ok(next.dip>0 && next.dip<prev.dip/2 && next.kink<2);
+  assert.ok(next.frontDip<2,'Upper front thigh hollow exceeds 2 mm');
+  const rings=next.poses.rest.sections;
+  for(let i=1;i<rings.length;i++) {
+    assert.ok(rings[i].depth<rings[i-1].depth && rings[i].width<rings[i-1].width,
+      'Upper thigh should taper progressively towards the knee');
+  }
   for(const [i,g] of next.poses.tuck.gaps.entries())assert.ok(g.gap>0 && g.gap<prev.poses.tuck.gaps[i].gap);
   assert.ok(next.poses.tuck.sections[1].depth>prev.poses.tuck.sections[1].depth);
   for(const r of measurements)console.log(r.version,r.dip,r.kink,r.poses.tuck.sections[1],r.poses.tuck.gaps[3]);

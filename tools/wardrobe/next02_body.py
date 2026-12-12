@@ -142,7 +142,8 @@ def build(source,hand,names,version=2):
 
     theta = np.arange(120)*np.pi/60
     loop = add(chest_row(1165,theta))
-    strips = append_lower(add,bridge,faces,points,loop)
+    thigh_rings = {1: [], -1: []} if version == 3 else None
+    strips = append_lower(add,bridge,faces,points,loop,thigh_rings=thigh_rings)
     for i in range(120,len(points),120):
         y = points[i][1]
         if y<=941:
@@ -275,8 +276,9 @@ def build(source,hand,names,version=2):
     j[between],w[between],dq[between] = torso_weights(points[between]*.001,names)
     assert len(points)==len(j)==len(w)==len(dq)
     if version == 3:
-        from next03_hip import sculpt_hip
+        from next03_hip import sculpt_hip, sculpt_thighs
         sculpt_hip(points, strips)
+        sculpt_thighs(points, thigh_rings)
     return head, dict(points=points*.001, polys=faces, joints=j,
                       weights=w, dq=dq), (neck,head_rim), cuffs
 

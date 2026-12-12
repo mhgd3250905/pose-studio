@@ -7,18 +7,23 @@ import { createTrunkTissue } from './tissue-trunk.js';
 import { createHipTissue } from './tissue-hip.js';
 import { createWaistTissue } from './tissue-waist.js';
 import { createFlexionTissue } from './tissue-flexion.js';
+import { createThighTwist } from './tissue-thigh-twist.js';
+import { createThighTissue } from './tissue-thigh.js';
 import { createGluteTissue } from './tissue-glute.js';
 import { createNeckTissue } from './tissue-neck.js';
 
-export function createTissue({ bones, skinned, version = 2, enabled = true, onChange }) {
+export function createTissue({ bones, skinned, version = 2, hipSlide = true, enabled = true, onChange }) {
   const context = { bones, skinned, version };
+  const slide = version === 3 && hipSlide;
   const modules = {
     knees: createLegTissue(context),
     arms: createArmTissue(context),
     support: createSupportTissue(context),
+    ...(slide ? { twist: createThighTwist(context) } : {}),
     hips: createHipTissue(context),
     waist: createWaistTissue(context),
     trunk: createTrunkTissue(context),
+    ...(slide ? { thighs: createThighTissue(context) } : {}),
     flexion: createFlexionTissue(context),
     ...(version === 3 ? { glute: createGluteTissue(context) } : {}),
     neck: createNeckTissue(context),
@@ -27,6 +32,7 @@ export function createTissue({ bones, skinned, version = 2, enabled = true, onCh
   function beforeTrunk() {
     modules.glute?.restore();
     modules.flexion.restore();
+    modules.thighs?.restore();
   }
   function update() {
     if (!enabled) return;
@@ -35,14 +41,17 @@ export function createTissue({ bones, skinned, version = 2, enabled = true, onCh
     if (changed) {
       modules.waist.restore();
       modules.hips.restore();
+      modules.twist?.restore();
     }
     modules.knees.update();
     modules.arms.update();
     modules.support.update();
     if (changed) {
+      modules.twist?.update();
       modules.hips.update();
       modules.waist.update();
       modules.trunk.update();
+      modules.thighs?.update();
       modules.flexion.update();
       modules.glute?.update();
     }

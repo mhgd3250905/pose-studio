@@ -10,7 +10,9 @@ const json=file=>JSON.parse(fs.readFileSync(file,'utf8'));
 const timeline=json(at('timeline/audit.json')), poses=json(at('poses/audit.json'));
 const body=timeline.body||'next2';
 const title=body==='next3'?'Next 03':'Next 02';
-const prior=body==='next3'?'Next 02':'初筛';
+const baseline=fs.existsSync(at('baseline-timeline/audit.json'))?json(at('baseline-timeline/audit.json')):null;
+const revision=body==='next3'&&baseline?.body===body;
+const prior=revision?'Next 03 调整前':body==='next3'?'Next 02':'初筛';
 const anim=json(process.argv[3]||'out/next02-audit/anim.json');
 assert.ok(anim.complete && timeline.complete && poses.complete);
 assert.equal(timeline.sha256,anim.model);
@@ -18,20 +20,29 @@ assert.equal(poses.sha256,anim.model);
 assert.deepEqual(poses.runtime,timeline.runtime);
 if(body==='next3')assert.deepEqual(anim.runtime,timeline.runtime);
 assert.equal(timeline.frames,anim.frames+anim.externalFrames+anim.seedFrames);
-const fallback=file=>fs.existsSync(at(file))?json(at(file)).results:[];
-const before=fallback('baseline-timeline/audit.json'),old=fallback('pre-audit/audit.json');
+const priorPoses=fs.existsSync(at('pre-audit/audit.json'))?json(at('pre-audit/audit.json')):null;
+const before=baseline?.results||[],old=priorPoses?.results||[];
+if(revision) {
+  assert.ok(baseline.complete);
+  assert.deepEqual(before.map(r=>[r.file,r.frame]),timeline.results.map(r=>[r.file,r.frame]));
+  if(priorPoses) {
+    assert.ok(priorPoses.complete);
+    assert.equal(priorPoses.sha256,baseline.sha256);
+    assert.deepEqual(priorPoses.runtime,baseline.runtime);
+  }
+}
 // A seek and a continuous shoulder turn may use different winding.
 // Only replace a clip in the comparison if both bodies were replayed
 // from its beginning, with matching hashes and the same complete range.
 const ordered=new Set();
 if(body==='next3' && fs.existsSync(at('ordered-next3/audit.json'))) {
-  const a=json(at('ordered-next2/audit.json')), b=json(at('ordered-next3/audit.json'));
+  const a=json(at(revision?'ordered-baseline/audit.json':'ordered-next2/audit.json')), b=json(at('ordered-next3/audit.json'));
   assert.ok(a.complete && b.complete && a.sequential && b.sequential);
-  assert.equal(a.body,'next2');
+  assert.equal(a.body,revision?'next3':'next2');
   assert.equal(b.body,'next3');
-  assert.equal(a.sha256,json(at('baseline-timeline/audit.json')).sha256);
+  assert.equal(a.sha256,baseline.sha256);
   assert.equal(b.sha256,timeline.sha256);
-  assert.deepEqual(a.runtime,b.runtime);
+  assert.deepEqual(a.runtime,revision?baseline.runtime:b.runtime);
   assert.deepEqual(b.runtime,timeline.runtime);
   const id=b.results[0].file;
   for(const [dest,source] of [[before,a],[timeline.results,b]]) {

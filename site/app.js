@@ -809,7 +809,8 @@ async function initModel(gltf, apparel) {
     if (!window.__jointFix || gltf.parser.json.extras?.nextBody?.version !== version) throw new Error(previewName(nextBody) + ' 模型与关节数据不匹配');
     const { createTissue } = await import('./tissue.js');
     root.updateMatrixWorld(true);
-    tissue = createTissue({ version, bones, skinned, enabled: QS.get('tissue') !== '0',
+    tissue = createTissue({ version, bones, skinned, hipSlide: QS.get('hipSolver') !== 'legacy',
+      enabled: QS.get('tissue') !== '0',
       onChange: () => {
         photoEngine?.markLiveShadowDirty(true);
         scheduleAnalysis(true);
