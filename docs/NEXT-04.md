@@ -9,7 +9,24 @@
 - `tissue-contact4.js` 在骨盆局部空间读取五圈腰腹截面。高抬、斜收或两腿靠近时，整圈大腿按同一接触平面受压，侧面适量摊开。关节位置和旋转不参与修正。`tissue-next4.js` 每次先重建上段，再算屈膝贴合，保留原有躯干、手臂、足底和颈部处理。
 - `tissue-socket-normals.js` 在接头附近混合朝向相近的表面法线。素体检查仍显示几何面的明暗，交线检测直接读取网格。局部接缝仍可见，尤其正面站立、背面和横叉。接头内允许嵌入。接触模型近似皮肤挤压，未求解内部肌肉应力，不能保证全身不穿插或严格等体积。
 
-## 测量和边界
+## 臀部轮廓调整
+
+相对 `db80d15`，重新塑造骨盆后侧与下缘。原下缘接近水平，侧面高抬腿时显得方。现在收口中心稍向后移，左右两侧按各自截面的宽度形成圆弧，保留中央过渡。臀部向后增加约 7.7 mm，整体宽度不变。以静立骨盆最低点以上 2 mm 的水平面切取底部，切线沿前后轴的跨度从 77.1 mm 减至 36.7 mm。这个数值只描述下缘的平缓程度。
+
+两版 GLB 的变化限于主网格位置、法线和相应的后侧包围边界。左右腿的顶点位置和法线、骨架、权重、动作、接触逻辑均未改。Blender 绑定工程复验通过。旧截图没有姿势码，按画面中的关节投影近似复现。两版使用相同骨架角度与相机检查该姿势、站姿、正抬 90°、双腿深收、后斜、背面和横叉，各取全景及局部。新版这 7 个姿势均未检出球头接口外相交。
+
+本次几何复测包括 90 组转腿、83 个姿势和选帧，以及 3,263 帧动作。90 组大腿截面数据与调整前逐项相同。接口外相交面对数逐帧与调整前一致。按下文 flare-arm4 顺序复测替换初筛后仍有 117 帧存在相交，其中主线全旋为 0 帧。83 个姿势和选帧中仍有 5 个存在相交。下文的 GPU 播放记录属于初版。
+
+同机位对比命令如下，原版取自本地 Git。
+
+```powershell
+New-Item -ItemType Directory -Force out/seat04
+git archive --format=zip --output=out/seat04/old.zip db80d15 site/model/wardrobe/body-next4.glb
+Expand-Archive -LiteralPath out/seat04/old.zip -DestinationPath out/seat04/old
+node tools/wardrobe/next04-seat-review.mjs out/seat04/review out/seat04/old/site/model/wardrobe/body-next4.glb site/model/wardrobe/body-next4.glb
+```
+
+## 初版测量和边界 · db80d15
 
 下表采用两版同一右腿姿势。沿股骨轴离髋关节 80 mm，量过轴心的前后厚度。测量方向跟随抬腿，转脚时保持固定。单位为 mm。
 
@@ -39,7 +56,7 @@
 
 ## 复现
 
-从仓库根目录运行，使用 Blender 4.5.15 后台模式。输出工程需用未占用的文件名。03 的头部原样复用，因此先从 03 采集表情和发型。网页 GLB 的 SHA-256 为 `053d71567409cad06d70d685ca6cfba90f960ff98fc6d866b22d6779be37db12`。Blender 提供四边面源工程和绑定工程。网页端的动态滑移、压缩与接缝法线需在 Studio 中查看。
+从仓库根目录运行，使用 Blender 4.5.15 后台模式。输出工程需用未占用的文件名。03 的头部原样复用，因此先从 03 采集表情和发型。网页 GLB 的 SHA-256 为 `392e4137f304d504cbe22203463ecd5f9c897e4ca07e2ef10c21d2776379c257`。Blender 提供四边面源工程和绑定工程。网页端的动态滑移、压缩与接缝法线需在 Studio 中查看。
 
 ```powershell
 New-Item -ItemType Directory -Force out/next04

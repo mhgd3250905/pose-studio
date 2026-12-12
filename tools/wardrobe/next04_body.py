@@ -29,15 +29,19 @@ TOP = LEG+2*SPAN
 def closure(rim):
     """Rounded underside. The back has a deeper seat than the front."""
     x, y, z = rim.T
-    seat = ramp(-z, -8, 74)*ramp(abs(x), 4, 38)
+    seat = ramp(-z, -8, 74)*ramp(abs(x), 4, 44)
+    bottom, sweep = 826, 24
     rings = []
     for t in np.linspace(0, np.pi/2, 21)[1:-1]:
         k, s = np.cos(t), np.sin(t)
-        # The centre stays above the thigh contact. Ease the lateral
-        # lobes down the back, maintaining a horizontal tangent at the pole.
-        h = y + (827-y)*s - 26*s*k*k*seat
-        rings.append(np.column_stack((x*k, h, 6+(z-6)*k*(1-.105*s))))
-    return np.vstack([*rings, [0, 827, 6]])
+        # Retain the centre saddle. A pair of rounded posterior lobes
+        # tapers off with the width of each successive section.
+        depth = 6+(z-6)*k*(1-.105*s) - sweep*(1-k)
+        u = (x*k/51)**2
+        glutes = u*np.exp(1-u)*ramp(-depth, -88, 59)
+        h = y + (bottom-y)*s - 13*s*k*k*seat - 19*s*s*glutes
+        rings.append(np.column_stack((x*k, h, depth)))
+    return np.vstack([*rings, [0, bottom, 6-sweep]])
 
 
 def leg_skin(old, side, pivot):
@@ -146,6 +150,11 @@ def main():
     level = 1165-5*(np.arange(WAIST)//120)
     u[:, 1] += (level-u[:, 1])*(1-ramp(level, 884, 904))
     u[:, 0] *= 1-.035*(1-ramp(level, 875, 926))*ramp(abs(u[:, 0]), 103, 148)
+    # Give the posterior quadrants a little fullness below the waist.
+    # The midline, the outer width and the front of the pelvis stay fixed.
+    x, _, z = u.T
+    lobe = ramp(abs(x), 0, 60)*(1-ramp(abs(x), 72, 134))
+    z -= 10*lobe*ramp(-z, 6, 68)*(1-ramp(level, 884, 1010))
     base = closure(torso[rim])
     coordinates = [torso, base]
     source = [trunk, np.zeros(len(base), dtype=int)]
