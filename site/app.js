@@ -813,6 +813,7 @@ async function initModel(gltf, apparel) {
       hipSlide: QS.get('hipSolver') !== 'legacy',
       hipRoll: QS.get('hipSolver') !== 'original',
       pelvicBend: QS.get('pelvisSolver') !== 'original',
+      neckBend: QS.get('neckSolver') !== 'original',
       enabled: QS.get('tissue') !== '0',
       onChange: () => {
         photoEngine?.markLiveShadowDirty(true);

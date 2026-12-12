@@ -12,9 +12,10 @@ import { createRollNormals } from './tissue-roll-normals.js';
 import { createThighTissue } from './tissue-thigh.js';
 import { createSpineTissue } from './tissue-spine.js';
 import { createGluteTissue } from './tissue-glute.js';
+import { createNapeTissue } from './tissue-nape.js';
 import { createNeckTissue } from './tissue-neck.js';
 
-export function createTissue({ bones, skinned, version = 2, hipSlide = true, hipRoll = true, pelvicBend = true, enabled = true, onChange }) {
+export function createTissue({ bones, skinned, version = 2, hipSlide = true, hipRoll = true, pelvicBend = true, neckBend = true, enabled = true, onChange }) {
   const context = { bones, skinned, version };
   const slide = version === 3 && hipSlide;
   // Evaluate all hip constraints in the same frame as the sliding skin.
@@ -32,14 +33,16 @@ export function createTissue({ bones, skinned, version = 2, hipSlide = true, hip
     hips: createHipTissue(upper),
     ...(frames && pelvicBend ? { pelvicBend: createSpineTissue(context) } : {}),
     waist: createWaistTissue(upper),
-    trunk: createTrunkTissue({ ...context, watchCollar: !!frames && pelvicBend }),
+    trunk: createTrunkTissue({ ...context, watchCollar: (!!frames && pelvicBend) || (version === 3 && neckBend) }),
     ...(slide ? { thighs: createThighTissue(upper) } : {}),
     flexion: createFlexionTissue(upper),
     ...(version === 3 ? { glute: createGluteTissue(upper) } : {}),
     neck: createNeckTissue(context),
+    ...(version === 3 && neckBend ? { nape: createNapeTissue(context) } : {}),
   };
   const list = Object.values(modules);
   function beforeTrunk() {
+    modules.nape?.restore();
     if (normals) normals.restore();
     modules.glute?.restore();
     modules.flexion.restore();
@@ -71,10 +74,12 @@ export function createTissue({ bones, skinned, version = 2, hipSlide = true, hip
       if (normals) normals.update(frames.map(f => Math.max(f.turn, f.fold)), modules.pelvicBend?.report.load);
     }
     if (!modules.pelvicBend) modules.neck.update();
+    if (changed) modules.nape?.update();
   }
   function setEnabled(value) {
     if (enabled === !!value) return;
     enabled = !!value;
+    modules.nape?.restore();
     if (normals) normals.restore();
     for (const part of list.slice().reverse()) part.setEnabled(enabled);
     if (enabled) update();

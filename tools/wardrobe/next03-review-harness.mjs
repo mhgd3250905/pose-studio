@@ -32,6 +32,10 @@ function render({shot,cam,size}){
   }
   const pose={v:1,q,p,h:data.h,fe:data.fe};
   s.PS.importObj(pose,false);
+  if(shot.hair!=null){
+    s.hair.set({style:shot.hair},{silent:true});
+    if(!s.hair.available||s.hair.state.style!==shot.hair)throw Error('Unexpected hair for '+shot.id);
+  }
   s.bones.pelvis.parent.updateMatrixWorld(true);
   if(!cam){
     const target=vec(...(shot.target||s.wp('pelvis'))),dir=vec(...shot.dir).normalize();
@@ -57,7 +61,9 @@ function render({shot,cam,size}){
     if(actual.angleTo(expected)>1e-6)throw Error('Unexpected pose for '+id);
     return [id,actual.toArray(),s.wp(id)];
   });
-  return {dataUrl,frame:{cam,actual:s.camState(),size,joints,pose,code:s.exportCode()}};
+  const frame={cam,actual:s.camState(),size,joints,pose,code:s.exportCode()};
+  if(shot.hair!=null)frame.hair=s.hair.state.style;
+  return {dataUrl,frame};
 }
 
 async function capture(browser,origin,tag,job,reference){
