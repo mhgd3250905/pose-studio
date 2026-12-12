@@ -1,0 +1,176 @@
+// node tools/wardrobe/next02-report.mjs path/to/next02 [anim.json]
+// Geometry, animation telemetry and thumbnails stay on the local machine.
+import fs from 'node:fs';
+import LZ from 'lz-string';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+const root=process.argv[2]||'out/next02';
+const at=file=>path.join(root,file);
+const json=file=>JSON.parse(fs.readFileSync(file,'utf8'));
+const timeline=json(at('timeline/audit.json')), poses=json(at('poses/audit.json'));
+const anim=json(process.argv[3]||'out/next02-audit/anim.json');
+assert.ok(anim.complete && timeline.complete && poses.complete);
+assert.equal(timeline.sha256,anim.model);
+assert.equal(poses.sha256,anim.model);
+assert.deepEqual(poses.runtime,timeline.runtime);
+assert.equal(timeline.frames,anim.frames+anim.externalFrames+anim.seedFrames);
+const fallback=file=>fs.existsSync(at(file))?json(at(file)).results:[];
+const before=fallback('baseline-timeline/audit.json'),old=fallback('pre-audit/audit.json');
+const images={};
+function image(key) {
+  if(!images[key]) images[key]='data:image/png;base64,'+fs.readFileSync(at(key)).toString('base64');
+  return key;
+}
+const short=g=>Object.entries(g).sort(([,a],[,b])=>b.pairs-a.pairs).map(([label,row])=>[label,row.pairs,row.lengthMm]);
+// Optional local replay links contain only motion channels. Omit annotations,
+// reference photos, identity, camera, and animation navigation metadata.
+const inputs=process.argv.slice(4).flatMap(file=>json(file));
+if(inputs.length) assert.equal(inputs.length,poses.results.length);
+function replay(i) {
+  if(!inputs.length) return null;
+  const {code,name}=inputs[i];
+  assert.equal(name,poses.results[i].name);
+  const data=JSON.parse(LZ.decompressFromEncodedURIComponent(code.slice(code.indexOf('.')+1)));
+  const {q,p,h,fe}=data.pose||data;
+  return 'PS1.'+LZ.compressToEncodedURIComponent(JSON.stringify({v:1,q,p,h,fe}));
+}
+const cards=poses.results.map(({name,source,file,full,overlay},i)=>{
+  const first=old[i]?.source===source&&old[i].name===name?old[i]:null;
+  const type=source.includes('本机')||source.includes('ps4-draft')?'本机保存':source.endsWith('.json')&&!source.includes('/')?'动画选帧':'项目留存';
+  return {name,source,type,replay:replay(i),marked:overlay?image('poses/'+overlay):null,file:image('poses/'+file),prev:first?image('pre-audit/'+first.file):null,
+    prevCount:first?.full.pairs,n:full.pairs,g:short(full.groups)};
+});
+const clips=[];
+for(const row of anim.results) {
+  const external=row.file==='external.json';
+  const frames=timeline.results.filter(o=>external?!anim.results.some(r=>r.file===o.file):row.file===o.file);
+  assert.equal(frames.length,row.count,row.file);
+  const id=frames[0].file;
+  let fixed=0,added=0;
+  const list=frames.map(({frame,full,image:src})=>{
+    const oldFrame=before.find(r=>r.file===id&&r.frame===frame);
+    const prevCount=oldFrame?.full.pairs;
+    if(prevCount&&!full.pairs) fixed++;
+    if(prevCount===0&&full.pairs) added++;
+    if(full.pairs)assert.ok(src,'Missing image '+id+' #'+frame);
+    return {n:full.pairs,prevCount,f:frame,step:+row.rows[frame].maxMm.toFixed(2),g:short(full.groups),file:src?image('timeline/'+src):null};
+  });
+  clips.push({name:id.replace(/\.json$/,''),list,fixed,added,count:list.filter(f=>f.n).length,old:list.filter(f=>f.prevCount).length});
+}
+const totals={hits:timeline.withIntersections,n:timeline.frames,unique:timeline.unique,old:before.filter(o=>o.full.pairs).length,
+  fixed:clips.reduce((n,c)=>n+c.fixed,0),added:clips.reduce((n,c)=>n+c.added,0),
+  angle:Math.max(...anim.results.flatMap(r=>r.rows.map(o=>Math.max(o.inputErrorRad,o.outputErrorRad))))*180/Math.PI,
+  drift:Math.max(timeline.resetMm,poses.resetMm,...anim.results.map(r=>r.restDriftMm)),skin:timeline.skin,
+  model:timeline.sha256};
+const missing=fs.existsSync('out/next02-audit/repo-gaps.json')?json('out/next02-audit/repo-gaps.json').incomplete:[];
+const data=JSON.stringify({clips,cards,images,totals,missing}).replace(/</g,'\\u003c');
+function app({clips,cards,images,totals:t,missing}){
+  const $=id=>document.getElementById(id);
+  const text=(id,v)=>$(id).textContent=v;
+  const el=(tag,value,cls)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(value!=null)x.textContent=value;return x;};
+  text('total',t.n.toLocaleString('zh-CN'));
+  text('clear',(t.n-t.hits).toLocaleString('zh-CN'));
+  text('hits',t.hits.toLocaleString('zh-CN'));
+  text('methods','每帧回读网页渲染，检查原骨架、关节与网格。相同位置和旋转的帧复用一次几何计算，共 '+t.unique+' 组。每组检查 '+t.skin.vertices.toLocaleString()+' 个顶点、'+t.skin.triangles.toLocaleString()+' 个三角面。最大关节偏差 '+t.angle.toFixed(6)+'°，复位偏差 '+t.drift.toFixed(5)+' mm。');
+  const steps=clips.filter(c=>c.list.length>1).flatMap(c=>c.list.map(r=>({name:c.name,frame:r.f,step:r.step}))).sort((a,b)=>b.step-a.step);
+  if(steps.length)text('step','相邻帧的弹性层最大变化出现在 '+steps[0].name+' 第 '+steps[0].frame+' 帧，约 '+steps[0].step+' mm。这是绑定空间的顶点变化，不代表画面上的实际移动距离。');
+  text('gaps',missing.length?'仍缺完整原码的记录有 '+missing.map(m=>m.name).join('、')+'。未找到的库、已删除或无法读取的草稿不计入。':'');
+  text('hash','GLB SHA-256　'+t.model);
+  text('change',t.old?'本轮初筛有 '+t.old+' 帧相交。复测消除 '+t.fixed+' 帧，新增 '+t.added+' 帧，仍检出 '+t.hits+' 帧。':'复测仍检出 '+t.hits+' 帧相交。');
+  const saved=cards.filter(c=>c.type!=='动画选帧');
+  text('personal',saved.length);
+  text('user-summary','按来源共有 '+saved.length+' 条记录，其中 '+saved.filter(c=>!c.n).length+' 条未检出相交。');
+  const primary=clips.find(c=>c.name==='flare-arm8legs-v3r3')||clips[0];
+  const badge=n=>el('b',n?n+' 对':'无相交',n?'warn':'ok');
+  const photo=(file,label)=>{
+    const d=el('figure'); const x=el('img');x.src=images[file];x.alt=label;x.loading='lazy';d.append(x,el('figcaption',label));return d;
+  };
+  function show(c,name){
+    text('title',name);text('source',c.source||'');
+    $('open').hidden=!c.replay;
+    if(c.replay) $('open').href='http://127.0.0.1:8989/?body=next2&inspect=1&clean=1&anim=base-tpose#p='+encodeURIComponent(c.replay);
+    else $('open').removeAttribute('href');
+    const box=$('photos');box.replaceChildren();
+    if(c.prev)box.append(photo(c.prev,'本轮修复前 · '+c.prevCount+' 对'));
+    if(c.file)box.append(photo(c.file,'复测 · '+c.n+' 对'));
+    if(c.marked)box.append(photo(c.marked,'红色标出相交位置，含背面'));
+    if(!c.file)box.append(el('p','这一帧没有保存截图，逐帧几何数据见下方。'));
+    const area=$('detail');area.replaceChildren();
+    if(c.prevCount!=null&&!c.prev)area.append(el('p','初筛 '+c.prevCount+' 对，复测 '+c.n+' 对。'));
+    if(c.step!=null)area.append(el('p','弹性层相对上一帧的最大顶点位移变化为 '+c.step+' mm。此项不包含骨骼运动。'));
+    for(const [part,n,mm] of c.g)area.append(el('div',part+'　'+n+' 对　交线总长 '+mm.toFixed(1)+' mm'));
+    if(!c.n)area.append(el('p','没有检测到严格相交的非相邻三角面。'));
+    $('modal').showModal();
+  }
+  function refresh(){
+    const type=$('type').value,keyword=$('keyword').value.toLowerCase();
+    const rows=cards.filter(c=>(!type||c.type===type)&&(!$('issue').checked||c.n)&&c.name.toLowerCase().includes(keyword));
+    text('counter',rows.length+' 条 · '+rows.filter(c=>c.n).length+' 条有相交');
+    $('cards').replaceChildren();
+    for(const c of rows){
+      const b=el('button',null,'card');b.append(photo(c.marked||c.file,c.name),badge(c.n),el('small',c.type));
+      b.onclick=()=>show(c,c.name);$('cards').append(b);
+    }
+  }
+  ['type','issue','keyword'].forEach(k=>$(k).oninput=refresh);refresh();
+  function choose(clip) {
+    text('current',clip.name);
+    text('summary',clip.list.length+' 帧中 '+clip.count+' 帧相交'+(t.old?'　初筛 '+clip.old+' 帧，消除 '+clip.fixed+' 帧，新增 '+clip.added+' 帧':''));
+    $('strip').replaceChildren();$('thumbs').replaceChildren();
+    for(const c of clip.list){
+      const title=clip.name+'  #'+c.f;
+      const slot=el('button',null,'slot '+(c.n?(c.prevCount===0?'new':'red'):c.prevCount?'fixed':''));
+      slot.title='#'+c.f+' · '+c.n+' 对';slot.setAttribute('aria-label',slot.title);
+      slot.onclick=()=>show(c,title);$('strip').append(slot);
+      if(!c.file||($('hitsOnly').checked&&!c.n))continue;
+      const b=el('button',null,'card');b.append(photo(c.file,'#'+c.f+'　'+(c.g[0]?.[0]||'')),badge(c.n));
+      b.onclick=()=>show(c,title);$('thumbs').append(b);
+    }
+    for(const b of $('clips').children)b.classList.toggle('active',b.dataset.id===clip.name);
+    $('hitsOnly').oninput=()=>choose(clip);
+  }
+  for(const c of clips){
+    const b=el('button');b.dataset.id=c.name;
+    b.append(el('span',c.name),el('b',c.count+' / '+c.list.length,c.count?'warn':'ok'));
+    b.onclick=()=>choose(c);$('clips').append(b);
+  }
+  choose(primary);
+  $('close').onclick=()=>$('modal').close();
+}
+const html=`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Next 02 · 动作复测</title><style>
+*{box-sizing:border-box}body{background:#f6f5ef;color:#193330;margin:0;font:15px/1.6 system-ui,"Microsoft YaHei UI",sans-serif}
+main{margin:auto;max-width:1260px;padding:28px 35px}header,nav,.row{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+h1,h2,h3,p,figure{margin:0}h1{font-size:32px}h2{font-size:23px}h3{font-size:18px}p,small{color:#516461}article{padding:25px 0;border-top:1px solid #b9c9c3}
+strong{color:#097469;letter-spacing:2px;font-size:13px}a{color:#07695e;text-underline-offset:4px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:22px 0 16px}.stats div{padding:16px 21px;background:#fff;border-radius:12px}
+em{display:block;font:600 37px/1.35 system-ui;color:#125850}em#hits{color:#a1432e}
+button,input,select{font:inherit;color:inherit;border:1px solid #c9d6d0;border-radius:8px;background:white;padding:6px 11px}button{cursor:pointer}
+button:hover,button:focus-visible{outline:2px solid #127668}label{display:flex;align-items:center;gap:4px}input{accent-color:#125850}
+.row{justify-content:start;margin:14px 0}.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(182px,1fr));gap:13px}
+.card{overflow:hidden;padding:0 0 10px;text-align:left;box-shadow:0 2px 5px #093a2a05}.card img{display:block;width:100%;aspect-ratio:1}
+.card figcaption{font-size:14px;padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.card b{margin:0 10px}
+b{display:inline-block;border-radius:5px;padding:2px 7px;font-size:13px;white-space:nowrap}.warn{background:#fce6da;color:#9a361e}.ok{background:#dcf2eb;color:#016050}
+#cards{max-height:720px;overflow:auto;padding:3px}.board{display:grid;grid-template-columns:310px 1fr;gap:22px;margin:16px 0}.board section{min-width:0}
+#clips{max-height:695px;overflow:auto;padding:3px}#clips button{width:100%;display:flex;align-items:center;justify-content:space-between;padding:8px 10px;margin-bottom:5px;font-size:14px}
+#clips .active{background:#154c45;color:white}#strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(8px,1fr));gap:2px;margin:15px 0}
+.slot{background:#c4d2cd;border:0;border-radius:2px;padding:0;height:16px}.red{background:#c95539}.fixed{background:#0c8774}.new{background:#c17806}
+#thumbs{max-height:536px;overflow:auto;padding:3px}dialog{width:min(1010px,94vw);background:#fbfaf6;border:0;border-radius:16px;padding:19px;color:inherit}dialog::backdrop{background:#112f2dcc}
+#photos{display:flex;justify-content:center;gap:14px;margin:12px 0}#photos figure{min-width:0}#photos img{display:block;width:100%;max-width:470px}#detail{font-size:14px}#hash{overflow-wrap:anywhere}footer{margin-top:20px}#change{margin-bottom:18px}
+@media(max-width:850px){main{padding:17px}.stats{grid-template-columns:1fr 1fr}.board{grid-template-columns:1fr}#clips{max-height:190px}.cards{grid-template-columns:1fr 1fr}.card{min-width:0}.stats div{padding:10px}h1{font-size:26px}}
+</style><main><header><div><strong>POSE STUDIO　/　NEXT 02</strong><h1>人体动作复测</h1></div><nav><a href="#play">逐帧结果</a><a href="#saved">保存的姿势</a><a href="#scope">检查范围</a></nav></header>
+<section class="stats"><div><em id="total"></em>回放总帧数</div><div><em id="clear"></em>未检出相交的帧</div><div><em id="hits"></em>检出相交的帧</div><div><em id="personal"></em>项目及本机记录</div></section>
+<p id="change"></p>
+<article id="play"><h2>动画与底姿</h2><p>左侧为相交帧数与总帧数。点色块查看部位和帧号，从第 0 帧起。红色仍相交，金色新增，绿色已消除，灰色两次都没检出。</p>
+<div class="board"><aside id="clips"></aside><section><h3 id="current"></h3><p id="summary"></p><div id="strip"></div><div class="row"><label><input type="checkbox" id="hitsOnly">只看相交帧</label><small>保留了全部相交帧截图及部分正常帧。</small></div><div class="cards" id="thumbs"></div></section></div></article>
+<article id="saved"><h2>保存的姿势与重点帧</h2><p id="user-summary"></p><p>点击缩略图查看前后对照。红点是每对相交面的交线中点，含被遮挡部分。项目、本机库与历史版本逐条列出，重复保存也保留。动画选帧按照姿势码的精度回放，逐帧统计使用原数据。</p>
+<div class="row"><select id="type" aria-label="来源"><option value="">所有来源</option><option>项目留存</option><option>本机保存</option><option>动画选帧</option></select>
+<input id="keyword" placeholder="搜索动作名" aria-label="搜索动作名"><label><input type="checkbox" id="issue">只看相交</label><small id="counter"></small></div><div id="cards" class="cards"></div></article>
+<article id="scope"><h2>怎样读这组结果</h2><p id="methods"></p><p>相交数是互相穿过的非相邻三角面对数。一处褶皱可能涉及多对，交线长度也不等于穿入深度。接触、共面、共享顶点和完全包在内部的封闭部分可能不计入。区域按静止网格近似标注，边界需结合截图检查。</p>
+<p>检查针对未被服装遮挡的人体。没有用限位裁剪关节。播放通过不保证形态美观，也不能证明人体生理或受力准确。历史版本有相同关键帧，帧数不能当作独立动作数。</p>
+<p id="step"></p><p id="gaps"></p><footer><small id="hash"></small></footer></article></main>
+<dialog id="modal"><header><h3 id="title"></h3><a id="open" target="_blank" rel="noreferrer noopener" hidden>在本机 3D 中查看 ↗</a><button id="close">关闭</button></header><small id="source"></small><div id="photos"></div><div id="detail"></div></dialog>
+<script>(${app.toString()})(${data})</script></html>`;
+fs.writeFileSync(at('motion-review.html'),html);
+fs.writeFileSync(at('motion-summary.json'),JSON.stringify({totals,clips:clips.map(({list,...c})=>({...c,frames:list.length})),cards:cards.map(({file,prev,replay,...c})=>c)},null,2));
+console.log('Motion report',totals);

@@ -104,7 +104,7 @@ function cpuPatch(mesh) {
     _p.applyMatrix4(this.bindMatrixInverse); return vector.copy(_l).lerp(_p, k);
   };
 }
-export function installJointFix({ bones, renderer, skinned, json, meshCorrectives }) {
+export function installJointFix({ bones, renderer, skinned, json, meshCorrectives, afterPose }) {
   const cfg = json?.extras?.jointFix; if (!cfg) return null;
   const H = cfg.helpers.filter(h => bones[h.name] && bones[h.src] && bones[h.parent] && (!h.src2 || bones[h.src2]));
   for (const h of H) if (bones[h.name].parent !== bones[h.parent]) bones[h.parent].attach(bones[h.name]);
@@ -285,6 +285,8 @@ export function installJointFix({ bones, renderer, skinned, json, meshCorrective
     };
     const n0 = new THREE.Vector3(), n1 = new THREE.Vector3();
     for (const m of meshesList) {
+      // Next 02 has its own neutral spine curvature, authored into the mesh.
+      if (json.extras?.nextBody?.version === 2 && !m.userData.wardrobe) continue;
       const G = m.geometry;
       if (seenTN.has(G) || !G?.attributes?.position) continue;
       const pi = m.skeleton?.bones?.indexOf(bones.pelvis) ?? -1;
@@ -381,6 +383,7 @@ export function installJointFix({ bones, renderer, skinned, json, meshCorrective
     const v0 = new THREE.Vector3(), v1 = new THREE.Vector3(), n0 = new THREE.Vector3(), n1 = new THREE.Vector3();
     const added = [];
     for (const m of meshesList) {
+      if (json.extras?.nextBody?.version === 2 && !m.userData.wardrobe) continue;
       const G = m.geometry;
       if (seenBA.has(G) || !G.morphAttributes?.position?.length) continue;
       const mn = m.material?.name || '';
@@ -540,9 +543,14 @@ export function installJointFix({ bones, renderer, skinned, json, meshCorrective
     lastSkinnedChildren = -1;
   }
   const render = renderer.render.bind(renderer);
-  renderer.render = function (scene, camera) { update(); corrUpdate(scene); return render(scene, camera); };
+  function pose(scene) {
+    update();
+    corrUpdate(scene);
+    afterPose?.();
+  }
+  renderer.render = function (scene, camera) { pose(scene); return render(scene, camera); };
   update(); corrUpdate(null);
   const info = { version: cfg.version, backArch: BA_LIST.length ? { meshes: BA_LIST.length, verts: BA_LIST.reduce((a, b) => a + b.touched, 0), state: () => ({ ...baState }), setBias: v => { baState.bias = Math.max(-0.3, Math.min(1.3, Number(v) || 0)); } } : null, limbTwist: LTC ? { skeletons: ltSk, share: LTC.share, rho: LTC.rho, phiDeg: () => Object.fromEntries(LTC.pairs.map((p, k) => [p.dst, +(ltPhi[k] * 180 / Math.PI).toFixed(2)])) } : null, spineTwist: STC ? { skeletons: stSk, share: STC.share, phiDeg: () => stPhi.map(v => +(v * 180 / Math.PI).toFixed(2)) } : null, neckTwist: NT ? { skeletons: ntSk, share: NT.share, mode: NT.mode || 'lin', phiDeg: () => +(ntPhi * 180 / Math.PI).toFixed(2) } : null, helpers: H.length, dqsVerts: nDq, segments: cfg.segments, corr: CORR ? { targets: CORR.n, meshes: CORR.meshes.size } : null, corrE: (g => g ? { targets: g.n, meshes: g.meshes.size } : null)(CG.find(g => g.C === cfg.corrE)), corrK: (g => g ? { targets: g.n, meshes: g.meshes.size, base: g.base } : null)(CG.find(g => g.C === cfg.corrK)), corrA: (g => g ? { targets: g.n, meshes: g.meshes.size, base: g.base } : null)(CG.find(g => g.C === cfg.corrA)), corrS: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrS)), corrS3: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrS3)), corrP: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrP)), corrW: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrW)), corrHS: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrHS)), corrSL: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrSL)), corrST: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrST)), corrSA: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrSA)), corrSF: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrSF)) };
-  const upd = () => { update(); corrUpdate(null); }; // preSkin（CPU 取样前）同样更新修正形状权重
+  const upd = () => pose(null); // CPU sampling, contact and drawing use the same surface.
   return { update: upd, registerMeshes, unregisterMeshes, info, cpuPatch, corrWeights: () => CORR ? CORR.w.slice() : null, corrWeightsE: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrE)), corrWeightsK: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrK)), corrWeightsA: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrA)), corrWeightsS: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrS)), corrWeightsS3: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrS3)), corrWeightsP: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrP)), corrWeightsW: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrW)), corrWeightsHS: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrHS)), corrWeightsSL: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrSL)), corrWeightsST: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrST)), corrWeightsSA: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrSA)), corrWeightsSF: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrSF)) };
 }

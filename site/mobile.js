@@ -206,6 +206,7 @@ function buildDom(wardrobe, hasHair) {
         <button data-mm2="asset">${ICO('tag')}<span><b>名称 · 标签 · 备注</b><small>当前姿势的信息与历史版本</small></span></button>
         <button data-mm2="share">${ICO('qr')}<span><b>分享码</b><small>复制 / 粘贴，手机电脑互传</small></span></button>
       </div>
+      <div class="m-lh" id="mBodyTitle" hidden>人体模型</div><div class="m-list" id="mBodyList"></div>
       <div class="m-lh">基础人体姿态</div><div class="m-list" id="mNewBaseList"></div>
       <div class="m-lh">Breaking 定格与动画</div><div class="m-list" id="mNewBboyList"></div>
       <div class="m-lh">拍照与导出</div>
@@ -217,7 +218,6 @@ function buildDom(wardrobe, hasHair) {
       </div>
       <div class="m-lh">界面</div>
       <div class="m-list">
-        <button data-mm2="body" id="mBodyItem" hidden>${ICO('person')}<span><b id="mBodyName">人体模型</b><small>点一下切换「关节优化 r3」/「V5」对比，姿势保留</small></span></button>
         <button data-mm2="theme">${ICO('moon')}<span><b>深色 / 浅色</b></span></button>
         <button data-mm2="help">${ICO('help')}<span><b>手势说明</b></span></button>
         <button data-mm2="desktop">${ICO('panel-left')}<span><b>切到电脑版界面</b><small>平板接了鼠标时用；可在帮助里切回</small></span></button>
@@ -801,7 +801,6 @@ let lastTouchEnd = 0, lastTouchTarget = null; document.addEventListener('touchen
   buildDom(wardrobe, hasHair);
   if (wardrobe) mountWardrobe($('mWardrobePanel'));
   wire(); MOB.ready = true;
-  { const bb = $('bodyBtn'), it = $('mBodyItem'); if (bb && it && !bb.hidden) { it.hidden = false; $('mBodyName').textContent = '人体' + $('bodyName').textContent; } }   // model-joint-r1：人体模型切换（同电脑端按钮）
   M.helpers.add(selMesh); M.MOBH.frame = frame;
   const on = want(); MOB.on = !on; apply(on);
   // 手机上第一次打开：电脑版「新版说明」（讲快捷键）换成手机手势说明
@@ -1056,10 +1055,20 @@ function wire() {
     if (['lib', 'anno', 'asset', 'share'].includes(k)) openSheet(k);
     else if (k === 'photo' || k === 'png' || k === 'pngbg' || k === 'hark') { closeSheets(); M.doExport(k); }
     else if (k === 'theme') { $('themeBtn').click(); }
-    else if (k === 'body') { closeSheets(); $('bodyBtn').click(); }
     else if (k === 'help') { closeSheets(); mobileHelp(); }
     else if (k === 'desktop') { closeSheets(); window.__psMobile.set(false); }
   });
+  for (const src of $('bodyMenu')?.querySelectorAll('button') || []) {
+    $('mBodyTitle').hidden = false;
+    const item = el(`<button>${ICO('person')}<span><b></b></span></button>`);
+    if (src.dataset.body) item.dataset.body = src.dataset.body;
+    else if (src.id === 'inspectBodyBtn') item.id = 'mInspectBodyBtn';
+    const syncLabel = () => { item.querySelector('b').textContent = src.textContent; };
+    syncLabel();
+    if (!src.dataset.body) new MutationObserver(syncLabel).observe(src, { childList: true });
+    item.onclick = () => { closeSheets(); src.click(); };
+    $('mBodyList').append(item);
+  }
   const nb = $('mNewBaseList'), nk = $('mNewBboyList');
   for (const b of $('newMenu').querySelectorAll('button')) { const c = b.cloneNode(true); c.onclick = () => { closeSheets(); b.click(); }; (b.dataset.grp === 'base' ? nb : nk).appendChild(c); }
   for (const id of ['addNoteBtn', 'addArrowBtn']) $(id).addEventListener('click', () => { if (MOB.on) { closeSheets(); deselect(); } });   // 加标注：收起副页，点身上（触摸直接交给原来的标注逻辑）

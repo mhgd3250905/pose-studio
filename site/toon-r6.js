@@ -457,6 +457,7 @@ void main() {
   vV = -mvPosition.xyz;
 }`;
 const toonFS = /* glsl */`
+uniform bool uInspectBody;
 uniform vec3 uBase[4];
 uniform vec3 uShade[4];
 uniform vec3 uLight;
@@ -506,6 +507,19 @@ void main() {
   #endif
   vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
   vec3 v = normalize(vV);
+  if (uInspectBody) {
+    // Neutral sculpt light. Include the posed surface derivative so that
+    // the original bind normals cannot hide a collapsed or folded joint.
+    vec3 face = normalize(cross(dFdx(vV), dFdy(vV)));
+    vec3 N = normalize(mix(n, face, 0.52));
+    float key = dot(N, normalize(vec3(-0.54,0.85,0.54)));
+    float fill = max(dot(N,normalize(vec3(0.78,0.10,0.59))),0.0);
+    vec3 clay = mix(vec3(0.082,0.126,0.17),vec3(0.70,0.81,0.84),smoothstep(-0.72,1.0,key));
+    clay += 0.12 * fill + vec3(0.12,0.13,0.13)*pow(1.0-clamp(dot(N,v),0.0,1.0),3.0);
+    gl_FragColor = vec4(clay,1.0);
+    #include <colorspace_fragment>
+    return;
+  }
   float nl = dot(n, normalize(uLight));
   float aB = max(fwidth(nl), 1e-4);
   float b = smoothstep(0.10 - aB, 0.10 + aB, nl);          // 硬色阶两段
@@ -654,6 +668,7 @@ function makeToonMaterial(pal = PAL, envU = createEnvUniforms({ value: ART_IDX(A
     defines: { ...baseDef, ART_STYLE: String(envU.uArt.value || 0) },
     name: 'toon3r2',
     uniforms: {
+      uInspectBody: { value: false },
       uBase: { value: pal.base.map(c => new THREE.Color(c)) },
       uShade: { value: pal.shade.map(c => new THREE.Color(c)) },
       uLight: envU.uLight,
@@ -802,6 +817,30 @@ function smoothNormalsDual(g, baseIters = 12, extraIters = 0) {
     return tn;
   }
   return null;
+}
+
+// The face and hand morphs need separate primitives. Shade the welded
+// rest surface just once so each side of a neck / wrist has the same normal.
+function skinNormals(meshes, extra) {
+  const n = meshes.reduce((k,m) => k+m.geometry.attributes.position.count,0);
+  const xyz = new THREE.BufferAttribute(new Float32Array(3*n),3);
+  const normals = new THREE.BufferAttribute(new Float32Array(3*n),3);
+  const indices = new Uint32Array(meshes.reduce((k,m) => k+m.geometry.index.count,0));
+  let v = 0, k = 0;
+  for (const {geometry:g} of meshes) {
+    const p = g.attributes.position;
+    for (let i=0;i<p.count;i++) xyz.setXYZ(v+i,p.getX(i),p.getY(i),p.getZ(i));
+    for (const i of g.index.array) indices[k++] = i+v;
+    v += p.count;
+  }
+  const toon = smoothNormalsDual({ attributes:{position:xyz,normal:normals}, index:{array:indices} },12,extra);
+  v = 0;
+  for (const {geometry:g} of meshes) {
+    const end = v+3*g.attributes.position.count;
+    g.setAttribute('normal',new THREE.BufferAttribute(normals.array.subarray(v,end),3));
+    if (toon) g.setAttribute('toonN',new THREE.BufferAttribute(toon.subarray(v,end),3));
+    v = end;
+  }
 }
 
 /* ---------- 脸（局部 ROI 快速平滑 + 2D 网格人脸高度查找） ---------- */
@@ -1054,15 +1093,18 @@ function syncOutlineColors() {
   { let my = -Infinity; for (const m of meshes) { if (m.material?.name !== 'shoe') continue; const A = m.geometry.attributes.position; let y = -Infinity; for (let i = 0; i < A.count; i++) y = Math.max(y, A.getY(i)); if (y > my) { my = y; shoeUpper = m; } } }   // 不写 geometry.boundingBox（不影响其他逻辑）
   if (BODYQ === 'v6j' && QS.get('shoein') !== '0') { shoeMat = makeToonMaterial(OF, envU, artMats); shoeMat.name = 'toon3r2-shoe'; shoeMat.side = THREE.DoubleSide; shoeMat.defines = { ...(shoeMat.defines || {}), SHOEIN: '' }; shoeMat.uniforms.uInk = { value: new THREE.Color(OL2.ink) }; }
   info.outfit = OUTFIT; info.hair = HAIR; info.shoeIn = shoeMat && shoeUpper ? { verts: shoeUpper.geometry.attributes.position.count } : null;
-  const hm = meshes.find(m => m.geometry.attributes._region && m.name.includes('skin')) || meshes.find(m => m.geometry.attributes._region && Math.round(m.geometry.attributes._region.getX(0)) === 0 && m.geometry.attributes.position.count > 20000) || meshes[8];
+  const hm = meshes.find(m => m.userData.bodyHead) || meshes.find(m => m.geometry.attributes._region && m.name.includes('skin')) || meshes.find(m => m.geometry.attributes._region && Math.round(m.geometry.attributes._region.getX(0)) === 0 && m.geometry.attributes.position.count > 20000) || meshes[8];
   if (hm && head) {
     info.faceFix = faceFix(hm, head, { hx: 0.026, y0: -0.036, y1: 0.045, f: 0.012, iters: 60 });
     info.face = buildFaceRig(head, headLocalProxy(hm, head));
     info.face.setArtStyle(curArt);
   }
   const extraNormalIters = STYLE2 && !RIM && TSM > 0 ? TSM : 0;
+  const sharedSkin = hm?.userData.bodyHead ? meshes.filter(m => !m.userData.wardrobe) : [];
+  if (sharedSkin.length) skinNormals(sharedSkin,extraNormalIters);
   const pendingSmooth = new Set();
   const runNormalsFor = m => {
+    if (sharedSkin.includes(m)) return;
     const g = m.geometry;
     const tn = smoothNormalsDual(g, 12, extraNormalIters);
     if (tn) g.setAttribute('toonN', new THREE.BufferAttribute(tn, 3));
@@ -1115,7 +1157,7 @@ function syncOutlineColors() {
       if (extraNormalIters > 0) g.setAttribute('toonN', g.attributes.normal);
     }
     const srcName = m.material && m.material.name;
-    const lined = m.userData.wardrobe?.fit === 'next' && m.material?.side === THREE.DoubleSide;
+    const lined = ['next','next2'].includes(m.userData.wardrobe?.fit) && m.material?.side === THREE.DoubleSide;
     m.material = (!RA && (prim === 5 || prim === 6)) ? ribMat : (sockMat && srcName === 'sock') ? sockMat : (shoeMat && m === shoeUpper) ? shoeMat : toonMat;
     const wd = m.userData.wardrobe;
     if (wd) {
@@ -1171,6 +1213,7 @@ function syncOutlineColors() {
     info.prims.push({ prim, name: PRIM[prim], verts: P.count });
   }
   for (const m of meshes) setupMesh(m, { deferNormals: true });
+  info.inspectBody = on => { toonMat.uniforms.uInspectBody.value = !!on; };
   info.toonN = { iters: extraNormalIters, ms: +(performance.now() - tN0).toFixed(0), deferred: pendingSmooth.size };
   info.outlines = meshes.length;
   // 测试用：脸部特写（head 骨骼前方取景）

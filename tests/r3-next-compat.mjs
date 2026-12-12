@@ -44,10 +44,13 @@ async function check(body, filename) {
           if (m.userData.wardrobe) {
             const { id, fit, slot } = m.userData.wardrobe;
             garments.add(id);
-            if (slot !== 'footwear' && filename === 'body-next.glb') {
+            if (filename === 'body-next2.glb') {
+              if (fit !== 'next2') throw new Error('Missing Next 02 cut: ' + id);
+              if (slot !== 'footwear' && m.material.side !== s.mob.THREE.DoubleSide) throw new Error('Missing lining: ' + id);
+            } else if (slot !== 'footwear' && filename === 'body-next.glb') {
               if (fit !== 'next') throw new Error('Missing Next cut: ' + id);
               if (m.material.side !== s.mob.THREE.DoubleSide) throw new Error('Missing inner fabric: ' + id);
-            } else if (fit === 'next') throw new Error('Next garment leaked to ' + filename);
+            } else if (fit) throw new Error('Next garment leaked to ' + filename);
           }
           if (m.morphTargetDictionary?.leftHandFist != null) hand = m;
         });
@@ -115,6 +118,8 @@ try {
   const baseline = await check('v6j', 'body.glb');
   const candidate = await check('next', 'body-next.glb');
   assert.deepEqual(candidate, baseline, 'Candidate changed r3 pose, world positions, supports or appearance controls');
+  const next2 = await check('next2', 'body-next2.glb');
+  assert.deepEqual(next2, baseline, 'Next 02 changed pose, supports or appearance controls');
   console.log('PASS matching 56 bones, 22 joint transforms, 4 support pads and V5 joint order');
 } finally {
   await chromium.close();

@@ -173,6 +173,14 @@ def fitted_core(old, triangles):
         ring = add(row)
         bridge(loop, ring)
         loop = ring
+    append_lower(add, bridge, faces, points, loop)
+    return relax_lower(points, faces), faces, kept
+
+
+def append_lower(add, bridge, faces, points, loop):
+    """Append the waist, pelvis, legs and feet below the last rib ring."""
+    count, span = 80, 60
+    phi = np.arange(span*2)*np.pi/span
     for h in np.linspace(1160, 870, 59):
         ring = add(trunk(h, phi))
         bridge(loop, ring)
@@ -218,6 +226,9 @@ def fitted_core(old, triangles):
                         faces.append((previous[i], row[k], row[k+1]))
                         k += 1
             previous = row
+
+
+def relax_lower(points, faces):
     p = np.asarray(points)
     # Even the Y-junction and the rib zipper. Pin the actual neck and arm seams.
     edges = np.asarray([(u, f[(i+1) % len(f)]) for f in faces for i,u in enumerate(f)])
@@ -229,7 +240,7 @@ def fitted_core(old, triangles):
         total = np.stack([np.bincount(a,weights=r[b],minlength=len(p))+
                           np.bincount(b,weights=r[a],minlength=len(p)) for r in p.T],axis=1)
         p += (total/deg[:,None]-p)*strength[:,None]
-    return p*.001, faces, kept
+    return p*.001
 
 
 def rig_core(points, base_j, base_w, base_dq, kept, names):
@@ -284,6 +295,11 @@ def rig_core(points, base_j, base_w, base_dq, kept, names):
                 kernel += .5*np.maximum(.5-6*(1-level), 0)**2
             bone(name, a*hip*kernel)
     assert np.allclose(W.sum(axis=1), 1) and W.min() >= -1e-8
+    if kept is None:
+        joints = np.argsort(-W, axis=1, kind='stable')[:, :4].astype('u1')
+        weights = np.take_along_axis(W, joints, axis=1)
+        weights /= weights.sum(axis=1)[:,None]
+        return joints, weights, .15*ramp(y, 740, 895)*(1-ramp(y, 960, 1030))
     n = len(kept)
     # Use the weights of the matching interface sample on the new rib rings.
     edge = np.flatnonzero(y[:n] < 1190)

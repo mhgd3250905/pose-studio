@@ -147,9 +147,9 @@ def color(obj, label, rgba):
     obj.data.materials.append(mat)
 
 
-def dress(folder, names, inverse, bind):
+def dress(folder, names, inverse, bind, patterns=None):
     garments = []
-    for label, garment, colors in (
+    for label, garment, colors in patterns or (
         ('04 • Tank', 'tank', ((.94, .90, .82, 1), (.73, .71, .66, 1))),
         ('05 • Shorts', 'shorts', ((.055, .078, .145, 1), (.033, .043, .088, 1))),
     ):
@@ -162,7 +162,7 @@ def dress(folder, names, inverse, bind):
             faces = decode(source, src['indices']).reshape(-1, 3)
             joints, weights = (decode(source, a[k]) for k in ('JOINTS_0', 'WEIGHTS_0'))
             weights = weights / weights.sum(axis=1, keepdims=True)
-            name = label + (' • Trim' if i else '')
+            name = label + ({0: '', 1: ' • Trim'}.get(i, f' • {i + 1}'))
             ob, _, _ = helpers['build_object'](name, points, faces.tolist(), joints, weights, names)
             color(ob, name, colors[i])
             garments.append(ob)
@@ -178,6 +178,7 @@ def mask(ob, label, region):
     mod = ob.modifiers.new(label, 'MASK')
     mod.vertex_group = label
     mod.invert_vertex_group = True
+    return mod
 
 
 def main():

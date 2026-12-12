@@ -50,8 +50,13 @@ function render() {
   syncBarSummary(catalog, selection);
 
   for (const view of views) {
-    const contact = window.__poseStudio?.armContact;
-    view.contact.hidden = !contact?.applicable;
+    const tissue = window.__poseStudio?.tissue;
+    const contact = tissue || window.__poseStudio?.armContact;
+    view.contact.hidden = !tissue && !contact?.applicable;
+    if (tissue) {
+      view.contact.title = '肌肉受压时调整表面形状，保持关节角度';
+      view.contact.lastChild.textContent = ' 软组织贴合（保留姿势）';
+    }
     view.contact.firstElementChild.checked = !!contact?.enabled;
     view.fields.hidden = !catalog;
     view.fields.setAttribute('aria-busy', String(loading));
@@ -134,6 +139,7 @@ function render() {
 
 async function applySlotChange(slot, id) {
   const wardrobe = window.__poseStudio.wardrobe;
+  if (wardrobe?.inspecting) window.__poseStudio.inspectBody(false);
   if (!wardrobe || (pending.get(slot)?.id ?? wardrobe.selection[slot]) === id) return;
 
   const change = { id };
@@ -154,6 +160,7 @@ async function applySlotChange(slot, id) {
 
 async function applyLookChange(lookId) {
   const wardrobe = window.__poseStudio.wardrobe;
+  if (wardrobe?.inspecting) window.__poseStudio.inspectBody(false);
   if (!wardrobe || !lookId) return;
   const req = { id: lookId };
   pendingLook = req;
@@ -219,7 +226,10 @@ export function mountWardrobe(panel) {
     if (chipBtn) applySlotChange(chipBtn.dataset.slot, chipBtn.dataset.id);
   });
   const contact = panel.querySelector('.arm-contact-option');
-  contact.addEventListener('change', e => window.__poseStudio?.armContact?.setEnabled(e.target.checked));
+  contact.addEventListener('change', e => {
+    const api = window.__poseStudio;
+    (api?.tissue || api?.armContact)?.setEnabled(e.target.checked);
+  });
   views.push({
     fields,
     looksWrap: panel.querySelector('.wd-looks'),

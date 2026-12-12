@@ -1,5 +1,5 @@
 """Build a separate, editable Blender body and a three.js compatible glTF.
-See docs/NEXT-BODY.md for invocation. Run in a disposable background Blender.
+See docs/NEXT-BODY.md and docs/NEXT-02.md. Run in a disposable background Blender.
 """
 import hashlib
 from pathlib import Path
@@ -143,8 +143,78 @@ def build_object(label, points, polygons, joints, weights, names, recalc=False):
     return ob, tris, normals
 
 
+def build_second(model,decoded,mesh,names,scale,origin):
+    from next02_body import build
+    from next02_limb import elbow_shapes
+    old = mesh['primitives']
+    def extract(src):
+        a = src['attributes']
+        read = lambda key: decode(decoded,a[key])
+        return dict(points=read('POSITION').astype(float)*scale+origin,
+                    tris=decode(decoded,src['indices']).reshape(-1,3),
+                    joints=read('JOINTS_0'), weights=read('WEIGHTS_0'),
+                    dq=read('_DQS')[:,0], normals=read('NORMAL'))
+    hand = extract(old[2])
+    head,core,neck,cuffs = build(extract(old[0]),hand,names)
+    cfg = model.document['extras']['jointFix']
+    # The former shoulder, spine and elbow corrective fields were indexed on
+    # the previous topology. The new body contains no legacy corrective slots.
+    for key in ('corrE','corrS','corrS3','corrP','corrSF','shoulderS1','waistW1'):
+        cfg.pop(key,None)
+    meta = model.document['extras']['handShapes']
+    start = meta['offset']
+    targets = old[2]['targets'][start:start+len(meta['names'])]
+    meta['offset'] = 10
+    mesh['extras']['targetNames'] = [f'{s}Knee{a}' for s in ('left','right') for a in (70,95,120,145,165)] + meta['names'] + [f'{s}Elbow{i}' for s in ('left','right') for i in range(6)]
+    nkeys = len(mesh['extras']['targetNames'])
+    mesh['weights'] = [0.]*nkeys
+    result,objs = [],[]
+    for part,(label,data) in enumerate([('01 • Head and neck',head),
+            ('02 • Continuous body',core),('03 • Hands',hand)]):
+        p,j,w = data['points'],data['joints'],data['weights']
+        polygons = data['tris'].tolist() if part!=1 else data['polys']
+        ob,f,normals = build_object(label,p,polygons,j,w,names,part==1)
+        objs.append(ob)
+        blank = model.accessor(type='VEC3',componentType=5126,count=len(p),min=[0]*3,max=[0]*3)
+        slots = [{'POSITION':blank} for _ in range(nkeys)]
+        if part==2:
+            nxt = model.copy_primitive({**old[part],'targets':targets})
+            nxt['targets'] = slots[:10]+nxt['targets']+slots[16:]
+        else:
+            if part==0:
+                head['normals'] = normals
+            else:
+                edge = np.unique(section_boundary(f))
+                assert np.array_equal(edge,np.sort(np.concatenate([neck[0],*[c[0] for c in cuffs]])))
+                normals[neck[0]] = head['normals'][neck[1]]
+                for ids,original in cuffs:
+                    normals[ids] = hand['normals'][original]
+            tint = decode(decoded,old[part]['attributes']['COLOR_0'])[0]
+            attrs = dict(POSITION=attr(model,(p-origin)/scale,bounds=True),NORMAL=attr(model,normals),
+                         JOINTS_0=attr(model,j,'VEC4',5121),WEIGHTS_0=attr(model,w,'VEC4'),
+                         _REGION=model.accessor(componentType=5126,count=len(p),type='SCALAR'),
+                         _DQS=attr(model,data['dq'],'SCALAR'),
+                         COLOR_0=attr(model,np.broadcast_to(tint,(len(p),4)),'VEC4'))
+            nxt = dict(attributes=attrs,material=old[part]['material'],mode=4,
+                       indices=attr(model,f.ravel(),'SCALAR',5125),targets=slots)
+            if part==1:
+                knee_shapes(model,nxt,p,j,w,names,scale)
+                elbow_shapes(model,nxt,p,j,w,names,scale,data['dq'])
+                print('NEW BODY',len(p),'points,',sum(len(poly)==4 for poly in polygons),'quads,',
+                      len(f),'triangles,',len(edge),'neck and wrist rim vertices')
+        result.append(nxt)
+    mesh['primitives'] = result
+    return objs,len(neck[0])+sum(len(c[0]) for c in cuffs)
+
+
+
+
 def run():
-    base, unpacked, out, blend = map(Path, sys.argv[sys.argv.index('--')+1:])
+    args = sys.argv[sys.argv.index('--')+1:]
+    second = args[-1:] == ['--next2']
+    base, unpacked, out, blend = map(Path, args[:-1] if second else args)
+    if second and out.name == 'body-next.glb':
+        raise ValueError('Next 02 requires a separate output')
     if not bpy.app.background or out.resolve() in {base.resolve(),unpacked.resolve()}:
         raise ValueError('Use factory startup, background mode and a separate output')
     raw = base.read_bytes()
@@ -160,61 +230,65 @@ def run():
     mesh = doc['meshes'][0]
     original = mesh['primitives']
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    objs = []
-    for part,label in enumerate(['01 • Head and arms','02 • Sculpted core, pelvis and legs','03 • Hands']):
-        src = original[part]
-        a = src['attributes']
-        read = lambda key: decode(decoded, a[key])
-        p0 = read('POSITION')
-        start = p0.astype(float)*scale + origin
-        j, w = read('JOINTS_0'), read('WEIGHTS_0')
-        tris = decode(decoded, src['indices']).reshape(-1,3)
-        if part == 1:
-            surface, polys, kept = fitted_core(start,tris)
-            surface = sculpt(chest(surface))
-            j,w,dq = rig_core(surface, j,w,read('_DQS')[:,0],kept,names)
-            ob, faces, normal = build_object(label,surface,polys,j,w,names,True)
-            boundary = section_boundary(faces)
-            assert np.all(surface[boundary,1]>1.3), 'Unsealed trunk, leg or sole'
-            # Preserve matching normals at neck and upper-arm cuts.
-            seam = np.unique(boundary)
-            normal[seam] = read('NORMAL')[kept[seam]]
-            n = len(surface)
-            tint = np.broadcast_to(read('COLOR_0')[0], (n,4))
-            attrs = {'POSITION':attr(model,(surface-origin)/scale,bounds=True), 'NORMAL':attr(model,normal),
-                     'JOINTS_0':attr(model,j,'VEC4',5121), 'WEIGHTS_0':attr(model,w,'VEC4'),
-                     '_REGION':model.accessor(componentType=5126,count=n,type='SCALAR'),
-                     '_DQS':attr(model,dq,'SCALAR'), 'COLOR_0':attr(model,tint,'VEC4')}
-            nxt = {'attributes':attrs, 'material':src['material'], 'mode':4,
-                   'indices':attr(model,faces.ravel(),'SCALAR',5125),
-                   'targets':remap_targets(model,decoded,src,kept,n)}
-            knee_shapes(model,nxt,surface,j,w,names,scale)
-            print('NEW CORE', n-len(kept),'authored vertices,',len(faces),'triangles,',len(boundary),'edges at yoke')
-        else:
-            surface = sculpt(chest(start)) if part==0 else start
-            ob, faces, normal = build_object(label,surface,tris.tolist(),j,w,names)
-            if part == 0:
-                changed = np.linalg.norm(surface-start,axis=1)>1.e-8
-                assert not np.any(changed & (start[:,1]>1.49))
-                normal[~changed] = read('NORMAL')[~changed]
-                # Preserve the paired, authored seam normals on both primitives.
-                edge_ids = np.unique(section_boundary(tris))
-                normal[edge_ids] = read('NORMAL')[edge_ids]
-                pos = np.where(changed[:,None],(surface-origin)/scale,p0)
-                preserved = {k:v for k,v in a.items() if k not in ('POSITION','NORMAL')}
-                nxt = model.copy_primitive({**src, 'attributes':preserved})
-                nxt['attributes'].update(POSITION=attr(model,pos,bounds=True), NORMAL=attr(model,normal))
+    if second:
+        objs,interface = build_second(model,decoded,mesh,names,scale,origin)
+    else:
+        objs = []
+        for part,label in enumerate(['01 • Head and arms','02 • Sculpted core, pelvis and legs','03 • Hands']):
+            src = original[part]
+            a = src['attributes']
+            read = lambda key: decode(decoded, a[key])
+            p0 = read('POSITION')
+            start = p0.astype(float)*scale + origin
+            j, w = read('JOINTS_0'), read('WEIGHTS_0')
+            tris = decode(decoded, src['indices']).reshape(-1,3)
+            if part == 1:
+                surface, polys, kept = fitted_core(start,tris)
+                surface = sculpt(chest(surface))
+                j,w,dq = rig_core(surface, j,w,read('_DQS')[:,0],kept,names)
+                ob, faces, normal = build_object(label,surface,polys,j,w,names,True)
+                boundary = section_boundary(faces)
+                assert np.all(surface[boundary,1]>1.3), 'Unsealed trunk, leg or sole'
+                # Preserve matching normals at neck and upper-arm cuts.
+                seam = np.unique(boundary)
+                normal[seam] = read('NORMAL')[kept[seam]]
+                n = len(surface)
+                tint = np.broadcast_to(read('COLOR_0')[0], (n,4))
+                attrs = {'POSITION':attr(model,(surface-origin)/scale,bounds=True), 'NORMAL':attr(model,normal),
+                         'JOINTS_0':attr(model,j,'VEC4',5121), 'WEIGHTS_0':attr(model,w,'VEC4'),
+                         '_REGION':model.accessor(componentType=5126,count=n,type='SCALAR'),
+                         '_DQS':attr(model,dq,'SCALAR'), 'COLOR_0':attr(model,tint,'VEC4')}
+                nxt = {'attributes':attrs, 'material':src['material'], 'mode':4,
+                       'indices':attr(model,faces.ravel(),'SCALAR',5125),
+                       'targets':remap_targets(model,decoded,src,kept,n)}
+                knee_shapes(model,nxt,surface,j,w,names,scale)
+                print('NEW CORE', n-len(kept),'authored vertices,',len(faces),'triangles,',len(boundary),'edges at yoke')
             else:
-                nxt = model.copy_primitive(src)
-        objs.append(ob)
-        original[part] = nxt
+                surface = sculpt(chest(start)) if part==0 else start
+                ob, faces, normal = build_object(label,surface,tris.tolist(),j,w,names)
+                if part == 0:
+                    changed = np.linalg.norm(surface-start,axis=1)>1.e-8
+                    assert not np.any(changed & (start[:,1]>1.49))
+                    normal[~changed] = read('NORMAL')[~changed]
+                    # Preserve the paired, authored seam normals on both primitives.
+                    edge_ids = np.unique(section_boundary(tris))
+                    normal[edge_ids] = read('NORMAL')[edge_ids]
+                    pos = np.where(changed[:,None],(surface-origin)/scale,p0)
+                    preserved = {k:v for k,v in a.items() if k not in ('POSITION','NORMAL')}
+                    nxt = model.copy_primitive({**src, 'attributes':preserved})
+                    nxt['attributes'].update(POSITION=attr(model,pos,bounds=True), NORMAL=attr(model,normal))
+                else:
+                    nxt = model.copy_primitive(src)
+            objs.append(ob)
+            original[part] = nxt
+        interface = len(kept)
     rig['inverseBindMatrices'] = model.copy_accessor(rig['inverseBindMatrices'])
     extras = doc['extras']
     for side in ['left','right']:
         extras['jointFix']['helpers'].append({'name':side+'Patella','src':side+'Shin',
                                              'parent':side+'Thigh','f':.5})
-    extras['nextBody'] = {'version':1, 'from':hashlib.sha256(raw).hexdigest(),
-                          'core':1, 'interfaceVertices':len(kept), 'legLoops':80}
+    extras['nextBody'] = {'version':2 if second else 1, 'from':hashlib.sha256(raw).hexdigest(),
+                          'core':1, 'interfaceVertices':interface, 'legLoops':80}
     bpy.context.view_layer.objects.active = objs[1]
     objs[1].select_set(True)
     bpy.context.preferences.filepaths.save_version = 0

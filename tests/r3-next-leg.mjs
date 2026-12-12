@@ -114,7 +114,7 @@ const output = {};
 let chromium;
 try {
   chromium = await browser();
-  for (const model of ['r3', 'next']) {
+  for (const model of ['r3', 'next', 'next2']) {
     const page = await chromium.newPage({ viewport: { width: 960, height: 670 } });
     const errors = [], assets = [];
     page.on('pageerror', e => errors.push(e.message));
@@ -122,11 +122,11 @@ try {
       const path = new URL(r.url()).pathname;
       if (/\/model\/(wardrobe\/body[^/]*|coach-[^/]+)\.glb$/.test(path)) assets.push([path, r.status()]);
     });
-    const query = '?clean=1&anim=base-tpose&bodymask=0' + (model === 'next' ? '&body=next' : '');
+    const query = '?clean=1&anim=base-tpose&bodymask=0' + (model === 'r3' ? '' : '&body=' + model);
     await page.goto(`http://127.0.0.1:${server.address().port}/${query}`);
     await page.waitForFunction(() => window.__poseStudio?.ready || document.getElementById('loading')?.textContent.startsWith('模型加载失败'),
       null, { timeout: 120000 });
-    assert.deepEqual(assets, [[`/model/wardrobe/body${model === 'next' ? '-next' : ''}.glb`, 200]]);
+    assert.deepEqual(assets, [[`/model/wardrobe/body${model === 'r3' ? '' : '-' + model}.glb`, 200]]);
     output[model] = await page.evaluate(scan);
     assert.deepEqual(errors, []);
     await page.close();
@@ -135,10 +135,10 @@ try {
   if (process.argv[3]) writeFileSync(process.argv[3], report);
   else process.stdout.write(report);
   // Compare proportions, since the two skins have different tessellations.
-  for (const side of ['left', 'right']) {
+  for (const model of ['next', 'next2']) for (const side of ['left', 'right']) {
     const baseline = output.r3[side].angles;
-    for (const [i, sample] of output.next[side].angles.entries()) {
-      const where = side + ' flex=' + sample.flex + ' twist=' + sample.twist;
+    for (const [i, sample] of output[model][side].angles.entries()) {
+      const where = model + ' ' + side + ' flex=' + sample.flex + ' twist=' + sample.twist;
       assert.equal(sample.stretch, 0, 'Overstretched knee triangles: ' + where);
       assert.equal(sample.f90, 0, 'Folded smooth edge: ' + where);
       if (sample.flex >= 120) {

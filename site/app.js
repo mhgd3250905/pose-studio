@@ -137,7 +137,8 @@ const STATIC_IDS = BASES.filter(b => isStaticId(b[0])).map(b => b[0]);
 const BODY_DEFAULT = 'v6j';   // 主线人体为关节 r3；V5 对照用 ?body=v5 或界面「模型」按钮
 const BODIES = { v6j: { glb: 'coach-v6j', wf: true, wa: true, jf: true, name: '关节优化 r3' }, v5: { glb: 'coach-v3r3-wristfix', wf: true, name: 'V5' }, v3r3: { glb: 'coach-v3r3', name: 'v3r3（v3r7 线上）' } };
 const RAW_BODY = (RAW_MODEL === 'v6j' || RAW_MODEL === 'v5') ? RAW_MODEL : QS.get('body');
-const BODY = MODEL === 'v3r3' ? (RAW_BODY === 'next' ? 'v6j' : BODIES[RAW_BODY] ? RAW_BODY : BODY_DEFAULT) : null;
+const previewBodies = ['next', 'next2'];
+const BODY = MODEL === 'v3r3' ? (previewBodies.includes(RAW_BODY) ? 'v6j' : BODIES[RAW_BODY] ? RAW_BODY : BODY_DEFAULT) : null;
 const BODY_CFG = BODY ? BODIES[BODY] : {};
 let ANIM_NAME = (QS.get('anim') || (IS_R17 ? 'flare' : 'bboy-airchair-a')).replace(/[^a-z0-9-]/g, '');
 const animUrl = id => MODEL ? fetch('./anim/' + id + '-' + MODEL + '.json').then(r => r.ok ? r : fetch('./anim/' + id + '.json')) : fetch('./anim/' + id + '.json');
@@ -276,7 +277,8 @@ const emit = (k, ...a) => { for (const f of listeners[k] || []) try { f(...a); }
 const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
 const wardrobeRequested = BODY === 'v6j' && QS.get('wardrobe') !== '0';
 // Next shares r3's pose format and rig, and is selected only for this URL.
-const nextBody = wardrobeRequested && RAW_BODY === 'next';
+const nextBody = wardrobeRequested && previewBodies.includes(RAW_BODY) ? RAW_BODY : null;
+let tissue = null;
 let wardrobe = null, wardrobeError = null;
 let armContact = null;
 let toonCtrl = null;
@@ -774,7 +776,14 @@ async function initModel(gltf, apparel) {
   for (const j of JOINTS) restWorld[j.id] = bones[j.id].getWorldPosition(new V3()).toArray().map(r4);
   ROMJ.setBoneAxes({ upperArm: bones.leftForearm.position.toArray(), forearm: bones.leftHand.position.toArray(), thigh: bones.leftShin.position.toArray(), shin: bones.leftFoot.position.toArray() });   // rom-r2：无损改写绕真实骨轴转（肘/腕/膝/踝位置逐值不变）
   if (BODY_CFG.wf) { try { const { installWristFix } = await import(BODY_CFG.wa ? './wristfix-r3.js' : './wristfix-r2.js'); window.__wristFix = installWristFix({ bones, renderer }); if (window.__wristFix) preSkin.push(window.__wristFix.update); } catch (e) { console.error('wristfix failed', e); } }
-  if (BODY_CFG.jf) { try { const { installJointFix } = await import('./jointfix.js'); window.__jointFix = installJointFix({ bones, renderer, skinned, json: gltf.parser.json, meshCorrectives: apparel?.meshCorrectives }); if (window.__jointFix) preSkin.push(window.__jointFix.update); } catch (e) { console.error('jointfix failed', e); } }
+  if (BODY_CFG.jf) {
+    try {
+      const { installJointFix } = await import('./jointfix.js');
+      window.__jointFix = installJointFix({ bones, renderer, skinned, json: gltf.parser.json,
+        meshCorrectives: apparel?.meshCorrectives, afterPose: () => tissue?.update() });
+      if (window.__jointFix) preSkin.push(window.__jointFix.update);
+    } catch (e) { console.error('jointfix failed', e); }
+  }
   let toon = null;
   if (TOON || wardrobe) { try { const { applyToon } = await import((MODEL === 'v3r3') ? (BODY_CFG.wf ? './toon-r6.js' : './toon-r5.js') : './toon.js'); toon = applyToon({ scene, root, bones, skinned, grid, floor, renderer, camera }); toonCtrl = toon; if (wardrobe) toon.setWardrobeColors?.(wardrobe.colors); if (toon.hairReady) { try { await toon.hairReady; } catch (e) { console.error('hair failed', e); } } toon.setHair?.(hairState); syncHairUI(); window.__toonInfo = { counts: toon.counts, prims: toon.prims, outlines: toon.outlines, hair: toon.hair, outfit: toon.outfit, hairInfo: toon.hairInfo, toonN: toon.toonN, faceFix: toon.faceFix }; if (toon.outlineReady) window.__toonInfo.outline = await toon.outlineReady; window.__setOutline = toon.setOutline; setArtStyle(artStyle, { silent: true }); toon.setFaceExpr?.(faceExpr); syncFaceUI(); } catch (e) { console.error('toon skin failed', e); } }
   if ($('facePickBtn')) $('facePickBtn').hidden = !toonCtrl?.face;
@@ -790,7 +799,17 @@ async function initModel(gltf, apparel) {
   }
   setupPicking();
   setupSampling();
-  if (wardrobe) {
+  if (wardrobe && nextBody === 'next2') {
+    if (!window.__jointFix || gltf.parser.json.extras?.nextBody?.version !== 2) throw new Error('Next 02 模型与关节数据不匹配');
+    const { createTissue } = await import('./tissue.js');
+    root.updateMatrixWorld(true);
+    tissue = createTissue({ bones, skinned, enabled: QS.get('tissue') !== '0',
+      onChange: () => {
+        photoEngine?.markLiveShadowDirty(true);
+        scheduleAnalysis(true);
+        window.dispatchEvent(new Event('pose-wardrobe'));
+      } });
+  } else if (wardrobe) {
     const { createArmContact } = await import('./arm-contact.js');
     const palms = supportAvailable().filter(a => a.end.endsWith('Hand'));
     const pad = new THREE.Vector3();
@@ -819,6 +838,7 @@ async function initModel(gltf, apparel) {
   buildTimeline();
   if (toon && anim && !anim.static && QS.get('fx') !== '0') { try { const { applyFx } = await import('./fx.js'); window.__fxInfo = applyFx({ scene, root, bones, skinned, renderer, anim, getFrame: () => curFrame, getFrames: () => curFrames(), jointIds: JOINTS.map(j => j.id) }); } catch (e) { console.error('fx failed', e); } }
   if (wardrobe) apparel.applyCoverage();
+  if (wardrobe && nextBody && QS.get('inspect') === '1') inspectBody(true);
   root.visible = true;
   document.getElementById('loading').remove();
   floor.userData.light = [floor.material.color.getHex(), floor.material.opacity]; applySceneTheme(); applyRefLayer();
@@ -893,7 +913,7 @@ async function loadModel() {
   const legacy = BODY ? './model/' + BODY_CFG.glb + '.glb' : MODEL ? './model/coach-' + MODEL + '.glb' : './model/coach.glb';
   await initModel(apparel?.body ?? await loader.loadAsync(legacy), apparel);
   if (nextBody) {
-    if ($('bodyName')) $('bodyName').textContent = apparel ? '模型 Next' : '模型 r3（回退）';
+    if ($('bodyName')) $('bodyName').textContent = apparel ? (tissue ? '模型 Next 02' : '模型 Next 01') : '模型 r3（回退）';
     if (!apparel) toast(wardrobeError);
   }
   if (wardrobeRequested) window.dispatchEvent(new CustomEvent('pose-wardrobe', { detail: { error: wardrobeError } }));
@@ -2631,28 +2651,60 @@ function sig() {   // 用于判断「有没有未保存改动」：姿势 + 标�
 }
 // 切换人体模型。先触发姿势库的草稿保存，再带新 body 参数刷新。
 function switchBody(to) {
-  if (!BODY || (!BODIES[to] && to !== 'next') || to === (nextBody ? 'next' : BODY)) return;
+  if (!BODY || (!BODIES[to] && !previewBodies.includes(to)) || to === (nextBody || BODY)) return;
   emit('beforeReload');
   const q = new URLSearchParams(location.search);
   if (RAW_MODEL === 'v5' || RAW_MODEL === 'v6j') q.delete('model');
-  if (to === 'next') q.delete('wardrobe');
+  if (previewBodies.includes(to)) q.delete('wardrobe');
+  else q.delete('inspect');
   q.set('body', to); location.href = location.pathname + '?' + q.toString();
 }
+async function inspectBody(value) {
+  if (!nextBody || !wardrobe || !toonCtrl?.inspectBody) return;
+  const restore = wardrobe.inspectBody(value);
+  if (restore) {
+    try {
+      if (!await restore || wardrobe.inspecting !== !!value) return false;
+    } catch (error) {
+      console.warn('wardrobe restore failed', error);
+      toast('服装加载失败，已保留素体和穿搭选择。可再次点「恢复穿搭」重试。');
+      return false;
+    }
+  }
+  toonCtrl.inspectBody(value);
+  const button = $('inspectBodyBtn');
+  if (button) {
+    button.textContent = value ? '恢复穿搭' : '素体检查';
+    button.setAttribute('aria-pressed', String(!!value));
+  }
+  const u = new URL(location.href);
+  if (value) u.searchParams.set('inspect','1');
+  else u.searchParams.delete('inspect');
+  history.replaceState(history.state, '', u);
+  return true;
+}
 if (BODY && $('bodyBtn')) {
-  const b = $('bodyBtn'), target = BODY === 'v6j' && !nextBody ? 'v5' : 'v6j';
+  const b = $('bodyBtn'), target = nextBody === 'next2' ? 'next' : BODY === 'v6j' && !nextBody ? 'v5' : 'v6j';
   b.hidden = false;
   $('bodyName').textContent = nextBody ? '加载 Next…' : BODY === 'v6j' ? '模型 关节r3' : BODY === 'v5' ? '模型 V5' : '模型 v3r3';
-  b.title = `切到「${BODIES[target].name}」对比（保留姿势、相机和标注）`;
+  b.title = `切到「${BODIES[target]?.name || 'Next 01'}」对比（保留姿势、相机和标注）`;
   b.onclick = () => switchBody(target);
   const picker = document.createElement('div');
   picker.className = 'dd';
   picker.innerHTML = '<button class="ib" title="选择人体模型" aria-label="选择人体模型"><svg class="i"><use href="#i-chevron-down"/></svg></button><div class="menu right" id="bodyMenu"></div>';
   b.after(picker);
-  for (const [id, label] of [['v6j', '关节 r3'], ['next', 'Next · 新人体预览'], ['v5', 'V5']]) {
+  for (const [id, label] of [['next2', 'Next 02 · 软组织'], ['next', 'Next 01'], ['v6j', '关节 r3'], ['v5', 'V5']]) {
     const item = document.createElement('button');
     item.dataset.body = id;
     item.textContent = label;
     item.onclick = () => { closeMenus(); switchBody(id); };
+    $('bodyMenu').append(item);
+  }
+  if (nextBody) {
+    const item = document.createElement('button');
+    item.id = 'inspectBodyBtn';
+    item.textContent = '素体检查';
+    item.onclick = () => { closeMenus(); inspectBody(!wardrobe?.inspecting); };
     $('bodyMenu').append(item);
   }
 }
@@ -4034,6 +4086,8 @@ window.__poseStudio = { ready: false, PS, setOutline: v => window.__setOutline?.
   handShapes,
   support,
   get wardrobe() { return wardrobe; },
+  get tissue() { return tissue; },
+  inspectBody,
   get armContact() { return armContact; },
   get wardrobeError() { return wardrobeError; },
   snap(w, h) { return renderView({ w, h, transparent: false, anno: false, cam: (() => { const c = camera.clone(); if (c.isPerspectiveCamera) { c.aspect = w / h; } c.updateProjectionMatrix(); return c; })() }).canvas.toDataURL('image/png'); } };

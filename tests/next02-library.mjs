@@ -1,0 +1,310 @@
+// node tests/next02-library.mjs output-dir poses.json [other-poses.json ...]
+// Inputs: [{name,source,code}] or a local Pose Studio library export.
+// Uses pristine browser storage, never connects to a personal profile.
+import { chromium } from 'playwright';
+import { serve } from './harness.mjs';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join, basename } from 'node:path';
+import { createHash } from 'node:crypto';
+
+async function install() {
+  const s=window.__poseStudio, T=s.mob.THREE, root=s.bones.pelvis.parent;
+  s.mob.renderer.setAnimationLoop(null);
+  if (s.wardrobe?.catalog.body!=='body-next2.glb'||!s.wardrobe.inspecting||!s.tissue.enabled||
+    s.wardrobe.coverageStats.body.some(g=>g.culled)) throw Error('Needs full Next 02 skin');
+  await s.agent.applySpec({base:'base-tpose'});
+  const meshes=[];
+  root.traverse(m=>{
+    if(m.isSkinnedMesh&&!m.parent.isSkinnedMesh&&!m.userData.__outline&&!m.userData.wardrobe) meshes.push(m);
+  });
+  if(meshes.length!==3) throw Error('Expected three skin primitives, got '+meshes.length);
+  const vec=()=>new T.Vector3(), n=meshes.reduce((v,m)=>v+m.geometry.attributes.position.count,0);
+  const pts=Array.from({length:n},vec), tmp=vec(), faces=[], rest=s.bones.pelvis.position.clone();
+  function read() {
+    window.__wristFix.update();window.__jointFix.update();root.updateMatrixWorld(true);
+    let i=0;
+    for (const m of meshes) {
+      m.skeleton.update();
+      for(let j=0;j<m.geometry.attributes.position.count;j++) {
+        const p=m.getVertexPosition(j,pts[i++]).applyMatrix4(m.matrixWorld).multiplyScalar(1000);
+        if(!Number.isFinite(p.x+p.y+p.z)) throw Error('Non-finite vertex '+i);
+      }
+    }
+  }
+  read();
+  function label(part,x,y) {
+    const side=x>0?'左':'右', a=Math.abs(x);
+    if(part===0) return '头';
+    if(part===2) return side+'手';
+    if(y<856) return side+(y<165?'足':y<506?'小腿':'大腿');
+    if(y>1190&&a>161) return side+(a>443?'前臂':'上臂');
+    return y<960?'髋':y<1200?'腰腹':y>1390?'颈':'胸背';
+  }
+  let base=0;
+  for(const [k,m] of meshes.entries()) {
+    const ix=m.geometry.index.array;
+    for(let i=0;i<ix.length;i+=3) {
+      const a=pts[base+ix[i]], b=pts[base+ix[i+1]], c=pts[base+ix[i+2]];
+      const center=vec().copy(a).add(b).add(c).divideScalar(3);
+      faces.push({a,b,c,id:faces.length,center,part:k,label:label(k,center.x,center.y),
+        lo:vec(),hi:vec(),normal:vec(),offset:0});
+    }
+    base+=m.geometry.attributes.position.count;
+  }
+  // Construct once in T pose. Refit the entire hierarchy to each posed skin.
+  function tree(arr) {
+    if(arr.length===1) return arr[0];
+    const lo=vec().setScalar(Infinity), hi=vec().setScalar(-Infinity);
+    for(const f of arr){lo.min(f.center);hi.max(f.center);}
+    hi.sub(lo);
+    const axis=hi.x>=Math.max(hi.y,hi.z)?'x':hi.y>=hi.z?'y':'z';
+    arr.sort((u,v)=>u.center[axis]-v.center[axis]);
+    const cut=arr.length>>1;
+    return {lo,hi,l:tree(arr.slice(0,cut)),r:tree(arr.slice(cut)),size:arr.length};
+  }
+  const top=tree(faces.slice());
+  function fit(f) {
+    if(f.l) {
+      fit(f.l);fit(f.r);
+      f.lo.copy(f.l.lo).min(f.r.lo);f.hi.copy(f.l.hi).max(f.r.hi);
+    } else {
+      f.lo.copy(f.a).min(f.b).min(f.c); f.hi.copy(f.a).max(f.b).max(f.c);
+      f.normal.subVectors(f.b,f.a).cross(tmp.subVectors(f.c,f.a)).normalize();
+      f.offset=f.normal.dot(f.a);
+    }
+  }
+  const line=vec(), one=[0,0], two=[0,0], eps=.0001;
+  const trace=[], anchorOnLine=vec();
+  function straddles(f,g) {
+    const a=f.a.dot(g.normal)-g.offset, b=f.b.dot(g.normal)-g.offset, c=f.c.dot(g.normal)-g.offset;
+    return Math.min(a,b,c)<-eps && Math.max(a,b,c)>eps;
+  }
+  function interval(f,g,out) {
+    let idx=0;
+    function edge(a,b) {
+      const da=a.dot(g.normal)-g.offset, db=b.dot(g.normal)-g.offset;
+      if(da && da*db>=0) return;
+      const v=da?tmp.copy(a).lerp(b,da/(da-db)):a;
+      if(out===one && !idx) anchorOnLine.copy(v);
+      out[idx++]=v.dot(line);
+    }
+    edge(f.a,f.b);edge(f.b,f.c);edge(f.c,f.a);
+    if(out[0]>out[1]){const x=out[0];out[0]=out[1];out[1]=x;}
+  }
+  const baseline=new Set();
+  let groups, count, reference;
+  function walk(f,g) {
+    if(f===g) {
+      if(f.l){ walk(f.l,f.l); walk(f.r,f.r); walk(f.l,f.r); }
+      return;
+    }
+    if(f.hi.x<g.lo.x||f.lo.x>g.hi.x||f.hi.y<g.lo.y||f.lo.y>g.hi.y||f.hi.z<g.lo.z||f.lo.z>g.hi.z) return;
+    if(f.l&&(!g.l||f.size>=g.size)) {walk(f.l,g); walk(f.r,g);return;}
+    if(g.l) {walk(f,g.l); walk(f,g.r);return;}
+    if(f.a===g.a||f.b===g.a||f.c===g.a||f.a===g.b||f.b===g.b||f.c===g.b||
+      f.a===g.c||f.b===g.c||f.c===g.c||!straddles(f,g)||!straddles(g,f)) return;
+    line.crossVectors(f.normal,g.normal).normalize();
+    interval(f,g,one);interval(g,f,two);
+    const mm=Math.min(one[1],two[1])-Math.max(one[0],two[0]);
+    if(mm<=eps) return;
+    const pair=f.id*faces.length+g.id;
+    if(reference) baseline.add(pair);
+    else if(baseline.has(pair)) return;
+    if(!reference) {
+      const start=Math.max(one[0],two[0])-anchorOnLine.dot(line);
+      const point=tmp.copy(anchorOnLine).addScaledVector(line,start+mm/2);
+      trace.push(point.x*.001,point.y*.001,point.z*.001);
+    }
+    count++;
+    const name=[f.label,g.label].sort().join(' / ');
+    const row=groups[name]??={pairs:0,lengthMm:0,peakMm:0};
+    row.pairs++;row.lengthMm+=mm;
+    if(mm>row.peakMm) {
+      row.peakMm=mm;row.triangles=[f.id,g.id];
+      row.bind=[f,g].map(t=>t.center.toArray().map(Math.round));
+      row.world=tmp.copy(f.a).add(f.b).add(f.c).divideScalar(3).toArray().map(Math.round);
+    }
+  }
+  function measure(ref=false) {
+    trace.length=0;
+    count=0;groups={};reference=ref;fit(top);walk(top,top);
+    for(const r of Object.values(groups))for(const k of ['lengthMm','peakMm'])r[k]=+r[k].toFixed(3);
+    return {pairs:count,groups};
+  }
+  const ref=measure(true);
+  const anchor=pts.map(p=>p.clone());
+  function compare(data) {
+    for(const id of Object.keys(data.q)) if(!s.bones[id]) throw Error('Unknown joint '+id);
+    let drift=0;
+    for(const {id} of s.mob.JOINTS) {
+      const q=new T.Quaternion().fromArray(data.q[id]||[0,0,0,1]).normalize();
+      drift=Math.max(drift,q.angleTo(s.bones[id].quaternion)*180/Math.PI);
+    }
+    const delta=tmp.fromArray(data.p).add(rest).distanceTo(s.bones.pelvis.position)*1000;
+    if(!(drift<.0001&&delta<.001)) throw Error('Pose changed '+drift+' deg '+delta+' mm');
+    return drift;
+  }
+  function overlay() {
+    if(!trace.length) return null;
+    // X-ray markers at the midpoints of the actual intersection segments.
+    // Deliberately show both near and occluded contacts in the same view.
+    let scene=root;
+    while(scene.parent) scene=scene.parent;
+    const geo=new T.BufferGeometry();
+    geo.setAttribute('position',new T.Float32BufferAttribute(trace,3));
+    const mat=new T.PointsMaterial({size:5,color:0xe22c19,depthTest:false,depthWrite:false,
+      transparent:true,sizeAttenuation:false,toneMapped:false});
+    const markers=new T.Points(geo,mat);
+    markers.renderOrder=100000;
+    scene.add(markers);
+    try { return s.agent.render({w:660,h:660}).dataUrl; }
+    finally { scene.remove(markers);geo.dispose();mat.dispose(); }
+  }
+  window.scanPose=code=>{
+    const {pose:o}=s.PS.parseCode(code);
+    const data={v:1,q:o.q||{},p:o.p||[0,0,0],h:o.h,fe:o.fe};
+    s.PS.importObj(data,false);
+    read();
+    const angleErrorDeg=compare(data);
+    const full=measure(), strain=s.tissue.report.hips;
+    const view=s.agent.render({w:470,h:470}).dataUrl;
+    compare(data);
+    return {angleErrorDeg,full,strain,flexion:s.tissue.report.flexion,view,marked:overlay()};
+  };
+  window.scanFrame=({p,q,preview})=>{
+    const data={v:1,q,p:tmp.fromArray(p).sub(rest).toArray()};
+    s.PS.importObj(data,false);
+    read();
+    const angleErrorDeg=compare(data);
+    const full=measure();
+    const view=(preview||full.pairs)?s.agent.render({w:350,h:350}).dataUrl:null;
+    if(view) compare(data);
+    return {angleErrorDeg,full,view};
+  };
+  window.checkRest=async()=>{
+    await s.agent.applySpec({base:'base-tpose'});read();
+    let drift=0;
+    for(let i=0;i<n;i++)drift=Math.max(drift,pts[i].distanceTo(anchor[i]));
+    return drift;
+  };
+  return {vertices:n,triangles:faces.length,ref};
+}
+
+const [out,...paths]=process.argv.slice(2);
+if(!paths.length) throw Error('Specify output directory and at least one pose list');
+const sweep=paths[0]==='--sweep';
+const rows=[];
+for(const file of sweep?[]:paths) {
+  const a=JSON.parse(readFileSync(file,'utf8').replace(/^\uFEFF/,''));
+  for(const item of (Array.isArray(a)?a:a.assets)) if(!item.deleted) {
+    const source=item.source||basename(file);
+    rows.push({name:item.name,code:item.code,source});
+    for(const [i,v] of (item.versions||[]).entries()) rows.push({name:item.name+' 历史'+(i+1),source,code:v.code});
+  }
+}
+assert.ok(sweep||rows.length);
+mkdirSync(out,{recursive:true});
+const server=await serve('site',0);
+const b=await chromium.launch({args:process.platform==='win32'?['--use-gl=angle','--use-angle=d3d11','--enable-webgl','--ignore-gpu-blocklist']:
+  ['--use-gl=angle','--use-angle=swiftshader-webgl','--enable-unsafe-swiftshader']});
+const hash=file=>createHash('sha256').update(readFileSync(file)).digest('hex');
+const runtime=()=>Object.fromEntries(readdirSync('site').filter(f=>/^tissue.*\.js$/.test(f)).map(f=>[f,hash('site/'+f)]));
+const report={sha256:hash('site/model/wardrobe/body-next2.glb'),runtime:runtime(),results:[]};
+const errors=[], save=()=>writeFileSync(join(out,'audit.json'),JSON.stringify(report,null,2));
+async function newPage(anim) {
+  const p=await b.newPage({viewport:{width:900,height:780}});
+  p.on('pageerror',e=>errors.push(String(e)));
+  await p.goto('http://127.0.0.1:'+server.address().port+'/?body=next2&inspect=1&clean=1&anim='+anim+'&ssol=0');
+  await p.waitForFunction(()=>window.__poseStudio?.ready,null,{timeout:120000});
+  return p;
+}
+
+async function scanTimeline() {
+  const seed='flare-keys-seed.json';
+  const editor=await newPage('flare');
+  const edited=await editor.evaluate(k=>{
+    const s=window.__poseStudio;
+    s.setKeys(k);
+    return s.edFrames.map(({p,q})=>({p,q}));
+  },JSON.parse(readFileSync('site/anim/'+seed)).k);
+  await editor.close();
+  // Exact duplicates across archive versions can share one geometric measurement.
+  const unique=new Map(), list=[];
+  const clips=readdirSync('site/anim').filter(x=>x.endsWith('.json')).map(x=>'site/anim/'+x);
+  clips.push(...paths.slice(1));
+  for(const src of clips) {
+    const frames=basename(src)===seed?edited:JSON.parse(readFileSync(src)).frames;
+    for(const [i,{p,q}] of frames.entries()) {
+      const key=JSON.stringify([p,q]);
+      if(!unique.has(key)) unique.set(key,{p,q,refs:[],preview:false});
+      const entry=unique.get(key);
+      entry.preview ||= frames.length===1 || (i%12===0 && (src.endsWith('arm8legs-v3r3.json')||paths.slice(1).includes(src)));
+      entry.refs.push(list.length);
+      list.push({file:basename(src),frame:i});
+    }
+  }
+  const pending=[...unique.values()];
+  report.unique=unique.size;
+  report.frames=list.length;
+  report.results=list;
+  const workers=Math.min(8,Math.max(1,Number(process.env.POSE_WORKERS)||3));
+  const pages=await Promise.all(Array.from({length:workers},async()=>{
+    const p=await newPage('base-tpose');
+    const skin=await p.evaluate(install);
+    if(report.skin) assert.deepEqual(report.skin,skin);
+    report.skin=skin;
+    return p;
+  }));
+  let done=0;
+  const resets=await Promise.all(pages.map(async p=>{
+    while(pending.length) {
+      const batch=pending.splice(0,8);
+      const results=await p.evaluate(batch=>batch.map(row=>window.scanFrame(row)),batch);
+      for(const [i,{view,...result}] of results.entries()) {
+        if(view) {
+          result.image='frame-'+batch[i].refs[0]+'.png';
+          writeFileSync(join(out,result.image),Buffer.from(view.split(',')[1],'base64'));
+        }
+        for(const row of batch[i].refs) Object.assign(list[row],result);
+      }
+      done+=batch.length;
+      if(done%80===0){save();console.log(done,'/',unique.size);}
+    }
+    return p.evaluate(()=>window.checkRest());
+  }));
+  report.resetMm=Math.max(...resets);
+  assert.ok(list.every(r=>r.full));
+  report.withIntersections=list.filter(r=>r.full.pairs).length;
+  console.log(report.frames,report.unique,report.withIntersections);
+}
+async function scanLibrary() {
+  const p=await newPage('base-tpose');
+  report.skin=await p.evaluate(install);
+  console.log('skin',JSON.stringify(report.skin).slice(0,500));
+  for(const [i,{name,source,code}] of rows.entries()) {
+    const file=String(i+1).padStart(3,'0')+'.png';
+    const {view,marked,...metrics}=await p.evaluate(code=>window.scanPose(code),code);
+    if(marked) {
+      metrics.overlay='contact-'+file;
+      writeFileSync(join(out,metrics.overlay),Buffer.from(marked.split(',')[1],'base64'));
+    }
+    writeFileSync(join(out,file),Buffer.from(view.split(',')[1],'base64'));
+    report.results.push({name,source,file,...metrics});
+    save();
+    console.log(file,name,metrics.full.pairs,Object.keys(metrics.full.groups).join(','));
+  }
+  report.resetMm=await p.evaluate(()=>window.checkRest());
+}
+try {
+  if(sweep) await scanTimeline();
+  else await scanLibrary();
+  assert.ok(report.resetMm<.001);
+  assert.deepEqual(errors,[]);
+  assert.deepEqual(report.runtime,runtime(),'Soft tissue source changed during the run');
+  report.complete=true;
+  save();
+} finally {
+  await b.close();
+  server.close();
+}

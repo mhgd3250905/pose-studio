@@ -6,7 +6,7 @@
 
 ## 人体建模主线
 
-**Next 新人体候选版** 可通过顶部模型菜单或 `?body=next` 打开。新版独立存放，沿用 r3 的动作接口。构建、验证和适用范围见 [Next 人体说明](docs/NEXT-BODY.md)。
+**Next 02 全身重建候选版** 可从模型菜单或 `?body=next2&inspect=1&clean=1&anim=bboy-stand` 打开。素体检查会显示完整人体，软组织贴合可独立开关。构建、B-boy 动作验收和已知问题见 [Next 02 人体说明](docs/NEXT-02.md)。[Next 01](docs/NEXT-BODY.md) 仍可通过 `?body=next` 打开。
 
 默认人体是 **关节 r3（`body=v6j`）**。打开首页 `/` 即默认启用 **关节 r3 + 独立换装（`site/model/wardrobe/`）+ 运行时发型切换（`hair-v3r5.glb`）+ 9 大画风与豆豆眼表情**，保持干净 URL；加上 `?wardrobe=0` 可回退加载原版合并人体模型 `site/model/coach-v6j.glb`。
 

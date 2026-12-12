@@ -3,17 +3,17 @@
 // skinning, material roles and the original angle-driven corrections intact.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Vector3 } from '../../site/vendor/three.module.min.js';
 
 const source = new URL('../../site/model/wardrobe/', import.meta.url);
 const dest = new URL('next/', source);
-const ramp = (x, lo, hi) => {
+export const ramp = (x, lo, hi) => {
   const u = Math.max(0, Math.min(1, (x - lo) / (hi - lo)));
   return u * u * (3 - 2 * u);
 };
-const band = (x, a, b, c, d) => ramp(x, a, b) * (1 - ramp(x, c, d));
-const bell = (x, mean, width) => Math.exp(-(((x - mean) / width) ** 2));
+export const band = (x, a, b, c, d) => ramp(x, a, b) * (1 - ramp(x, c, d));
+export const bell = (x, mean, width) => Math.exp(-(((x - mean) / width) ** 2));
 
 // All lengths below are millimetres in the standing T pose. One continuous
 // map across main cloth, seams and bindings keeps their shared edges aligned.
@@ -66,7 +66,7 @@ function pattern(id, x, y, z) {
   return new Vector3(x + side * dx, y + dy, z + dz);
 }
 
-function tailor(id) {
+export function tailor(id, { source, dest, pattern, fit, legY, binding }) {
   const file = id + '.glb';
   const bytes = fs.readFileSync(new URL(file, source));
   assert.equal(bytes.toString('ascii', 0, 4), 'glTF');
@@ -76,7 +76,7 @@ function tailor(id) {
   const floats = (index, type = 'VEC3') => {
     const a = doc.accessors[index], v = doc.bufferViews[a.bufferView];
     assert.ok(a.componentType === 5126 && a.type === type && !v.byteStride && !a.sparse && v.buffer === 0);
-    return new Float32Array(bin.buffer, bin.byteOffset + (v.byteOffset || 0) + (a.byteOffset || 0), a.count * (type === 'MAT4' ? 16 : 3));
+    return new Float32Array(bin.buffer, bin.byteOffset + (v.byteOffset || 0) + (a.byteOffset || 0), a.count * (type === 'MAT4' ? 16 : type === 'VEC2' ? 2 : 3));
   };
   const skin = doc.skins[0], bind = floats(skin.inverseBindMatrices, 'MAT4');
   const pelvis = doc.nodes[skin.joints[0]];
@@ -85,6 +85,10 @@ function tailor(id) {
   const scale = bind[0] * 1000;
   const origin = new Vector3(...pelvis.translation).add(new Vector3().fromArray(bind, 12)).multiplyScalar(1000);
   for (const { attributes } of doc.meshes[0].primitives) {
+    if (binding && attributes._FINISH != null) {
+      const edgeDistance = floats(attributes._FINISH, 'VEC2');
+      for (let i = 0; i < edgeDistance.length; i++) edgeDistance[i] *= binding[i % 2];
+    }
     const pos = floats(attributes.POSITION), normal = floats(attributes.NORMAL);
     const lo = new Vector3(Infinity, Infinity, Infinity), hi = lo.clone().negate();
     for (let i = 0; i < pos.length; i += 3) {
@@ -108,8 +112,8 @@ function tailor(id) {
   }
   const meta = doc.extras.wardrobe;
   assert.equal(meta.id, id);
-  meta.fit = 'next';
-  if (id === 'shorts') meta.legY = .632;
+  meta.fit = fit;
+  if (legY != null) meta.legY = legY;
   const json = Buffer.from(JSON.stringify(doc)), padding = Buffer.alloc(-json.length & 3, 32);
   const header = Buffer.from(bytes.subarray(0, 20));
   header.writeUInt32LE(28 + json.length + padding.length + bin.length, 8);
@@ -119,5 +123,9 @@ function tailor(id) {
   console.log(fileURLToPath(output));
 }
 
-fs.mkdirSync(dest, { recursive: true });
-for (const id of ['tank', 'box-tee', 'shorts', 'barrel-pants']) tailor(id);
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  fs.mkdirSync(dest, { recursive: true });
+  for (const id of ['tank', 'box-tee', 'shorts', 'barrel-pants']) {
+    tailor(id, { source, dest, pattern, fit: 'next', legY: id === 'shorts' ? .632 : undefined });
+  }
+}
