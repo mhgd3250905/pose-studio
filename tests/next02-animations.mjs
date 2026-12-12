@@ -1,4 +1,6 @@
 // node tests/next02-animations.mjs [site] [out/next02-audit] [optional-animation.json]
+// POSE_BODY=next3 selects Next 03. Set POSE_AUDIT_GPU=1 for hardware playback,
+// POSE_WORKERS=1..4 to override the number of independent clip players.
 // Each frame goes through the real timeline, elastic layer and WebGL renderer.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,7 +8,12 @@ import { createHash } from 'node:crypto';
 import { chromium } from 'playwright';
 import { browser, serve } from './harness.mjs';
 
-const site = process.argv[2] || 'site', out = process.argv[3] || 'out/next02-audit';
+const body = process.env.POSE_BODY || 'next2';
+if (!['next2','next3'].includes(body)) throw Error('Expected POSE_BODY=next2 or next3');
+const target = {model:'body-'+body+'.glb', version:body==='next3'?3:2};
+const site = process.argv[2] || 'site', out = process.argv[3] || 'out/next0'+target.version+'-audit';
+const gpu = process.env.POSE_AUDIT_GPU==='1';
+const workers = Math.min(4,Math.max(1,Math.trunc(Number(process.env.POSE_WORKERS)) || (body==='next3' && gpu ? 2 : 1)));
 const sha = b => createHash('sha256').update(b).digest('hex');
 const external = process.argv[4] ? 'external.json' : null;
 const get = name => fs.readFileSync(name === external ? process.argv[4] : path.join(site, 'anim', name));
@@ -16,62 +23,72 @@ const staticFiles = files.filter(f => /^(base-|bboy-)/.test(f));
 const clips = [primary, 'flare.json', seed, ...files.filter(f =>
   !staticFiles.includes(f) && ![primary, seed, 'flare.json'].includes(f))];
 if (external) clips.splice(1,0,external);
+const order = [...staticFiles,...clips];
+const modelHash = () => sha(fs.readFileSync(path.join(site, 'model/wardrobe', target.model)));
+const runtimeHash = () => Object.fromEntries(fs.readdirSync(site).filter(f=>/^tissue.*\.js$/.test(f))
+  .sort().map(f=>[f,sha(fs.readFileSync(path.join(site,f)))]));
 const report = {
-  model: sha(fs.readFileSync(path.join(site, 'model/wardrobe/body-next2.glb'))),
+  body, workers, model: modelHash(), runtime:runtimeHash(),
   files: files.length, frames: 0, seedFrames: 0, externalFrames: 0, complete: false,
   measurement: {
     distance: 'mm in rest-space position attributes, after tissue. Excludes bone motion and shape-key deltas.',
     repeat: 'Seek back to frame 0. Compare all 56 skeleton world matrices, active morph weights and rest-space vertex buffers.',
     frame: '0-based index. Each clip starts a new time series. No last-to-first jump mixed into the sequence.',
-    renderer: 'Next 02 inspection mode, 128px WebGL framebuffer readback. Representative views exported at 768px.',
+    renderer: 'Next 0'+target.version+' inspection mode, 128px WebGL framebuffer readback. Representative views exported at 768px.',
   },
   results: [], errors: [],
 };
 fs.mkdirSync(out, { recursive: true });
 const save = () => fs.writeFileSync(path.join(out, 'anim.json'), JSON.stringify(report, null, 2));
 const server = await serve(site, 0);
-const b = process.env.POSE_AUDIT_GPU==='1'
+const b = gpu
   ? await chromium.launch({args:['--enable-gpu','--use-angle=d3d11','--no-sandbox'],
       ...(process.env.CHROMIUM_PATH ? {executablePath:process.env.CHROMIUM_PATH} : {})})
   : await browser();
-const p = await b.newPage({ viewport: { width: 540, height: 500 } });
-const base = 'http://127.0.0.1:' + server.address().port + '/?body=next2&inspect=1&clean=1&anim=';
-let active, fallback;
-p.on('pageerror', e => report.errors.push({ file: active, error: e.message }));
-p.on('console', m => {
-  if (m.type() === 'error' && /THREE|WebGL/i.test(m.text())) report.errors.push({file:active, error:m.text()});
-});
-// Three archival names are shadowed by newer v3r3 variants. Exercise the
-// built-in fallback, then verify the complete frame array against disk.
-await p.route('**/anim/*.json', route => {
-  const pathname = new URL(route.request().url()).pathname;
-  if (external && pathname==='/anim/external-v3r3.json') {
-    const clip=JSON.parse(get(external));
-    // Some captures omit the display-only video angle labels needed by
-    // updateInfo(). Do not alter any joint data or invent measured angles.
-    for (const frame of clip.frames) frame.a ??= [];
-    return route.fulfill({json:clip});
-  }
-  return fallback && pathname === '/anim/'+fallback ? route.fulfill({status:404}) : route.continue();
-});
-async function load(id) {
-  await p.goto(base + id, {timeout:120000});
+const base = 'http://127.0.0.1:' + server.address().port + '/?body='+body+'&inspect=1&clean=1&anim=';
+async function player() {
+  const p = await b.newPage({ viewport: { width: 540, height: 500 } });
+  const state = {p,active:'extremes',fallback:null};
+  p.on('pageerror', e => report.errors.push({ file: state.active, error: e.message }));
+  p.on('console', m => {
+    if (m.type() === 'error' && /THREE|WebGL/i.test(m.text())) report.errors.push({file:state.active, error:m.text()});
+  });
+  // Three archival names are shadowed by newer v3r3 variants. Exercise the
+  // built-in fallback, then verify the complete frame array against disk.
+  await p.route('**/anim/*.json', route => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (external && pathname==='/anim/external-v3r3.json') {
+      const clip=JSON.parse(get(external));
+      // Some captures omit the display-only video angle labels needed by
+      // updateInfo(). Do not alter any joint data or invent measured angles.
+      for (const frame of clip.frames) frame.a ??= [];
+      return route.fulfill({json:clip});
+    }
+    return state.fallback && pathname === '/anim/'+state.fallback ? route.fulfill({status:404}) : route.continue();
+  });
+  return state;
+}
+async function load(p,id) {
+  // Keep the page's normal render passes, including the outline pass.
+  // Only omit motion effects unrelated to the unmasked body surface.
+  await p.goto(base + id + (body==='next3'?'&fx=0':''), {timeout:120000});
   await p.waitForFunction(() => window.__poseStudio?.ready, null, {timeout:150000});
-  await p.evaluate(async () => {
+  await p.evaluate(({model,version}) => {
     const s = window.__poseStudio;
     s.mob.renderer.setAnimationLoop(null);
-    if (!s.wardrobe?.inspecting || s.wardrobe.catalog.body !== 'body-next2.glb' ||
-        !s.tissue?.enabled || s.tissue.version !== 2) throw Error('Next 02 inspection unavailable');
+    if (!s.wardrobe?.inspecting || s.wardrobe.catalog.body !== model ||
+        !s.tissue?.enabled || s.tissue.version !== version ||
+        s.wardrobe.coverageStats.body.some(g=>g.culled)) throw Error('Needs full '+model+' skin and tissue v'+version);
     s.viewOverlay.setClean(true);
     s.scene.set('none');
     s.mob.pause();
-  });
+  },target);
 }
 
-async function extremes() {
-  await load('flare');
+async function extremes(p) {
+  await load(p,'flare');
   const poses=[];
-  for (const file of [...staticFiles,...clips]) {
+  for (const file of order) {
     const rows=await p.evaluate(({src,edit})=>{
       const s=window.__poseStudio, T=s.mob.THREE;
       if(edit) s.setKeys(src.k);
@@ -231,17 +248,20 @@ function run({raw, edit, isStatic, shots}) {
   return {rows,drift,restDriftMm:restDrift,issues,pictures,unitMm:mm,vertices:attrs.map(a=>a.count),probes:96,gpu};
 }
 
-try {
-  await extremes();
-  for(const file of [...staticFiles,...clips]) {
-    active=file;
+// Each sequence is indivisible. Keep static base switches together, and
+// install the edited keyframes on the same player that ran flare.json.
+const pending = [staticFiles, ...clips.filter(f=>f!==seed).map(f=>f==='flare.json'?[f,seed]:[f])];
+async function play(state) {
+  const {p}=state;
+  while (pending.length) for(const file of pending.shift()) {
+    state.active=file;
     const isStatic=staticFiles.includes(file), edit=file===seed;
     const raw=JSON.parse(get(edit?'flare.json':file));
     const id=file.replace(/(?:-v3r3)?\.json$/,'');
-    fallback=!isStatic && files.includes(id+'-v3r3.json') && file===id+'.json' ? id+'-v3r3.json' : null;
+    const fallback=state.fallback=!isStatic && files.includes(id+'-v3r3.json') && file===id+'.json' ? id+'-v3r3.json' : null;
     const result={file,sha256:sha(get(file)),sourceModel:raw.model,mode:edit?'edited flare':fallback?'archive fallback':file===external?'external, optional display labels only':'native',count:raw.frames?.length};
     try {
-      if(!edit && (!isStatic || file===staticFiles[0])) await load(id);
+      if(!edit && (!isStatic || file===staticFiles[0])) await load(p,id);
       const shots = isStatic ? [0] : file===primary ? [0,41,46,62,81,118,121,161] : edit ? [57] : [];
       const {pictures,...stats}=await p.evaluate(run,{raw,isStatic,edit:edit?JSON.parse(get(file)):null,shots});
       result.pictures=[];
@@ -261,7 +281,16 @@ try {
       console.error(file,err.message);
     }
     report.results.push(result);
+    report.results.sort((a,b)=>order.indexOf(a.file)-order.indexOf(b.file));
     save();
+  }
+}
+try {
+  const players=await Promise.all(Array.from({length:workers},player));
+  await extremes(players[0].p);
+  await Promise.all(players.map(play));
+  if (report.model!==modelHash() || JSON.stringify(report.runtime)!==JSON.stringify(runtimeHash())) {
+    report.errors.push({error:'Body or soft tissue source changed during the run'});
   }
   report.complete=report.results.length===files.length+Number(!!external) && !report.errors.length;
   save();

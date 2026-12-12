@@ -1,16 +1,25 @@
 """Reopen the packaged Blender scene in a fresh process and exercise native controls.
 
 blender --factory-startup -b Pose-Studio-Next-02.blend -t 3 --python-exit-code 1 -P tests/next02-blender.py
+Set POSE_BODY=next3 to verify Pose-Studio-Next-03.blend against body-next3.glb.
 Nothing in the opened file is saved.
 """
 import hashlib
 import json
+import os
+import sys
 from pathlib import Path
 from math import radians, degrees
 
 import bpy
 from mathutils import Quaternion
 import numpy as np
+
+BODY = os.getenv('POSE_BODY') or 'next2'
+VERSION = {'next2': 2, 'next3': 3}[BODY]
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools/wardrobe'))
+import next_studio as studio
 
 scene = bpy.context.scene
 rig = bpy.data.objects['00 • Next rig']
@@ -43,10 +52,41 @@ def boundary(ob):
     return np.unique(edge[count == 1])
 
 
+def check_core(raw):
+    # Check the actual saved neutral body. Both generations have identical
+    # vertex counts, so a manifest and counts alone cannot identify stale hips.
+    source = studio.Model(raw)
+    names, _, bind = studio.read_rig(source)
+    core = source.document['meshes'][0]['primitives'][1]
+    attr = core['attributes']
+    xyz = studio.decode(source, attr['POSITION']) @ bind[:3, :3].T + bind[:3, 3]
+    source_xyz = xyz[:, [0, 2, 1]] * [1, -1, 1]
+    vertices = body.data.vertices
+    actual = np.empty(len(vertices)*3, dtype='f')
+    vertices.foreach_get('co', actual)
+    peak = np.linalg.norm(actual.reshape(-1, 3)-source_xyz, axis=1).max()*1000
+    assert peak < .001, peak
+    body.data.calc_loop_triangles()
+    indices = np.empty(3*len(body.data.loop_triangles), dtype='i')
+    body.data.loop_triangles.foreach_get('vertices', indices)
+    assert np.array_equal(indices, studio.decode(source, core['indices']).ravel())
+    assert [g.name for g in body.vertex_groups][:len(names)] == names
+    ids = studio.decode(source, attr['JOINTS_0'])
+    expected = np.zeros((len(vertices), len(names)), dtype='f')
+    np.add.at(expected, (np.arange(len(vertices))[:, None], ids), studio.decode(source, attr['WEIGHTS_0']))
+    weights = np.zeros_like(expected)
+    for v in vertices:
+        for g in v.groups:
+            if g.group < len(names):
+                weights[v.index, g.group] = g.weight
+    assert np.allclose(expected, weights, rtol=0, atol=1e-6)
+    print('PASS', BODY, len(vertices), 'core points', len(indices)//3, 'triangles, skin weights, max error mm', peak)
+
+
 def check_assets():
-    manifest = bpy.data.texts['Next 02 使用说明'].as_string()
-    model = Path(__file__).resolve().parents[1] / 'site/model'
-    files = [model / 'hair-v4.glb', model / 'wardrobe/body-next2.glb', *sorted((model / 'wardrobe/next2').glob('*.glb'))]
+    manifest = bpy.data.texts[f'Next {VERSION:02d} 使用说明'].as_string()
+    model = ROOT / 'site/model'
+    files = [model / 'hair-v4.glb', model / f'wardrobe/body-{BODY}.glb', *sorted((model / 'wardrobe/next2').glob('*.glb'))]
     assert len(files) == 7
     for path in files:
         assert f'{path.name}  SHA-256  {hashlib.sha256(path.read_bytes()).hexdigest()}' in manifest, path
@@ -56,6 +96,8 @@ def check_assets():
     assert len([d for d in rig.animation_data.drivers if d.data_path.endswith('rotation_euler')]) == 16
     raw = files[1].read_bytes()
     gltf = json.loads(raw[20:20+int.from_bytes(raw[12:16], 'little')])
+    assert gltf['extras']['nextBody']['version'] == VERSION
+    check_core(raw)
     counts = [gltf['accessors'][p['attributes']['POSITION']]['count'] for p in gltf['meshes'][0]['primitives']]
     assert [len(o.data.vertices) for o in (head, body, hands)] == counts
     assert counts[2] == 13398

@@ -1,14 +1,19 @@
-// Capture the real Next 02 comic face in head-local coordinates. Run from
-// the repo root with Node + Playwright before building the editable rig.
+// Capture the comic face in head-local coordinates before building the rig.
+// POSE_BODY=next3 selects Next 03. The default remains Next 02.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { browser, serve } from '../../tests/harness.mjs';
 
-const path = process.argv[2] || 'out/next02-blender/face.json';
-const model = readFileSync('site/model/wardrobe/body-next2.glb');
+const id = process.env.POSE_BODY || 'next2';
+assert.ok(['next2','next3'].includes(id), 'POSE_BODY must be next2 or next3');
+const version = Number(id.at(-1));
+const path = process.argv[2] || `out/next0${version}-blender/face.json`;
+const file = `body-${id}.glb`;
+const model = readFileSync('site/model/wardrobe/'+file);
 const gltf = JSON.parse(model.subarray(20, 20 + model.readUInt32LE(12)).toString('utf8'));
+assert.equal(gltf.extras.nextBody.version, version);
 const headSize = gltf.accessors[gltf.meshes[0].primitives[0].attributes.POSITION].count;
 const srv = await serve('site', 0);
 let b;
@@ -17,13 +22,13 @@ try {
   const page = await b.newPage({ viewport: { width: 560, height: 480 } });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.goto('http://127.0.0.1:' + srv.address().port + '/?body=next2&clean=1&anim=base-tpose&tissue=0');
+  await page.goto('http://127.0.0.1:' + srv.address().port + '/?body='+id+'&clean=1&anim=base-tpose&tissue=0');
   await page.waitForFunction(() => window.__poseStudio?.ready, null, { timeout: 120000 });
-  const source = await page.evaluate(async headSize => {
+  const source = await page.evaluate(async ({headSize,file,version}) => {
     const { FACE_PRESETS } = await import('/face-expr.js');
     const { HAIR_STYLES } = await import('/hair-catalog.js');
     const studio = window.__poseStudio, { bones, THREE } = studio.mob;
-    if (studio.wardrobe?.catalog?.body !== 'body-next2.glb') throw new Error('Wrong model');
+    if (studio.wardrobe?.catalog?.body !== file || studio.tissue?.version !== version) throw new Error('Wrong model');
     const root = bones.head.getObjectByName('comic-face'), panels = [];
     root.updateWorldMatrix(true, true);
     const worldToHead = root.matrixWorld.clone().invert();
@@ -58,7 +63,7 @@ try {
       }
     }
     return { presets: FACE_PRESETS, hairstyles: HAIR_STYLES, panels, facePatch };
-  }, headSize);
+  }, {headSize,file,version});
   assert.deepEqual(errors, []);
   assert.equal(source.presets.length, 12);
   assert.ok(source.panels.length >= 26 && source.facePatch.length > 0);

@@ -181,8 +181,11 @@ def append_lower(add, bridge, faces, points, loop):
     """Append the waist, pelvis, legs and feet below the last rib ring."""
     count, span = 80, 60
     phi = np.arange(span*2)*np.pi/span
+    pelvis, strips = [], {}
     for h in np.linspace(1160, 870, 59):
         ring = add(trunk(h, phi))
+        if h <= 1020:
+            pelvis.append(ring)
         bridge(loop, ring)
         loop = ring
     waist = loop
@@ -195,6 +198,8 @@ def append_lower(add, bridge, faces, points, loop):
     for side in [1, -1]:
         loop = np.r_[waist[(side*np.arange(span+1)) % len(waist)], arch]
         saddle = np.asarray([points[i] for i in loop])
+        # Retain consecutive front-to-back meridians across the Y junction.
+        strips[side] = [r[(side*np.arange(1,span)) % len(r)] for r in pelvis]
         # Blend into the common saddle while retaining the medial fold of each thigh.
         for h in np.linspace(865, 150, 144):
             shape = leg(h, s, c, side)
@@ -202,6 +207,8 @@ def append_lower(add, bridge, faces, points, loop):
             shape[:, [0, 2]] += alpha*(saddle[:, [0, 2]]-leg(870, s, c, side)[:, [0, 2]])
             shape[:, 1] += alpha*(saddle[:, 1]-870)
             ring = add(shape)
+            if h >= 700:
+                strips[side].append(ring[1:span])
             bridge(loop, ring)
             loop = ring
         for h in [143,136,129,122,115,108,101,94,88,82,76,70,64,59,54,49,45,41,37,33,29,25,21,17,13,10,8,6]:
@@ -226,6 +233,7 @@ def append_lower(add, bridge, faces, points, loop):
                         faces.append((previous[i], row[k], row[k+1]))
                         k += 1
             previous = row
+    return strips
 
 
 def relax_lower(points, faces):

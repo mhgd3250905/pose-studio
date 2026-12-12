@@ -126,7 +126,7 @@ def torso_weights(body,names):
     return j,w,dq
 
 
-def build(source,hand,names):
+def build(source,hand,names,version=2):
     head,head_rim = head_socket(source)
     points,faces = [],[]
     def add(row):
@@ -142,7 +142,7 @@ def build(source,hand,names):
 
     theta = np.arange(120)*np.pi/60
     loop = add(chest_row(1165,theta))
-    append_lower(add,bridge,faces,points,loop)
+    strips = append_lower(add,bridge,faces,points,loop)
     for i in range(120,len(points),120):
         y = points[i][1]
         if y<=941:
@@ -274,6 +274,9 @@ def build(source,hand,names):
     between = (abs(points[:,0])>240)&(abs(points[:,0])<320)
     j[between],w[between],dq[between] = torso_weights(points[between]*.001,names)
     assert len(points)==len(j)==len(w)==len(dq)
+    if version == 3:
+        from next03_hip import sculpt_hip
+        sculpt_hip(points, strips)
     return head, dict(points=points*.001, polys=faces, joints=j,
                       weights=w, dq=dq), (neck,head_rim), cuffs
 

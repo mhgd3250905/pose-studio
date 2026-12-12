@@ -1,13 +1,20 @@
 // node tests/next02-trunk.mjs [site] [report.json]
+// POSE_BODY=next3 selects Next 03. POSE_TRUNK_EXTENDED=1 adds three hip abduction poses.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { browser, serve } from './harness.mjs';
 
-async function scan() {
+const body = process.env.POSE_BODY || 'next2';
+assert.ok(['next2','next3'].includes(body),'Expected POSE_BODY=next2 or next3');
+const model = 'body-'+body+'.glb', version = body==='next3' ? 3 : 2;
+const extended = process.env.POSE_TRUNK_EXTENDED==='1';
+
+async function scan({model,version,extended}) {
   const s = window.__poseStudio, root = s.bones.pelvis.parent, { THREE } = s.mob;
-  if (s.wardrobe?.catalog.body !== 'body-next2.glb' || !s.wardrobe.inspecting || !s.tissue?.enabled) {
-    throw Error('Next 02 unmasked tissue model required');
+  s.mob.renderer.setAnimationLoop(null);
+  if (s.wardrobe?.catalog.body !== model || !s.wardrobe.inspecting || !s.tissue?.enabled || s.tissue.version !== version) {
+    throw Error('Unmasked '+model+' with tissue v'+version+' required');
   }
   const skin = [];
   root.traverse(m => {
@@ -207,6 +214,11 @@ async function scan() {
     hug:{pose:{leftScapula:[0,-23,0],rightScapula:[0,23,0],leftUpperArm:[0,-113,-11],rightUpperArm:[0,113,11],
       leftForearm:[0,-32,0],rightForearm:[0,32,0],spineLower:[5,0,0],spineUpper:[9,0,0],torso:[10,0,0]}},
   };
+  if (extended) Object.assign(cases,{
+    abduct65:{pose:{leftThigh:[0,0,65],rightThigh:[0,0,-65]}},
+    abductLeft65:{pose:{leftThigh:[0,0,65]}},
+    abductRight65:{pose:{rightThigh:[0,0,-65]}},
+  });
   const results = {};
   for (const [name,spec] of Object.entries(cases)) {
     const joints = await pose(spec);
@@ -230,14 +242,15 @@ let b;
 try {
   b = await browser();
   const page = await b.newPage({ viewport:{width:640,height:480} }), errors = [];
-  const bodyResponse = page.waitForResponse(r=>r.url().endsWith('/model/wardrobe/body-next2.glb'),{timeout:120000});
+  const bodyResponse = page.waitForResponse(r=>r.url().endsWith('/model/wardrobe/'+model),{timeout:120000});
   page.on('pageerror', e=>errors.push(e.message));
   page.on('console', m=>{ if (m.text().startsWith('SCAN ')) console.log(m.text()); });
-  await page.goto('http://127.0.0.1:'+server.address().port+'/?body=next2&inspect=1&clean=1&anim=base-tpose&ssol=0');
+  await page.goto('http://127.0.0.1:'+server.address().port+'/?body='+body+'&inspect=1&clean=1&anim=base-tpose&ssol=0');
   await page.waitForFunction(()=>window.__poseStudio?.ready, null, {timeout:120000});
   const sha256 = createHash('sha256').update(await (await bodyResponse).body()).digest('hex');
-  console.log('Next 02 GLB',sha256);
-  const result = await page.evaluate(scan);
+  console.log('Next 0'+version+' GLB',sha256);
+  const result = await page.evaluate(scan,{model,version,extended});
+  result.body = body;
   result.sha256 = sha256;
   if (process.argv[3]) writeFileSync(process.argv[3],JSON.stringify(result,null,2)+'\n');
   assert.deepEqual(errors,[]);

@@ -23,11 +23,14 @@ function assetUrl(file) {
 }
 
 const nextCuts = new Set(['tank', 'box-tee', 'shorts', 'barrel-pants']);
+const nextAssets = { next: 'body-next.glb', next2: 'body-next2.glb', next3: 'body-next3.glb' };
 function garmentUrl(catalog, entry) {
-  if (catalog.body === 'body-next2.glb' && (nextCuts.has(entry.id) || entry.id === 'low-sneakers')) {
+  // Next 03 reuses the existing Next 02 samples, including their fit metadata.
+  if ((catalog.body === nextAssets.next2 || catalog.body === nextAssets.next3) &&
+      (nextCuts.has(entry.id) || entry.id === 'low-sneakers')) {
     return new URL(`next2/${entry.id}.glb`, catalogUrl).href;
   }
-  return catalog.body === 'body-next.glb' && nextCuts.has(entry.id)
+  return catalog.body === nextAssets.next && nextCuts.has(entry.id)
     ? new URL(`next/${entry.id}.glb`, catalogUrl).href : assetUrl(entry.file);
 }
 
@@ -649,12 +652,11 @@ function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, lo
   });
 }
 
-export async function prepareWardrobe({ loader, nextBody, onChange, onGarmentLoaded, onGarmentUnloaded, onColorChange }) {
+export async function prepareWardrobe({ loader, nextBody, inspectOnLoad, onChange, onGarmentLoaded, onGarmentUnloaded, onColorChange }) {
   const response = await fetch(catalogUrl);
   if (!response.ok) throw new Error('暂时无法读取换装目录');
   const raw = await response.json();
-  const bodyFile = nextBody === 'next2' ? 'body-next2.glb' : 'body-next.glb';
-  const catalog = readCatalog(nextBody ? { ...raw, body: bodyFile } : raw);
+  const catalog = readCatalog(nextBody ? { ...raw, body: nextAssets[nextBody] } : raw);
 
   const query = new URLSearchParams(location.search);
   const selection = { ...catalog.defaults, ...readStoredSelection(catalog) };
@@ -669,7 +671,7 @@ export async function prepareWardrobe({ loader, nextBody, onChange, onGarmentLoa
     if (qVal && isValidSlotColor(slot, qVal)) colors[slot] = normalizeSlotColor(slot, qVal);
   }
 
-  const deferInitial = nextBody === 'next2' && query.get('inspect') === '1';
+  const deferInitial = (nextBody === 'next2' || nextBody === 'next3') && inspectOnLoad;
   const initialRequests = deferInitial ? [] : Object.keys(slots).map(slot => {
     const id = selection[slot];
     const entry = catalog.slots[slot].find(e => e.id === id);
@@ -696,7 +698,7 @@ export async function prepareWardrobe({ loader, nextBody, onChange, onGarmentLoa
   }
 
   const baseMeshes = skinnedMeshes(body.scene);
-  if (body.parser.json.extras?.nextBody?.version === 2 && baseMeshes[0]) baseMeshes[0].userData.bodyHead = true;
+  if ([2, 3].includes(body.parser.json.extras?.nextBody?.version) && baseMeshes[0]) baseMeshes[0].userData.bodyHead = true;
   const liveMesh = baseMeshes[0];
   if (!liveMesh || baseMeshes.some(mesh => mesh.skeleton !== liveMesh.skeleton)) throw new Error('完整人体必须使用同一副骨架');
 

@@ -1,5 +1,5 @@
 """Build a separate, editable Blender body and a three.js compatible glTF.
-See docs/NEXT-BODY.md and docs/NEXT-02.md. Run in a disposable background Blender.
+See docs/NEXT-BODY.md, docs/NEXT-02.md and docs/NEXT-03.md. Run in a disposable background Blender.
 """
 import hashlib
 from pathlib import Path
@@ -143,7 +143,7 @@ def build_object(label, points, polygons, joints, weights, names, recalc=False):
     return ob, tris, normals
 
 
-def build_second(model,decoded,mesh,names,scale,origin):
+def build_second(model,decoded,mesh,names,scale,origin,version):
     from next02_body import build
     from next02_limb import elbow_shapes
     old = mesh['primitives']
@@ -155,7 +155,7 @@ def build_second(model,decoded,mesh,names,scale,origin):
                     joints=read('JOINTS_0'), weights=read('WEIGHTS_0'),
                     dq=read('_DQS')[:,0], normals=read('NORMAL'))
     hand = extract(old[2])
-    head,core,neck,cuffs = build(extract(old[0]),hand,names)
+    head,core,neck,cuffs = build(extract(old[0]),hand,names,version)
     cfg = model.document['extras']['jointFix']
     # The former shoulder, spine and elbow corrective fields were indexed on
     # the previous topology. The new body contains no legacy corrective slots.
@@ -211,10 +211,12 @@ def build_second(model,decoded,mesh,names,scale,origin):
 
 def run():
     args = sys.argv[sys.argv.index('--')+1:]
-    second = args[-1:] == ['--next2']
+    version = {'--next2':2, '--next3':3}.get(args[-1],1)
+    second = version >= 2
     base, unpacked, out, blend = map(Path, args[:-1] if second else args)
-    if second and out.name == 'body-next.glb':
-        raise ValueError('Next 02 requires a separate output')
+    reserved = {1:'body-next.glb', 2:'body-next2.glb', 3:'body-next3.glb'}
+    if out.name.lower() in reserved.values() and out.name.lower() != reserved[version]:
+        raise ValueError('Each Next version requires a separate output')
     if not bpy.app.background or out.resolve() in {base.resolve(),unpacked.resolve()}:
         raise ValueError('Use factory startup, background mode and a separate output')
     raw = base.read_bytes()
@@ -231,7 +233,7 @@ def run():
     original = mesh['primitives']
     bpy.ops.wm.read_factory_settings(use_empty=True)
     if second:
-        objs,interface = build_second(model,decoded,mesh,names,scale,origin)
+        objs,interface = build_second(model,decoded,mesh,names,scale,origin,version)
     else:
         objs = []
         for part,label in enumerate(['01 • Head and arms','02 • Sculpted core, pelvis and legs','03 • Hands']):
@@ -287,7 +289,7 @@ def run():
     for side in ['left','right']:
         extras['jointFix']['helpers'].append({'name':side+'Patella','src':side+'Shin',
                                              'parent':side+'Thigh','f':.5})
-    extras['nextBody'] = {'version':2 if second else 1, 'from':hashlib.sha256(raw).hexdigest(),
+    extras['nextBody'] = {'version':version, 'from':hashlib.sha256(raw).hexdigest(),
                           'core':1, 'interfaceVertices':interface, 'legLoops':80}
     bpy.context.view_layer.objects.active = objs[1]
     objs[1].select_set(True)

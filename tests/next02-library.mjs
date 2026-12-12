@@ -1,4 +1,6 @@
 // node tests/next02-library.mjs output-dir poses.json [other-poses.json ...]
+// --clip file.json runs a single animation from frame zero in order, preserving helper-bone history.
+// POSE_BODY=next3 selects Next 03. Defaults to Next 02.
 // Inputs: [{name,source,code}] or a local Pose Studio library export.
 // Uses pristine browser storage, never connects to a personal profile.
 import { chromium } from 'playwright';
@@ -8,11 +10,15 @@ import { readFileSync, readdirSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import { createHash } from 'node:crypto';
 
-async function install() {
+const body=process.env.POSE_BODY || 'next2';
+assert.ok(['next2','next3'].includes(body),'Expected POSE_BODY=next2 or next3');
+const target={model:'body-'+body+'.glb',version:body==='next3'?3:2};
+
+async function install({model,version}) {
   const s=window.__poseStudio, T=s.mob.THREE, root=s.bones.pelvis.parent;
   s.mob.renderer.setAnimationLoop(null);
-  if (s.wardrobe?.catalog.body!=='body-next2.glb'||!s.wardrobe.inspecting||!s.tissue.enabled||
-    s.wardrobe.coverageStats.body.some(g=>g.culled)) throw Error('Needs full Next 02 skin');
+  if (s.wardrobe?.catalog.body!==model||!s.wardrobe.inspecting||!s.tissue?.enabled||s.tissue.version!==version||
+    s.wardrobe.coverageStats.body.some(g=>g.culled)) throw Error('Needs full '+model+' skin and tissue v'+version);
   await s.agent.applySpec({base:'base-tpose'});
   const meshes=[];
   root.traverse(m=>{
@@ -193,7 +199,9 @@ async function install() {
 
 const [out,...paths]=process.argv.slice(2);
 if(!paths.length) throw Error('Specify output directory and at least one pose list');
-const sweep=paths[0]==='--sweep';
+const sequential=paths[0]==='--clip';
+const sweep=paths[0]==='--sweep'||sequential;
+if(sequential)assert.equal(paths.length,2);
 const rows=[];
 for(const file of sweep?[]:paths) {
   const a=JSON.parse(readFileSync(file,'utf8').replace(/^\uFEFF/,''));
@@ -210,12 +218,12 @@ const b=await chromium.launch({args:process.platform==='win32'?['--use-gl=angle'
   ['--use-gl=angle','--use-angle=swiftshader-webgl','--enable-unsafe-swiftshader']});
 const hash=file=>createHash('sha256').update(readFileSync(file)).digest('hex');
 const runtime=()=>Object.fromEntries(readdirSync('site').filter(f=>/^tissue.*\.js$/.test(f)).map(f=>[f,hash('site/'+f)]));
-const report={sha256:hash('site/model/wardrobe/body-next2.glb'),runtime:runtime(),results:[]};
+const report={body,sha256:hash('site/model/wardrobe/'+target.model),runtime:runtime(),results:[]};
 const errors=[], save=()=>writeFileSync(join(out,'audit.json'),JSON.stringify(report,null,2));
 async function newPage(anim) {
   const p=await b.newPage({viewport:{width:900,height:780}});
   p.on('pageerror',e=>errors.push(String(e)));
-  await p.goto('http://127.0.0.1:'+server.address().port+'/?body=next2&inspect=1&clean=1&anim='+anim+'&ssol=0');
+  await p.goto('http://127.0.0.1:'+server.address().port+'/?body='+body+'&inspect=1&clean=1&anim='+anim+'&ssol=0');
   await p.waitForFunction(()=>window.__poseStudio?.ready,null,{timeout:120000});
   return p;
 }
@@ -229,14 +237,16 @@ async function scanTimeline() {
     return s.edFrames.map(({p,q})=>({p,q}));
   },JSON.parse(readFileSync('site/anim/'+seed)).k);
   await editor.close();
-  // Exact duplicates across archive versions can share one geometric measurement.
+  // The archive screen reuses identical input and distributes batches.
+  // Shoulders may unwrap differently after a seek. Always confirm a
+  // changed shoulder result with --clip on both bodies, in playback order.
   const unique=new Map(), list=[];
-  const clips=readdirSync('site/anim').filter(x=>x.endsWith('.json')).map(x=>'site/anim/'+x);
+  const clips=sequential?[]:readdirSync('site/anim').filter(x=>x.endsWith('.json')).map(x=>'site/anim/'+x);
   clips.push(...paths.slice(1));
   for(const src of clips) {
     const frames=basename(src)===seed?edited:JSON.parse(readFileSync(src)).frames;
     for(const [i,{p,q}] of frames.entries()) {
-      const key=JSON.stringify([p,q]);
+      const key=sequential?i:JSON.stringify([p,q]);
       if(!unique.has(key)) unique.set(key,{p,q,refs:[],preview:false});
       const entry=unique.get(key);
       entry.preview ||= frames.length===1 || (i%12===0 && (src.endsWith('arm8legs-v3r3.json')||paths.slice(1).includes(src)));
@@ -248,10 +258,11 @@ async function scanTimeline() {
   report.unique=unique.size;
   report.frames=list.length;
   report.results=list;
-  const workers=Math.min(8,Math.max(1,Number(process.env.POSE_WORKERS)||3));
+  report.sequential=sequential;
+  const workers=sequential?1:Math.min(8,Math.max(1,Number(process.env.POSE_WORKERS)||3));
   const pages=await Promise.all(Array.from({length:workers},async()=>{
     const p=await newPage('base-tpose');
-    const skin=await p.evaluate(install);
+    const skin=await p.evaluate(install,target);
     if(report.skin) assert.deepEqual(report.skin,skin);
     report.skin=skin;
     return p;
@@ -280,7 +291,7 @@ async function scanTimeline() {
 }
 async function scanLibrary() {
   const p=await newPage('base-tpose');
-  report.skin=await p.evaluate(install);
+  report.skin=await p.evaluate(install,target);
   console.log('skin',JSON.stringify(report.skin).slice(0,500));
   for(const [i,{name,source,code}] of rows.entries()) {
     const file=String(i+1).padStart(3,'0')+'.png';
@@ -302,6 +313,7 @@ try {
   assert.ok(report.resetMm<.001);
   assert.deepEqual(errors,[]);
   assert.deepEqual(report.runtime,runtime(),'Soft tissue source changed during the run');
+  assert.equal(report.sha256,hash('site/model/wardrobe/'+target.model),'Body asset changed during the run');
   report.complete=true;
   save();
 } finally {

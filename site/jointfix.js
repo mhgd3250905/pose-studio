@@ -106,6 +106,7 @@ function cpuPatch(mesh) {
 }
 export function installJointFix({ bones, renderer, skinned, json, meshCorrectives, afterPose }) {
   const cfg = json?.extras?.jointFix; if (!cfg) return null;
+  const authoredTrunk = [2, 3].includes(json.extras?.nextBody?.version);
   const H = cfg.helpers.filter(h => bones[h.name] && bones[h.src] && bones[h.parent] && (!h.src2 || bones[h.src2]));
   for (const h of H) if (bones[h.name].parent !== bones[h.parent]) bones[h.parent].attach(bones[h.name]);
   const I = new THREE.Quaternion(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion();
@@ -285,8 +286,8 @@ export function installJointFix({ bones, renderer, skinned, json, meshCorrective
     };
     const n0 = new THREE.Vector3(), n1 = new THREE.Vector3();
     for (const m of meshesList) {
-      // Next 02 has its own neutral spine curvature, authored into the mesh.
-      if (json.extras?.nextBody?.version === 2 && !m.userData.wardrobe) continue;
+      // Next 02 and 03 have their neutral spine curvature authored into the mesh.
+      if (authoredTrunk && !m.userData.wardrobe) continue;
       const G = m.geometry;
       if (seenTN.has(G) || !G?.attributes?.position) continue;
       const pi = m.skeleton?.bones?.indexOf(bones.pelvis) ?? -1;
@@ -383,7 +384,7 @@ export function installJointFix({ bones, renderer, skinned, json, meshCorrective
     const v0 = new THREE.Vector3(), v1 = new THREE.Vector3(), n0 = new THREE.Vector3(), n1 = new THREE.Vector3();
     const added = [];
     for (const m of meshesList) {
-      if (json.extras?.nextBody?.version === 2 && !m.userData.wardrobe) continue;
+      if (authoredTrunk && !m.userData.wardrobe) continue;
       const G = m.geometry;
       if (seenBA.has(G) || !G.morphAttributes?.position?.length) continue;
       const mn = m.material?.name || '';

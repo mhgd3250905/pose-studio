@@ -36,7 +36,7 @@ function measure(c,ref) {
   return {ml:Math.abs(total)*1e6,error:error*1e6};
 }
 
-export function createTrunkTissue({bones,skinned}) {
+export function createTrunkTissue({bones,skinned,version=2}) {
   const mesh=skinned.filter(m=>!m.userData.wardrobe && !m.userData.__outline)[1];
   const position=mesh.geometry.attributes.position, sk=mesh.skeleton;
   const bind=new Matrix4().multiplyMatrices(bones.pelvis.matrixWorld,sk.boneInverses[sk.bones.indexOf(bones.pelvis)])
@@ -110,6 +110,20 @@ export function createTrunkTissue({bones,skinned}) {
     // Varying radius couples two adjacent rings. Average the four incident
     // cell pressures, regularise with a surface shear term, and pin both
     // ends. The 10% bound prevents a collapsed wedge from ballooning.
+    // With abducted thighs, a compressed pelvic rim can account for nearly
+    // all the error. Localize the pressure instead of dilating the ribs.
+    let local=0, asymmetry=0;
+    if(version===3) {
+      const left=p.set(0,-1,0).applyQuaternion(bones.leftThigh.quaternion).x;
+      const right=p.set(0,-1,0).applyQuaternion(bones.rightThigh.quaternion).x;
+      let lower=0;
+      for(let j=0;j<3*sectors;j++) lower+=Math.abs(live.volume[j]-rest.volume[j]);
+      const share=lower*1e6/before.error;
+      local=smooth((Math.max(left,-right)-.38)/.34)*smooth((share-.70)/.20)*smooth(stats.strainBefore/.004);
+      asymmetry=left+right;
+    }
+    const lowerBand=i=>1-smooth((i-1)/2);
+    const bias=i=>(1-local)*smooth(i/3)*smooth((levels-1-i)/3)+local*lowerBand(i);
     alpha.fill(0);
     for(let i=0;i<levels;i++) work.axis[i].copy(live.axis[i]);
     work.volume.set(live.volume);
@@ -119,7 +133,7 @@ export function createTrunkTissue({bones,skinned}) {
         const ref=rest.volume,vol=work.volume;
         const strain=1-.25*(vol[j]/ref[j]+vol[left]/ref[left]+vol[j-sectors]/ref[j-sectors]+vol[left-sectors]/ref[left-sectors]);
         const lap=.25*(alpha[left]+alpha[right]+alpha[j+sectors]+alpha[j-sectors])-alpha[j];
-        const mobility=smooth(i/3)*smooth((levels-1-i)/3);
+        const mobility=smooth(i/(3-2*local))*smooth((levels-1-i)/3);
         const change=.17*strain+.52*lap-.04*alpha[j];
         step[j]=.10*mobility*Math.tanh((alpha[j]+change)/.10);
       }
@@ -132,21 +146,31 @@ export function createTrunkTissue({bones,skinned}) {
     }
     // Pressure also propagates through the connected core. Estimate the
     // residual with the same capped, deformed cage and solve for a common
-    // radial dilation. Two iterations account for the pinned end sections.
+    // radial dilation. The end sections remain pinned.
+    // A unilateral lift also shifts pressure laterally. Limit this to the
+    // two mobile rings nearest the hips and leave the central line alone.
+    if(local) for(let j=sectors;j<count-sectors;j++) {
+      alpha[j]+=.014*local*asymmetry*rest.surface[j].x/.120*lowerBand(Math.floor(j/sectors));
+      const axis=live.axis[Math.floor(j/sectors)];
+      work.surface[j].copy(live.surface[j]).sub(axis).multiplyScalar(1+alpha[j]).add(axis);
+    }
     let common=0;
-    for(let pass=0;pass<2;pass++) {
+    for(let pass=0;pass<(local?5:2);pass++) {
       const volume=measure(work).ml;
-      const correction=Math.max(-.035,Math.min(.035,.67*(1-volume/restMl)));
+      // Smaller pressure support needs a larger gain. Fade the extra
+      // iterations in continuously as the load moves to the lower rings.
+      const gain=.67/(1-.844*local);
+      const correction=Math.max(-.035,Math.min(.035,gain*(1-volume/restMl)))*(pass<2?1:local);
       common+=correction;
       for(let i=1;i<levels-1;i++) for(let k=0;k<sectors;k++) {
         const j=i*sectors+k;
-        const extra=common*smooth(i/3)*smooth((levels-1-i)/3);
+        const extra=common*bias(i);
         work.surface[j].copy(live.surface[j]).sub(live.axis[i]).multiplyScalar(1+alpha[j]+extra).add(live.axis[i]);
       }
     }
     for(let i=1;i<levels-1;i++) for(let k=0;k<sectors;k++) {
       const j=i*sectors+k;
-      alpha[j]=Math.max(-.11,Math.min(.11,alpha[j]+common*smooth(i/3)*smooth((levels-1-i)/3)));
+      alpha[j]=Math.max(-.11,Math.min(.11,alpha[j]+common*bias(i)));
     }
     // C1 reconstruction over the 120 skin vertices per ring. The pressure
     // vanishes with the strain, so release restores the exact original pose.

@@ -8,14 +8,44 @@ const root=process.argv[2]||'out/next02';
 const at=file=>path.join(root,file);
 const json=file=>JSON.parse(fs.readFileSync(file,'utf8'));
 const timeline=json(at('timeline/audit.json')), poses=json(at('poses/audit.json'));
+const body=timeline.body||'next2';
+const title=body==='next3'?'Next 03':'Next 02';
+const prior=body==='next3'?'Next 02':'初筛';
 const anim=json(process.argv[3]||'out/next02-audit/anim.json');
 assert.ok(anim.complete && timeline.complete && poses.complete);
 assert.equal(timeline.sha256,anim.model);
 assert.equal(poses.sha256,anim.model);
 assert.deepEqual(poses.runtime,timeline.runtime);
+if(body==='next3')assert.deepEqual(anim.runtime,timeline.runtime);
 assert.equal(timeline.frames,anim.frames+anim.externalFrames+anim.seedFrames);
 const fallback=file=>fs.existsSync(at(file))?json(at(file)).results:[];
 const before=fallback('baseline-timeline/audit.json'),old=fallback('pre-audit/audit.json');
+// A seek and a continuous shoulder turn may use different winding.
+// Only replace a clip in the comparison if both bodies were replayed
+// from its beginning, with matching hashes and the same complete range.
+const ordered=new Set();
+if(body==='next3' && fs.existsSync(at('ordered-next3/audit.json'))) {
+  const a=json(at('ordered-next2/audit.json')), b=json(at('ordered-next3/audit.json'));
+  assert.ok(a.complete && b.complete && a.sequential && b.sequential);
+  assert.equal(a.body,'next2');
+  assert.equal(b.body,'next3');
+  assert.equal(a.sha256,json(at('baseline-timeline/audit.json')).sha256);
+  assert.equal(b.sha256,timeline.sha256);
+  assert.deepEqual(a.runtime,b.runtime);
+  assert.deepEqual(b.runtime,timeline.runtime);
+  const id=b.results[0].file;
+  for(const [dest,source] of [[before,a],[timeline.results,b]]) {
+    const frames=dest.filter(r=>r.file===id);
+    assert.equal(frames.length,source.results.length);
+    frames.forEach((frame,i)=>{
+      assert.equal(frame.frame,i);
+      assert.equal(source.results[i].frame,i);
+      assert.equal(source.results[i].file,id);
+      Object.assign(frame,source.results[i]);
+    });
+  }
+  ordered.add(id);
+}
 const images={};
 function image(key) {
   if(!images[key]) images[key]='data:image/png;base64,'+fs.readFileSync(at(key)).toString('base64');
@@ -53,30 +83,31 @@ for(const row of anim.results) {
     if(prevCount&&!full.pairs) fixed++;
     if(prevCount===0&&full.pairs) added++;
     if(full.pairs)assert.ok(src,'Missing image '+id+' #'+frame);
-    return {n:full.pairs,prevCount,f:frame,step:+row.rows[frame].maxMm.toFixed(2),g:short(full.groups),file:src?image('timeline/'+src):null};
+    return {n:full.pairs,prevCount,f:frame,step:+row.rows[frame].maxMm.toFixed(2),g:short(full.groups),file:src?image((ordered.has(id)?'ordered-next3/':'timeline/')+src):null};
   });
   clips.push({name:id.replace(/\.json$/,''),list,fixed,added,count:list.filter(f=>f.n).length,old:list.filter(f=>f.prevCount).length});
 }
-const totals={hits:timeline.withIntersections,n:timeline.frames,unique:timeline.unique,old:before.filter(o=>o.full.pairs).length,
+const totals={ordered:[...ordered],hits:clips.reduce((n,c)=>n+c.count,0),n:timeline.frames,unique:timeline.unique,old:before.filter(o=>o.full.pairs).length,
   fixed:clips.reduce((n,c)=>n+c.fixed,0),added:clips.reduce((n,c)=>n+c.added,0),
   angle:Math.max(...anim.results.flatMap(r=>r.rows.map(o=>Math.max(o.inputErrorRad,o.outputErrorRad))))*180/Math.PI,
   drift:Math.max(timeline.resetMm,poses.resetMm,...anim.results.map(r=>r.restDriftMm)),skin:timeline.skin,
   model:timeline.sha256};
 const missing=fs.existsSync('out/next02-audit/repo-gaps.json')?json('out/next02-audit/repo-gaps.json').incomplete:[];
-const data=JSON.stringify({clips,cards,images,totals,missing}).replace(/</g,'\\u003c');
-function app({clips,cards,images,totals:t,missing}){
+const data=JSON.stringify({clips,cards,images,totals,missing,body,prior}).replace(/</g,'\\u003c');
+function app({clips,cards,images,totals:t,missing,body,prior}){
   const $=id=>document.getElementById(id);
   const text=(id,v)=>$(id).textContent=v;
   const el=(tag,value,cls)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(value!=null)x.textContent=value;return x;};
   text('total',t.n.toLocaleString('zh-CN'));
   text('clear',(t.n-t.hits).toLocaleString('zh-CN'));
   text('hits',t.hits.toLocaleString('zh-CN'));
-  text('methods','每帧回读网页渲染，检查原骨架、关节与网格。相同位置和旋转的帧复用一次几何计算，共 '+t.unique+' 组。每组检查 '+t.skin.vertices.toLocaleString()+' 个顶点、'+t.skin.triangles.toLocaleString()+' 个三角面。最大关节偏差 '+t.angle.toFixed(6)+'°，复位偏差 '+t.drift.toFixed(5)+' mm。');
+  text('methods','每帧回读网页渲染，检查原骨架、关节与网格。几何初筛合并相同的位置和旋转，共 '+t.unique+' 组输入。每组检查 '+t.skin.vertices.toLocaleString()+' 个顶点、'+t.skin.triangles.toLocaleString()+' 个三角面。最大关节偏差 '+t.angle.toFixed(6)+'°，复位偏差 '+t.drift.toFixed(5)+' mm。');
+  if(t.ordered.length)$('methods').textContent+=' 其中 '+t.ordered.join('、')+' 的肩部辅助骨依赖播放顺序，两版都从第 0 帧连续重测，以连续回放结果为准。';
   const steps=clips.filter(c=>c.list.length>1).flatMap(c=>c.list.map(r=>({name:c.name,frame:r.f,step:r.step}))).sort((a,b)=>b.step-a.step);
   if(steps.length)text('step','相邻帧的弹性层最大变化出现在 '+steps[0].name+' 第 '+steps[0].frame+' 帧，约 '+steps[0].step+' mm。这是绑定空间的顶点变化，不代表画面上的实际移动距离。');
   text('gaps',missing.length?'仍缺完整原码的记录有 '+missing.map(m=>m.name).join('、')+'。未找到的库、已删除或无法读取的草稿不计入。':'');
   text('hash','GLB SHA-256　'+t.model);
-  text('change',t.old?'本轮初筛有 '+t.old+' 帧相交。复测消除 '+t.fixed+' 帧，新增 '+t.added+' 帧，仍检出 '+t.hits+' 帧。':'复测仍检出 '+t.hits+' 帧相交。');
+  text('change',t.old?prior+' 有 '+t.old+' 帧相交。复测消除 '+t.fixed+' 帧，新增 '+t.added+' 帧，仍检出 '+t.hits+' 帧。':'复测仍检出 '+t.hits+' 帧相交。');
   const saved=cards.filter(c=>c.type!=='动画选帧');
   text('personal',saved.length);
   text('user-summary','按来源共有 '+saved.length+' 条记录，其中 '+saved.filter(c=>!c.n).length+' 条未检出相交。');
@@ -88,15 +119,15 @@ function app({clips,cards,images,totals:t,missing}){
   function show(c,name){
     text('title',name);text('source',c.source||'');
     $('open').hidden=!c.replay;
-    if(c.replay) $('open').href='http://127.0.0.1:8989/?body=next2&inspect=1&clean=1&anim=base-tpose#p='+encodeURIComponent(c.replay);
+    if(c.replay) $('open').href='http://127.0.0.1:8989/?body='+body+'&inspect=1&clean=1&anim=base-tpose#p='+encodeURIComponent(c.replay);
     else $('open').removeAttribute('href');
     const box=$('photos');box.replaceChildren();
-    if(c.prev)box.append(photo(c.prev,'本轮修复前 · '+c.prevCount+' 对'));
+    if(c.prev)box.append(photo(c.prev,prior+' · '+c.prevCount+' 对'));
     if(c.file)box.append(photo(c.file,'复测 · '+c.n+' 对'));
     if(c.marked)box.append(photo(c.marked,'红色标出相交位置，含背面'));
     if(!c.file)box.append(el('p','这一帧没有保存截图，逐帧几何数据见下方。'));
     const area=$('detail');area.replaceChildren();
-    if(c.prevCount!=null&&!c.prev)area.append(el('p','初筛 '+c.prevCount+' 对，复测 '+c.n+' 对。'));
+    if(c.prevCount!=null&&!c.prev)area.append(el('p',prior+' '+c.prevCount+' 对，复测 '+c.n+' 对。'));
     if(c.step!=null)area.append(el('p','弹性层相对上一帧的最大顶点位移变化为 '+c.step+' mm。此项不包含骨骼运动。'));
     for(const [part,n,mm] of c.g)area.append(el('div',part+'　'+n+' 对　交线总长 '+mm.toFixed(1)+' mm'));
     if(!c.n)area.append(el('p','没有检测到严格相交的非相邻三角面。'));
@@ -115,7 +146,7 @@ function app({clips,cards,images,totals:t,missing}){
   ['type','issue','keyword'].forEach(k=>$(k).oninput=refresh);refresh();
   function choose(clip) {
     text('current',clip.name);
-    text('summary',clip.list.length+' 帧中 '+clip.count+' 帧相交'+(t.old?'　初筛 '+clip.old+' 帧，消除 '+clip.fixed+' 帧，新增 '+clip.added+' 帧':''));
+    text('summary',clip.list.length+' 帧中 '+clip.count+' 帧相交'+(t.old?'　'+prior+' '+clip.old+' 帧，消除 '+clip.fixed+' 帧，新增 '+clip.added+' 帧':''));
     $('strip').replaceChildren();$('thumbs').replaceChildren();
     for(const c of clip.list){
       const title=clip.name+'  #'+c.f;
@@ -138,7 +169,7 @@ function app({clips,cards,images,totals:t,missing}){
   $('close').onclick=()=>$('modal').close();
 }
 const html=`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Next 02 · 动作复测</title><style>
+<title>${title} · 动作复测</title><style>
 *{box-sizing:border-box}body{background:#f6f5ef;color:#193330;margin:0;font:15px/1.6 system-ui,"Microsoft YaHei UI",sans-serif}
 main{margin:auto;max-width:1260px;padding:28px 35px}header,nav,.row{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 h1,h2,h3,p,figure{margin:0}h1{font-size:32px}h2{font-size:23px}h3{font-size:18px}p,small{color:#516461}article{padding:25px 0;border-top:1px solid #b9c9c3}
@@ -158,7 +189,7 @@ b{display:inline-block;border-radius:5px;padding:2px 7px;font-size:13px;white-sp
 #thumbs{max-height:536px;overflow:auto;padding:3px}dialog{width:min(1010px,94vw);background:#fbfaf6;border:0;border-radius:16px;padding:19px;color:inherit}dialog::backdrop{background:#112f2dcc}
 #photos{display:flex;justify-content:center;gap:14px;margin:12px 0}#photos figure{min-width:0}#photos img{display:block;width:100%;max-width:470px}#detail{font-size:14px}#hash{overflow-wrap:anywhere}footer{margin-top:20px}#change{margin-bottom:18px}
 @media(max-width:850px){main{padding:17px}.stats{grid-template-columns:1fr 1fr}.board{grid-template-columns:1fr}#clips{max-height:190px}.cards{grid-template-columns:1fr 1fr}.card{min-width:0}.stats div{padding:10px}h1{font-size:26px}}
-</style><main><header><div><strong>POSE STUDIO　/　NEXT 02</strong><h1>人体动作复测</h1></div><nav><a href="#play">逐帧结果</a><a href="#saved">保存的姿势</a><a href="#scope">检查范围</a></nav></header>
+</style><main><header><div><strong>POSE STUDIO　/　${title.toUpperCase()}</strong><h1>人体动作复测</h1></div><nav><a href="#play">逐帧结果</a><a href="#saved">保存的姿势</a><a href="#scope">检查范围</a></nav></header>
 <section class="stats"><div><em id="total"></em>回放总帧数</div><div><em id="clear"></em>未检出相交的帧</div><div><em id="hits"></em>检出相交的帧</div><div><em id="personal"></em>项目及本机记录</div></section>
 <p id="change"></p>
 <article id="play"><h2>动画与底姿</h2><p>左侧为相交帧数与总帧数。点色块查看部位和帧号，从第 0 帧起。红色仍相交，金色新增，绿色已消除，灰色两次都没检出。</p>

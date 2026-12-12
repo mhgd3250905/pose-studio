@@ -6,6 +6,8 @@
 
 ## 人体建模主线
 
+**Next 03 髋臀与大腿根候选版** 在模型菜单选 Next 03，或直接打开 `?body=next3&inspect=1&clean=1&anim=bboy-stand`。调整静立臀腿过渡、屈髋时大腿前侧厚度和分腿形变。[制作与动作复测](docs/NEXT-03.md) 记录了对照方法和剩余穿插。
+
 **Next 02 全身重建候选版** 可从模型菜单或 `?body=next2&inspect=1&clean=1&anim=bboy-stand` 打开。素体检查会显示完整人体，软组织贴合可独立开关。构建、B-boy 动作验收和已知问题见 [Next 02 人体说明](docs/NEXT-02.md)。[Next 01](docs/NEXT-BODY.md) 仍可通过 `?body=next` 打开。
 
 默认人体是 **关节 r3（`body=v6j`）**。打开首页 `/` 即默认启用 **关节 r3 + 独立换装（`site/model/wardrobe/`）+ 运行时发型切换（`hair-v3r5.glb`）+ 9 大画风与豆豆眼表情**，保持干净 URL；加上 `?wardrobe=0` 可回退加载原版合并人体模型 `site/model/coach-v6j.glb`。

@@ -1,11 +1,13 @@
-"""Build the self-contained Next 02 Blender rig from the generated body and wardrobe.
+"""Build the self-contained Next 02 or Next 03 Blender rig.
 
 node tools/wardrobe/next02-face.mjs
 blender -b Next02-source.blend --python-exit-code 1 -P tools/wardrobe/next02_studio.py -- out/next/base.glb site/model/wardrobe/next2 out/next02-blender/face.json Pose-Studio-Next-02.blend
+For Next 03 set POSE_BODY=next3 for both steps. Keep the next2 outfit folder.
 """
 from pathlib import Path
 import hashlib
 import json
+import os
 import sys
 
 import bpy
@@ -14,6 +16,11 @@ from mathutils import Quaternion
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import next_studio as studio
+
+BODY = os.getenv('POSE_BODY') or 'next2'
+VERSION = {'next2': 2, 'next3': 3}[BODY]
+LABEL = f'Next {VERSION:02d}'
+GUIDE = LABEL + ' 使用说明'
 
 SUIT = '01 服装套装'
 HAIR = '02 发型'
@@ -27,7 +34,7 @@ def options(key, labels, default=0):
     scene[key] = default
     description = '，'.join(f'{i} {s}' for i, s in enumerate(labels))
     scene.id_properties_ui(key).update(min=0, max=len(labels) - 1, description=description)
-    bpy.data.texts['Next 02 使用说明'].write(f'{key}\n{description}\n\n')
+    bpy.data.texts[GUIDE].write(f'{key}\n{description}\n\n')
 
 
 def drive(obj, field, expression, controls, index=-1):
@@ -91,7 +98,7 @@ def check_weights(ob, source):
         for g in v.groups:
             actual[v.index, g.group] = g.weight
     if not np.allclose(actual, expected, atol=1e-6):
-        raise ValueError('Regenerate the matching Next02-source.blend and body-next2.glb pair')
+        raise ValueError(f'Regenerate the matching Next{VERSION:02d}-source.blend and body-{BODY}.glb pair')
 
 
 def hand_keys(ob, source, bind):
@@ -367,21 +374,24 @@ def main():
     if not bpy.app.background or output.exists():
         raise ValueError('Run in Blender background mode with an unused output path')
     capture = json.loads(facefile.read_text(encoding='utf8'))
-    raw = (folder.parent / 'body-next2.glb').read_bytes()
+    model = folder.parent / f'body-{BODY}.glb'
+    raw = model.read_bytes()
     assert hashlib.sha256(raw).hexdigest() == capture['bodySHA256']
     source = studio.Model(raw)
-    assert source.document['extras']['nextBody']['version'] == 2
+    assert source.document['extras']['nextBody']['version'] == VERSION
     scene = bpy.context.scene
     body = sorted((o for o in scene.objects if o.type == 'MESH'), key=lambda o: o.name)
     unpacked = studio.Model(base.read_bytes())
     names, inverse, bind = studio.read_rig(unpacked)
     assert len(body) == 3 and all([g.name for g in o.vertex_groups] == names for o in body)
     check_weights(body[1], source)
-    text = bpy.data.texts.new('Next 02 使用说明')
-    text.write('Pose Studio · Next 02\n\n场景属性 → 自定义属性中调整以下数字。悬停也可看选项。\n'
+    text = bpy.data.texts.new(GUIDE)
+    text.write(f'Pose Studio · {LABEL}\n\n场景属性 → 自定义属性中调整以下数字。悬停也可看选项。\n'
                '姿势模式使用 00 • Next rig。视口右上角叠加按钮可显示骨架。\n'
                '套装 0 显示完整的浅灰底模并关闭所有衣物遮挡。发型 11 和表情 0 可以单独隐藏头发和眉眼。\n'
                '网页中的软组织接触、服饰动态修正与漫画光照需在 Pose Studio 内查看。\n\n')
+    if VERSION == 3:
+        text.write('本工程沿用 Next 02 的五件样衣。髋部动态体积修正在网页端运行。\n\n')
     options(SUIT, ['完整灰模', '白短袖、靛蓝长裤、低帮鞋', '白背心、短裤、赤足'])
     options(HAIR, [style['name'] for style in capture['hairstyles']], default=11)
     options(FACE, ['无眉眼'] + [preset['name'] for preset in capture['presets']])
@@ -390,7 +400,7 @@ def main():
     options(TOP, ['跟随套装', '白色短袖', '白色背心'])
     options(PANTS, ['跟随套装', '长裤', '短裤'])
     options(SHOE, ['跟随套装', '低帮鞋', '赤足'])
-    for path in [folder.parent / 'body-next2.glb', folder.parent.parent / 'hair-v4.glb', *sorted(folder.glob('*.glb'))]:
+    for path in [model, folder.parent.parent / 'hair-v4.glb', *sorted(folder.glob('*.glb'))]:
         text.write(f'{path.name}  SHA-256  {hashlib.sha256(path.read_bytes()).hexdigest()}\n')
     rig = studio.create_rig(names, inverse, bind, source.document['extras']['jointFix']['helpers'])
     wrist_motion(rig)
@@ -414,7 +424,7 @@ def main():
     bpy.context.view_layer.update()
     bpy.context.preferences.filepaths.save_version = 0
     bpy.ops.wm.save_as_mainfile(filepath=str(output.resolve()), compress=True)
-    print('NEXT 02', output, len(bpy.data.meshes), 'meshes', len(rig.data.bones), 'bones')
+    print(LABEL.upper(), output, len(bpy.data.meshes), 'meshes', len(rig.data.bones), 'bones')
 
 
 if __name__ == '__main__':

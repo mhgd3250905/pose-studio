@@ -137,7 +137,9 @@ const STATIC_IDS = BASES.filter(b => isStaticId(b[0])).map(b => b[0]);
 const BODY_DEFAULT = 'v6j';   // 主线人体为关节 r3；V5 对照用 ?body=v5 或界面「模型」按钮
 const BODIES = { v6j: { glb: 'coach-v6j', wf: true, wa: true, jf: true, name: '关节优化 r3' }, v5: { glb: 'coach-v3r3-wristfix', wf: true, name: 'V5' }, v3r3: { glb: 'coach-v3r3', name: 'v3r3（v3r7 线上）' } };
 const RAW_BODY = (RAW_MODEL === 'v6j' || RAW_MODEL === 'v5') ? RAW_MODEL : QS.get('body');
-const previewBodies = ['next', 'next2'];
+const previewVersions = { next: 1, next2: 2, next3: 3 };
+const previewBodies = Object.keys(previewVersions);
+const previewName = id => 'Next 0' + previewVersions[id];
 const BODY = MODEL === 'v3r3' ? (previewBodies.includes(RAW_BODY) ? 'v6j' : BODIES[RAW_BODY] ? RAW_BODY : BODY_DEFAULT) : null;
 const BODY_CFG = BODY ? BODIES[BODY] : {};
 let ANIM_NAME = (QS.get('anim') || (IS_R17 ? 'flare' : 'bboy-airchair-a')).replace(/[^a-z0-9-]/g, '');
@@ -278,6 +280,9 @@ const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
 const wardrobeRequested = BODY === 'v6j' && QS.get('wardrobe') !== '0';
 // Next shares r3's pose format and rig, and is selected only for this URL.
 const nextBody = wardrobeRequested && previewBodies.includes(RAW_BODY) ? RAW_BODY : null;
+// The third candidate starts on the full skin. An explicit inspect=0
+// keeps the restored outfit visible across reloads and base changes.
+const inspectOnLoad = nextBody === 'next3' ? QS.get('inspect') !== '0' : QS.get('inspect') === '1';
 let tissue = null;
 let wardrobe = null, wardrobeError = null;
 let armContact = null;
@@ -799,11 +804,12 @@ async function initModel(gltf, apparel) {
   }
   setupPicking();
   setupSampling();
-  if (wardrobe && nextBody === 'next2') {
-    if (!window.__jointFix || gltf.parser.json.extras?.nextBody?.version !== 2) throw new Error('Next 02 模型与关节数据不匹配');
+  if (wardrobe && previewVersions[nextBody] >= 2) {
+    const version = previewVersions[nextBody];
+    if (!window.__jointFix || gltf.parser.json.extras?.nextBody?.version !== version) throw new Error(previewName(nextBody) + ' 模型与关节数据不匹配');
     const { createTissue } = await import('./tissue.js');
     root.updateMatrixWorld(true);
-    tissue = createTissue({ bones, skinned, enabled: QS.get('tissue') !== '0',
+    tissue = createTissue({ version, bones, skinned, enabled: QS.get('tissue') !== '0',
       onChange: () => {
         photoEngine?.markLiveShadowDirty(true);
         scheduleAnalysis(true);
@@ -838,7 +844,7 @@ async function initModel(gltf, apparel) {
   buildTimeline();
   if (toon && anim && !anim.static && QS.get('fx') !== '0') { try { const { applyFx } = await import('./fx.js'); window.__fxInfo = applyFx({ scene, root, bones, skinned, renderer, anim, getFrame: () => curFrame, getFrames: () => curFrames(), jointIds: JOINTS.map(j => j.id) }); } catch (e) { console.error('fx failed', e); } }
   if (wardrobe) apparel.applyCoverage();
-  if (wardrobe && nextBody && QS.get('inspect') === '1') inspectBody(true);
+  if (wardrobe && nextBody && inspectOnLoad) inspectBody(true);
   root.visible = true;
   document.getElementById('loading').remove();
   floor.userData.light = [floor.material.color.getHex(), floor.material.opacity]; applySceneTheme(); applyRefLayer();
@@ -873,7 +879,7 @@ async function loadModel() {
     try {
       const { prepareWardrobe } = await import('./wardrobe.js');
       apparel = await prepareWardrobe({
-        loader, nextBody,
+        loader, nextBody, inspectOnLoad,
         onChange: () => {
           toonCtrl?.ensureMeshNormals?.(skinned.filter(m => m.visible));
           armContact?.update();
@@ -913,7 +919,7 @@ async function loadModel() {
   const legacy = BODY ? './model/' + BODY_CFG.glb + '.glb' : MODEL ? './model/coach-' + MODEL + '.glb' : './model/coach.glb';
   await initModel(apparel?.body ?? await loader.loadAsync(legacy), apparel);
   if (nextBody) {
-    if ($('bodyName')) $('bodyName').textContent = apparel ? (tissue ? '模型 Next 02' : '模型 Next 01') : '模型 r3（回退）';
+    if ($('bodyName')) $('bodyName').textContent = apparel ? '模型 ' + previewName(nextBody) : '模型 r3（回退）';
     if (!apparel) toast(wardrobeError);
   }
   if (wardrobeRequested) window.dispatchEvent(new CustomEvent('pose-wardrobe', { detail: { error: wardrobeError } }));
@@ -2679,21 +2685,22 @@ async function inspectBody(value) {
   }
   const u = new URL(location.href);
   if (value) u.searchParams.set('inspect','1');
+  else if (nextBody === 'next3') u.searchParams.set('inspect','0');
   else u.searchParams.delete('inspect');
   history.replaceState(history.state, '', u);
   return true;
 }
 if (BODY && $('bodyBtn')) {
-  const b = $('bodyBtn'), target = nextBody === 'next2' ? 'next' : BODY === 'v6j' && !nextBody ? 'v5' : 'v6j';
+  const b = $('bodyBtn'), target = nextBody === 'next3' ? 'next2' : nextBody === 'next2' ? 'next' : BODY === 'v6j' && !nextBody ? 'v5' : 'v6j';
   b.hidden = false;
   $('bodyName').textContent = nextBody ? '加载 Next…' : BODY === 'v6j' ? '模型 关节r3' : BODY === 'v5' ? '模型 V5' : '模型 v3r3';
-  b.title = `切到「${BODIES[target]?.name || 'Next 01'}」对比（保留姿势、相机和标注）`;
+  b.title = `切到「${BODIES[target]?.name || previewName(target)}」对比（保留姿势、相机和标注）`;
   b.onclick = () => switchBody(target);
   const picker = document.createElement('div');
   picker.className = 'dd';
   picker.innerHTML = '<button class="ib" title="选择人体模型" aria-label="选择人体模型"><svg class="i"><use href="#i-chevron-down"/></svg></button><div class="menu right" id="bodyMenu"></div>';
   b.after(picker);
-  for (const [id, label] of [['next2', 'Next 02 · 软组织'], ['next', 'Next 01'], ['v6j', '关节 r3'], ['v5', 'V5']]) {
+  for (const [id, label] of [['next3', 'Next 03 · 候选'], ['next2', 'Next 02 · 软组织'], ['next', 'Next 01'], ['v6j', '关节 r3'], ['v5', 'V5']]) {
     const item = document.createElement('button');
     item.dataset.body = id;
     item.textContent = label;
