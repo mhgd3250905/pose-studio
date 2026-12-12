@@ -1,5 +1,5 @@
 // node tests/next02-animations.mjs [site] [out/next02-audit] [optional-animation.json]
-// POSE_BODY=next3 selects Next 03. Set POSE_AUDIT_GPU=1 for hardware playback,
+// POSE_BODY=next2, next3 or next4. Set POSE_AUDIT_GPU=1 for hardware playback,
 // POSE_WORKERS=1..4 to override the number of independent clip players.
 // Each frame goes through the real timeline, elastic layer and WebGL renderer.
 import fs from 'node:fs';
@@ -9,8 +9,8 @@ import { chromium } from 'playwright';
 import { browser, serve } from './harness.mjs';
 
 const body = process.env.POSE_BODY || 'next2';
-if (!['next2','next3'].includes(body)) throw Error('Expected POSE_BODY=next2 or next3');
-const target = {model:'body-'+body+'.glb', version:body==='next3'?3:2};
+if (!['next2','next3','next4'].includes(body)) throw Error('Expected POSE_BODY=next2, next3 or next4');
+const target = {model:'body-'+body+'.glb', version:Number(body.slice(4))};
 const site = process.argv[2] || 'site', out = process.argv[3] || 'out/next0'+target.version+'-audit';
 const gpu = process.env.POSE_AUDIT_GPU==='1';
 const workers = Math.min(4,Math.max(1,Math.trunc(Number(process.env.POSE_WORKERS)) || (body==='next3' && gpu ? 2 : 1)));
@@ -71,7 +71,7 @@ async function player() {
 async function load(p,id) {
   // Keep the page's normal render passes, including the outline pass.
   // Only omit motion effects unrelated to the unmasked body surface.
-  await p.goto(base + id + (body==='next3'?'&fx=0':''), {timeout:120000});
+  await p.goto(base + id + (target.version>=3?'&fx=0':''), {timeout:120000});
   await p.waitForFunction(() => window.__poseStudio?.ready, null, {timeout:150000});
   await p.evaluate(({model,version}) => {
     const s = window.__poseStudio;

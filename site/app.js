@@ -137,7 +137,7 @@ const STATIC_IDS = BASES.filter(b => isStaticId(b[0])).map(b => b[0]);
 const BODY_DEFAULT = 'v6j';   // 主线人体为关节 r3；V5 对照用 ?body=v5 或界面「模型」按钮
 const BODIES = { v6j: { glb: 'coach-v6j', wf: true, wa: true, jf: true, name: '关节优化 r3' }, v5: { glb: 'coach-v3r3-wristfix', wf: true, name: 'V5' }, v3r3: { glb: 'coach-v3r3', name: 'v3r3（v3r7 线上）' } };
 const RAW_BODY = (RAW_MODEL === 'v6j' || RAW_MODEL === 'v5') ? RAW_MODEL : QS.get('body');
-const previewVersions = { next: 1, next2: 2, next3: 3 };
+const previewVersions = { next: 1, next2: 2, next3: 3, next4: 4 };
 const previewBodies = Object.keys(previewVersions);
 const previewName = id => 'Next 0' + previewVersions[id];
 const BODY = MODEL === 'v3r3' ? (previewBodies.includes(RAW_BODY) ? 'v6j' : BODIES[RAW_BODY] ? RAW_BODY : BODY_DEFAULT) : null;
@@ -277,12 +277,12 @@ const emit = (k, ...a) => { for (const f of listeners[k] || []) try { f(...a); }
 
 /* ---------- 加载模型 ---------- */
 const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
-const wardrobeRequested = BODY === 'v6j' && QS.get('wardrobe') !== '0';
+const wardrobeRequested = BODY === 'v6j' && (RAW_BODY === 'next4' || QS.get('wardrobe') !== '0');
 // Next shares r3's pose format and rig, and is selected only for this URL.
 const nextBody = wardrobeRequested && previewBodies.includes(RAW_BODY) ? RAW_BODY : null;
 // The third candidate starts on the full skin. An explicit inspect=0
 // keeps the restored outfit visible across reloads and base changes.
-const inspectOnLoad = nextBody === 'next3' ? QS.get('inspect') !== '0' : QS.get('inspect') === '1';
+const inspectOnLoad = nextBody === 'next4' || (nextBody === 'next3' ? QS.get('inspect') !== '0' : QS.get('inspect') === '1');
 let tissue = null;
 let wardrobe = null, wardrobeError = null;
 let armContact = null;
@@ -807,9 +807,10 @@ async function initModel(gltf, apparel) {
   if (wardrobe && previewVersions[nextBody] >= 2) {
     const version = previewVersions[nextBody];
     if (!window.__jointFix || gltf.parser.json.extras?.nextBody?.version !== version) throw new Error(previewName(nextBody) + ' 模型与关节数据不匹配');
-    const { createTissue } = await import('./tissue.js');
+    const { createTissue } = version === 4 ? await import('./tissue-next4.js') : await import('./tissue.js');
     root.updateMatrixWorld(true);
-    tissue = createTissue({ version, bones, skinned, hipSlide: QS.get('hipSolver') !== 'legacy',
+    tissue = createTissue({ version, bones, skinned, model: gltf.parser.json.extras.nextBody,
+      hipSlide: QS.get('hipSolver') !== 'legacy',
       enabled: QS.get('tissue') !== '0',
       onChange: () => {
         photoEngine?.markLiveShadowDirty(true);
@@ -2668,6 +2669,7 @@ function switchBody(to) {
 }
 async function inspectBody(value) {
   if (!nextBody || !wardrobe || !toonCtrl?.inspectBody) return;
+  if (nextBody === 'next4' && !value) return false;
   const restore = wardrobe.inspectBody(value);
   if (restore) {
     try {
@@ -2692,7 +2694,7 @@ async function inspectBody(value) {
   return true;
 }
 if (BODY && $('bodyBtn')) {
-  const b = $('bodyBtn'), target = nextBody === 'next3' ? 'next2' : nextBody === 'next2' ? 'next' : BODY === 'v6j' && !nextBody ? 'v5' : 'v6j';
+  const b = $('bodyBtn'), target = nextBody === 'next4' ? 'next3' : nextBody === 'next3' ? 'next2' : nextBody === 'next2' ? 'next' : BODY === 'v6j' && !nextBody ? 'v5' : 'v6j';
   b.hidden = false;
   $('bodyName').textContent = nextBody ? '加载 Next…' : BODY === 'v6j' ? '模型 关节r3' : BODY === 'v5' ? '模型 V5' : '模型 v3r3';
   b.title = `切到「${BODIES[target]?.name || previewName(target)}」对比（保留姿势、相机和标注）`;
@@ -2701,14 +2703,14 @@ if (BODY && $('bodyBtn')) {
   picker.className = 'dd';
   picker.innerHTML = '<button class="ib" title="选择人体模型" aria-label="选择人体模型"><svg class="i"><use href="#i-chevron-down"/></svg></button><div class="menu right" id="bodyMenu"></div>';
   b.after(picker);
-  for (const [id, label] of [['next3', 'Next 03 · 候选'], ['next2', 'Next 02 · 软组织'], ['next', 'Next 01'], ['v6j', '关节 r3'], ['v5', 'V5']]) {
+  for (const [id, label] of [['next4', 'Next 04 · 分段髋关节'], ['next3', 'Next 03 · 连续素体'], ['next2', 'Next 02 · 软组织'], ['next', 'Next 01'], ['v6j', '关节 r3'], ['v5', 'V5']]) {
     const item = document.createElement('button');
     item.dataset.body = id;
     item.textContent = label;
     item.onclick = () => { closeMenus(); switchBody(id); };
     $('bodyMenu').append(item);
   }
-  if (nextBody) {
+  if (nextBody && nextBody !== 'next4') {
     const item = document.createElement('button');
     item.id = 'inspectBodyBtn';
     item.textContent = '素体检查';

@@ -1,6 +1,6 @@
 // node tests/next02-library.mjs output-dir poses.json [other-poses.json ...]
 // --clip file.json runs a single animation from frame zero in order, preserving helper-bone history.
-// POSE_BODY=next3 selects Next 03. Defaults to Next 02.
+// POSE_BODY=next2, next3 or next4. Defaults to Next 02.
 // Inputs: [{name,source,code}] or a local Pose Studio library export.
 // Uses pristine browser storage, never connects to a personal profile.
 import { chromium } from 'playwright';
@@ -9,12 +9,22 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import { createHash } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 
-const body=process.env.POSE_BODY || 'next2';
-assert.ok(['next2','next3'].includes(body),'Expected POSE_BODY=next2 or next3');
-const target={model:'body-'+body+'.glb',version:body==='next3'?3:2};
+export function skinTarget(body) {
+  assert.ok(['next2','next3','next4'].includes(body),'Expected POSE_BODY=next2, next3 or next4');
+  const target={model:'body-'+body+'.glb',version:Number(body.slice(4))};
+  if(target.version===4) {
+    const glb=readFileSync('site/model/wardrobe/'+target.model);
+    const meta=JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12))).extras.nextBody;
+    assert.equal(meta.version,4);
+    assert.ok(meta.segments && meta.hipInterface,'Missing segmented body or socket ranges');
+    target.joint={segments:meta.segments,cap:meta.hipInterface,radiusMm:165,midlineMm:25};
+  }
+  return target;
+}
 
-async function install({model,version}) {
+export async function install({model,version,joint,probe}) {
   const s=window.__poseStudio, T=s.mob.THREE, root=s.bones.pelvis.parent;
   s.mob.renderer.setAnimationLoop(null);
   if (s.wardrobe?.catalog.body!==model||!s.wardrobe.inspecting||!s.tissue?.enabled||s.tissue.version!==version||
@@ -39,6 +49,31 @@ async function install({model,version}) {
     }
   }
   read();
+  // Assign each face by the authored component, never by its posed location.
+  // A thigh/torso cut is an intended socket seam only when the WHOLE leg face
+  // belongs to the cap and BOTH endpoints lie inside its own moving hip zone.
+  const sides=['left','right'], countCore=meshes[1].geometry.attributes.position.count;
+  const within=(i,[lo,hi])=>i>=lo&&i<hi;
+  const segment=joint && Array(countCore), cap=joint && new Uint8Array(countCore);
+  const pivot={}, bindPivot={}, inverse=new T.Matrix4(), endpoint=vec();
+  if(joint) {
+    for(const key of ['pelvis',...sides]) {
+      const [lo,hi]=joint.segments[key];
+      if(!(0<=lo&&lo<hi&&hi<=countCore))throw Error('Invalid segment '+key);
+      for(let i=lo;i<hi;i++) {
+        if(segment[i])throw Error('Overlapping segment '+key);
+        segment[i]=key;
+        // Each upper pole is stored after the rings, at the end of the leg.
+        if(key!=='pelvis'&&(within(i,joint.cap[key])||i===hi-1))cap[i]=1;
+      }
+    }
+    if(segment.includes(undefined))throw Error('Unassigned core vertex');
+    for(const side of sides) {
+      const bone=s.bones[side+'Thigh'];
+      pivot[side]=bone.position.clone().multiplyScalar(1000);
+      bindPivot[side]=bone.getWorldPosition(vec()).multiplyScalar(1000);
+    }
+  }
   function label(part,x,y) {
     const side=x>0?'左':'右', a=Math.abs(x);
     if(part===0) return '头';
@@ -53,7 +88,13 @@ async function install({model,version}) {
     for(let i=0;i<ix.length;i+=3) {
       const a=pts[base+ix[i]], b=pts[base+ix[i+1]], c=pts[base+ix[i+2]];
       const center=vec().copy(a).add(b).add(c).divideScalar(3);
-      faces.push({a,b,c,id:faces.length,center,part:k,label:label(k,center.x,center.y),
+      const part=joint&&k===1 ? segment[ix[i]] : null;
+      if(part&&(part!==segment[ix[i+1]]||part!==segment[ix[i+2]]))throw Error('Face bridges two segments');
+      let name=label(k,center.x,center.y);
+      if(part==='pelvis'&&center.y<960)name='髋';
+      if(part&&part!=='pelvis')name=(part==='left'?'左':'右')+(center.y<165?'足':center.y<506?'小腿':'大腿');
+      faces.push({a,b,c,id:faces.length,center,part:k,label:name,segment:part,
+        socket:part && cap[ix[i]]&&cap[ix[i+1]]&&cap[ix[i+2]],
         lo:vec(),hi:vec(),normal:vec(),offset:0});
     }
     base+=m.geometry.attributes.position.count;
@@ -99,7 +140,20 @@ async function install({model,version}) {
     if(out[0]>out[1]){const x=out[0];out[0]=out[1];out[1]=x;}
   }
   const baseline=new Set();
-  let groups, count, reference;
+  let groups, count, reference, socket, categories;
+  function isInterface(leg,trunk,start,length) {
+    if(!leg.socket||trunk.segment!=='pelvis')return false;
+    const side=leg.segment, sign=side==='left'?1:-1;
+    // A wrist or elbow can reach the hip. The torso component includes both
+    // arms, so validate its bind-space location as well as the posed seam.
+    if(trunk.center.distanceTo(bindPivot[side])>joint.radiusMm)return false;
+    for(const d of [start,start+length]) {
+      endpoint.copy(anchorOnLine).addScaledVector(line,d).multiplyScalar(.001)
+        .applyMatrix4(inverse).multiplyScalar(1000);
+      if(endpoint.x*sign < -joint.midlineMm || endpoint.distanceTo(pivot[side])>joint.radiusMm)return false;
+    }
+    return true;
+  }
   function walk(f,g) {
     if(f===g) {
       if(f.l){ walk(f.l,f.l); walk(f.r,f.r); walk(f.l,f.r); }
@@ -114,11 +168,26 @@ async function install({model,version}) {
     interval(f,g,one);interval(g,f,two);
     const mm=Math.min(one[1],two[1])-Math.max(one[0],two[0]);
     if(mm<=eps) return;
-    const pair=f.id*faces.length+g.id;
-    if(reference) baseline.add(pair);
-    else if(baseline.has(pair)) return;
+    const start=Math.max(one[0],two[0])-anchorOnLine.dot(line);
+    if(joint) {
+      const leg=f.socket?f:g, trunk=f.socket?g:f;
+      if(isInterface(leg,trunk,start,mm)) {
+        const row=socket[leg.segment];
+        row.pairs++;row.lengthMm+=mm;
+        return;
+      }
+      const bothLegs=pivot[f.segment]&&pivot[g.segment];
+      const category=bothLegs ? (f.segment===g.segment?'sameLeg':'betweenLegs') :
+        (pivot[f.segment]&&g.segment==='pelvis'||pivot[g.segment]&&f.segment==='pelvis')?'legTrunk':'other';
+      categories[category]++;
+    } else {
+      // Keep the old continuous-body baseline exactly as before. Never hide
+      // a Next 04 intersection simply because the pair also crosses at rest.
+      const pair=f.id*faces.length+g.id;
+      if(reference) baseline.add(pair);
+      else if(baseline.has(pair)) return;
+    }
     if(!reference) {
-      const start=Math.max(one[0],two[0])-anchorOnLine.dot(line);
       const point=tmp.copy(anchorOnLine).addScaledVector(line,start+mm/2);
       trace.push(point.x*.001,point.y*.001,point.z*.001);
     }
@@ -133,9 +202,19 @@ async function install({model,version}) {
     }
   }
   function measure(ref=false) {
+    if(joint) {
+      inverse.copy(s.bones.pelvis.matrixWorld).invert();
+      socket={left:{pairs:0,lengthMm:0},right:{pairs:0,lengthMm:0}};
+      categories={sameLeg:0,betweenLegs:0,legTrunk:0,other:0};
+    }
     trace.length=0;
     count=0;groups={};reference=ref;fit(top);walk(top,top);
     for(const r of Object.values(groups))for(const k of ['lengthMm','peakMm'])r[k]=+r[k].toFixed(3);
+    if(joint) {
+      for(const side of sides)socket[side].lengthMm=+socket[side].lengthMm.toFixed(3);
+      const rawPairs=count+socket.left.pairs+socket.right.pairs;
+      return {pairs:count,groups,categories,socket,rawPairs};
+    }
     return {pairs:count,groups};
   }
   const ref=measure(true);
@@ -194,9 +273,14 @@ async function install({model,version}) {
     for(let i=0;i<n;i++)drift=Math.max(drift,pts[i].distanceTo(anchor[i]));
     return drift;
   };
-  return {vertices:n,triangles:faces.length,ref};
+  if(probe)window.hipScan={read,measure,faces,pts};
+  return {vertices:n,triangles:faces.length,ref,...(joint?{joint}:{})};
 }
 
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await runLibrary();
+
+async function runLibrary() {
+const body=process.env.POSE_BODY || 'next2', target=skinTarget(body);
 const [out,...paths]=process.argv.slice(2);
 if(!paths.length) throw Error('Specify output directory and at least one pose list');
 const sequential=paths[0]==='--clip';
@@ -319,4 +403,5 @@ try {
 } finally {
   await b.close();
   server.close();
+}
 }

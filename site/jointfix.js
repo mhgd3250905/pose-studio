@@ -106,7 +106,7 @@ function cpuPatch(mesh) {
 }
 export function installJointFix({ bones, renderer, skinned, json, meshCorrectives, afterPose }) {
   const cfg = json?.extras?.jointFix; if (!cfg) return null;
-  const authoredTrunk = [2, 3].includes(json.extras?.nextBody?.version);
+  const authoredTrunk = [2, 3, 4].includes(json.extras?.nextBody?.version);
   const H = cfg.helpers.filter(h => bones[h.name] && bones[h.src] && bones[h.parent] && (!h.src2 || bones[h.src2]));
   for (const h of H) if (bones[h.name].parent !== bones[h.parent]) bones[h.parent].attach(bones[h.name]);
   const I = new THREE.Quaternion(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion();

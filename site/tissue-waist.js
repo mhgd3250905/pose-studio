@@ -4,13 +4,14 @@ import { Matrix3, Matrix4, Vector3, Quaternion } from 'three';
 const ramp=t=>(t=Math.min(1,Math.max(0,t)),t*t*(3-2*t));
 const clear=()=>({folded:0,maxMm:0});
 
-export function createWaistTissue({bones,skinned}) {
+export function createWaistTissue({bones,skinned,segments}) {
   const mesh=skinned.filter(m=>!m.userData.wardrobe&&!m.userData.__outline)[1];
   const {geometry:g,skeleton:sk}=mesh, pos=g.attributes.position;
   const bind=new Matrix4().multiplyMatrices(bones.pelvis.matrixWorld,
     sk.boneInverses[sk.bones.indexOf(bones.pelvis)]).multiply(mesh.bindMatrix);
   const temp=new Vector3(), nodes=[], lookup=new Map(), moved=[];
-  for(let id=0;id<pos.count;id++) {
+  const [begin,end] = segments?.pelvis ?? [0,pos.count];
+  for(let id=begin;id<end;id++) {
     const {y,z}=temp.fromBufferAttribute(pos,id).applyMatrix4(bind);
     if(y<.815||y>1.18) continue;
     const i=nodes.length;

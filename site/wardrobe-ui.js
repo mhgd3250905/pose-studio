@@ -47,7 +47,8 @@ function render() {
   const message = failed
     ? (wardrobe ? '服装加载失败，已保留原选择。' : '换装加载失败，已保留原服装。')
     : (loading ? '正在按需加载服装…' : '');
-  syncBarSummary(catalog, selection);
+  const bodyOnly = window.__poseStudio?.tissue?.version === 4;
+  syncBarSummary(catalog, bodyOnly ? {} : selection);
 
   for (const view of views) {
     const tissue = window.__poseStudio?.tissue;
@@ -58,10 +59,12 @@ function render() {
       view.contact.lastChild.textContent = ' 软组织贴合（保留姿势）';
     }
     view.contact.firstElementChild.checked = !!contact?.enabled;
-    view.fields.hidden = !catalog;
+    view.fields.hidden = bodyOnly || !catalog;
     view.fields.setAttribute('aria-busy', String(loading));
     view.status.classList.toggle('is-error', failed);
-    if (view.status.textContent !== message) view.status.textContent = message;
+    const note = bodyOnly ? 'Next 04 · 分段素体，暂不加载服装。' : message;
+    if (view.status.textContent !== note) view.status.textContent = note;
+    if (bodyOnly) continue;
 
     const looksWrap = view.looksWrap;
     if (looksWrap && palettes?.looks) {

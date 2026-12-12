@@ -36,7 +36,7 @@ function measure(c,ref) {
   return {ml:Math.abs(total)*1e6,error:error*1e6};
 }
 
-export function createTrunkTissue({bones,skinned,version=2}) {
+export function createTrunkTissue({bones,skinned,version=2,segments}) {
   const mesh=skinned.filter(m=>!m.userData.wardrobe && !m.userData.__outline)[1];
   const position=mesh.geometry.attributes.position, sk=mesh.skeleton;
   const bind=new Matrix4().multiplyMatrices(bones.pelvis.matrixWorld,sk.boneInverses[sk.bones.indexOf(bones.pelvis)])
@@ -45,7 +45,8 @@ export function createTrunkTissue({bones,skinned,version=2}) {
   const rows=[], origin=vectors(rings), p=new Vector3(), r=new Vector3();
   // Identify the ring IDs by height. Their storage order changes at the
   // junction between the rib loft and the lower torso.
-  for(let i=0;i<position.count;i++) {
+  const [first,end] = segments?.pelvis ?? [0,position.count];
+  for(let i=first;i<end;i++) {
     p.fromBufferAttribute(position,i).applyMatrix4(bind);
     const y=(p.y-.960)/.005,h=Math.round(y);
     if(h<0 || h>=rings || Math.abs(h-y)>.02) continue;

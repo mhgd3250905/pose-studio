@@ -170,12 +170,13 @@ function solve(s,frame,bend) {
   return report;
 }
 
-function bindSide(mesh,rest,sign) {
+function bindSide(mesh,rest,sign,segment) {
   const p=new Vector3(), attr=mesh.geometry.attributes.position;
   // Locate a full transverse ring rather than depending on the number of
   // shoulder or trunk vertices in this export.
   let start=-1;
-  for(let i=0;i<attr.count;i++) {
+  const [first,end]=segment ?? [0,attr.count];
+  for(let i=first;i<end;i++) {
     p.fromBufferAttribute(attr,i).applyMatrix4(rest);
     if(p.x*sign>0 && Math.abs(p.y-.700)<.00001) {start=i-23*stride;break;}
   }
@@ -197,14 +198,14 @@ function bindPants(mesh,pelvis) {
   return groups.map(ids=>surface(mesh,Uint32Array.from(ids),rest));
 }
 
-export function createLegTissue({bones,skinned}) {
+export function createLegTissue({bones,skinned,segments}) {
   const body=skinned.filter(m=>!m.userData.wardrobe && !m.userData.__outline)[1];
   const pelvis=bones.pelvis.matrixWorld.clone();
   const rest=pelvis.clone().multiply(body.skeleton.boneInverses[body.skeleton.bones.indexOf(bones.pelvis)]).multiply(body.bindMatrix);
   const legs=['left','right'].map((side,i)=>{
     const thigh=bones[side+'Thigh'], shin=bones[side+'Shin'], foot=bones[side+'Foot'];
     const watch=[thigh,shin,foot];
-    return {side,thigh,shin,watch,last:watch.map(b=>b.quaternion.clone()),ready:false,skin:bindSide(body,rest,i?-1:1)};
+    return {side,thigh,shin,watch,last:watch.map(b=>b.quaternion.clone()),ready:false,skin:bindSide(body,rest,i?-1:1,segments?.[side])};
   });
   const pants=new Map(), report={left:empty(),right:empty()};
   const up=new Vector3(), down=new Vector3(), axis=new Vector3(), n=new Vector3(), back=new Vector3();
@@ -251,7 +252,23 @@ export function createLegTissue({bones,skinned}) {
       report[leg.side]=empty();
     }
     for(const list of pants.values()) for(const s of list) reset(s);
-    if(enabled) update();
+    if(enabled && !segments) update();
   }
-  return { update, setEnabled, report };
+  // The segmented body changes the thigh's rest sections before calf
+  // contact. Discard the previous knee correction before reading them.
+  function prepareShaft(shape) {
+    for(const leg of legs) reset(leg.skin);
+    shape();
+    for(const leg of legs) {
+      const {base,position,ids}=leg.skin;
+      for(let i=0;i<ids.length;i++) {
+        const id=ids[i];
+        base[3*i]=position.getX(id);
+        base[3*i+1]=position.getY(id);
+        base[3*i+2]=position.getZ(id);
+      }
+      leg.ready=false;
+    }
+  }
+  return { update, setEnabled, report, prepareShaft };
 }

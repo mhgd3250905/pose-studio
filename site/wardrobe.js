@@ -23,7 +23,7 @@ function assetUrl(file) {
 }
 
 const nextCuts = new Set(['tank', 'box-tee', 'shorts', 'barrel-pants']);
-const nextAssets = { next: 'body-next.glb', next2: 'body-next2.glb', next3: 'body-next3.glb' };
+const nextAssets = { next: 'body-next.glb', next2: 'body-next2.glb', next3: 'body-next3.glb', next4: 'body-next4.glb' };
 function garmentUrl(catalog, entry) {
   // Next 03 reuses the existing Next 02 samples, including their fit metadata.
   if ((catalog.body === nextAssets.next2 || catalog.body === nextAssets.next3) &&
@@ -540,6 +540,7 @@ function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, lo
     get busy() { return loadingCount > 0; },
     get inspecting() { return inspect; },
     inspectBody(value) {
+      if (catalog.body === nextAssets.next4) return false;
       wantOutfit = !value;
       if (deferred && wantOutfit) {
         restoring ??= restoreSelection(this).finally(() => { restoring = null; });
@@ -549,6 +550,7 @@ function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, lo
     },
     get coverageStats() { return coverage.stats(); },
     async setGarment(slot, id, restoringSlot = false) {
+      if (catalog.body === nextAssets.next4) return false;
       const slotMap = Object.hasOwn(entryMap, slot) && entryMap[slot];
       if (!slotMap?.has(id)) throw new Error('这个选项不属于当前衣物类别');
       if (deferred && !restoringSlot && selection[slot] === id) return true;
@@ -610,6 +612,7 @@ function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, lo
       }
     },
     setColor(slot, value) {
+      if (catalog.body === nextAssets.next4) return false;
       const changed = applyColorValue(slot, value);
       if (!changed) return true;
       saveStoredColors(colors);
@@ -618,6 +621,7 @@ function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, lo
       return true;
     },
     async applyLook(lookId) {
+      if (catalog.body === nextAssets.next4) return false;
       const look = OUTFIT_LOOKS.find(l => l.id === lookId);
       if (!look) throw new Error(`未知搭配预设: ${lookId}`);
       const myLook = ++lookSeq;
@@ -671,7 +675,7 @@ export async function prepareWardrobe({ loader, nextBody, inspectOnLoad, onChang
     if (qVal && isValidSlotColor(slot, qVal)) colors[slot] = normalizeSlotColor(slot, qVal);
   }
 
-  const deferInitial = (nextBody === 'next2' || nextBody === 'next3') && inspectOnLoad;
+  const deferInitial = nextBody === 'next4' || ((nextBody === 'next2' || nextBody === 'next3') && inspectOnLoad);
   const initialRequests = deferInitial ? [] : Object.keys(slots).map(slot => {
     const id = selection[slot];
     const entry = catalog.slots[slot].find(e => e.id === id);
@@ -698,7 +702,7 @@ export async function prepareWardrobe({ loader, nextBody, inspectOnLoad, onChang
   }
 
   const baseMeshes = skinnedMeshes(body.scene);
-  if ([2, 3].includes(body.parser.json.extras?.nextBody?.version) && baseMeshes[0]) baseMeshes[0].userData.bodyHead = true;
+  if ([2, 3, 4].includes(body.parser.json.extras?.nextBody?.version) && baseMeshes[0]) baseMeshes[0].userData.bodyHead = true;
   const liveMesh = baseMeshes[0];
   if (!liveMesh || baseMeshes.some(mesh => mesh.skeleton !== liveMesh.skeleton)) throw new Error('完整人体必须使用同一副骨架');
 
