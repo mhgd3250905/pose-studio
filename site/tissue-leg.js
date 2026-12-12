@@ -10,7 +10,7 @@ function ramp(x,lo,hi) {
   const t = clamp((x-lo)/(hi-lo),0,1);
   return t*t*(3-2*t);
 }
-const empty = () => ({ contacts:0, maxCompressionMm:0, spreadMm:0, volumeLossMl:0, restoredMl:0 });
+const empty = () => ({ contacts:0, maxCompressionMm:0, spreadMm:0, volumeLossMl:0, restoredMl:0, finalDeltaMl:0 });
 const array = n => new Float64Array(n);
 
 // Signed volume of a capped strip of loops by integrating x dy dz. Using
@@ -33,15 +33,17 @@ function volume(x,y,z) {
   return sum/6000; // ml
 }
 
-function surface(mesh, ids, rest) {
+function surface(mesh, ids, rest, foldSign=0) {
   const {position,skinIndex,skinWeight} = mesh.geometry.attributes;
   const n=ids.length, base=array(3*n), h=array(n), offset=array(n);
+  const rear=foldSign?array(n):null;
   const joint=new Uint16Array(4*n), weight=array(4*n), r=new Vector3();
   for(let i=0;i<n;i++) {
     const id=ids[i];
     r.fromBufferAttribute(position,id).toArray(base,3*i);
     r.applyMatrix4(rest);
     h[i]=1000*r.y-506;
+    if(rear)rear[i]=1-ramp(1000*r.z,-16,12);
     offset[i]=1000*r.x-Math.sign(r.x)*82;
     for(let k=0;k<4;k++) {
       joint[i*4+k]=skinIndex.getComponent(id,k);
@@ -49,6 +51,8 @@ function surface(mesh, ids, rest) {
     }
   }
   return { mesh, position, ids, h, offset, base, joint, weight, dirty:false,
+    foldSign,rear,profile:foldSign?array(n):null,third:foldSign?array(3*n):null,
+    shading:foldSign?new Map():null,
     x: array(n), y:array(n), z:array(n), gap:array(n), flow:array(n), inverse:array(6*n),
     matrices:mesh.skeleton.bones.map(()=>new Matrix4()) };
 }
@@ -58,6 +62,7 @@ function reset(s) {
   const {position,ids,base}=s;
   for(let i=0;i<ids.length;i++) position.setXYZ(ids[i],base[3*i],base[3*i+1],base[3*i+2]);
   position.needsUpdate=true;
+  restoreNormals(s);
   s.dirty=false;
 }
 
@@ -99,6 +104,9 @@ function sample(s,frame) {
     const k=i*6;
     inverse[k]=(e*j-h*f)*t; inverse[k+1]=(f*g-d*j)*t; inverse[k+2]=(d*h-g*e)*t;
     inverse[k+3]=(c*h-b*j)*t; inverse[k+4]=(a*j-c*g)*t; inverse[k+5]=(b*g-a*h)*t;
+    if(s.third) {
+      s.third[i*3]=(b*f-c*e)*t;s.third[i*3+1]=(c*d-a*f)*t;s.third[i*3+2]=(a*e-b*d)*t;
+    }
   }
 }
 
@@ -142,12 +150,97 @@ function project(s,bend,cloth,report) {
   }
 }
 
-function solve(s,frame,bend) {
+// The baked targets protect the kneecap and close the central rings. On
+// Next 03 roll *both* sides along the same curved contact surface. At
+// intermediate angles, let the cushions approach while there's room.
+function shapeFold(s,fold,bend) {
+  const {h,x,y,z,rear,gap}=s;
+  for(let i=0;i<h.length;i++) {
+    const dist=Math.abs(h[i]),d=-z[i];
+    if(!rear[i]||dist>=202||d<=5)continue;
+    const w=rear[i]*fold*(1-ramp(dist,145,202))*Math.exp(-x[i]*x[i]/1850);
+    const side=h[i]<0?-1:1;
+    const center=(2.7+1.8*bend)*Math.exp(-x[i]*x[i]/324);
+    const space=Math.max(0,side*(y[i]-center)-.68);
+    const close=14*Math.tanh(space/14)*.82*ramp(dist,1,17)*(1-ramp(dist,50,135));
+    const curve=(1.7+3.5*bend)*ramp(d,18,60+21*bend)*(1-ramp(d,60+21*bend,141+55*bend));
+    // The pivot is at 506 mm; the crease loop is the 505 mm row.
+    const q=(h[i]+1)/6, lip=.46*q*Math.exp(.5*(1-q*q));
+    const dy=w*ramp(d,5,12)*(curve+lip-side*close);
+    gap[i]+=dy;
+    y[i]+=dy;
+  }
+  // Feather the transition from flat contact to the free calf/thigh.
+  // Fit short chords in posterior depth, only moving away from the fold.
+  const {profile}=s;
+  profile.set(y);
+  for(let i=0;i<h.length;i++) {
+    const dist=Math.abs(h[i]);
+    if(!rear[i]||dist<=58||dist>=204)continue;
+    const side=Math.sign(h[i]);
+    let relax=0;
+    for(let k=1;k<=8;k++){
+      const a=i-k*stride,b=i+k*stride;
+      const span=z[b]-z[a];
+      if(Math.abs(span)<.01)continue;
+      const t=(z[i]-z[a])/span;
+      if(t>0&&t<1)relax+=profile[a]+t*(profile[b]-profile[a])-profile[i];
+    }
+    const w=fold*rear[i]*ramp(dist,58,96)*(1-ramp(dist,168,204))*Math.exp(-x[i]*x[i]/1850);
+    const dy=side*w*clamp(side*relax/8,0,3);
+    y[i]+=dy;
+    gap[i]+=dy;
+  }
+}
+
+function restoreNormals(s) {
+  if(!s.shading)return;
+  for(const [attr,base] of s.shading) {
+    for(let i=0;i<s.ids.length;i++)if(s.rear[i]&&Math.abs(s.h[i])<170)
+      attr.setXYZ(s.ids[i],base[i*3],base[i*3+1],base[i*3+2]);
+    attr.needsUpdate=true;
+  }
+}
+
+// Morph targets contain positions only. Recover the normals from the two
+// tangents of the final section grid and undo the shader's linear skinning.
+function shadeFold(s,fold) {
+  const {x,y,z,h,rear,ids,shading,inverse,third,foldSign}=s;
+  const {normal,toonN}=s.mesh.geometry.attributes;
+  for(const attr of [normal,toonN]) {
+    if(!attr||shading.has(attr))continue;
+    const base=new Float32Array(ids.length*3);
+    for(let i=0;i<ids.length;i++) {
+      base[i*3]=attr.getX(ids[i]);base[i*3+1]=attr.getY(ids[i]);base[i*3+2]=attr.getZ(ids[i]);
+    }
+    shading.set(attr,base);
+  }
+  const n=new Vector3(),c=new Vector3(),v=new Vector3();
+  for(let i=stride;i<ids.length-stride;i++) {
+    if(!rear[i]||Math.abs(h[i])>=170)continue;
+    const w=fold*rear[i]*(1-ramp(Math.abs(h[i]),110,170));
+    const left=i%stride?i-1:i+stride-1,right=(i+1)%stride?i+1:i-stride+1;
+    const lo=i-stride,hi=i+stride;
+    n.set(x[hi]-x[lo],y[hi]-y[lo],z[hi]-z[lo]);
+    n.cross(c.set(x[right]-x[left],y[right]-y[left],z[right]-z[left]));
+    const j=3*i,k=6*i;
+    for(let a=0;a<3;a++)v.setComponent(a,inverse[k+a]*n.x+inverse[k+3+a]*n.y+third[j+a]*n.z);
+    if(v.lengthSq()<1e-20)continue;
+    v.normalize().multiplyScalar(foldSign);
+    for(const [attr,base] of shading) {
+      c.fromArray(base,j).lerp(v,w).normalize();
+      attr.setXYZ(ids[i],c.x,c.y,c.z);
+    }
+  }
+  for(const attr of shading.keys())attr.needsUpdate=true;
+}
+
+function solve(s,frame,bend,fold) {
   const report=empty();
-  if(!bend) {reset(s);return report;}
+  if(!bend&&!fold) {reset(s);return report;}
   sample(s,frame);
   project(s,bend,false,report);
-  if(!report.contacts) {reset(s);return report;}
+  if(!report.contacts&&!fold) {reset(s);return report;}
   const {x,y,z,flow,gap}=s;
   const before=volume(x,y,z);
   for(let i=0;i<x.length;i++) y[i]+=gap[i];
@@ -166,11 +259,17 @@ function solve(s,frame,bend) {
   report.volumeLossMl=Math.abs(before)-Math.abs(compressed);
   report.restoredMl=Math.abs(volume(x,y,z))-Math.abs(compressed);
   report.spreadMm=spread;
+  // Track the net volume separately. The pads reshape tissue after
+  // decompression, and must not drive the lateral spread of the pants.
+  if(fold)shapeFold(s,fold,bend);
+  report.finalDeltaMl=fold?Math.abs(volume(x,y,z))-Math.abs(before):report.restoredMl-report.volumeLossMl;
   apply(s,spread);
+  if(fold)shadeFold(s,fold);
+  else restoreNormals(s);
   return report;
 }
 
-function bindSide(mesh,rest,sign,segment) {
+function bindSide(mesh,rest,sign,segment,refine) {
   const p=new Vector3(), attr=mesh.geometry.attributes.position;
   // Locate a full transverse ring rather than depending on the number of
   // shoulder or trunk vertices in this export.
@@ -181,7 +280,7 @@ function bindSide(mesh,rest,sign,segment) {
     if(p.x*sign>0 && Math.abs(p.y-.700)<.00001) {start=i-23*stride;break;}
   }
   if(start<0) throw new Error('Next 02 requires a continuous section mesh');
-  const s=surface(mesh,Uint32Array.from({length:rows*stride},(_,i)=>start+i),rest);
+  const s=surface(mesh,Uint32Array.from({length:rows*stride},(_,i)=>start+i),rest,refine?sign:0);
   if(Math.abs(s.h[62*stride]+1)>.01 || Math.abs(s.h.at(-1)+311)>.01)
     throw new Error('Next 02 leg ring order changed');
   return s;
@@ -198,14 +297,25 @@ function bindPants(mesh,pelvis) {
   return groups.map(ids=>surface(mesh,Uint32Array.from(ids),rest));
 }
 
-export function createLegTissue({bones,skinned,segments}) {
+// For a large compound rotation, the back of the calf can face the
+// flank of the thigh. Compare the hinge axis to local X on BOTH bones.
+// Fade the extra rounding as either rear patch rolls out of the fold.
+// The underlying pressure projection and the user's pose are unchanged.
+function foldLoad(q,flex) {
+  if(flex<=.50)return 0;
+  const length=Math.hypot(q.x,q.z)*Math.hypot(q.w,q.y);
+  const alignment=(q.x*q.w-Math.abs(q.y*q.z))/Math.max(1e-6,length);
+  return ramp(flex,.50,.95)*ramp(alignment,.55,.91);
+}
+
+export function createLegTissue({bones,skinned,segments,kneeFold=false}) {
   const body=skinned.filter(m=>!m.userData.wardrobe && !m.userData.__outline)[1];
   const pelvis=bones.pelvis.matrixWorld.clone();
   const rest=pelvis.clone().multiply(body.skeleton.boneInverses[body.skeleton.bones.indexOf(bones.pelvis)]).multiply(body.bindMatrix);
   const legs=['left','right'].map((side,i)=>{
     const thigh=bones[side+'Thigh'], shin=bones[side+'Shin'], foot=bones[side+'Foot'];
     const watch=[thigh,shin,foot];
-    return {side,thigh,shin,watch,last:watch.map(b=>b.quaternion.clone()),ready:false,skin:bindSide(body,rest,i?-1:1,segments?.[side])};
+    return {side,thigh,shin,watch,last:watch.map(b=>b.quaternion.clone()),ready:false,skin:bindSide(body,rest,i?-1:1,segments?.[side],kneeFold)};
   });
   const pants=new Map(), report={left:empty(),right:empty()};
   const up=new Vector3(), down=new Vector3(), axis=new Vector3(), n=new Vector3(), back=new Vector3();
@@ -224,8 +334,10 @@ export function createLegTissue({bones,skinned,segments}) {
       watch.forEach((b,k)=>last[k].copy(b.quaternion));
       leg.ready=true;
       const q=shin.quaternion;
-      const bend=ramp(2*(q.x*q.x+q.z*q.z),1.05,1.48);
-      if(bend) {
+      const flex=2*(q.x*q.x+q.z*q.z);
+      const bend=ramp(flex,1.05,1.48);
+      const fold=kneeFold?foldLoad(q,flex):0;
+      if(bend||fold) {
         bones.pelvis.updateWorldMatrix(true,true);
         up.set(0,1,0).transformDirection(thigh.matrixWorld);
         down.set(0,1,0).transformDirection(shin.matrixWorld);
@@ -234,7 +346,7 @@ export function createLegTissue({bones,skinned,segments}) {
         back.crossVectors(axis,n).normalize();
         frame.makeBasis(axis,n,back).setPosition(origin.setFromMatrixPosition(shin.matrixWorld)).invert();
       }
-      const result=report[side]=solve(leg.skin,frame,bend);
+      const result=report[side]=solve(leg.skin,frame,bend,fold);
       for(const list of pants.values()) {
         const s=list[i];
         if(!bend) {reset(s);continue;}

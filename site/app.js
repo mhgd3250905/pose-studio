@@ -814,6 +814,7 @@ async function initModel(gltf, apparel) {
       hipSlide: QS.get('hipSolver') !== 'legacy',
       hipRoll: QS.get('hipSolver') !== 'original',
       pelvicBend: QS.get('pelvisSolver') !== 'original',
+      kneeFold: QS.get('kneeSolver') !== 'original',
       neckBend: QS.get('neckSolver') !== 'original',
       neckYaw: QS.get('yawSolver') !== 'original',
       enabled: QS.get('tissue') !== '0',

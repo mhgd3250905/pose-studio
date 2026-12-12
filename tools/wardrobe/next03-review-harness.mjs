@@ -38,7 +38,7 @@ function render({shot,cam,size}){
   }
   s.bones.pelvis.parent.updateMatrixWorld(true);
   if(!cam){
-    const target=vec(...(shot.target||s.wp('pelvis'))),dir=vec(...shot.dir).normalize();
+    const target=vec(...(shot.target||s.wp(shot.pivot||'pelvis'))),dir=vec(...shot.dir).normalize();
     let height=shot.height;
     if(shot.fit){
       const across=vec(0,1,0).cross(dir).normalize(),up=dir.clone().cross(across),bounds=new T.Box2();
