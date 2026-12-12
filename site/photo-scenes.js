@@ -71,6 +71,22 @@ export const PHOTO_SCENES = [
     frameSub: 'rgba(205,212,228,0.58)',
   },
   {
+    id: 'zaun', name: '祖安底城', short: '祖安', sceneIdx: 4, dark: true,
+    sw: 'linear-gradient(135deg,#2ce6c8 0%,#16464f 48%,#b65a34 84%,#111622 100%)',
+    lightLocal: [-0.58, 0.56, 0.59],
+    keyCol: [0.98, 0.79, 0.62],
+    ambTint: [0.54, 0.78, 0.86],
+    bounceCol: [0.05, 0.15, 0.14],
+    rimCol: [0.22, 0.94, 0.84],
+    rimDir: [0.80, 0.34],
+    shadowCol: [0.025, 0.06, 0.08],
+    shadowStr: 0.72,
+    contactStr: 0.84,
+    frameBg: 'rgba(13,20,24,0.95)',
+    frameInk: '#e8f1ee',
+    frameSub: 'rgba(138,210,198,0.68)',
+  },
+  {
     id: 'transparent', name: '纯透明', short: '透明', sceneIdx: -1, dark: false,
     sw: 'conic-gradient(#d8d5cf 25%,#f7f6f3 0 50%,#d8d5cf 0 75%,#f7f6f3 0) 0 0/12px 12px',
   },
@@ -248,7 +264,7 @@ vec3 stylizeEnv(vec3 col, vec2 paintUv, float distFade, float shAmt, float isDar
     float weave = mix(wx, wy, 0.5) * 0.55 + (wx * wy) * 0.45;
     col *= 0.980 + 0.038 * weave;
     return clamp(col, 0.0, 1.0);
-  #else
+  #elif ART_STYLE == 8
     // 8: 复古海报水粉（无描边）
     float dryH = efbm2(paintUv * vec2(0.95, 5.8));
     float dryV = efbm2(paintUv * vec2(5.4, 1.1) + vec2(4.2, 7.8));
@@ -262,6 +278,24 @@ vec3 stylizeEnv(vec3 col, vec2 paintUv, float distFade, float shAmt, float isDar
       col = mix(col, col * vec3(0.36, 0.30, 0.66), shBlock * 0.72);
     }
     col *= mix(0.88, 1.12, mix(dryH, brush, 0.50)) * (0.94 + 0.11 * dryV) * (0.95 + 0.095 * card);
+    return clamp(col, 0.0, 1.0);
+  #else
+    // 9: 双城之战 Arcane Fortiche 手绘场景雾面厚涂（粗犷块面平刷笔触 + 冷青暖琥珀电影影调 + 雕塑落地影）
+    vec2 q = paintUv * 1.15;
+    vec2 fl = vec2(evn2(q * 0.46), evn2(q * 0.46 + vec2(9.7, 4.1))) - 0.5;
+    float d1 = evn2((q + fl * 1.35) * vec2(0.88, 2.65));
+    float d2 = evn2((q - fl * 1.05) * vec2(2.6, 0.88) + vec2(3.7, 8.1));
+    float rawDab = mix(d1, d2, 0.46);
+    float knife = floor(rawDab * 3.5 + 0.5) / 3.5;
+    float dab = mix(rawDab, knife, 0.60);
+    float tooth = evn2(sp * 0.36) * 0.58 + evn2(sp * 0.94) * 0.42;
+    col = esat(col, isDark > 0.5 ? 1.08 : 0.84);
+    col *= mix(vec3(0.72, 0.88, 1.06), vec3(1.12, 0.97, 0.84), smoothstep(0.20, 0.78, pLum));
+    if (shAmt > 0.01) {
+      float shEdge = smoothstep(0.08, 0.40, shAmt + (d1 - 0.5) * 0.16);
+      col = mix(col, col * (isDark > 0.5 ? vec3(0.36, 0.48, 0.56) : vec3(0.56, 0.60, 0.70)), shEdge * 0.52);
+    }
+    col *= (0.80 + 0.36 * dab) * (0.96 + 0.07 * tooth);
     return clamp(col, 0.0, 1.0);
   #endif
   #endif
@@ -433,7 +467,7 @@ void main() {
     float scuff = smoothstep(0.22, 0.78, asph * 0.7 + wear * 0.3);
     vec3 paintWhite = vec3(0.96, 0.94, 0.90) * (0.92 + 0.12 * asph);
     col = mix(col, paintWhite, lines * mix(0.76, 0.94, scuff) * (1.0 - distFade * 0.55));
-  } else {
+  } else if (uScene < 3.5) {
     // 3: 聚光舞台 — 专注舞者脚下 Cypher 舞台地板 + 发光双环标线 + 顶聚光光池
     isDark = 1.0;
     float sheen = efbm2(vec2(lx * 1.4, lz * 3.8));
@@ -454,6 +488,40 @@ void main() {
     float glow = exp(-sq(dR1 / 0.12));
     col += vec3(0.96, 0.64, 0.35) * (ring1 * 0.58 + glow * 0.17);
     col += vec3(0.64, 0.74, 0.95) * ring2 * (0.14 + 0.22 * tick);
+  } else {
+    // 4: 祖安底城 — 潮湿铆接工业铁桥与裂纹水泥地面 + 磨损野火帮青绿/锈红街头涂鸦环 + 双色工业雾光反照
+    if (uBackWall > 0.5 && lz < -2.96) discard;
+    isDark = 1.0;
+    vec2 plate = vec2(lx, lz) / 1.15;
+    vec2 fp = fract(plate);
+    vec2 ap = max(fwidth(plate), vec2(0.008));
+    float seam = max(1.0 - smoothstep(0.0, ap.x * 1.7, min(fp.x, 1.0 - fp.x)),
+                     1.0 - smoothstep(0.0, ap.y * 1.7, min(fp.y, 1.0 - fp.y)));
+    float damp = efbm2(vec2(lx * 1.25, lz * 1.25) + vec2(2.4, 5.1));
+    float grit = evn2(vec2(lx, lz) * 11.0);
+    float spot = exp(-sq(r / 2.35));
+    vec3 darkMetal = vec3(0.056, 0.088, 0.102);
+    vec3 litDeck = vec3(0.165, 0.205, 0.218);
+    col = mix(darkMetal, litDeck, spot * 0.88) * (0.86 + 0.26 * damp) * (0.94 + 0.12 * grit);
+    col *= 1.0 - seam * 0.34 * (1.0 - distFade * 0.55);
+    // 潮湿桥面冷暖双色反照（左侧暖琥珀炉火光 + 右侧祖安青绿化学迷雾光）
+    float puddle = smoothstep(0.46, 0.76, damp);
+    col += vec3(0.24, 0.115, 0.045) * smoothstep(0.6, -2.8, lx) * (0.35 + 0.65 * puddle) * spot * 0.72;
+    col += vec3(0.042, 0.24, 0.21) * smoothstep(-0.6, 2.8, lx) * (0.35 + 0.65 * puddle) * spot * 0.80;
+    // 舞者脚下风化磨损的街头涂鸦环 + 斜向沙漏/交叉喷漆印记
+    float scuff = smoothstep(0.26, 0.78, efbm2(vec2(lx, lz) * 3.8 + vec2(1.1, 7.3)));
+    float sprayWob = (efbm2(vec2(lx, lz) * 2.8) - 0.5) * 0.08;
+    float dRing = abs(r - 1.24 + sprayWob);
+    float grafRing = (1.0 - smoothstep(0.022, 0.060, dRing)) * smoothstep(0.24, 0.72, sin(atan(lz, lx) * 3.0 + 0.6) * 0.5 + 0.68);
+    float dSlashA = abs((lx - 0.15) * 0.78 + (lz + 0.10) * 0.62) * step(r, 1.38);
+    float dSlashB = abs((lx - 0.15) * 0.62 - (lz + 0.10) * 0.78) * step(r, 1.38);
+    float slash = max(1.0 - smoothstep(0.014, 0.042, dSlashA), 1.0 - smoothstep(0.014, 0.042, dSlashB)) * smoothstep(0.42, 0.92, r) * step(r, 1.36);
+    vec3 zaunTeal = vec3(0.16, 0.84, 0.72);
+    vec3 zaunRust = vec3(0.82, 0.25, 0.18);
+    col = mix(col, zaunTeal * (0.75 + 0.35 * grit), grafRing * scuff * 0.62);
+    col += zaunTeal * exp(-sq(dRing / 0.14)) * 0.12 * scuff;
+    col = mix(col, zaunRust * (0.78 + 0.30 * grit), slash * scuff * 0.52);
+    if (uBackWall > 0.5) col *= mix(0.62, 1.0, smoothstep(-2.98, -2.00, lz));
   }
 
   // 叠加物理接触硬化阴影（钢笔/炭笔/写意水彩在 stylizeEnv 里直接绘制专属媒介落地影）
@@ -464,12 +532,13 @@ void main() {
     col = mix(col, shadowed, shAmt);
   #endif
 
-  // 远处边界在风格化之前平滑溶入天穹地平线色（保证全 8 种画风地平线 100% 无缝衔接！）
+  // 远处边界在风格化之前平滑溶入天穹地平线色（保证全 10 种画风地平线 100% 无缝衔接！）
   float farFade = uScene > 2.5 ? smoothstep(2.5, 6.8, r) : smoothstep(4.6, 12.5, r);
   vec3 mist = uScene < 0.5 ? vec3(0.93, 0.90, 0.85)
             : uScene < 1.5 ? vec3(0.99, 0.76, 0.54)
             : uScene < 2.5 ? vec3(0.72, 0.86, 0.96)
-            : vec3(0.068, 0.074, 0.104);
+            : uScene < 3.5 ? vec3(0.068, 0.074, 0.104)
+            : vec3(0.052, 0.115, 0.132);
   col = mix(col, mist, farFade);
 
   // 统一风格化处理
@@ -539,7 +608,7 @@ void main() {
       vec3 clSh = vec3(0.72, 0.82, 0.92);
       col = mix(col, mix(clSh, clTop, smoothstep(0.44, 0.70, cl2)), cm * 0.82);
     }
-  } else {
+  } else if (uScene < 3.5) {
     // 3: 聚光舞台 — 深邃干净的剧场黑蓝背景 + 柔和冷暖双侧氛围晕光
     isDark = 1.0;
     col = mix(vec3(0.068, 0.074, 0.104), vec3(0.032, 0.037, 0.060), smoothstep(-0.05, 0.65, h));
@@ -547,6 +616,22 @@ void main() {
     float rightGlow = exp(-sq((d.x - 0.52) * 1.9) - sq((h - 0.20) * 2.2));
     col += vec3(0.28, 0.13, 0.065) * leftGlow * 0.82;
     col += vec3(0.085, 0.155, 0.32) * rightGlow * 0.86;
+  } else {
+    // 4: 祖安底城 — 石油青绿底城迷雾 + 左侧暖铜琥珀工业火光 + 右侧微光青绿蒸汽霞层
+    isDark = 1.0;
+    vec3 lowMist = vec3(0.052, 0.115, 0.132);
+    vec3 midHaze = vec3(0.044, 0.078, 0.104);
+    vec3 topNight = vec3(0.028, 0.038, 0.064);
+    col = mix(lowMist, midHaze, smoothstep(-0.08, 0.22, h));
+    col = mix(col, topNight, smoothstep(0.18, 0.68, h));
+    float amberGlow = exp(-sq((d.x + 0.52) * 1.75) - sq((h - 0.14) * 2.1));
+    float tealGlow = exp(-sq((d.x - 0.48) * 1.65) - sq((h - 0.18) * 1.95));
+    col += vec3(0.36, 0.165, 0.068) * amberGlow * 0.90;
+    col += vec3(0.055, 0.36, 0.32) * tealGlow * 0.95;
+    float steam = efbm2(vec2(az * 2.1 + 0.8, h * 6.2 - 0.4));
+    float steamMask = smoothstep(0.38, 0.74, steam) * smoothstep(-0.06, 0.16, h) * (1.0 - smoothstep(0.34, 0.66, h));
+    vec3 steamCol = mix(vec3(0.12, 0.34, 0.33), vec3(0.42, 0.24, 0.14), smoothstep(0.3, -0.5, d.x));
+    col = mix(col, steamCol, steamMask * 0.38);
   }
 
   col = stylizeEnv(col, pUv, isDark > 0.5 ? 0.0 : 0.25, 0.0, isDark);
@@ -578,6 +663,37 @@ varying vec2 vUv;
 ${ENV_NOISE_GLSL}
 
 void main() {
+  if (uKind > 4.5) {
+    // 5: 祖安做旧涂鸦水泥矮墙（裂纹水渍 + 磨损青绿/锈红野火帮斜向喷漆笔触）
+    vec3 n = normalize(vN);
+    float lit = smoothstep(-0.15, 0.35, dot(n, normalize(uLight)));
+    vec3 col = mix(uColB, uColA, lit);
+    float grime = efbm2(vUv * vec2(14.0, 3.5));
+    float drip = efbm2(vec2(vUv.x * 26.0, vUv.y * 2.2));
+    col *= (0.78 + 0.36 * grime) * (0.88 + 0.20 * drip);
+    // 矮墙中段手喷磨损斜向涂鸦
+    float centerBand = smoothstep(0.32, 0.42, vUv.x) * (1.0 - smoothstep(0.58, 0.68, vUv.x));
+    float slash1 = 1.0 - smoothstep(0.018, 0.048, abs((vUv.x - 0.50) * 3.8 + (vUv.y - 0.52) * 0.55));
+    float slash2 = 1.0 - smoothstep(0.018, 0.048, abs((vUv.x - 0.50) * 3.8 - (vUv.y - 0.52) * 0.55));
+    float slash3 = 1.0 - smoothstep(0.022, 0.055, abs((vUv.x - 0.41) * 5.2 - (vUv.y - 0.48) * 0.72));
+    float spray = smoothstep(0.32, 0.74, efbm2(vUv * vec2(28.0, 10.0) + vec2(3.1, 7.2)));
+    col = mix(col, vec3(0.16, 0.78, 0.68), max(slash1, slash2) * centerBand * spray * 0.72);
+    col = mix(col, vec3(0.76, 0.24, 0.16), slash3 * centerBand * spray * 0.68);
+    col *= mix(0.68, 1.0, smoothstep(0.0, 0.25, vUv.y));
+    col = stylizeEnv(col, vUv * vec2(12.0, 2.4), 0.14, 0.0, uDark);
+    gl_FragColor = vec4(col, 1.0);
+    #include <colorspace_fragment>
+    return;
+  }
+  if (uKind > 3.5) {
+    // 4: 祖安蒸汽朋克笼式工业玻璃灯芯（带微光衰减与手绘笔触颗粒）
+    float grit = efbm2(vUv * vec2(5.0, 10.0));
+    float core = smoothstep(0.0, 0.55, 1.0 - abs(vUv.y - 0.5) * 2.0);
+    vec3 em = mix(uColB, uColA, clamp((0.55 + 0.45 * core) * (0.84 + 0.24 * grit), 0.0, 1.0));
+    gl_FragColor = vec4(em, 1.0);
+    #include <colorspace_fragment>
+    return;
+  }
   if (uKind > 2.5) {
     // 3: 舞台柔和体积聚光锥（无硬边缘）
     float edge = pow(max(0.0, abs(dot(normalize(vN), vec3(0.0, 0.0, 1.0)))), 1.65);
@@ -812,6 +928,79 @@ export function createPhotoSceneEngine({ renderer, scene }) {
     g.add(cone);
   }
 
+  // E. 祖安底城（专注舞者身后 2.95m 处的涂鸦水泥铁桥矮墙 + 铆接钢架 + 笼式海克斯/暖琥珀工业灯柱与双色迷雾光束）
+  {
+    const g = addPropGroup('zaun');
+    const concM = mkArchMat('#2c3a40', '#121b20', { kind: 5, dark: 1 });
+    const ironM = mkArchMat('#463c37', '#1e1a1a', { dark: 1 });
+    const bronzeM = mkArchMat('#635041', '#2c231e', { dark: 1 });
+    const tealLampM = mkArchMat('#48f2d8', '#15746b', { kind: 4, dark: 1 });
+    const amberLampM = mkArchMat('#f49e4c', '#823f18', { kind: 4, dark: 1 });
+
+    const parapet = noPick(new THREE.Mesh(new THREE.BoxGeometry(16, 0.64, 0.24), concM));
+    parapet.position.set(0, 0.32, -2.95);
+    g.add(parapet);
+    const coping = noPick(new THREE.Mesh(new THREE.BoxGeometry(16.1, 0.07, 0.30), ironM));
+    coping.position.set(0, 0.66, -2.95);
+    g.add(coping);
+    for (const ry of [0.96, 1.24]) {
+      const rail = noPick(new THREE.Mesh(new THREE.BoxGeometry(16, 0.040, 0.044), ironM));
+      rail.position.set(0, ry, -2.95);
+      g.add(rail);
+    }
+    for (const px of [-5.4, -3.6, -1.8, 0, 1.8, 3.6, 5.4]) {
+      const hPost = Math.abs(px) === 1.8 ? 1.82 : 1.36;
+      const post = noPick(new THREE.Mesh(new THREE.BoxGeometry(0.095, hPost, 0.095), ironM));
+      post.position.set(px, hPost * 0.5, -2.95);
+      g.add(post);
+    }
+    for (const bx of [-2.7, -0.9, 0.9, 2.7]) {
+      const strut = noPick(new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.028, 0.028), ironM));
+      strut.position.set(bx, 0.96, -2.94);
+      strut.rotation.z = bx < 0 ? 0.34 : -0.34;
+      g.add(strut);
+    }
+    // 左右对称的祖安笼式蒸汽工业灯（金属顶盖+底座+铁箍，替换生硬 LED 竖条）
+    for (const [lx, lampM] of [[1.80, tealLampM], [-1.80, amberLampM]]) {
+      const bulb = noPick(new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.38, 12), lampM));
+      bulb.position.set(lx, 2.02, -2.95);
+      g.add(bulb);
+      const capTop = noPick(new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.135, 0.11, 10), bronzeM));
+      capTop.position.set(lx, 2.25, -2.95);
+      g.add(capTop);
+      const capBot = noPick(new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.085, 0.08, 10), bronzeM));
+      capBot.position.set(lx, 1.80, -2.95);
+      g.add(capBot);
+      for (const cy of [1.91, 2.02, 2.13]) {
+        const ring = noPick(new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.078, 0.018, 12), ironM));
+        ring.position.set(lx, cy, -2.95);
+        g.add(ring);
+      }
+    }
+
+    const tealCone = noPick(new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 2.15, 4.4, 28, 1, true),
+      mkArchMat('#46f0d6', '#46f0d6', { kind: 3, dark: 1, transparent: true, depthWrite: false, side: THREE.DoubleSide, additive: true }),
+    ));
+    tealCone.position.set(1.35, 2.15, -0.55);
+    tealCone.rotation.z = 0.28;
+    tealCone.rotation.x = 0.10;
+    tealCone.renderOrder = 6;
+    g.add(tealCone);
+
+    const amberCone = noPick(new THREE.Mesh(
+      new THREE.CylinderGeometry(0.50, 2.05, 4.4, 28, 1, true),
+      mkArchMat('#f2a55e', '#f2a55e', { kind: 3, dark: 1, transparent: true, depthWrite: false, side: THREE.DoubleSide, additive: true }),
+    ));
+    amberCone.position.set(-1.25, 2.15, 0.45);
+    amberCone.rotation.z = -0.26;
+    amberCone.rotation.x = -0.14;
+    amberCone.renderOrder = 6;
+    g.add(amberCone);
+
+    backWalls.zaun = { group: g, zLimit: -2.55 };
+  }
+
   const paperCache = new Map();
   function getPaperPattern(artStyle, dark) {
     const key = `${artStyle}:${dark ? 1 : 0}`;
@@ -856,6 +1045,10 @@ export function createPhotoSceneEngine({ renderer, scene }) {
         const n1 = vn(x * 0.24, y * 0.24) * 0.55 + hash(x, y) * 0.45;
         const v = 246 + (n1 - 0.5) * 18;
         r = v + 1; gr = v; bl = v - 2; a = dark ? 16 : 36;
+      } else if (artStyle === 'arcane') {
+        const n1 = vn(x * 0.26, y * 0.26) * 0.54 + hash(x, y) * 0.46;
+        const v = 244 + (n1 - 0.5) * 20;
+        r = v + 1; gr = v; bl = v - 1; a = dark ? 18 : 30;
       }
       d[i] = Math.max(200, Math.min(255, r));
       d[i + 1] = Math.max(200, Math.min(255, gr));
@@ -1093,6 +1286,28 @@ export function createPhotoSceneEngine({ renderer, scene }) {
       g.fillStyle = flare;
       g.fillRect(0, 0, w, renH);
       g.restore();
+    } else if (artStyle === 'arcane') {
+      const tex = getPaperPattern(artStyle, cfg.dark);
+      g.save();
+      g.globalCompositeOperation = cfg.dark ? 'soft-light' : 'multiply';
+      g.fillStyle = g.createPattern(tex, 'repeat');
+      g.fillRect(0, 0, w, renH);
+      g.restore();
+      if (cfg.dark) {
+        g.save();
+        g.globalCompositeOperation = 'screen';
+        const gR = g.createRadialGradient(w * 0.84, renH * 0.28, 0, w * 0.84, renH * 0.28, Math.max(w, renH) * 0.55);
+        gR.addColorStop(0, 'rgba(44,230,200,0.16)');
+        gR.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = gR;
+        g.fillRect(0, 0, w, renH);
+        const gL = g.createRadialGradient(w * 0.16, renH * 0.24, 0, w * 0.16, renH * 0.24, Math.max(w, renH) * 0.52);
+        gL.addColorStop(0, 'rgba(242,156,78,0.14)');
+        gL.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = gL;
+        g.fillRect(0, 0, w, renH);
+        g.restore();
+      }
     } else if (artStyle !== 'cel') {
       const tex = getPaperPattern(artStyle, cfg.dark);
       g.save();
@@ -1103,7 +1318,7 @@ export function createPhotoSceneEngine({ renderer, scene }) {
     }
     const vig = g.createRadialGradient(w * 0.5, renH * 0.46, Math.min(w, renH) * 0.40, w * 0.5, renH * 0.5, Math.max(w, renH) * 0.80);
     vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, cfg.dark ? 'rgba(4,6,12,0.34)' : (artStyle === 'sketch' ? 'rgba(42,32,22,0.18)' : sceneId === 'rooftop' ? 'rgba(42,20,24,0.12)' : 'rgba(28,22,16,0.08)'));
+    vig.addColorStop(1, cfg.dark ? 'rgba(4,8,12,0.36)' : (artStyle === 'arcane' ? 'rgba(20,18,22,0.14)' : artStyle === 'sketch' ? 'rgba(42,32,22,0.18)' : sceneId === 'rooftop' ? 'rgba(42,20,24,0.12)' : 'rgba(28,22,16,0.08)'));
     g.fillStyle = vig;
     g.fillRect(0, 0, w, renH);
   }

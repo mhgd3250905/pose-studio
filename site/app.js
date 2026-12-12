@@ -443,6 +443,7 @@ const ART_CATALOG = [
   { id: 'oil',         short: '厚油画',   name: '厚涂油画',   sub: '无描边刮刀大笔触浮雕',   sw: 'linear-gradient(135deg,#f6c978 0%,#b86544 50%,#2d426c 100%)' },
   { id: 'oil-classic', short: '柔油画',   name: '柔绘油画',   sub: '经典细腻油画亚麻布纹',   sw: 'linear-gradient(135deg,#f3d9a4 0%,#c78962 52%,#46567c 100%)' },
   { id: 'gouache',     short: '水粉',     name: '复古水粉',   sub: '无描边浓郁海报色块',     sw: 'linear-gradient(135deg,#f8e4be 0%,#df785a 52%,#3c396a 100%)' },
+  { id: 'arcane',      short: '双城之战', name: '双城之战',   sub: '雕塑硬笔触厚涂与冷暖电影光', sw: 'linear-gradient(135deg,#f0c27b 0%,#9a5042 42%,#247b7b 76%,#191d28 100%)' },
 ];
 const ART_MODES = ART_CATALOG.map(x => x.id);
 const ART_MAP = Object.fromEntries(ART_CATALOG.map(x => [x.id, x]));
@@ -486,6 +487,7 @@ const LIVE_SCENE_CATALOG = [
   { id: 'rooftop',   short: '天台',   name: '日落天台',   sub: '水泥天台、矮栏与晚霞天空', sw: 'linear-gradient(135deg,#ffbe7a 0%,#e27664 52%,#4c4b6e 100%)' },
   { id: 'court',     short: '球场',   name: '街头球场',   sub: '复古涂装球场地面与晴空',   sw: 'linear-gradient(135deg,#8ec9f5 0%,#4f80a8 52%,#b96548 100%)' },
   { id: 'stage',     short: '舞台',   name: '聚光舞台',   sub: 'Cypher 发光圆环与顶聚光', sw: 'linear-gradient(135deg,#5a78b8 0%,#26304c 55%,#121521 100%)' },
+  { id: 'zaun',      short: '祖安',   name: '祖安底城',   sub: '铁桥涂鸦、青绿迷雾与暖琥珀光', sw: 'linear-gradient(135deg,#2ce6c8 0%,#16464f 48%,#b65a34 84%,#111622 100%)' },
 ];
 const LIVE_SCENE_IDS = LIVE_SCENE_CATALOG.map(x => x.id);
 const LIVE_SCENE_MAP = Object.fromEntries(LIVE_SCENE_CATALOG.map(x => [x.id, x]));

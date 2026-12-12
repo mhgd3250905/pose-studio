@@ -1,17 +1,17 @@
-# Pose Studio 九大美学画风与 3D 实时实景功能说明
+# Pose Studio 十大美学画风与 3D 实时实景功能说明
 
-> 对应版本：**`r4.2-art9-livescene`**（台账见 [`docs/CHANGELOG.md`](CHANGELOG.md) #47，版本索引见 [`docs/VERSIONS.md`](VERSIONS.md)）。
+> 对应版本：**`r4.10-arcane-style`**（台账见 [`docs/CHANGELOG.md`](CHANGELOG.md) #47 / #58，版本索引见 [`docs/VERSIONS.md`](VERSIONS.md)）。
 
 ## 1. 功能概览
 
-从 `r4.2-art9-livescene` 起，Pose Studio 在**实时编辑视口**与**高清棚拍导出**两条链路中统一提供 **9 大美学画风**（3×3 画风画廊）与 **4 套专注舞者周边的 3D 物理实景**（外加纯透明通道导出）：
+截至 `r4.10-arcane-style`，Pose Studio 在**实时编辑视口**与**高清棚拍导出**两条链路中统一提供 **10 大美学画风**（5×2 画风画廊）与 **5 套专注舞者周边的 3D 物理实景**（外加纯透明通道导出）：
 
 - 摆动作时即可实时预览「动作 × 画风 × 实景光影与接触投影」的整体视觉效果；
 - 拍照导出弹窗（`棚拍出图`）默认同步当前画风与实时场景，也可独立切换画风、场景、画幅比例（`1:1` / `3:4` / `4:3` / `16:9` / `9:16`）与海报脚签。
 
 ---
 
-## 2. 九大美学画风（3×3 画廊）
+## 2. 十大美学画风（5×2 画廊）
 
 所有画风在 `site/toon-r6.js`（人物/换装/头发着色）、`site/ssoutline.js`（屏幕空间描边与全屏画纸/笔触后期）与 `site/photo-scenes.js`（3D 实景环境材质与投影风格化）三端保持完全同步，通过 URL 参数 `?art=<id>` 可直接指定默认画风（也会持久化到 `localStorage['ps4-art']`）。
 
@@ -26,12 +26,13 @@
 | 7 | `6` | `oil` | **厚涂油画** | **无卡通描边**（跳过 JFA/fringe） | 四阶古典冷暖笔触 + 刮刀大块面 + 2×2 Kuwahara 笔触融合 + 颜料脊浮雕微高光 + 亚麻画布织纹 |
 | 8 | `7` | `oil-classic` | **柔绘油画** | 经典虚实油画柔和描边（零全屏后期） | 完整保留 `r4.1` 广受好评的细腻柔绘油画质感与亚麻画布纹，供与厚涂版按需切换 |
 | 9 | `8` | `gouache` | **复古水粉** | **无卡通描边**（跳过 JFA/fringe） | 高饱和浓郁复古海报色块 + 2×2 Kuwahara 笔刷平面化 + 横向干笔拉丝 + 厚卡纸质感 |
+| 10 | `9` | `arcane` | **双城之战** | 连续雕塑棱角炭墨钩线 + G-Buffer 折缝与衣褶强调 | Fortiche 风格硬切雕塑厚涂块面（3 阶量化平刷 + 暖赭石明暗交界 + 干笔阴影肌理）+ 紧致 2.15px Kuwahara 笔触融合 + 冷青/暖琥珀电影级轮廓光，兼顾纯色设定稿与 3D 实景剧照 |
 
 > **无描边绘画解放**：`透明水彩 (5)`、`厚涂油画 (6)` 与 `复古水粉 (8)` 完全跳过 JFA 轮廓膨胀与 `fringeMat` 描边合成通道，既消除厚黑卡通边对写实绘画美感的破坏，又减少每帧 7+ 次全屏渲染开销。
 
 ---
 
-## 3. 四套舞者周边 3D 物理实景（编辑区实时 + 高清棚拍）
+## 3. 五套舞者周边 3D 物理实景（编辑区实时 + 高清棚拍）
 
 所有实景已去除繁杂远景，聚焦舞者脚下与身旁 2~3.5 m 核心空间。编辑区支持通过顶部场景分段条（移动端位于「工具」页签）或 URL 参数 `?scene=<id>` 切换（持久化到 `localStorage['ps4-live-scene']`）：
 
@@ -42,6 +43,7 @@
 | `rooftop` | **日落天台** | 暖橙晚霞天光 + 水泥分格地砖 + 低矮护栏与暖色逆光轮廓光 | 编辑区 + 棚拍导出 |
 | `court` | **街头球场** | 复古陶红/灰蓝双色丙烯酸球场 + 标线 + 晴朗日光冷影 | 编辑区 + 棚拍导出 |
 | `stage` | **聚光舞台** | 深色舞台地板 + 顶部聚光灯池与冷暖边缘高光 | 编辑区 + 棚拍导出 |
+| `zaun` | **祖安底城** | 潮湿铆接工业铁桥与磨损野火帮青绿/锈红街头涂鸦 + 蒸汽朋克笼式双色工业灯 + 暖琥珀主光与祖安青绿边缘光 | 编辑区 + 棚拍导出 |
 | `transparent` | **纯透明** | 透明 Alpha 通道导出（外围背景严格 `alpha = 0`） | 仅棚拍导出 |
 
 ### 核心物理与交互机制
@@ -56,12 +58,12 @@
 
 为解决 Windows ANGLE D3D11（FXC）下多分支巨型着色器导致网页刷新主线程卡死 20 秒的问题，`r4.2` 引入以下渲染架构：
 
-1. **按画风 `#define ART_STYLE <0..8>` 分治编译**：`toon-r6.js`、`ssoutline.js`、`photo-scenes.js` 均在编译期裁剪非当前画风分支，大幅缩短单个 shader 的 HLSL 翻译与优化时间。
+1. **按画风 `#define ART_STYLE <0..9>` 分治编译**：`toon-r6.js`、`ssoutline.js`、`photo-scenes.js` 均在编译期裁剪非当前画风分支，大幅缩短单个 shader 的 HLSL 翻译与优化时间。
 2. **轻量化噪声与滤镜**：全链路改用 2-octave 展开 `fbm`、16-tap 2×2 Kuwahara 滤镜、`UnsignedByteType` `colorRT`，彻底消除 D3D11 `warning X3595` 分支梯度警告。
 3. **非阻塞编译检查**：默认设置 `renderer.debug.checkShaderErrors = false`（避免每次 `linkProgram` 触发同步 `gl.getProgramInfoLog` 阻塞主线程）；开发核验时在 URL 追加 `?gldebug=1` 即可开启完整同步校验。
 
 ### 相关 URL 参数速查
-- `?art=cel|shinkai|indie|pen|sketch|watercolor|oil|oil-classic|gouache`：指定初始画风
-- `?scene=none|dancehall|rooftop|court|stage`：指定编辑区初始 3D 实时场景
+- `?art=cel|shinkai|indie|pen|sketch|watercolor|oil|oil-classic|gouache|arcane`：指定初始画风
+- `?scene=none|dancehall|rooftop|court|stage|zaun`：指定编辑区初始 3D 实时场景
 - `?gldebug=1`：开启 Three.js `renderer.debug.checkShaderErrors` 同步着色器校验（默认关闭）
 - `?spinenorm=0`：关闭下胸椎前凸中立化校正（与 `r4.1` 之前站姿对照）

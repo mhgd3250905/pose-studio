@@ -46,7 +46,7 @@ const SNEAKER_FABRIC = {
 const HAIR_PARAM = QS.get('hair');
 const HAIR = HAIR_STYLE_IDS.includes(HAIR_PARAM) ? HAIR_PARAM : 'spiky';
 const OUTFIT = OUTFITS[QS.get('outfit')] ? QS.get('outfit') : 'default';
-const ART_MODES = ['cel', 'shinkai', 'indie', 'pen', 'sketch', 'watercolor', 'oil', 'oil-classic', 'gouache'];
+const ART_MODES = ['cel', 'shinkai', 'indie', 'pen', 'sketch', 'watercolor', 'oil', 'oil-classic', 'gouache', 'arcane'];
 const ART_INIT = ART_MODES.includes(QS.get('art')) ? QS.get('art') : 'cel';
 const ART_IDX = m => Math.max(0, ART_MODES.indexOf(m));
 // r2（v3r7-fx r2）：?ol=0 回到 v3r6b 原描边与原明暗（像素一致）；默认启用粗描边 + 三阶明暗 + 侧逆光边缘高光
@@ -354,7 +354,7 @@ vec3 applyArtShading(vec3 alb, vec3 shc, vec3 n, vec3 v, float nl, vec3 objPos, 
     float weave = mix(wx, wy, 0.5) * 0.55 + (wx * wy) * 0.45;
     lit *= 0.978 + 0.042 * weave;
     return clamp(lit, 0.0, 1.0);
-  #else
+  #elif ART_STYLE == 8
     // 8: 复古海报水粉（无描边 Studio Ghibli / Vintage Poster Gouache）
     vec3 gp = objPos * vec3(3.4, 15.0, 3.4);
     float dry1 = fbm3(gp + vec3(fbm3(objPos * 2.6) * 0.95));
@@ -379,6 +379,41 @@ vec3 applyArtShading(vec3 alb, vec3 shc, vec3 n, vec3 v, float nl, vec3 objPos, 
     lit = mix(lit, satBoost(lit * vec3(1.24, 0.88, 0.70), 1.50), edgeGlow * 0.42);
     lit *= (0.91 + 0.17 * brushBand) * (0.95 + 0.095 * card);
     lit += alb * bounceCol * downF * (0.50 + 0.50 * (1.0 - gHiStep));
+    return clamp(lit, 0.0, 1.0);
+  #else
+    // 9: 双城之战 / Arcane Fortiche（雕塑级硬切块面厚涂 + 深邃明暗反差 + 暖赭石交界 + 干笔阴影肌理）
+    vec3 q = objPos * 3.8;
+    vec3 flow = vec3(vnoise3(q * 0.44), vnoise3(q * 0.44 + 11.7), vnoise3(q * 0.44 + 23.1)) - 0.5;
+    float b1 = vnoise3((q + flow * 1.25) * vec3(0.92, 2.55, 0.92));
+    float b2 = vnoise3((q - flow * 0.95) * vec3(2.45, 0.88, 2.05) + vec3(5.7, 9.2, 3.1));
+    float rawBrush = mix(b1, b2, 0.45);
+    float facet = mix(rawBrush, floor(rawBrush * 3.0 + 0.5) / 3.0, 0.64);
+    float dryStreak = vnoise3((q + flow * 0.85) * vec3(4.0, 0.92, 4.0));
+    float tooth = vnoise2(sp * 0.36) * 0.58 + vnoise2(sp * 0.92) * 0.42;
+    float aNl = nl + (facet - 0.5) * 0.46 + (b1 - 0.5) * 0.16;
+    vec3 mutedAlb = satBoost(alb, 0.78) * vec3(1.01, 0.97, 0.92);
+    float pDeep = smoothstep(-0.32, -0.22, aNl);
+    float pMid  = smoothstep(0.04, 0.13, aNl);
+    float pHi   = smoothstep(0.50, 0.58, aNl);
+    vec3 deepArc = mix(satBoost(shBase, 0.96) * vec3(0.28, 0.36, 0.50), vec3(0.026, 0.044, 0.068), 0.42);
+    vec3 midSh   = mix(shBase * vec3(0.58, 0.62, 0.74), mutedAlb * vec3(0.42, 0.44, 0.52), 0.36);
+    vec3 midLit  = mutedAlb * 0.90 * mix(vec3(1.02, 0.98, 0.92), keyCol, 0.86);
+    vec3 hiPlane = mix(midLit * 1.24, vec3(1.0, 0.90, 0.72) * keyCol, 0.28 * smoothstep(0.18, 0.85, pLum));
+    vec3 lit = mix(deepArc, midSh, pDeep);
+    lit = mix(lit, midLit, pMid);
+    lit = mix(lit, hiPlane, pHi);
+    float termT = (aNl - 0.04) / 0.14;
+    float termBand = exp(-(termT * termT));
+    lit = mix(lit, satBoost(lit * vec3(1.28, 0.80, 0.56), 1.44), termBand * 0.62 * smoothstep(0.12, 0.76, pLum));
+    lit *= mix(vec3(0.88, 0.94, 1.08), vec3(1.10, 0.99, 0.86), b2);
+    float shDry = mix(0.86 + 0.26 * dryStreak, 1.0, pMid);
+    lit *= (0.84 + 0.28 * mix(facet, dryStreak, 0.40)) * shDry * (0.96 + 0.07 * tooth);
+    float fr = pow(1.0 - clamp(nv, 0.0, 1.0), 2.7);
+    float rimCut = smoothstep(0.42, 0.60, fr);
+    float lightSide = smoothstep(-0.15, 0.20, nl);
+    vec3 rimColNeutral = mix(vec3(0.32, 0.56, 0.62), vec3(0.98, 0.84, 0.60), lightSide);
+    lit = mix(lit, clamp(lit * 0.68 + rimColNeutral * 0.40, 0.0, 1.0), rimCut * mix(0.16, 0.20, lightSide));
+    lit += alb * max(bounceCol, vec3(0.032, 0.048, 0.054)) * downF * (0.48 + 0.52 * (1.0 - pMid));
     return clamp(lit, 0.0, 1.0);
   #endif
 }
@@ -519,6 +554,8 @@ void main() {
     float rdS = dot(normalize(n.xy + 1e-5), normalize(uRimDir + vec2(1e-5, 0.0)));
     #if ART_STYLE == 0
     float rimSoft = smoothstep(0.46, 0.56, frS);
+    #elif ART_STYLE == 9
+    float rimSoft = smoothstep(0.36, 0.54, frS);
     #else
     float rimSoft = smoothstep(0.32, 0.80, frS);
     #endif
@@ -526,7 +563,7 @@ void main() {
     #if ART_STYLE == 4
     lit = mix(lit, vec3(0.95, 0.91, 0.84), rimSoft * rimSide * clamp(length(uRimCol) * 0.62, 0.0, 0.68));
     #else
-    lit = clamp(lit + uRimCol * rimSoft * rimSide * (ART_STYLE == 0 ? 0.65 : 0.48), 0.0, 1.0);
+    lit = clamp(lit + uRimCol * rimSoft * rimSide * (ART_STYLE == 0 ? 0.65 : (ART_STYLE == 9 ? 0.78 : 0.48)), 0.0, 1.0);
     #endif
   }
   #endif
@@ -1156,11 +1193,11 @@ function syncOutlineColors() {
   const hulls = () => { const a = []; root.traverse(o => { if (o.userData.__outline) a.push(o); }); return a; };
   const BG_BY_ART = {
     cel: BG, shinkai: '#ebf3fc', indie: '#fbf6ee', pen: '#fdfcf9', sketch: '#c4b7a4',
-    watercolor: '#eceae4', oil: '#e8dfd0', 'oil-classic': '#ede5d6', gouache: '#f1e9da',
+    watercolor: '#eceae4', oil: '#e8dfd0', 'oil-classic': '#ede5d6', gouache: '#f1e9da', arcane: '#d6d3cd',
   };
   const FLOOR_BY_ART = {
     cel: 0xe6dccd, shinkai: 0xdce7f5, indie: 0xeee6d8, pen: 0xf1f0ec, sketch: 0xb2a490,
-    watercolor: 0xe2dfd8, oil: 0xd8cdb8, 'oil-classic': 0xdccfb9, gouache: 0xe3d8c4,
+    watercolor: 0xe2dfd8, oil: 0xd8cdb8, 'oil-classic': 0xdccfb9, gouache: 0xe3d8c4, arcane: 0xc2beb6,
   };
   const applyArt = mode => {
     curArt = ART_MODES.includes(mode) ? mode : 'cel';
@@ -1359,8 +1396,10 @@ void main() {
     float hiK = 0.60; vec3 hiCol = uHi * uKeyCol;
     #elif ART_STYLE == 7
     float hiK = 0.52; vec3 hiCol = uHi * uKeyCol;
-    #else
+    #elif ART_STYLE == 8
     float hiK = 0.44; vec3 hiCol = uHi * uKeyCol;
+    #else
+    float hiK = 0.44; vec3 hiCol = mix(uHi, vec3(0.95, 0.90, 0.80), 0.34) * uKeyCol;
     #endif
     lit = mix(lit, hiCol, ring * face * hiK);
   }
@@ -1371,6 +1410,8 @@ void main() {
     float rdS = dot(normalize(n.xy + 1e-5), normalize(uRimDir + vec2(1e-5, 0.0)));
     #if ART_STYLE == 4
     lit = mix(lit, vec3(0.95, 0.91, 0.84), smoothstep(0.40, 0.78, frS) * smoothstep(0.10, 0.55, rdS) * clamp(length(uRimCol) * 0.55, 0.0, 0.62));
+    #elif ART_STYLE == 9
+    lit = clamp(lit + uRimCol * smoothstep(0.34, 0.60, frS) * smoothstep(0.06, 0.48, rdS) * 0.72, 0.0, 1.0);
     #else
     lit = clamp(lit + uRimCol * smoothstep(0.38, 0.78, frS) * smoothstep(0.10, 0.55, rdS) * 0.42, 0.0, 1.0);
     #endif

@@ -156,6 +156,7 @@ function buildDom(wardrobe, hasHair) {
               <button type="button" data-art="oil">厚油画</button>
               <button type="button" data-art="oil-classic">柔油画</button>
               <button type="button" data-art="gouache">水粉</button>
+              <button type="button" data-art="arcane">双城之战</button>
             </div>
           </div>
           <div class="m-art-row">
@@ -166,6 +167,7 @@ function buildDom(wardrobe, hasHair) {
               <button type="button" data-sc="rooftop">天台</button>
               <button type="button" data-sc="court">球场</button>
               <button type="button" data-sc="stage">舞台</button>
+              <button type="button" data-sc="zaun">祖安</button>
             </div>
           </div>
           <div class="m-face-tool" id="mFaceToolRow" hidden>

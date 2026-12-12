@@ -316,6 +316,17 @@ try {
   for (const id of ['dreads', 'ekko', 'afro', 'wolf', 'slick', 'curly', 'bun', 'cap']) {
     assert.ok(hairIds.includes(id), `Missing hair style ${id} in catalog`);
   }
+  const arcaneCheck = await page.evaluate(async () => {
+    const S = window.__poseStudio;
+    S.art.set('arcane', { silent: true });
+    S.scene.set('zaun', { silent: true });
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const res = { art: S.art.style, scene: S.scene.id };
+    S.scene.set('none', { silent: true });
+    S.art.set('cel', { silent: true });
+    return res;
+  });
+  assert.deepEqual(arcaneCheck, { art: 'arcane', scene: 'zaun' });
   console.log('PASS independent clothes share the live body skeleton, preserve pose and camera, and participate in picking/grounding');
   await page.close();
 

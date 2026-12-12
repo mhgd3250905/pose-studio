@@ -108,6 +108,7 @@ export const FACE_PALETTE_BY_ART = {
   oil:           { ink: '#1f161d', white: '#f5ede0', inner: '#92413c', tear: '#528eb8' },
   'oil-classic': { ink: '#261d24', white: '#f6efe3', inner: '#9b4844', tear: '#5c95bc' },
   gouache:       { ink: '#281e34', white: '#f6eee0', inner: '#ba4f4c', tear: '#66b2dc' },
+  arcane:        { ink: '#1d171a', white: '#e8e2d8', inner: '#8a3c3a', tear: '#58b4b8' },
 };
 
 /* ---------- 3D 贴合人脸曲面的水密几何体构造 ---------- */

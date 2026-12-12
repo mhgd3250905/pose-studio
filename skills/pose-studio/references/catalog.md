@@ -20,7 +20,7 @@ All exact IDs accepted inside `spec` and CLI options. You can also run `node too
 
 ---
 
-## 9 Art Styles (`spec.look.art`)
+## 10 Art Styles (`spec.look.art`)
 | ID | Name | Best Paired With |
 |---|---|---|
 | `cel` | 原版平涂 | Clean crisp 2-tone cel shading, readable silhouette |
@@ -32,6 +32,7 @@ All exact IDs accepted inside `spec` and CLI options. You can also run `node too
 | `oil` | 厚涂油画 | Lineless impasto knife strokes & bold texture |
 | `oil-classic` | 柔绘油画 | Classic painterly oil brushwork on linen canvas |
 | `gouache` | 复古水粉 | Lineless rich poster gouache color blocks |
+| `arcane` | 双城之战 | Fortiche-style chiseled painterly brush facets, warm sienna terminator, angular ink creases; shines on `zaun` & `none` |
 
 ---
 
@@ -43,6 +44,7 @@ All exact IDs accepted inside `spec` and CLI options. You can also run `node too
 | `rooftop` | 日落天台 | Concrete rooftop, low railing, sunset sky & warm rim light |
 | `court` | 街头球场 | Painted street court & clear sky |
 | `stage` | 聚光舞台 | Dark Cypher glowing ring floor & top spotlight |
+| `zaun` | 祖安底城 | Weathered iron-grate bridge deck with Firelight street graffiti, petrol-teal mist & dual teal/amber lighting |
 
 Photo Ratios (`--ratio`): `"3:4"` (portrait poster), `"1:1"` (square card), `"16:9"` (landscape cinematic).
 

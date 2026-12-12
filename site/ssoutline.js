@@ -189,6 +189,10 @@ void main() {
       // 7: 柔绘油画（上一版 r4.1 经典虚实油画描边）
       found = mix(0.90, 0.14, smoothstep(0.08, 0.68, sNl));
       w *= 0.58 * (0.64 + 0.66 * nLine) * (0.48 + 0.62 * found);
+    #elif ART_STYLE == 9
+      // 9: 双城之战 — 连续利落雕塑棱角概念炭墨线（全轮廓不断点，背光折角果断加粗）
+      found = mix(1.0, 0.92, smoothstep(0.30, 0.92, sNl));
+      w *= 0.82 * (0.90 + 0.20 * nLine) * (0.86 + 0.16 * found);
     #else
       found = 0.0; w = 0.0;
     #endif
@@ -204,6 +208,8 @@ void main() {
     a *= found * mix(0.44, 0.96, smoothstep(0.16, 0.82, nTooth));
   #elif ART_STYLE == 7
     a *= found * mix(0.48, 0.92, nTooth);
+  #elif ART_STYLE == 9
+    a *= found * mix(0.90, 1.0, smoothstep(0.08, 0.54, nTooth));
   #elif ART_STYLE > 0
     a = 0.0;
   #endif
@@ -236,6 +242,8 @@ void main() {
     c = vec3(0.014, 0.012, 0.012);
   #elif ART_STYLE == 7
     c = mix(c * 0.86, vec3(0.08, 0.055, 0.06), 0.32);
+  #elif ART_STYLE == 9
+    c = vec3(0.012, 0.009, 0.012);
   #endif
   gl_FragColor = vec4(c, a); gl_FragDepth = clamp((c4.z / c4.w) * 0.5 + 0.5, 0.0, 1.0);
   #include <colorspace_fragment>
@@ -279,6 +287,9 @@ void main() {
   #elif ART_STYLE == 8
     float tooth = vn2(p * 0.40) * 0.58 + vn2(p * 1.05) * 0.42;
     c *= (0.955 + 0.08 * tooth) * vig;
+  #elif ART_STYLE == 9
+    float tooth = vn2(p * 0.38) * 0.58 + vn2(p * 1.00) * 0.42;
+    c *= (0.955 + 0.075 * tooth) * (1.0 - dot(dv, dv) * 0.34);
   #endif
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
@@ -349,7 +360,7 @@ vec2 interiorCrease(vec2 uv, vec2 px) {
   return vec2(crease, nGrad);
 }
 #endif
-#if ART_STYLE == 6 || ART_STYLE == 8
+#if ART_STYLE == 6 || ART_STYLE == 8 || ART_STYLE == 9
 // 快速 2x2 四象限 Kuwahara（16 次采样替代 36 次，同宽大笔触、D3D11 编译提速 5 倍！）
 vec3 kuwahara(vec2 uv, vec2 px, float rad, vec3 fallback) {
   vec3 m0 = vec3(0.0), m1 = vec3(0.0), m2 = vec3(0.0), m3 = vec3(0.0);
@@ -546,7 +557,7 @@ void main() {
     float ridge = clamp((l0 - lL) * 2.8, -0.22, 0.44);
     col += vec3(1.0, 0.91, 0.72) * max(0.0, ridge) * 0.30;
     col -= vec3(0.05, 0.04, 0.08) * max(0.0, -ridge) * 0.26;
-  #else
+  #elif ART_STYLE == 8
     // 8: 无描边复古海报水粉
     float bX = (afbm(sp * vec2(0.016, 0.052)) - 0.5) * 2.4;
     float bY = (afbm(sp * vec2(0.016, 0.052) + vec2(8.3, 4.1)) - 0.5) * 1.4;
@@ -557,6 +568,26 @@ void main() {
     col = mix(col, asat(col * vec3(0.72, 0.68, 0.88), 1.24), cr.x * 0.28);
     float card = avn2(sp * 0.36) * 0.6 + avn2(sp * 0.92) * 0.4;
     col = asat(col, 1.16) * (0.96 + 0.075 * card);
+  #else
+    // 9: 双城之战 Arcane Fortiche — 雕塑棱角笔触合并 + 锐利炭墨折缝/衣褶结构线 + 电影冷暖分色对比
+    vec3 paint = kuwahara(vUv, px, onBody ? 2.15 : 3.2, col);
+    col = mix(col, paint, onBody ? 0.66 : 0.86);
+    float l0 = plum(col);
+    float lL = plum(safeCol(vUv + vec2(-1.8, 1.8) * px, col));
+    float ridge = clamp((l0 - lL) * 2.5, -0.18, 0.26);
+    col += vec3(1.0, 0.90, 0.72) * max(0.0, ridge) * 0.22;
+    col -= vec3(0.05, 0.07, 0.10) * max(0.0, -ridge) * 0.18;
+    vec2 cr = interiorCrease(vUv, px * 1.05);
+    float gSeam = garmentSeam(vUv, px * 1.00);
+    float nib = avn2(sp * 0.075);
+    vec3 arcInk = vec3(0.014, 0.011, 0.014);
+    col = mix(col, arcInk, clamp(cr.x * (0.72 + 0.24 * nib) * 0.82 + gSeam * (0.82 + 0.18 * nib) * 0.90, 0.0, 0.92));
+    float pl2 = plum(col);
+    // 轻微电影胶片 S 曲线与暗部冷青 / 亮部暖金分色
+    col = clamp(mix(col, col * col * (3.0 - 2.0 * col), 0.16), 0.0, 1.0);
+    col *= mix(vec3(0.92, 0.99, 1.05), vec3(1.05, 0.99, 0.92), smoothstep(0.22, 0.76, pl2));
+    float grain = avn2(sp * 0.36) * 0.6 + avn2(sp * 0.94) * 0.4;
+    col *= (0.978 + 0.044 * grain);
   #endif
 
   if (base.a < 0.01) { gl_FragColor = vec4(0.0); return; }
