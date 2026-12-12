@@ -224,14 +224,14 @@ def attach_head(name, xyz, faces, rgba, rig, folder, hide, controls):
 
 
 def add_head(rig, ob, capture, folder):
-    # Reproduce the application's smoothed face, retaining a reversible
-    # unmodified Basis and all of the original hand/arm/neck attachment IDs.
-    origin = np.array(rig.data.bones['head'].head_local)
-    ob.shape_key_add(name='Basis', from_mix=False)
-    key = ob.shape_key_add(name='Comic face', from_mix=False)
-    for i, x, y, z in capture['facePatch']:
-        key.data[i].co = origin + (x, -z, y)
-    key.value = 1.
+    # Keep the legacy shape key only when the player changed the surface.
+    if capture['facePatch']:
+        origin = np.array(rig.data.bones['head'].head_local)
+        ob.shape_key_add(name='Basis', from_mix=False)
+        key = ob.shape_key_add(name='Comic face', from_mix=False)
+        for i, x, y, z in capture['facePatch']:
+            key.data[i].co = origin + (x, -z, y)
+        key.value = 1.
     group = collection('05 • 漫画表情')
     for panel in capture['panels']:
         kind, name = panel['name'].split('-', 1)

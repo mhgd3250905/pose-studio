@@ -156,6 +156,9 @@ def build_second(model,decoded,mesh,names,scale,origin,version):
                     dq=read('_DQS')[:,0], normals=read('NORMAL'))
     hand = extract(old[2])
     head,core,neck,cuffs = build(extract(old[0]),hand,names,version)
+    if version == 3:
+        from next03_face import sculpt_face
+        sculpt_face(head, names)
     cfg = model.document['extras']['jointFix']
     # The former shoulder, spine and elbow corrective fields were indexed on
     # the previous topology. The new body contains no legacy corrective slots.
@@ -291,6 +294,8 @@ def run():
                                              'parent':side+'Thigh','f':.5})
     extras['nextBody'] = {'version':version, 'from':hashlib.sha256(raw).hexdigest(),
                           'core':1, 'interfaceVertices':interface, 'legLoops':80}
+    if version == 3:
+        extras['nextBody']['faceSurface'] = 'loft-v1'
     bpy.context.view_layer.objects.active = objs[1]
     objs[1].select_set(True)
     bpy.context.preferences.filepaths.save_version = 0

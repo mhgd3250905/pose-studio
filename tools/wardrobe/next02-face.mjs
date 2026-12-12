@@ -14,6 +14,7 @@ const file = `body-${id}.glb`;
 const model = readFileSync('site/model/wardrobe/'+file);
 const gltf = JSON.parse(model.subarray(20, 20 + model.readUInt32LE(12)).toString('utf8'));
 assert.equal(gltf.extras.nextBody.version, version);
+const baked = !!gltf.extras.nextBody.faceSurface;
 const headSize = gltf.accessors[gltf.meshes[0].primitives[0].attributes.POSITION].count;
 const srv = await serve('site', 0);
 let b;
@@ -24,7 +25,7 @@ try {
   page.on('pageerror', e => errors.push(e.message));
   await page.goto('http://127.0.0.1:' + srv.address().port + '/?body='+id+'&clean=1&anim=base-tpose&tissue=0');
   await page.waitForFunction(() => window.__poseStudio?.ready, null, { timeout: 120000 });
-  const source = await page.evaluate(async ({headSize,file,version}) => {
+  const source = await page.evaluate(async ({headSize,file,version,baked}) => {
     const { FACE_PRESETS } = await import('/face-expr.js');
     const { HAIR_STYLES } = await import('/hair-catalog.js');
     const studio = window.__poseStudio, { bones, THREE } = studio.mob;
@@ -45,8 +46,12 @@ try {
       });
       if (parts.length) panels.push({ name: group.name, parts });
     }
-    // Snapshot the same nose / philtrum smoothing used by the on-screen
-    // face. Keep the rest of the original Blender source mesh unchanged.
+    // The sculpt is already the Blender basis. Only legacy bodies need a
+    // shape key for the browser's nose and philtrum smoothing.
+    if (baked) {
+      if (!window.__toonInfo.faceFix?.surface) throw Error('Unexpected legacy face correction');
+      return {presets: FACE_PRESETS, hairstyles: HAIR_STYLES, panels, facePatch: []};
+    }
     let body;
     bones.pelvis.parent.traverse(o => {
       if (o.isSkinnedMesh && !o.userData.__outline && !o.userData.wardrobe &&
@@ -63,10 +68,10 @@ try {
       }
     }
     return { presets: FACE_PRESETS, hairstyles: HAIR_STYLES, panels, facePatch };
-  }, {headSize,file,version});
+  }, {headSize,file,version,baked});
   assert.deepEqual(errors, []);
   assert.equal(source.presets.length, 12);
-  assert.ok(source.panels.length >= 26 && source.facePatch.length > 0);
+  assert.ok(source.panels.length >= 26 && (baked ? !source.facePatch.length : source.facePatch.length > 0));
   source.bodySHA256 = createHash('sha256').update(model).digest('hex');
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify(source));

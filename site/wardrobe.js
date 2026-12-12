@@ -702,7 +702,11 @@ export async function prepareWardrobe({ loader, nextBody, inspectOnLoad, onChang
   }
 
   const baseMeshes = skinnedMeshes(body.scene);
-  if ([2, 3, 4].includes(body.parser.json.extras?.nextBody?.version) && baseMeshes[0]) baseMeshes[0].userData.bodyHead = true;
+  const shape = body.parser.json.extras?.nextBody;
+  if ([2, 3, 4].includes(shape?.version) && baseMeshes[0]) {
+    baseMeshes[0].userData.bodyHead = true;
+    if (shape.version === 3 && shape.faceSurface) baseMeshes[0].userData.faceSurface = shape.faceSurface;
+  }
   const liveMesh = baseMeshes[0];
   if (!liveMesh || baseMeshes.some(mesh => mesh.skeleton !== liveMesh.skeleton)) throw new Error('完整人体必须使用同一副骨架');
 

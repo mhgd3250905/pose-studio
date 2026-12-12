@@ -1095,7 +1095,8 @@ function syncOutlineColors() {
   info.outfit = OUTFIT; info.hair = HAIR; info.shoeIn = shoeMat && shoeUpper ? { verts: shoeUpper.geometry.attributes.position.count } : null;
   const hm = meshes.find(m => m.userData.bodyHead) || meshes.find(m => m.geometry.attributes._region && m.name.includes('skin')) || meshes.find(m => m.geometry.attributes._region && Math.round(m.geometry.attributes._region.getX(0)) === 0 && m.geometry.attributes.position.count > 20000) || meshes[8];
   if (hm && head) {
-    info.faceFix = faceFix(hm, head, { hx: 0.026, y0: -0.036, y1: 0.045, f: 0.012, iters: 60 });
+    // A remeshed face already has its final profile before expressions attach.
+    info.faceFix = hm.userData.faceSurface ? { surface: hm.userData.faceSurface, active: 0 } : faceFix(hm, head, { hx: 0.026, y0: -0.036, y1: 0.045, f: 0.012, iters: 60 });
     info.face = buildFaceRig(head, headLocalProxy(hm, head));
     info.face.setArtStyle(curArt);
   }
