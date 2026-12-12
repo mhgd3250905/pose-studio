@@ -88,6 +88,14 @@ function buildDom(wardrobe, hasHair) {
             <div class="m-chest-h"><b>胸背 顶起 ↕ 下沉</b><small>联动脊柱+肩胛 · 锁手脚</small></div>
             <div class="m-chest-bar"><button type="button" id="mChestDown">沉胸</button><input type="range" id="mChestRng" min="-100" max="100" step="1" value="0" aria-label="胸背顶起或下沉"><button type="button" id="mChestUp">顶背</button></div>
           </div>
+          ${M.scapula03 ? `<div id="mScapCard" class="m-card m-chest-card" hidden>
+            <div class="m-chest-h"><b>肩胛滑动</b><small id="mScapValue"></small><button type="button" class="gb sm" id="mScapReset" aria-label="肩胛回到中立">回中</button></div>
+            <div class="m-chest-bar">
+              <button type="button" id="mScapDown">夹背下沉</button>
+              <input type="range" id="mScapRng" min="-100" max="100" step="1" value="0" aria-label="肩胛滑动">
+              <button type="button" id="mScapUp">展肩推高</button>
+            </div>
+          </div>` : ''}
           <div id="mHandCard" class="m-card m-rows" hidden>
             <label class="m-field"><span>手型</span><span class="m-selbox"><span id="mHandShapeTxt">张开</span>${ICO('chevron-down')}<select id="mHandShape"></select></span></label>
           </div>
@@ -416,6 +424,20 @@ function syncNow() {
   else if (M.invOn) hint.textContent = `拖画面 = 转${M.sideNames(sel)[1]}（黄色部分）`;
   else hint.textContent = hingeSel() ? '单指上下拖画面弯曲' : '单指拖画面转它 · 双指拧自转';
   { const mc = $('mChestCard'); if (mc) mc.hidden = !(sel === 'torso' || sel === 'spineUpper'); }
+  if (M.scapula03) {
+    const card = $('mScapCard');
+    card.hidden = !['torso', 'spineUpper', 'leftScapula', 'rightScapula'].includes(sel);
+    if (!card.hidden) {
+      const v = Math.round(M.scapulaValue() * 100);
+      const text = v ? `${v < 0 ? '夹背' : '展肩'} ${Math.abs(v)}%` : '中立';
+      $('mScapRng').value = v;
+      $('mScapRng').setAttribute('aria-valuetext', text);
+      $('mScapValue').textContent = text;
+      $('mScapDown').disabled = v <= -100;
+      $('mScapUp').disabled = v >= 100;
+      $('mScapReset').disabled = v === 0;
+    }
+  }
   const handSide = M.handShapes.sideForJoint(sel), handCard = $('mHandCard');
   handCard.hidden = !M.handShapes.available || !handSide;
   if (!handCard.hidden) {
@@ -803,6 +825,7 @@ let lastTouchEnd = 0, lastTouchTarget = null; document.addEventListener('touchen
   wire(); MOB.ready = true;
   M.helpers.add(selMesh); M.MOBH.frame = frame;
   const on = want(); MOB.on = !on; apply(on);
+  if (on && M.selected === QS.get('joint')) selectM(M.selected, { buzz: false });
   // 手机上第一次打开：电脑版「新版说明」（讲快捷键）换成手机手势说明
   if (on && !$('modal').hidden && /新版说明/.test($('modalTitle').textContent)) { M.closeModal(true); mobileHelp(); }
 })();
@@ -948,6 +971,39 @@ function wire() {
     const nudge = dv => { M.pause(); M.beginEdit(); M.chestBegin(); M.applyChestDelta(dv / 100); M.chestEnd(); M.endEdit(); M.refreshUI(true); sync(); };
     $('mChestDown').onclick = () => nudge(-22);
     $('mChestUp').onclick = () => nudge(22);
+  }
+  if (M.scapula03) {
+    const rng = $('mScapRng');
+    let initial = null;
+    const adjust = value => {
+      if (initial === null) {
+        M.pause();
+        initial = M.scapulaValue();
+        M.beginEdit();
+        M.scapulaBegin();
+      }
+      M.applyScapula(Math.max(-1, Math.min(1, value)));
+      M.refreshUI(true);
+    };
+    const finish = () => {
+      if (initial === null) return;
+      initial = null;
+      M.scapulaEnd();
+      M.endEdit();
+      sync();
+    };
+    const cancel = () => {
+      if (initial !== null) adjust(initial);
+      finish();
+    };
+    rng.addEventListener('input', () => adjust(+rng.value / 100));
+    for (const event of ['change', 'pointerup', 'lostpointercapture', 'blur']) rng.addEventListener(event, finish);
+    rng.addEventListener('pointercancel', cancel);
+    rng.addEventListener('keydown', e => { if (e.key === 'Escape') cancel(); });
+    const set = value => { adjust(value); finish(); };
+    $('mScapDown').onclick = () => set(M.scapulaValue() - .15);
+    $('mScapUp').onclick = () => set(M.scapulaValue() + .15);
+    $('mScapReset').onclick = () => set(0);
   }
   $('mPhotoBtn').onclick = () => M.doExport('photo');
   if ($('mCleanBtn')) $('mCleanBtn').onclick = () => {

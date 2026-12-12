@@ -559,7 +559,7 @@ function resolveAxilla(cache, rib, bones, stats) {
 const empty = () => ({ contacts: 0, cross: 0, elbow: 0, chest: 0, axillaMm: 0, activeVertices: 0, projectedVertices: 0,
   maxCompressionMm: 0, maxExpansionMm: 0, chestReliefMm: 0 });
 
-export function createArmTissue({ bones, skinned }) {
+export function createArmTissue({ bones, skinned, version }) {
   const arms = [makeArm(1), makeArm(-1)], caches = new Map();
   const rest = bones.pelvis.matrixWorld.clone();
   const body = skinned.filter(m => !m.userData.wardrobe && !m.userData.__outline);
@@ -576,7 +576,7 @@ export function createArmTissue({ bones, skinned }) {
   const watch = ['spineLower', 'spineUpper', 'torso', ...sides.flatMap(s =>
     ['Scapula','UpperArm','Forearm','Hand'].map(k => s+k))].map(id => bones[id]);
   const last = watch.map(b => b.quaternion.clone());
-  let ready = false, enabled = true, report = empty();
+  let ready = false, enabled = true, report = empty(), lastScapula = 0;
   function update() {
     if (!enabled) return;
     for (const mesh of caches.keys()) if (!skinned.includes(mesh)) caches.delete(mesh);
@@ -584,7 +584,9 @@ export function createArmTissue({ bones, skinned }) {
       caches.set(m, bindSurface(m, rest, arms, false));
       ready = false;
     }
-    if (ready && watch.every((b, i) => b.quaternion.equals(last[i]))) return;
+    const scapula = version === 3 ? bones.torso.userData.scapula03 || 0 : 0;
+    if (ready && scapula === lastScapula && watch.every((b, i) => b.quaternion.equals(last[i]))) return;
+    lastScapula = scapula;
     watch.forEach((b, i) => last[i].copy(b.quaternion));
     ready = true;
     bones.pelvis.updateWorldMatrix(true, true);

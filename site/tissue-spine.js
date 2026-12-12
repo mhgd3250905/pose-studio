@@ -1,6 +1,7 @@
 // Next 03. Replace the swing contribution of the short, offset skin bands
 // by connected arcs centred on the actual lumbar and thoracic pivots.
 // All distances are measured in metres. The authored rig stays untouched.
+import { glideAngle, glideValue } from './scapula03.js';
 import { Vector3, Quaternion } from 'three';
 import { createSkinDifferential } from './tissue-skin.js';
 
@@ -46,11 +47,17 @@ export function createSpineTissue({bones,skinned}) {
     // The centre of the ribs bows off the waist-to-neck chord. Move
     // both surfaces together and fade out before the shoulder sockets.
     const rib=Math.sin(Math.PI*Math.max(0,(p.y-1.00)/.44))**2*smooth((.185-Math.abs(p.x))/.08);
-    if(influences.length)nodes.push({id:i,rib,
+    // Anchor the two blade pads in the dorsal skin. Their centre follows
+    // protraction laterally, while the broad upper-back volume stays centred.
+    const pad=smooth((-p.z-.005)/.045)*smooth((.178-Math.abs(p.x))/.050)*
+      smooth((p.y-1.120)/.085)*smooth((1.440-p.y)/.066);
+    const dome=pad*Math.exp(-(((p.y-1.300)/.129)**2+(p.x/.142)**2));
+    const blade=pad*Math.exp(-(((p.y-1.308)/.088)**2));
+    if(influences.length)nodes.push({id:i,rib,dome,blade,x:Math.abs(p.x),
       influences,slide,drop,saved:vec(),edge});
   }
   const {prepareSkin,invertSkin}=createSkinDifferential(mesh);
-  const delta=vec(),bow=vec();
+  const delta=vec(),bow=vec(),back=vec();
   // The arm solver has already resolved contact on the ribs. When the
   // elbow or forearm braces the torso, keep that span pinned. The proximal
   // shoulder is always close to the chest so start halfway along the arm.
@@ -115,6 +122,17 @@ export function createSpineTissue({bones,skinned}) {
       bone.parent.getWorldQuaternion(joint.parent);
       swing.setFromUnitVectors(up,dir);
     }
+    // The shoulder control can remain active when the opposite chest
+    // control straightens the spine. It has its own load and local frame.
+    const u=glideValue(bones.torso.userData.scapula03);
+    const glide=Math.sin(glideAngle(u)*Math.PI/180);
+    const spread=Math.max(0,glide)/Math.sin(glideAngle(1)*Math.PI/180);
+    const squeeze=Math.max(0,-glide)/Math.sin(-glideAngle(-1)*Math.PI/180);
+    const bladeX=.081+glide*.070;
+    if(u){
+      back.set(0,0,-1).applyQuaternion(bones.torso.parent.getWorldQuaternion(q));
+      report.load=Math.max(report.load,Math.abs(u));
+    }
     if(!report.load)return;
     prepareSkin();
     const lumbar=joints[0];
@@ -136,6 +154,10 @@ export function createSpineTissue({bones,skinned}) {
         tmp.copy(r).applyQuaternion(swing).sub(r);
         p.addScaledVector(tmp,-w);
         delta.addScaledVector(p.applyQuaternion(parent),load*n.edge);
+      }
+      if(u && n.blade){
+        const ridge=squeeze ? n.blade*Math.exp(-(((n.x-bladeX)/.044)**2)) : 0;
+        delta.addScaledVector(back,n.dome*(.025*spread-.004*squeeze)+.012*squeeze*ridge);
       }
       if(flex && n.slide) {
         tmp.set(0,-n.drop,-n.slide).applyQuaternion(lumbar.swing).applyQuaternion(lumbar.parent);

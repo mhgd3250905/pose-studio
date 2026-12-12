@@ -317,6 +317,22 @@
             <div class="chest-note">联动脊柱三段 + 双肩胛前伸/后缩，支撑姿势自动锁定手脚贴地。</div>
             <div id="chestSliders"></div>
           </div>
+          <div id="scapulaBox" hidden>
+            <div class="sub-h"><span>肩胛滑动</span><button type="button" id="scapulaReset" class="gb sm chest-ik-btn">回中</button></div>
+            <div class="chest-note">双手撑地时，保持肘角，让胸廓在两肩之间升降。</div>
+            <div class="sl ax-z">
+              <div class="sl-top">
+                <label for="scapulaRange">夹背 ↔ 展肩</label>
+                <div class="stepper">
+                  <button type="button" id="scapulaDown" class="nud" aria-label="夹背下沉">−</button>
+                  <input type="number" min="-100" max="100" step="1" id="scapulaPercent" value="0" aria-label="肩胛滑动百分比">
+                  <span class="unit">%</span>
+                  <button type="button" id="scapulaUp" class="nud" aria-label="展肩推高">+</button>
+                </div>
+              </div>
+              <input id="scapulaRange" type="range" min="-100" max="100" step="1" value="0" aria-label="肩胛滑动">
+            </div>
+          </div>
           <div id="faceBox" hidden>
             <div class="sub-h"><span>漫画表情</span><button type="button" id="faceBoxMore" class="gb sm" title="展开完整眼型/嘴型/眉型面板">自定义 ▾</button></div>
             <div id="faceBoxPresets" class="face-mini-grid"></div>

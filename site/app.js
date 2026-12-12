@@ -5,6 +5,7 @@ import { TransformControls } from 'three/addons/TransformControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/CSS2DRenderer.js';
 import { MeshoptDecoder } from 'three/addons/meshopt_decoder.module.js';
 import * as ROMJ from './rom.js';
+import { applyGlide, captureGlide, glideValue, glideFlex } from './scapula03.js';
 import { captureSupports, solveSupports, supportOptions, supportResiduals } from './support-pins.js';
 import { PHOTO_SCENES, PHOTO_SCENE_MAP, createPhotoSceneEngine } from './photo-scenes.js';
 import { FACE_EYES, FACE_MOUTHS, FACE_BROWS, FACE_PRESETS, DEFAULT_FACE, normalizeFace, isDefaultFace, matchFacePreset, faceMiniSvg } from './face-expr.js';
@@ -270,7 +271,7 @@ const markerGeo = new THREE.SphereGeometry(0.018, 12, 8);
 let skinned = [], pickSet = new Set(), rigidPick = [];
 const preSkin = [];   // CPU 取样前先驱动辅助骨（与 render 前一致）
 let anim = null, curFrame = null, playing = false, playT = 0, lastTs = 0;
-const base = { q: {}, p: new V3() };
+const base = { q: {}, p: new V3(), scapula03: 0 };
 let ready = false;
 const listeners = { change: [], base: [] };
 const emit = (k, ...a) => { for (const f of listeners[k] || []) try { f(...a); } catch (e) { console.error(e); } };
@@ -858,7 +859,7 @@ async function initModel(gltf, apparel) {
   document.getElementById('loading').remove();
   floor.userData.light = [floor.material.color.getHex(), floor.material.opacity]; applySceneTheme(); applyRefLayer();
   buildJointList();
-  select('leftForearm');
+  select(JOINTS.find(j => j.id === QS.get('joint'))?.id ?? 'leftForearm');
   if (anim?.static) { goFrame(0, { silent: true }); fitView('video'); }
   romAfterLoad(); refreshUI();   // rom-r2：底版超限 → 对它临时关（数据原样、标红）
   ready = true;
@@ -1027,13 +1028,21 @@ function setJointEuler(id, deg) {
   eulC[id] = { q: bones[id].quaternion.clone(), e: e.slice() };
   if (lim) { applyLimit(id, { quiet: true }); if (said) romNotify(id, said); }
 }
-const isMoved = id => bones[id].quaternion.angleTo(base.q[id] || new THREE.Quaternion()) > 1e-3 || (id === 'pelvis' && bones.pelvis.position.distanceTo(base.p) > 1e-4);
-function setBaseRest() { for (const j of JOINTS) base.q[j.id] = new THREE.Quaternion(); base.p.copy(pelvisRest); }
-function setBaseFrame(f) { const fr = curFrames()[f]; for (const j of JOINTS) base.q[j.id] = new THREE.Quaternion().fromArray(fr.q[j.id] || [0, 0, 0, 1]).normalize(); base.p.fromArray(fr.p); }
+// Optional scalar accompanies the already posed joints. Carry it across
+// model switches, but only Next 03 interprets it as shoulder translation.
+const scapulaValue = () => bones.torso?.userData.scapula03 ?? 0;
+function updateGlide(value) {
+  bones.torso.userData.scapula03 = glideValue(value);
+  if (nextBody === 'next3') window.__jointFix?.updateScapula?.();
+}
+const isMoved = id => (id === 'torso' && nextBody === 'next3' && scapulaValue() !== base.scapula03) || bones[id].quaternion.angleTo(base.q[id] || new THREE.Quaternion()) > 1e-3 || (id === 'pelvis' && bones.pelvis.position.distanceTo(base.p) > 1e-4);
+function setBaseRest() { for (const j of JOINTS) base.q[j.id] = new THREE.Quaternion(); base.p.copy(pelvisRest); base.scapula03 = 0; }
+function setBaseFrame(f) { const fr = curFrames()[f]; for (const j of JOINTS) base.q[j.id] = new THREE.Quaternion().fromArray(fr.q[j.id] || [0, 0, 0, 1]).normalize(); base.p.fromArray(fr.p); base.scapula03 = glideValue(fr.scapula03); }
 function applyBase({ preview = false, rebase = !preview } = {}) {
   if (!preview) parkedForefoot = {};
   for (const j of JOINTS) bones[j.id].quaternion.copy(base.q[j.id]);
   bones.pelvis.position.copy(base.p);
+  updateGlide(base.scapula03);
   if (rebase) rebaseSupport();
 }
 const anyEdited = () => JOINTS.some(j => isMoved(j.id));
@@ -1282,6 +1291,7 @@ function getState(authored = false) {
     b: ANIM_NAME,
     q,
     p: bones.pelvis.position.toArray(), f: curFrame,
+    ...(scapulaValue() ? { scapula03: scapulaValue() } : {}),
     hands: { ...handPose }, face: { ...faceExpr }, support: supportState(),
     n: notes.map(n => ({ b: n.bone, p: n.p.toArray(), t: n.text })),
     ar: arrows.map(a => ({ a: { b: a.a.b, p: a.a.p.toArray() }, z: { b: a.z.b, p: a.z.p.toArray() }, t: a.t })),
@@ -1289,15 +1299,16 @@ function getState(authored = false) {
     lim: limitsOn, lt: romTemp,   // rom-r2：撤销能恢复开关状态（打开开关那次夹回一步撤销 = 原姿势 + 原开关）
   };
 }
-function setState(s) {
+function setState(s, { preview = false } = {}) {
   armContact?.reset();
   for (const k in eulC) delete eulC[k];   // v4r5：整姿势替换后欧拉缓存作废
-  if (s.b && s.b !== ANIM_NAME && staticCache[s.b] && anim?.static) switchBaseSync(s.b, { keepPose: true });
+  if (s.b && s.b !== ANIM_NAME && staticCache[s.b] && anim?.static) switchBaseSync(s.b, { keepPose: true, preview });
   if (anim && s.f != null) { curFrame = s.f; setBaseFrame(s.f); } else { curFrame = null; setBaseRest(); }
   updateTimeline();
   restoreForefoot(s.q);
   for (const [id, q] of Object.entries(s.q)) if (bones[id] && (!isForefoot(id) || J[id])) bones[id].quaternion.fromArray(q);
   bones.pelvis.position.fromArray(s.p);
+  updateGlide(s.scapula03);
   restoreHandPose(s.hands);
   if ('face' in s) restoreFaceExpr(s.face);
   restoreSupport(s.support);
@@ -1505,6 +1516,7 @@ function buildSliders() {
       if (ikb) ikb.onclick = () => { setTool('ik'); setIkEnd('torso'); };
     }
   }
+  $('scapulaBox').hidden = nextBody !== 'next3' || !['torso', 'spineUpper', 'leftScapula', 'rightScapula'].includes(selected);
   const fb = $('faceBox');
   if (fb) fb.hidden = selected !== 'head' || !toonCtrl?.face;
   const jn = $('jointNote'); jn.value = jc[selected] || ''; jn.placeholder = `给「${j.name}」写一句备注（例如：肘要再锁直一点）`;
@@ -1515,8 +1527,41 @@ $('jointNote').addEventListener('change', () => {
   if ($('jointNote')._before) { undoStack.push($('jointNote')._before); redoStack.length = 0; updateUndoBtns(); }
   if (v) jc[selected] = v; else delete jc[selected]; renderJc(); refreshUI(); toast(v ? `已记下「${J[selected].name}」的备注` : '已删除关节备注');
 });
+function syncScapulaUI() {
+  if ($('scapulaBox').hidden) return;
+  const pct = Math.round(scapulaValue() * 100);
+  $('scapulaRange').value = pct;
+  $('scapulaPercent').value = pct;
+  $('scapulaReset').disabled = pct === 0;
+  $('scapulaDown').disabled = pct === -100;
+  $('scapulaUp').disabled = pct === 100;
+}
+if (nextBody === 'next3') {
+  const range = $('scapulaRange'), num = $('scapulaPercent');
+  const input = value => {
+    if (!scapulaSnap) { pause(); beginEdit(); scapulaBegin(); }
+    applyScapula(value / 100);
+    refreshUI(true);
+  };
+  const finish = () => {
+    if (!scapulaSnap) return;
+    scapulaEnd();
+    endEdit();
+  };
+  const step = value => { input(value); finish(); };
+  range.addEventListener('input', () => input(+range.value));
+  for (const event of ['change', 'pointerup', 'lostpointercapture', 'blur']) range.addEventListener(event, finish);
+  range.addEventListener('pointercancel', () => {
+    if (scapulaSnap) { applyScapula(scapulaSnap.start); finish(); }
+  });
+  num.addEventListener('change', () => step(+num.value));
+  $('scapulaDown').onclick = () => step(Math.round(scapulaValue() * 100) - 15);
+  $('scapulaUp').onclick = () => step(Math.round(scapulaValue() * 100) + 15);
+  $('scapulaReset').onclick = () => step(0);
+}
 function refreshUI(live) {
   if (!selected || !bones.pelvis) return;
+  syncScapulaUI();
   armContact?.update();
   photoEngine?.markLiveShadowDirty(false);
   const j = J[selected], e = jointEuler(selected);
@@ -1925,8 +1970,9 @@ ghost.renderOrder = 996; ghost.frustumCulled = false; ghost.visible = false; sce
 function drawGhost() {
   if (!ghost.visible || !bones.pelvis) return;
   const save = JOINTS.map(j => bones[j.id].quaternion.clone()), pp = bones.pelvis.position.clone();
+  const glide = scapulaValue();
   applyBase({ preview: true }); const P = jointPts();
-  JOINTS.forEach((j, i) => bones[j.id].quaternion.copy(save[i])); bones.pelvis.position.copy(pp); bones.pelvis.updateWorldMatrix(true, true);
+  JOINTS.forEach((j, i) => bones[j.id].quaternion.copy(save[i])); bones.pelvis.position.copy(pp); updateGlide(glide); bones.pelvis.updateWorldMatrix(true, true);
   const arr = []; for (const [a, b] of GHOST_SEG) arr.push(P[a], P[b]); ghost.geometry.setFromPoints(arr);
 }
 $('tgGhost').onclick = () => { ghost.visible = !ghost.visible; $('tgGhost').classList.toggle('on', ghost.visible); drawGhost(); toast(ghost.visible ? '紫色细线 = 底版原样，方便看改了多少' : '已关闭底版对照'); };
@@ -1955,7 +2001,9 @@ function setIkEnd(e) {
   ikHandles.children.forEach(m => m.material = m.userData.ik === e ? ikHandleSel : (m.userData.ik === 'torso' ? ikChestMat : ikHandleMat));
   setHint(); updateSideUI();
 }
-function chestBegin() {
+function chestBegin() { chestSnap = captureChest(); }
+function captureChest() {
+  if (nextBody === 'next3') window.__jointFix?.updateScapula?.();
   bones.pelvis.updateWorldMatrix(true, true);
   const q0 = {}; for (const j of JOINTS) q0[j.id] = bones[j.id].quaternion.clone();
   const torsoPos0 = wp('torso'), torsoQ0 = wq('torso');
@@ -1991,7 +2039,23 @@ function chestBegin() {
     }
     if (!handsPinned) pins.length = 0;
   }
-  chestSnap = { pelvisPos0: bones.pelvis.position.clone(), q0, torsoPos0, torsoQ0, backAxis0, pins, T0, Q0, handsPinned, freeArms };
+  return { pelvisPos0: bones.pelvis.position.clone(), q0, torsoPos0, torsoQ0, backAxis0, pins, T0, Q0, handsPinned, freeArms };
+}
+let scapulaSnap = null;
+function scapulaBegin() {
+  if (nextBody !== 'next3') return;
+  const snapshot = captureChest();
+  scapulaSnap = captureGlide({ ...snapshot, start: scapulaValue() }, { wp, wq });
+}
+function scapulaEnd() { scapulaSnap = null; }
+function applyScapula(value) {
+  if (!scapulaSnap || !Number.isFinite(value)) return;
+  applyGlide(scapulaSnap, value, {
+    bones, wp, wq, setWorldQ, turn: mulLocalDeg, updateGlide, solveLimbIK,
+    limit: id => { if (limitsOn) applyLimit(id, { quiet: true }); },
+  });
+  bones.pelvis.updateWorldMatrix(true, true);
+  if (pin || multiSupportActive()) pinFix(null);
 }
 function mulLocalDeg(id, dx, dy, dz) {
   const b = bones[id]; if (!b) return;
@@ -2024,7 +2088,7 @@ function solveLimbIK(end, T, endQ0, { forceKeep = false, quiet = false } = {}) {
 // X twist is additive under the right-multiplied rotations in mulLocalDeg.
 function bendChest03(S, u) {
   const twist = q => 2 * Math.atan2(q.w < 0 ? -q.x : q.x, Math.abs(q.w)) / R;
-  const angle = twist(S.q0.spineUpper) + twist(S.q0.torso);
+  const angle = twist(S.q0.spineUpper) + twist(S.q0.torso) - glideFlex(scapulaValue());
   const supported = S.handsPinned;
   // Angles in degrees. Positive control rounds the back, negative opens
   // the chest. A planted hand needs a smaller arc and a mobile pelvis.
@@ -2701,6 +2765,7 @@ function poseObj() {
   const o = { v: 1, m: MODEL_ID, ...(curFrame != null ? { a: anim.id, b: ANIM_NAME, f: curFrame } : {}), lim: limitsOn ? 1 : 0, rom: 1, q, p: d.toArray().map(r4), c: camState(), n: notes.map(n => ({ b: n.bone, p: n.p.toArray().map(r4), t: n.text })) };
   if (arrows.length) o.ar = arrows.map(a => ({ a: { b: a.a.b, p: a.a.p.toArray().map(r4) }, z: { b: a.z.b, p: a.z.p.toArray().map(r4) }, t: a.t }));
   if (Object.keys(jc).length) o.jc = { ...jc };
+  if (scapulaValue()) o.scapula03 = r4(scapulaValue());
   if (hasHandPose()) o.h = { ...handPose };
   if (!isDefaultFace(faceExpr)) o.fe = { e: faceExpr.eye, m: faceExpr.mouth, b: faceExpr.brow };
   return o;
@@ -2741,6 +2806,7 @@ function importObj(o, undoable = true) {
   restoreForefoot(o.q || {});
   for (const [id, q] of Object.entries(o.q || {})) if (bones[id] && (!isForefoot(id) || J[id])) bones[id].quaternion.fromArray(q).normalize();
   bones.pelvis.position.copy(pelvisRest).add(new V3(...(o.p || [0, 0, 0])));
+  updateGlide(o.scapula03);
   restoreHandPose(o.h);
   restoreFaceExpr(o.fe ? { eye: o.fe.e ?? o.fe.eye, mouth: o.fe.m ?? o.fe.mouth, brow: o.fe.b ?? o.fe.brow } : DEFAULT_FACE);
   rebaseSupport();
@@ -2824,10 +2890,12 @@ function reloadWithBase(b, pend) {
 }
 
 /* ---------- 底版切换 ---------- */
-function switchBaseSync(id, { keepPose } = {}) {
+function switchBaseSync(id, { keepPose, preview = false } = {}) {
   const A = staticCache[id]; if (!A) return false;
   anim = A; ANIM_NAME = id; curFrame = 0; setBaseFrame(0);
   if (!keepPose) { restoreHandPose(); applyBase(); }
+  // Thumbnail renders must not change the live URL or clear the mobile selection.
+  if (preview) return true;
   const q = new URLSearchParams(location.search); if (q.has('anim')) { q.set('anim', id); history.replaceState(null, '', location.pathname + '?' + q.toString()); }
   updateBaseBar(); updateTimeline(); emit('base', id);
   return true;
@@ -3445,15 +3513,17 @@ function recompute() {
   if (!kfs.length) { edFrames = null; return; }
   const F = anim.frames, N = anim.count;
   const out = F.map(fr => ({ ...fr, q: { ...fr.q }, p: fr.p.slice() }));
-  const chans = [...JOINTS.map(j => j.id), '__p'];
+  const chans = [...JOINTS.map(j => j.id), '__p', 'scapula03'];
   for (const ch of chans) {
-    const ks = kfs.filter(f => ch === '__p' ? keys[f].p : keys[f].q?.[ch]);
+    const glide = ch === 'scapula03';
+    const ks = kfs.filter(f => glide ? Number.isFinite(keys[f].scapula03) : ch === '__p' ? keys[f].p : keys[f].q?.[ch]);
     if (!ks.length) continue;
-    const dAt = f => { if (ch === '__p') return new V3().fromArray(keys[f].p).sub(new V3().fromArray(F[f].p));
+    const dAt = f => { if (glide) return glideValue(keys[f].scapula03) - glideValue(F[f].scapula03);
+      if (ch === '__p') return new V3().fromArray(keys[f].p).sub(new V3().fromArray(F[f].p));
       return new THREE.Quaternion().fromArray(F[f].q[ch] || [0, 0, 0, 1]).normalize().invert().multiply(new THREE.Quaternion().fromArray(keys[f].q[ch]).normalize()); };
     const D0 = ks.map(dAt);
-    const zero = () => ch === '__p' ? new V3() : new THREE.Quaternion();
-    const mix = (a, b, t) => ch === '__p' ? a.clone().lerp(b, t) : a.clone().slerp(b, t);
+    const zero = () => glide ? 0 : ch === '__p' ? new V3() : new THREE.Quaternion();
+    const mix = (a, b, t) => glide ? THREE.MathUtils.lerp(a, b, t) : ch === '__p' ? a.clone().lerp(b, t) : a.clone().slerp(b, t);
     for (let f = 0; f < N; f++) {
       let d = null;
       const i = ks.findIndex(k => k >= f);
@@ -3467,8 +3537,9 @@ function recompute() {
           if (best != null) d = mix(zero(), D0[best], ssm(bw));
         }
       }
-      if (!d) continue;
-      if (ch === '__p') out[f].p = new V3().fromArray(F[f].p).add(d).toArray();
+      if (d == null) continue;
+      if (glide) out[f].scapula03 = glideValue(glideValue(F[f].scapula03) + d);
+      else if (ch === '__p') out[f].p = new V3().fromArray(F[f].p).add(d).toArray();
       else out[f].q[ch] = new THREE.Quaternion().fromArray(F[f].q[ch] || [0, 0, 0, 1]).normalize().multiply(d).toArray();
     }
   }
@@ -3484,9 +3555,23 @@ function saveKey(auto) {
   const o = anim.frames[curFrame], k = { q: {} };
   for (const j of JOINTS) { const cur = bones[j.id].quaternion, oq = _q1.fromArray(o.q[j.id] || [0, 0, 0, 1]).normalize(); if (cur.angleTo(oq) > 0.3 * R) k.q[j.id] = cur.toArray().map(r4); }
   if (bones.pelvis.position.distanceTo(new V3().fromArray(o.p)) > 1e-3) k.p = bones.pelvis.position.toArray().map(r4);
+  // An explicit return to neutral must stop both the scalar and its baked
+  // rotations. Otherwise sparse keys interpolate the shoulders through zero.
+  const glide = r4(scapulaValue());
+  const nearbyGlide = nextBody === 'next3' && Object.entries(keys).some(([f, key]) =>
+    +f !== curFrame && Math.abs(+f - curFrame) <= Math.max(linkGap, blendR) && glideValue(key.scapula03));
+  if (glide !== glideValue(o.scapula03) || nearbyGlide) {
+    k.scapula03 = glide;
+    for (const id of ['pelvis', 'spineLower', 'spineUpper', 'torso', 'neck', 'leftScapula', 'rightScapula',
+      'leftUpperArm', 'rightUpperArm', 'leftForearm', 'rightForearm', 'leftHand', 'rightHand', 'leftFoot', 'rightFoot']) {
+      k.q[id] ??= bones[id].quaternion.toArray().map(r4);
+    }
+    k.p ??= bones.pelvis.position.toArray().map(r4);
+  }
   if (!Object.keys(k.q).length && !k.p) { if (keys[curFrame]) { delete keys[curFrame]; keysChanged(`第 ${curFrame} 帧和原版一样，已移除关键帧`); } else toast('这一帧和原版一样，没有可保存的改动'); return; }
   keys[curFrame] = k; showEdited = true;
-  const names = Object.keys(k.q).map(id => J[id].name).concat(k.p ? ['骨盆位置'] : []);
+  const names = k.scapula03 != null ? [`肩胛滑动 ${Math.round(glide * 100)}%`]
+    : Object.keys(k.q).map(id => J[id].name).concat(k.p ? ['骨盆位置'] : []);
   keysChanged(`${auto === true ? '离开前自动' : '已'}保存第 ${curFrame} 帧关键帧（${names.join('、')}）`);
 }
 function delKey() {
@@ -3563,8 +3648,8 @@ const PS = {
   snapThumb(size = 256) { return renderView({ w: size, h: size, transparent: false, anno: false }).canvas.toDataURL('image/webp', 0.86); },
   withCode(code, fn) { // 临时载入某个分享码做事（如生成缩略图），之后恢复当前状态
     const st = JSON.stringify(getState(true)), cam = camState(), r0 = ref, lim0 = limitsOn, lt0 = romTemp;
-    try { const P = parseCode(code), b = codeBase(P.pose); if (b && b !== ANIM_NAME) { if (!(staticCache[b] && anim?.static)) return null; switchBaseSync(b, { keepPose: true }); } importObj(P.pose, false); return fn(); }
-    finally { limitsOn = lim0; romTemp = lt0; $('limitToggle').checked = lim0; setState(JSON.parse(st)); applyCamState(cam); if (r0 !== ref) setRef(r0, { silent: true }); }
+    try { const P = parseCode(code), b = codeBase(P.pose); if (b && b !== ANIM_NAME) { if (!(staticCache[b] && anim?.static)) return null; switchBaseSync(b, { keepPose: true, preview: true }); } importObj(P.pose, false); return fn(); }
+    finally { limitsOn = lim0; romTemp = lt0; $('limitToggle').checked = lim0; setState(JSON.parse(st), { preview: true }); applyCamState(cam); if (r0 !== ref) setRef(r0, { silent: true }); }
   },
   canRender(code) { try { const P = parseCode(code), b = codeBase(P.pose); return !b || b === ANIM_NAME || (staticCache[b] && anim?.static); } catch (e) { return false; } },
 };
@@ -3747,6 +3832,11 @@ async function agentApplySpec(spec = {}, { reset = true } = {}) {
         chestBegin();
         applyChestDelta(spec.ik.torsoDelta);
         chestSnap = null;
+      }
+      if (nextBody === 'next3' && Number.isFinite(spec.ik.scapula03)) {
+        pinBegin(); romSnap(); scapulaBegin();
+        applyScapula(spec.ik.scapula03);
+        scapulaEnd();
       }
       for (const end of Object.keys(IKCH)) {
         const pt = spec.ik[end];
@@ -3964,7 +4054,7 @@ async function agentLoadSequence(seq = {}, opts = {}) {
       ease: kf.ease || 'linear',
       arcY: Number(kf.arcY) || 0,
       q: qMap,
-      p: pVec,
+      p: pVec, scapula03: scapulaValue(),
       hands: kf.hands ? { left: handPose.left, right: handPose.right } : { ...handPose },
       face: kf.face ?? seq.look?.face ?? null,
       diag,
@@ -4039,6 +4129,7 @@ function agentSampleSequenceTime(timeVal) {
     bones[j.id].quaternion.slerpQuaternions(a.q[j.id], b.q[j.id], u);
   }
   bones.pelvis.position.lerpVectors(a.p, b.p, u);
+  updateGlide(THREE.MathUtils.lerp(a.scapula03, b.scapula03, u));
   if (b.arcY && a !== b) {
     bones.pelvis.position.y += 4 * u * (1 - u) * b.arcY;
   }
@@ -4229,6 +4320,7 @@ window.__poseStudio.mob = {
   },
   get camera() { return camera; }, get selected() { return selected; }, get tool() { return tool; }, get ikEnd() { return ikEnd; }, get anim() { return anim; },
   get invOn() { return invOn(); }, get invMode() { return invMode; }, get limitsOn() { return limitsOn; },
+  scapula03: nextBody === 'next3', scapulaValue, scapulaBegin, applyScapula, scapulaEnd,
   select, setTool, setIkEnd, ikBegin, solveIK, chestBegin, applyChestDelta, chestEnd() { chestSnap = null; }, segOf, wq, wp, setWorldQ, applyLimit, pinFix, jointEuler, beginEdit, endEdit, pause, refreshUI, updateSideTint, tintFlash,
   sideNames, movingSet, invKey, invDragBegin, invApply(D) { if (!invSnap) return; setWorldQ('pelvis', D.clone().multiply(invSnap.Qp0)); invFromPelvis(invSnap); if (multiSupportActive()) pinFix(); }, invEnd() { invSnap = null; },
   gpuPick, fitView, fitCurrent, panCamera, zoomCamera, setOrtho, updateOrthoFrustum, exportCode, loadCode, toast, openModal, dialog, copy, doExport, closeModal, undo, redo, attachGizmo,

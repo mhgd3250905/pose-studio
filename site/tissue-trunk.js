@@ -76,7 +76,7 @@ export function createTrunkTissue({bones,skinned,version=2,segments,watchCollar=
   const saved=zeros(rings*stride*3), alpha=zeros(count), step=zeros(count);
   const last=new Map(), watch=[...(watchCollar?['neck','head']:[]),'spineLower','spineUpper','torso','leftThigh','rightThigh',
     ...['left','right'].flatMap(s=>['Scapula','UpperArm','Forearm','Hand','Shin','Foot'].map(k=>s+k))].map(k=>bones[k]);
-  let dirty=false, needed=true, stats=report(), slots=[];
+  let dirty=false, needed=true, stats=report(), slots=[], lastScapula=0;
   function restore() {
     if(!dirty) return;
     for(let h=1;h<rings-1;h++) for(let k=0;k<stride;k++) {
@@ -89,11 +89,13 @@ export function createTrunkTissue({bones,skinned,version=2,segments,watchCollar=
   // Remove the elastic layer before the other contact solvers sample or
   // rewrite the surface. Save their new positions just before reapplication.
   function prepare(beforeRestore) {
-    needed=watch.some(b=>!last.has(b) || !b.quaternion.equals(last.get(b))) ||
+    const scapula=version===3 ? bones.torso.userData.scapula03||0 : 0;
+    needed=scapula!==lastScapula || watch.some(b=>!last.has(b) || !b.quaternion.equals(last.get(b))) ||
       skinned.length!==slots.length || skinned.some((m,i)=>m!==slots[i]);
     if(!needed) return false;
     beforeRestore?.();
     restore();
+    lastScapula=scapula;
     for(const b of watch) last.set(b,b.quaternion.clone());
     slots=skinned.slice();
     return true;
