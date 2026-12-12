@@ -1,5 +1,19 @@
 {
   "body": "body.glb",
+  "next3": {
+    "top": [
+      { "id": "fitted-tee", "name": "修身短袖", "file": "fitted-tee.glb" },
+      { "id": "fitted-tank", "name": "贴身背心", "file": "fitted-tank.glb" },
+      { "id": "fitted-long", "name": "贴身长袖", "file": "fitted-long.glb" }
+    ],
+    "bottom": [
+      { "id": "loose-pants", "name": "宽松长裤", "file": "loose-pants.glb" },
+      { "id": "loose-shorts", "name": "宽松短裤", "file": "loose-shorts.glb" }
+    ],
+    "footwear": [
+      { "id": "flow-shoes", "name": "律动板鞋", "file": "flow-shoes.glb" }
+    ]
+  },
   "slots": {
     "top": [
       {

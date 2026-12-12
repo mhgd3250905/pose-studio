@@ -840,4 +840,7 @@ const slots = Object.fromEntries(['top', 'bottom'].map(slot => {
   return [slot, [...base, ...extra]];
 }));
 slots.footwear = existing?.slots?.footwear?.length ? existing.slots.footwear : [{ id: 'low-sneakers', name: '复古低帮运动鞋', file: 'low-sneakers.glb' }];
-fs.writeFileSync(indexPath, JSON.stringify({ body: 'body.glb', slots, defaults: { top: 'tank', bottom: 'shorts', footwear: 'none' } }, null, 2) + '\n');
+fs.writeFileSync(indexPath, JSON.stringify({
+  body: 'body.glb', next3: existing?.next3, slots,
+  defaults: { top: 'tank', bottom: 'shorts', footwear: 'none' },
+}, null, 2) + '\n');

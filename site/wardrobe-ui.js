@@ -82,7 +82,7 @@ function render() {
           return btn;
         }));
       }
-      const activeLook = pendingLook?.id ?? matchOutfitLook(selection, colors);
+      const activeLook = pendingLook?.id ?? matchOutfitLook(selection, colors, palettes.looks);
       looksWrap.querySelectorAll('.wd-look').forEach(btn => btn.classList.toggle('on', btn.dataset.look === activeLook));
     }
 

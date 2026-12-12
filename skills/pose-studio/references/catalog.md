@@ -51,6 +51,15 @@ Photo Ratios (`--ratio`): `"3:4"` (portrait poster), `"1:1"` (square card), `"16
 ---
 
 ## Independent Wardrobe (`spec.look.wardrobe`)
+
+On Next 03 open `?body=next3&inspect=0` for clothed renders. Inspection mode stages the selections until the outfit is restored. The following looks and garment IDs are available only on Next 03. See [fitting notes](../../../docs/NEXT-03-OUTFIT.md).
+
+| `look` | `top` | `bottom` | `footwear` |
+|---|---|---|---|
+| `flow-03` (律动训练) | `fitted-tee` | `loose-pants` | `flow-shoes` |
+| `flow-sprint` (轻跑训练) | `fitted-tank` | `loose-shorts` | `flow-shoes` |
+| `flow-warmup` (热身训练) | `fitted-long` | `loose-pants` | `flow-shoes` |
+
 | Slot | Valid IDs |
 |---|---|
 | `top` | `tank` (宽松运动背心), `tee` (运动短袖), `sweatshirt` (重磅圆领卫衣), `box-tee` (落肩五分袖), `jacket` (叠穿夹克), `raglan` (撞色插肩衫), `none` (无) |

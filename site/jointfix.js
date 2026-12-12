@@ -306,7 +306,7 @@ export function installJointFix({ bones, renderer, skinned, json, meshCorrective
     const n0 = new THREE.Vector3(), n1 = new THREE.Vector3();
     for (const m of meshesList) {
       // Next 02 and 03 have their neutral spine curvature authored into the mesh.
-      if (authoredTrunk && !m.userData.wardrobe) continue;
+      if (authoredTrunk && (!m.userData.wardrobe || m.userData.wardrobe.fit === 'next3')) continue;
       const G = m.geometry;
       if (seenTN.has(G) || !G?.attributes?.position) continue;
       const pi = m.skeleton?.bones?.indexOf(bones.pelvis) ?? -1;
@@ -403,7 +403,7 @@ export function installJointFix({ bones, renderer, skinned, json, meshCorrective
     const v0 = new THREE.Vector3(), v1 = new THREE.Vector3(), n0 = new THREE.Vector3(), n1 = new THREE.Vector3();
     const added = [];
     for (const m of meshesList) {
-      if (authoredTrunk && !m.userData.wardrobe) continue;
+      if (authoredTrunk && (!m.userData.wardrobe || m.userData.wardrobe.fit === 'next3')) continue;
       const G = m.geometry;
       if (seenBA.has(G) || !G.morphAttributes?.position?.length) continue;
       const mn = m.material?.name || '';

@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/GLTFLoader.js';
 import { buildFaceRig, DEFAULT_FACE } from './face-expr.js';
 import { DEFAULT_WARDROBE_COLORS, resolveSlotColor } from './wardrobe-palettes.js';
+import { panelFunctions, panelFinish } from './wardrobe-finish.js';
 import { HAIR_STYLES, HAIR_COLORS, CAP_COLORS, HAIR_STYLE_IDS, HAIRC, CAPC } from './hair-catalog.js';
 
 const PAL = {
@@ -421,6 +422,10 @@ vec3 applyArtShading(vec3 alb, vec3 shc, vec3 n, vec3 v, float nl, vec3 objPos, 
 `;
 const toonVS = /* glsl */`
 attribute vec4 toonW;
+#ifdef FLOW_PANELS
+attribute vec3 _tailoring;
+varying vec3 vCut;
+#endif
 #ifdef SEWN_EDGES
 attribute vec2 _finish;
 varying vec2 vEdgeDistance;
@@ -436,6 +441,9 @@ varying vec3 vObjPos;
 #include <skinning_pars_vertex>
 void main() {
   vW = toonW;
+  #ifdef FLOW_PANELS
+  vCut = _tailoring;
+  #endif
   #ifdef SEWN_EDGES
   vEdgeDistance = _finish;
   #endif
@@ -471,6 +479,7 @@ uniform float uArt;
 #ifdef SEWN_EDGES
 varying vec2 vEdgeDistance;
 uniform vec2 uBandWidth;
+${panelFunctions}
 float threadLine(float d, float center, float halfWidth, float aa) {
   return smoothstep(center-halfWidth-aa, center-halfWidth+aa, d)
        - smoothstep(center+halfWidth-aa, center+halfWidth+aa, d);
@@ -504,6 +513,7 @@ void main() {
   float fabricTone = 1.0 - 0.105 * band.x - 0.058 * band.y
                          - 0.25 * neckSeam - 0.20 * cuffSeam;
   alb *= fabricTone; shc *= fabricTone;
+  ${panelFinish}
   #endif
   vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
   vec3 v = normalize(vV);
@@ -1107,7 +1117,10 @@ function syncOutlineColors() {
   const runNormalsFor = m => {
     if (sharedSkin.includes(m)) return;
     const g = m.geometry;
-    const tn = smoothNormalsDual(g, 12, extraNormalIters);
+    // On the lower density cloth, the skin's 60 passes erase all creases.
+    const cloth = g.hasAttribute('_tailoring');
+    const tn = cloth ? smoothNormalsDual(g, 2, Math.min(g.hasAttribute('_stitch') ? 12 : 4, extraNormalIters))
+                     : smoothNormalsDual(g, 12, extraNormalIters);
     if (tn) g.setAttribute('toonN', new THREE.BufferAttribute(tn, 3));
   };
   const ensureMeshNormals = target => {
@@ -1158,7 +1171,7 @@ function syncOutlineColors() {
       if (extraNormalIters > 0) g.setAttribute('toonN', g.attributes.normal);
     }
     const srcName = m.material && m.material.name;
-    const lined = ['next','next2'].includes(m.userData.wardrobe?.fit) && m.material?.side === THREE.DoubleSide;
+    const lined = ['next','next2','next3'].includes(m.userData.wardrobe?.fit) && m.material?.side === THREE.DoubleSide;
     m.material = (!RA && (prim === 5 || prim === 6)) ? ribMat : (sockMat && srcName === 'sock') ? sockMat : (shoeMat && m === shoeUpper) ? shoeMat : toonMat;
     const wd = m.userData.wardrobe;
     if (wd) {
@@ -1172,10 +1185,14 @@ function syncOutlineColors() {
         m.material.defines = { ...(m.material.defines || {}), ART_STYLE: artKey };
         m.material.needsUpdate = true;
       }
-      if (g.hasAttribute('_finish') && (garment === 'tee' || garment === 'box-tee')) {
+      if (g.hasAttribute('_finish') && (garment === 'tee' || garment === 'box-tee' || wd.fit === 'next3')) {
         m.material.defines = { ...m.material.defines, SEWN_EDGES: '' };
-        m.material.uniforms.uBandWidth = { value: garment === 'tee'
-          ? new THREE.Vector2(0.014, 0.021) : new THREE.Vector2(0.018, 0.030) };
+        if (g.hasAttribute('_tailoring')) m.material.defines.FLOW_PANELS = region;
+        if (garment === 'fitted-tank') m.material.defines.FLOW_TANK = 1;
+        if (garment === 'fitted-long') m.material.defines.FLOW_LONG = 1;
+        m.material.uniforms.uBandWidth = { value: garment === 'tee' || (wd.fit === 'next3' && wd.slot === 'top')
+          ? new THREE.Vector2(0.014, garment === 'fitted-long' ? 0.029 : 0.021)
+          : new THREE.Vector2(0.018, 0.030) };
       }
       // Keep the authored inner fabric visible through the hems in bent poses.
       if (lined || srcName === 'sneaker-upper' || srcName === 'shirt-jacket' || srcName === 'shirt-trim') m.material.side = THREE.DoubleSide;

@@ -4,6 +4,7 @@ import {
   BOTTOM_COLORS,
   FOOTWEAR_THEMES,
   OUTFIT_LOOKS,
+  NEXT3_LOOKS,
   DEFAULT_WARDROBE_COLORS,
   isValidSlotColor,
   normalizeSlotColor,
@@ -25,7 +26,8 @@ function assetUrl(file) {
 const nextCuts = new Set(['tank', 'box-tee', 'shorts', 'barrel-pants']);
 const nextAssets = { next: 'body-next.glb', next2: 'body-next2.glb', next3: 'body-next3.glb', next4: 'body-next4.glb' };
 function garmentUrl(catalog, entry) {
-  // Next 03 reuses the existing Next 02 samples, including their fit metadata.
+  if (entry.fit === 'next3') return new URL(`next3/${entry.file}`, catalogUrl).href;
+  // Next 03 retains the older samples alongside its dedicated cuts.
   if ((catalog.body === nextAssets.next2 || catalog.body === nextAssets.next3) &&
       (nextCuts.has(entry.id) || entry.id === 'low-sneakers')) {
     return new URL(`next2/${entry.id}.glb`, catalogUrl).href;
@@ -38,7 +40,8 @@ async function fetchGarment(catalog, entry) {
   const url = garmentUrl(catalog, entry);
   const res = await fetch(url);
   // A partial preview may have the body before all four cuts are available.
-  if (url !== assetUrl(entry.file) && (res.status === 404 || res.headers.get('content-type')?.includes('text/html'))) {
+  if (entry.fit !== 'next3' && url !== assetUrl(entry.file) &&
+      (res.status === 404 || res.headers.get('content-type')?.includes('text/html'))) {
     return fetchBuffer(assetUrl(entry.file));
   }
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -52,16 +55,19 @@ function readCatalog(raw) {
   for (const [slot, { label }] of Object.entries(slots)) {
     const entries = raw.slots?.[slot];
     if (!Array.isArray(entries) || !entries.length) throw new Error(`换装目录缺少${label}`);
+    const dedicated = body === nextAssets.next3 ? raw.next3?.[slot] ?? [] : [];
     const ids = new Set([none.id]);
-    choices[slot] = entries.filter(entry => entry?.id !== none.id).map(entry => {
+    choices[slot] = [...dedicated, ...entries].filter(entry => entry?.id !== none.id).map(entry => {
       if (typeof entry?.id !== 'string' || !entry.id || ids.has(entry.id) || typeof entry.name !== 'string' || !entry.name.trim()) {
         throw new Error(`换装目录的${label}选项无效`);
       }
       assetUrl(entry.file);
       ids.add(entry.id);
-      return Object.freeze({ id: entry.id, name: entry.name, file: entry.file });
+      const cut = { id: entry.id, name: entry.name, file: entry.file };
+      if (dedicated.includes(entry)) cut.fit = 'next3';
+      return Object.freeze(cut);
     });
-    const selected = raw.defaults?.[slot];
+    const selected = dedicated.length ? NEXT3_LOOKS[0][slot] : raw.defaults?.[slot];
     if (!ids.has(selected)) throw new Error(`换装目录缺少默认${label}`);
     defaults[slot] = selected;
     choices[slot] = Object.freeze([...choices[slot], none]);
@@ -120,6 +126,9 @@ const ease = t => {
 };
 
 const TOP_COVERAGE = {
+  'fitted-tee': { sleeveX: 0.293, hemY: 0.972, waistCutY: 1.007, frontDrop: 0.060, backDrop: 0.026 },
+  'fitted-tank': { hemY: 0.972, waistCutY: 1.007, frontDrop: 0.111, backDrop: 0.052, armholeY: 1.243 },
+  'fitted-long': { sleeveX: 0.610, hemY: 0.972, waistCutY: 1.007, frontDrop: 0.060, backDrop: 0.026 },
   tank: { sleeveX: 0, hemY: 0.967, waistCutY: 1.008, frontDrop: 0.088, backDrop: 0.048, tank: true },
   tee: { sleeveX: 0.278, hemY: 0.979, waistCutY: 1.012, frontDrop: 0.066, backDrop: 0.020 },
   'box-tee': { sleeveX: 0.370, hemY: 0.984, waistCutY: 1.012, frontDrop: 0.064, backDrop: 0.020 },
@@ -130,6 +139,8 @@ const TOP_COVERAGE = {
 const TOP_FALLBACK = { sleeveX: 0.270, hemY: 0.980, waistCutY: 1.012, frontDrop: 0.066, backDrop: 0.020 };
 
 const BOTTOM_COVERAGE = {
+  'loose-pants': { legY: 0.147 },
+  'loose-shorts': { legY: 0.641 },
   shorts: { legY: 0.582 },
   'barrel-pants': { legY: 0.218 },
   joggers: { legY: 0.172, bootCutY: 0.205 },
@@ -141,6 +152,7 @@ const BOTTOM_COVERAGE = {
 const BOTTOM_FALLBACK = { legY: 0.580 };
 
 const FOOTWEAR_COVERAGE = {
+  'flow-shoes': { topY: 0.078, vampY: 0.092 },
   'low-sneakers': { topY: 0.082, vampY: 0.096 },
   'chunky-runners': { topY: 0.098, vampY: 0.112 },
   'high-tops': { topY: 0.130, vampY: 0.140 },
@@ -262,7 +274,12 @@ function createCoverageMasker(body, meshes, variants) {
             const yRim = 1.456
               - topSpec.frontDrop * Math.pow(Math.max(0, cv), 1.85)
               - topSpec.backDrop * Math.pow(Math.max(0, -cv), 1.85);
-            if (topSpec.tank) {
+            if (topSpec.armholeY) {
+              // Taper inside the low armhole before reaching the exposed
+              // side of the ribs. Leave skin under both edges of each strap.
+              const armX = 0.101 + 0.066 * (1 - ease((y - topSpec.armholeY + 0.046) / 0.055));
+              hit = ax < armX && y < yRim - 0.026;
+            } else if (topSpec.tank) {
               if (y < yRim - 0.026) {
                 const armX = 0.160 + 0.072 * (1 - ease((y - 1.245) / 0.135)) - 0.012 * ease((z + 0.014) / 0.085);
                 if (ax < armX - 0.026) hit = true;
@@ -365,44 +382,36 @@ function hasOption(catalog, slot, id) {
   return catalog.slots[slot]?.some(e => e.id === id);
 }
 
-function readStoredSelection(catalog) {
-  const q = new URLSearchParams(location.search);
-  if (q.get('clean') === '1') return {};
+// Keep legacy slots at the top level so r3 settings and the reset button
+// still work. Next 03 has its own garments and colours in the same keys.
+function storedValues(key) {
   try {
-    const raw = JSON.parse(localStorage.getItem(WARDROBE_STORE) || 'null');
-    if (!raw || typeof raw !== 'object') return {};
-    const out = {};
-    for (const slot of Object.keys(slots)) {
-      if (typeof raw[slot] === 'string' && hasOption(catalog, slot, raw[slot])) out[slot] = raw[slot];
-    }
-    return out;
+    const raw = JSON.parse(localStorage.getItem(key) || 'null');
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   } catch { return {}; }
 }
 
-function saveStoredSelection(selection) {
-  const q = new URLSearchParams(location.search);
-  if (q.get('clean') === '1') return;
-  try { localStorage.setItem(WARDROBE_STORE, JSON.stringify(selection)); } catch {}
+function readStored(catalog, key) {
+  if (new URLSearchParams(location.search).get('clean') === '1') return {};
+  const stored = storedValues(key);
+  const values = catalog.body === nextAssets.next3 ? stored.next3 : stored;
+  const out = {};
+  for (const slot of Object.keys(slots)) {
+    const value = values?.[slot];
+    if (typeof value !== 'string') continue;
+    if (key === WARDROBE_COLOR_STORE) {
+      if (isValidSlotColor(slot, value)) out[slot] = normalizeSlotColor(slot, value);
+    } else if (hasOption(catalog, slot, value)) out[slot] = value;
+  }
+  return out;
 }
 
-function readStoredColors() {
-  const q = new URLSearchParams(location.search);
-  if (q.get('clean') === '1') return {};
-  try {
-    const raw = JSON.parse(localStorage.getItem(WARDROBE_COLOR_STORE) || 'null');
-    if (!raw || typeof raw !== 'object') return {};
-    const out = {};
-    for (const slot of Object.keys(slots)) {
-      if (isValidSlotColor(slot, raw[slot])) out[slot] = normalizeSlotColor(slot, raw[slot]);
-    }
-    return out;
-  } catch { return {}; }
-}
-
-function saveStoredColors(colors) {
-  const q = new URLSearchParams(location.search);
-  if (q.get('clean') === '1') return;
-  try { localStorage.setItem(WARDROBE_COLOR_STORE, JSON.stringify(colors)); } catch {}
+function saveStored(catalog, key, values) {
+  if (new URLSearchParams(location.search).get('clean') === '1') return;
+  const stored = storedValues(key);
+  if (catalog.body === nextAssets.next3) stored.next3 = values;
+  else Object.assign(stored, values);
+  try { localStorage.setItem(key, JSON.stringify(stored)); } catch {}
 }
 
 function extractGarmentMeshes(gltf, liveMesh, slot, entry, visible) {
@@ -410,10 +419,13 @@ function extractGarmentMeshes(gltf, liveMesh, slot, entry, visible) {
   if (!sourceMeshes.length) throw new Error(`「${entry.name}」没有可绑定的衣物网格`);
   const correctives = new Map();
   const meta = gltf.parser.json.extras?.wardrobe;
+  if (entry.fit === 'next3' && (meta?.fit !== entry.fit || meta.id !== entry.id || meta.slot !== slot)) {
+    throw new Error(`「${entry.name}」与 Next 03 服装目录不匹配`);
+  }
   const cfg = meta?.correctives;
   const bound = sourceMeshes.map(source => {
     const mesh = bindGarment(source, liveMesh, slot, entry);
-    if (meta?.fit === 'next' || meta?.fit === 'next2') {
+    if (meta?.fit === 'next' || meta?.fit === 'next2' || meta?.fit === 'next3') {
       mesh.userData.wardrobe.fit = meta.fit;
       if (slot === 'bottom' && Number.isFinite(meta.legY)) mesh.userData.wardrobe.legY = meta.legY;
     }
@@ -464,6 +476,7 @@ function disposeMeshes(meshes) {
 }
 
 function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, loader, onChange, onGarmentLoaded, onGarmentUnloaded, onColorChange, coverage, deferInitial }) {
+  const looks = catalog.body === nextAssets.next3 ? NEXT3_LOOKS : OUTFIT_LOOKS;
   const entryMap = Object.fromEntries(Object.keys(slots).map(slot => [
     slot,
     new Map(catalog.slots[slot].map(e => [e.id, e])),
@@ -533,7 +546,7 @@ function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, lo
       top: TOP_COLORS,
       bottom: BOTTOM_COLORS,
       footwear: FOOTWEAR_THEMES,
-      looks: OUTFIT_LOOKS,
+      looks,
     }),
     get selection() { return { ...selection }; },
     get colors() { return { ...colors }; },
@@ -559,7 +572,7 @@ function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, lo
       if (id === none.id || (deferred && !restoringSlot)) {
         evictSlot(slot, selection[slot]);
         selection[slot] = id;
-        saveStoredSelection(selection);
+        saveStored(catalog, WARDROBE_STORE, selection);
         updateCoverage();
         onChange?.();
         reportWardrobe();
@@ -598,7 +611,7 @@ function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, lo
           variants[slot].set(id, bound);
           selection[slot] = id;
           await onGarmentLoaded?.({ slot, id, meshes: bound, correctives });
-          if (!restoringSlot) saveStoredSelection(selection);
+          if (!restoringSlot) saveStored(catalog, WARDROBE_STORE, selection);
           updateCoverage();
           onChange?.();
           reportWardrobe();
@@ -615,14 +628,14 @@ function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, lo
       if (catalog.body === nextAssets.next4) return false;
       const changed = applyColorValue(slot, value);
       if (!changed) return true;
-      saveStoredColors(colors);
+      saveStored(catalog, WARDROBE_COLOR_STORE, colors);
       onColorChange?.({ ...colors });
       reportWardrobe();
       return true;
     },
     async applyLook(lookId) {
       if (catalog.body === nextAssets.next4) return false;
-      const look = OUTFIT_LOOKS.find(l => l.id === lookId);
+      const look = looks.find(l => l.id === lookId);
       if (!look) throw new Error(`未知搭配预设: ${lookId}`);
       const myLook = ++lookSeq;
       let colorChanged = false;
@@ -630,7 +643,7 @@ function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, lo
         if (look.colors?.[slot] && applyColorValue(slot, look.colors[slot])) colorChanged = true;
       }
       if (colorChanged) {
-        saveStoredColors(colors);
+        saveStored(catalog, WARDROBE_COLOR_STORE, colors);
         onColorChange?.({ ...colors });
       }
       if (deferred) {
@@ -663,13 +676,13 @@ export async function prepareWardrobe({ loader, nextBody, inspectOnLoad, onChang
   const catalog = readCatalog(nextBody ? { ...raw, body: nextAssets[nextBody] } : raw);
 
   const query = new URLSearchParams(location.search);
-  const selection = { ...catalog.defaults, ...readStoredSelection(catalog) };
+  const selection = { ...catalog.defaults, ...readStored(catalog, WARDROBE_STORE) };
   for (const slot of Object.keys(slots)) {
     const qVal = query.get(slot);
     if (qVal && hasOption(catalog, slot, qVal)) selection[slot] = qVal;
   }
 
-  const colors = { ...DEFAULT_WARDROBE_COLORS, ...readStoredColors() };
+  const colors = { ...DEFAULT_WARDROBE_COLORS, ...readStored(catalog, WARDROBE_COLOR_STORE) };
   for (const [slot, qKey] of [['top', 'topc'], ['bottom', 'botc'], ['footwear', 'shoec']]) {
     const qVal = query.get(qKey);
     if (qVal && isValidSlotColor(slot, qVal)) colors[slot] = normalizeSlotColor(slot, qVal);

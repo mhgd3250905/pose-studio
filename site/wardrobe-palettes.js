@@ -56,6 +56,18 @@ export const DEFAULT_WARDROBE_COLORS = Object.freeze({
   footwear: 'vintage',
 });
 
+export const NEXT3_LOOKS = Object.freeze([
+  Object.freeze({ id: 'flow-03', name: '律动训练', sub: '修身短袖 · 宽松长裤 · 律动板鞋',
+    top: 'fitted-tee', bottom: 'loose-pants', footwear: 'flow-shoes', colors: DEFAULT_WARDROBE_COLORS }),
+  Object.freeze({ id: 'flow-sprint', name: '轻跑训练', sub: '贴身背心 · 宽松短裤 · 律动板鞋',
+    top: 'fitted-tank', bottom: 'loose-shorts', footwear: 'flow-shoes',
+    colors: Object.freeze({ top: 'sage', bottom: 'slate', footwear: 'vintage' }) }),
+  Object.freeze({ id: 'flow-warmup', name: '热身训练', sub: '贴身长袖 · 宽松长裤 · 律动板鞋',
+    top: 'fitted-long', bottom: 'loose-pants', footwear: 'flow-shoes',
+    colors: Object.freeze({ top: 'navy', bottom: 'stone', footwear: 'vintage' }) }),
+  ...OUTFIT_LOOKS,
+]);
+
 const MAPS = {
   top: new Map(TOP_COLORS.map(c => [c.id, c])),
   bottom: new Map(BOTTOM_COLORS.map(c => [c.id, c])),
@@ -115,9 +127,9 @@ export function resolveSlotColor(slot, value) {
   return shadePairFromHex(norm);
 }
 
-export function matchOutfitLook(selection, colors) {
+export function matchOutfitLook(selection, colors, looks = OUTFIT_LOOKS) {
   if (!selection || !colors) return null;
-  for (const look of OUTFIT_LOOKS) {
+  for (const look of looks) {
     if (
       selection.top === look.top
       && selection.bottom === look.bottom

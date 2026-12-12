@@ -580,7 +580,8 @@ export function createArmTissue({ bones, skinned, version }) {
   function update() {
     if (!enabled) return;
     for (const mesh of caches.keys()) if (!skinned.includes(mesh)) caches.delete(mesh);
-    for (const m of skinned) if (m.userData.wardrobe?.slot === 'top' && !caches.has(m)) {
+    // Surface-bound sleeves inherit this displacement from the live arm.
+    for (const m of skinned) if (m.userData.wardrobe?.slot === 'top' && !m.geometry.hasAttribute('_drape') && !caches.has(m)) {
       caches.set(m, bindSurface(m, rest, arms, false));
       ready = false;
     }

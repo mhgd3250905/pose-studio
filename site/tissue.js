@@ -14,9 +14,11 @@ import { createSpineTissue } from './tissue-spine.js';
 import { createGluteTissue } from './tissue-glute.js';
 import { createNapeTissue } from './tissue-nape.js';
 import { createNeckTissue } from './tissue-neck.js';
+import { createDrape } from './wardrobe-drape.js';
 
 export function createTissue({ bones, skinned, version = 2, hipSlide = true, hipRoll = true, hipPlane = true, pelvicBend = true, neckBend = true, neckYaw = true, kneeFold = true, enabled = true, onChange }) {
   const context = { bones, skinned, version };
+  const drape = version === 3 && createDrape(skinned, bones);
   const slide = version === 3 && hipSlide;
   // Evaluate all hip constraints in the same frame as the sliding skin.
   // The actual bones still drive the pose, knee, foot and contact solvers.
@@ -75,6 +77,7 @@ export function createTissue({ bones, skinned, version = 2, hipSlide = true, hip
     }
     if (!modules.pelvicBend) modules.neck.update();
     if (changed) modules.nape?.update();
+    if (drape) drape.update();
   }
   function setEnabled(value) {
     if (enabled === !!value) return;
@@ -83,6 +86,7 @@ export function createTissue({ bones, skinned, version = 2, hipSlide = true, hip
     if (normals) normals.restore();
     for (const part of list.slice().reverse()) part.setEnabled(enabled);
     if (enabled) update();
+    else if (drape) drape.restore();
     onChange?.();
   }
   if (!enabled) for (const part of list) part.setEnabled(false);

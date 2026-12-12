@@ -654,7 +654,7 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
     const s = new Map();
     for (const m of meshes) {
       const binding = m.geometry.hasAttribute('_binding');
-      const sleeve = binding && m.userData.wardrobe?.id === 'box-tee';
+      const sleeve = binding && ['box-tee', 'fitted-tee', 'fitted-long'].includes(m.userData.wardrobe?.id);
       s.set(m, sleeve ? sleeveG : binding ? bindingG : bodyG);
     }
     for (const m of hairMeshes()) s.set(m, hairG);

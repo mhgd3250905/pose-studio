@@ -126,12 +126,16 @@ function apply(s,scale) {
 // toward a preset pose. The central crease is allowed to roll as it closes.
 function project(s,bend,cloth,report) {
   const {x,y,z,h,offset,gap,flow}=s;
+  const shorts=cloth && s.mesh.userData.wardrobe?.id==='loose-shorts';
   let most=0,count=0;
   for(let i=0;i<h.length;i++) {
     const side=h[i]<0?-1:1, dist=Math.abs(h[i]);
     const mobility=(1-ramp(dist,267,306))*ramp(dist,1,6)*bend;
     const boundary=4.5*bend*Math.exp(-x[i]*x[i]/324);
-    const thickness=cloth ? 1.45 : .36;
+    // The uncovered calf rolls towards the thigh after projection (shapeFold).
+    // Allow for that bulge inside the back opening of the short leg.
+    const roll=shorts ? 4.5*Math.exp(-x[i]*x[i]/1850)*(1-ramp(dist,145,204)) : 0;
+    const thickness=cloth ? 1.45+roll : .36;
     const depth=thickness-side*(y[i]-boundary);
     // C1 transition through contact; zero response outside the contact band.
     const cushion=cloth?5:1.6;
@@ -290,7 +294,9 @@ function bindPants(mesh,pelvis) {
   const {skeleton,geometry}=mesh;
   const rest=pelvis.clone().multiply(skeleton.boneInverses[skeleton.bones.findIndex(b=>b.name==='pelvis')]).multiply(mesh.bindMatrix);
   const p=new Vector3(), groups=[[],[]];
+  const drape=geometry.attributes._drape;
   for(let i=0;i<geometry.attributes.position.count;i++) {
+    if(drape && drape.getY(i)>0)continue; // The seat is carried by the hip surface.
     p.fromBufferAttribute(geometry.attributes.position,i).applyMatrix4(rest);
     if(Math.abs(p.y-.506)<.307) groups[Number(p.x<0)].push(i);
   }
