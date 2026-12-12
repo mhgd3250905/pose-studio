@@ -37,6 +37,7 @@ Key Spec Fields (`apply` resets to base first; `patch` modifies incrementally wi
 - `pose`: `{ "<jointId>": [rx, ry, rz] }` or partial `{ "<jointId>": { "x": ..., "y": ... } }` in **local Euler `XYZ` degrees**.
 - `poseDelta`: `{ "<jointId>": [dx, dy, dz] }` relative degree tweaks (great with `patch`).
 - `ik`: `{ "leftHand": [x,y,z], "rightHand": [x,y,z], "leftFoot": [x,y,z], "rightFoot": [x,y,z], "torsoDelta": -1..1 }`.
+  - On a page loaded with `?body=next3`, the browser Agent also accepts `ik.scapula03`. This absolute value ranges from `-1` (squeeze and lower) through `0` (neutral) to `1` (spread and push up). For a straight-arm scapular push-up, use it on its own. The CLI starts with the default r3 model, where this field has no effect.
 - `pelvisOffset` / `pelvisOffsetDelta`: `[dx, dy, dz]` meters relative to rest pelvis.
 - `hands`: `{ "left": "open|relaxed|support|fist", "right": "..." }`.
 - `ground`: `true` snaps lowest sampled body point cleanly to `y = 0`.
