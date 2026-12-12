@@ -1,0 +1,140 @@
+// Next 03. Replace the swing contribution of the short, offset skin bands
+// by connected arcs centred on the actual lumbar and thoracic pivots.
+// All distances are measured in metres. The authored rig stays untouched.
+import { Vector3, Quaternion } from 'three';
+import { createSkinDifferential } from './tissue-skin.js';
+
+const vec=()=>new Vector3();
+const smooth=t=>(t=Math.min(1,Math.max(0,t)),t*t*(3-2*t));
+
+export function createSpineTissue({bones,skinned}) {
+  const mesh=skinned.filter(m=>!m.userData.wardrobe&&!m.userData.__outline)[1];
+  const {skeleton:sk,geometry:g}=mesh,{position:pos,skinIndex,skinWeight}=g.attributes;
+  const bind=bones.pelvis.matrixWorld.clone().multiply(sk.boneInverses[sk.bones.indexOf(bones.pelvis)])
+    .multiply(mesh.bindMatrix);
+  const up=vec().set(0,1,0),tmp=vec(),p=vec(),q=new Quaternion();
+  const joints=['spineLower','spineUpper','torso'].map((id,k)=>{
+    const bone=bones[id],pivot=bone.getWorldPosition(vec());
+    const above=sk.bones.map(b=>{
+      for(;b;b=b.parent)if(b===bone)return true;
+      return false;
+    });
+    return {bone,pivot,above,d:[.145,.138,.125][k],parent:new Quaternion(),dir:vec(),swing:new Quaternion()};
+  });
+  const nodes=[],moved=[];
+  for(let i=0;i<pos.count;i++){
+    p.fromBufferAttribute(pos,i).applyMatrix4(bind);
+    if(p.y<.70 || p.y>1.44 || Math.abs(p.x)>.215)continue;
+    const influences=[];
+    for(const joint of joints){
+      const {pivot,d,above}=joint;
+      let w=0;
+      for(let k=0;k<4;k++)if(above[skinIndex.getComponent(i,k)])w+=skinWeight.getComponent(i,k);
+      const r=p.clone().sub(pivot);
+      if((r.y< -d && !w && joint!==joints[0]) || (r.y>d && w>.99999))continue;
+      const s=Math.min(1,Math.max(0,(r.y+d)/(2*d)));
+      influences.push({joint,r,w,t:s,h:d*s*s+Math.max(0,r.y-d)});
+    }
+    // Spread the gluteal displacement over the proximal thigh. This keeps
+    // the lower edge of the seat from pulling a short ring of skin taut.
+    const seat=smooth((p.y-.700)/.140)*smooth((1.218-p.y)/.132);
+    const rear=smooth((.092-p.z)/.176);
+    const slide=seat*(.030+.052*rear)*Math.exp(-(((p.y-.973)/.140)**2));
+    const drop=seat*(.027-.014*rear)*Math.exp(-(((p.y-.955)/.133)**2));
+    const edge=smooth((.215-Math.abs(p.x))/.062)*smooth((1.44-p.y)/.055);
+    if(influences.length)nodes.push({id:i,dq:g.attributes.dqsW?.getX(i)||0,
+      influences,slide,drop,saved:vec(),edge});
+  }
+  const {prepareSkin,invertSkin}=createSkinDifferential(mesh);
+  const delta=vec();
+  // The arm solver has already resolved contact on the ribs. When the
+  // elbow or forearm braces the torso, keep that span pinned. The proximal
+  // shoulder is always close to the chest so start halfway along the arm.
+  const arms=['left','right'].map(side=>['UpperArm','Forearm','Hand'].map(name=>
+    ({bone:bones[side+name],p:vec()})));
+  const ab=vec(),ap=vec(),center=vec(),hip=vec();
+  function clearance(point){
+    let distance=.215;
+    for(const arm of arms)for(let i=0;i<2;i++){
+      const a=arm[i].p;
+      ab.subVectors(arm[i+1].p,a);
+      ap.subVectors(point,a);
+      const t=Math.min(1,Math.max(i?0:.5,ap.dot(ab)/Math.max(ab.lengthSq(),1e-12)));
+      distance=Math.min(distance,ap.addScaledVector(ab,-t).length());
+    }
+    return smooth((distance-.172)/.043);
+  }
+  let report={load:0};
+  function restore(){
+    if(moved.length)pos.needsUpdate=true;
+    for(const n of moved)pos.setXYZ(n.id,n.saved.x,n.saved.y,n.saved.z);
+    moved.length=0;
+  }
+  function update(){
+    report={load:0,maxMm:0};
+    // When the upper legs fold at the hip the thigh contact solver already
+    // accounts for this mass. Avoid displacing it a second time.
+    // Once both thighs press the abdomen, let the seat roll back again.
+    // The load grows with the common elevation past horizontal.
+    let free=1,tuck=1,deep=1;
+    for(const thigh of [bones.leftThigh,bones.rightThigh]){
+      const lift=up.angleTo(tmp.copy(up).applyQuaternion(thigh.quaternion));
+      const forward=smooth((-tmp.z-.45)/.45);
+      tuck=Math.min(tuck,forward);
+      deep=Math.min(deep,forward*smooth((.025-tmp.y)/.275));
+      free=Math.min(free,smooth((.94-lift)/.64));
+    }
+    for(const arm of arms)for(const {bone,p} of arm)p.setFromMatrixPosition(bone.matrixWorld);
+    hip.setFromMatrixPosition(bones.pelvis.matrixWorld);
+    for(const joint of joints){
+      const {bone,dir,swing}=joint;
+      dir.copy(up).applyQuaternion(bone.quaternion);
+      const angle=up.angleTo(dir);
+      // Leave small bends to the existing skin weights. Imported motion
+      // can also exceed the interactive range and approach a reversal.
+      joint.load=smooth((angle-.175)/.235)*smooth((1.65-angle)/.52);
+      if(!joint.load)continue;
+      center.setFromMatrixPosition(bone.matrixWorld);
+      joint.load*=Math.min(clearance(center),joint===joints[0]?clearance(hip):1);
+      report.load=Math.max(report.load,joint.load);
+      if(!joint.load)continue;
+      bone.parent.getWorldQuaternion(joint.parent);
+      swing.setFromUnitVectors(up,dir);
+    }
+    if(!report.load)return;
+    prepareSkin();
+    const lumbar=joints[0];
+    const flex=(free+.16*tuck+.84*deep)*lumbar.dir.z*smooth(lumbar.dir.z/.48)*lumbar.load/.725;
+    for(const n of nodes){
+      delta.setScalar(0);
+      for(const {joint,r,w,t,h} of n.influences){
+        const {load,dir,swing,parent}=joint;
+        if(!load)continue;
+        // Integrated linear blend of the two tangents. At each outer
+        // endpoint both the position and the centreline tangent agree.
+        q.identity().slerp(swing,t);
+        p.set(r.x,0,r.z).applyQuaternion(q).addScaledVector(dir,h);
+        p.y+=r.y-h;
+        p.sub(r);
+        tmp.copy(r).applyQuaternion(swing).sub(r);
+        p.addScaledVector(tmp,-w);
+        delta.addScaledVector(p.applyQuaternion(parent),load*n.edge);
+      }
+      if(flex && n.slide) {
+        tmp.set(0,-n.drop,-n.slide).applyQuaternion(lumbar.swing).applyQuaternion(lumbar.parent);
+        delta.addScaledVector(tmp,flex);
+      }
+      if(delta.lengthSq()<1e-14)continue;
+      const length=delta.length();
+      if(!invertSkin(n,delta))continue;
+      report.maxMm=Math.max(report.maxMm,1000*length);
+      n.saved.fromBufferAttribute(pos,n.id);
+      delta.add(n.saved);
+      pos.setXYZ(n.id,delta.x,delta.y,delta.z);
+      moved.push(n);
+    }
+    if(moved.length)pos.needsUpdate=true;
+  }
+  function setEnabled(){restore();report={load:0};}
+  return {update,restore,setEnabled,get report(){return report;}};
+}

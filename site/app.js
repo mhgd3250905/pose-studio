@@ -812,6 +812,7 @@ async function initModel(gltf, apparel) {
     tissue = createTissue({ version, bones, skinned, model: gltf.parser.json.extras.nextBody,
       hipSlide: QS.get('hipSolver') !== 'legacy',
       hipRoll: QS.get('hipSolver') !== 'original',
+      pelvicBend: QS.get('pelvisSolver') !== 'original',
       enabled: QS.get('tissue') !== '0',
       onChange: () => {
         photoEngine?.markLiveShadowDirty(true);
@@ -975,7 +976,7 @@ const ROM_PROFS = ['guard', 'trainer', 'normal'];
 let romPref = !ROM_FORCE_OFF && lsGet('ps4-rom', '1') !== '0';
 let romProf = (() => { const v = lsGet('ps4-rom-prof2', 'guard'); return ROM_PROFS.includes(v) ? v : 'guard'; })();
 let romHam = lsGet('ps4-rom-ham', '1') !== '0';
-let romTable = ROMJ.makeTable({ prof: romProf, ham: romHam });
+let romTable = ROMJ.makeTable({ prof: romProf, ham: romHam, nextBody });
 let romTemp = false;
 limitsOn = romPref;
 const romLast = {};
@@ -1647,7 +1648,7 @@ function romMarks() {   // 人体图红点 + 3D 关节球变红：只在限位�
 }
 function setRomTable({ prof = romProf, ham = romHam } = {}) {
   prof = ROM_PROFS.includes(prof) ? prof : 'guard';
-  romProf = prof; romHam = ham; lsSet('ps4-rom-prof2', prof); lsSet('ps4-rom-ham', ham ? '1' : '0'); romTable = ROMJ.makeTable({ prof, ham }); romFramesDirty = true;
+  romProf = prof; romHam = ham; lsSet('ps4-rom-prof2', prof); lsSet('ps4-rom-ham', ham ? '1' : '0'); romTable = ROMJ.makeTable({ prof, ham, nextBody }); romFramesDirty = true;
   if ($('romProf')) $('romProf').value = prof; if ($('romHam')) $('romHam').checked = ham;
   if ($('romHamRow')) $('romHamRow').hidden = prof === 'guard';
   const pname = ROMJ.PROFILES[prof];
@@ -3609,7 +3610,7 @@ async function agentApplySpec(spec = {}, { reset = true } = {}) {
       const nextHam = 'ham' in spec.rom ? !!spec.rom.ham : romHam;
       if (nextProf !== romProf || nextHam !== romHam) {
         romProf = nextProf; romHam = nextHam;
-        romTable = ROMJ.makeTable({ prof: romProf, ham: romHam });
+        romTable = ROMJ.makeTable({ prof: romProf, ham: romHam, nextBody });
         romFramesDirty = true;
       }
       if ('on' in spec.rom) { limitsOn = !!spec.rom.on; romTemp = false; }

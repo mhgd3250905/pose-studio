@@ -80,15 +80,17 @@ const SHOULDER = {
   cone: [[170, -90], [160, 180], [125, 150], [90, 140], [50, 175], [35, -150], [70, -90], [90, -50], [150, -60]], center: [90, 45],
   twistAnchors: [[0, 0, 70, 90], [90, 0, 100, 80], [90, 90, 90, 110], [60, -90, 60, 100], [90, 135, 60, 100], [170, 90, 80, 120], [45, 45, 85, 95]],
 };
-export function makeTable({ prof = 'normal', ham = true } = {}) {
+export function makeTable({ prof = 'normal', ham = true, nextBody = null } = {}) {
   const forefoot = { kind: 'box', lim: forefootLimit.map(range => range.slice()) };
   if (prof === 'guard') {
+    // Next 03 的编辑范围保留空椅、三角撑和 Air Flare 的侧屈与扭转。前后屈和侧屈仍共用椭圆边界。
+    const next3 = nextBody === 'next3';
     // 防反折档（推荐默认）：核心拦住肘/膝反折与侧断、头颈/躯干/腕/踝/髋的绝对反人类角度，其余高张力动作（街舞定格、劈叉、倒立）不误报红点
     return {
       prof, ham: false,
-      spineLower: { kind: 'spine', flex: 85, ext: 65, lat: 55, rot: 55 },
-      spineUpper: { kind: 'spine', flex: 65, ext: 55, lat: 45, rot: 55 },
-      torso: { kind: 'spine', flex: 55, ext: 45, lat: 40, rot: 55 },
+      spineLower: next3 ? { kind: 'spine', flex: 50, ext: 30, lat: 30, rot: 30 } : { kind: 'spine', flex: 85, ext: 65, lat: 55, rot: 55 },
+      spineUpper: next3 ? { kind: 'spine', flex: 35, ext: 20, lat: 20, rot: 30 } : { kind: 'spine', flex: 65, ext: 55, lat: 45, rot: 55 },
+      torso: next3 ? { kind: 'spine', flex: 32, ext: 20, lat: 25, rot: 30 } : { kind: 'spine', flex: 55, ext: 45, lat: 40, rot: 55 },
       neck: { kind: 'spine', flex: 75, ext: 75, lat: 65, rot: 85 },
       head: { kind: 'spine', flex: 55, ext: 60, lat: 45, rot: 75 },
       leftScapula: { kind: 'box', lim: [[-180, 180], [-180, 180], [-180, 180]] },

@@ -10,10 +10,11 @@ import { createFlexionTissue } from './tissue-flexion.js';
 import { createThighTwist } from './tissue-thigh-twist.js';
 import { createRollNormals } from './tissue-roll-normals.js';
 import { createThighTissue } from './tissue-thigh.js';
+import { createSpineTissue } from './tissue-spine.js';
 import { createGluteTissue } from './tissue-glute.js';
 import { createNeckTissue } from './tissue-neck.js';
 
-export function createTissue({ bones, skinned, version = 2, hipSlide = true, hipRoll = true, enabled = true, onChange }) {
+export function createTissue({ bones, skinned, version = 2, hipSlide = true, hipRoll = true, pelvicBend = true, enabled = true, onChange }) {
   const context = { bones, skinned, version };
   const slide = version === 3 && hipSlide;
   // Evaluate all hip constraints in the same frame as the sliding skin.
@@ -29,8 +30,9 @@ export function createTissue({ bones, skinned, version = 2, hipSlide = true, hip
     support: createSupportTissue(context),
     ...(slide ? { twist: createThighTwist({ ...context, frames }) } : {}),
     hips: createHipTissue(upper),
+    ...(frames && pelvicBend ? { pelvicBend: createSpineTissue(context) } : {}),
     waist: createWaistTissue(upper),
-    trunk: createTrunkTissue(context),
+    trunk: createTrunkTissue({ ...context, watchCollar: !!frames && pelvicBend }),
     ...(slide ? { thighs: createThighTissue(upper) } : {}),
     flexion: createFlexionTissue(upper),
     ...(version === 3 ? { glute: createGluteTissue(upper) } : {}),
@@ -45,10 +47,12 @@ export function createTissue({ bones, skinned, version = 2, hipSlide = true, hip
   }
   function update() {
     if (!enabled) return;
+    if (modules.pelvicBend) modules.neck.update();
     // Unwind shared zones in reverse before recalculating a changed pose.
     const changed = modules.trunk.prepare(beforeTrunk);
     if (changed) {
       modules.waist.restore();
+      modules.pelvicBend?.restore();
       modules.hips.restore();
       modules.twist?.restore();
     }
@@ -58,14 +62,15 @@ export function createTissue({ bones, skinned, version = 2, hipSlide = true, hip
     if (changed) {
       modules.twist?.update();
       modules.hips.update();
+      modules.pelvicBend?.update();
       modules.waist.update();
       modules.trunk.update();
       modules.thighs?.update();
       modules.flexion.update();
       modules.glute?.update();
-      if (normals) normals.update(frames.map(f => Math.max(f.turn, f.fold)));
+      if (normals) normals.update(frames.map(f => Math.max(f.turn, f.fold)), modules.pelvicBend?.report.load);
     }
-    modules.neck.update();
+    if (!modules.pelvicBend) modules.neck.update();
   }
   function setEnabled(value) {
     if (enabled === !!value) return;

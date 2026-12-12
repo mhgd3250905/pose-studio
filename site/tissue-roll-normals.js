@@ -21,18 +21,19 @@ export function createRollNormals({bones,skinned}) {
   for(let id=0;id<position.count;id++) {
     const y=p.fromBufferAttribute(position,id).applyMatrix4(bind).y;
     const fade=smooth((y-.585)/.070)*smooth((.97-y)/.105);
-    if(!fade)continue;
-    const w=[0,0];
+    const trunk=smooth((y-.705)/.065)*smooth((1.44-y)/.055)*smooth((.22-Math.abs(p.x))/.035);
+    if(!fade && !trunk)continue;
+    const w=[0,0,trunk];
     for(let k=0;k<4;k++){
       const s=side[skinIndex.getComponent(id,k)];
       if(s>=0)w[s]+=skinWeight.getComponent(id,k)*fade;
     }
-    const mask=(w[0]>0?1:0)|(w[1]>0?2:0);
+    const mask=(w[0]>0?1:0)|(w[1]>0?2:0)|(trunk?4:0);
     if(mask)nodes[id]={id,mask,w,p:vec(),n:vec(),saved:attrs.map(vec)};
   }
-  // Cache three stencils: left, right and both. The last one visits a
-  // shared triangle only once, even when both thighs turn.
-  const patches=[null,[],[],[]];
+  // Stencils 1–3 cover the left, right or both thighs. Stencil 4 also
+  // includes the spine. Visit each shared triangle just once.
+  const patches=[null,[],[],[],[]];
   for(let i=0;i<ix.length;i+=3) {
     const mask=nodes[ix[i]]?.mask|nodes[ix[i+1]]?.mask|nodes[ix[i+2]]?.mask;
     if(!mask)continue;
@@ -40,6 +41,7 @@ export function createRollNormals({bones,skinned}) {
       const id=ix[k];
       const node=nodes[id]??={id,mask:0,p:vec(),n:vec()};
       for(let j=1;j<=3;j++)if(j&mask)patches[j].push(node);
+      patches[4].push(node);
     }
   }
   const regions=patches.map(faces=>faces&&({faces,patch:[...new Set(faces)]}));
@@ -55,11 +57,11 @@ export function createRollNormals({bones,skinned}) {
     for(const attr of attrs)attr.needsUpdate=true;
     moved.length=0;
   }
-  function update(turns) {
+  function update(turns,bend=0) {
     restore();
-    const mask=(turns[0]>0?1:0)|(turns[1]>0?2:0);
+    const mask=(turns[0]>0?1:0)|(turns[1]>0?2:0)|(bend?4:0);
     if(!mask)return;
-    const {faces,patch}=regions[mask];
+    const {faces,patch}=regions[bend?4:mask];
     for(const node of patch) {
       mesh.getVertexPosition(node.id,node.p);
       node.n.setScalar(0);
@@ -77,7 +79,7 @@ export function createRollNormals({bones,skinned}) {
     for(const node of patch) {
       if(!(node.mask&mask)||node.n.lengthSq()<1e-22)continue;
       const {id,n,w,saved}=node;
-      const active=Math.min(1,w[0]*turns[0]+w[1]*turns[1]);
+      const active=Math.max(w[2]*bend,Math.min(1,w[0]*turns[0]+w[1]*turns[1]));
       // Three's skinnormal_vertex transforms vectors directly. Reversing
       // its weighted linear map leaves the small DQS blend to the shader.
       const m=inv.elements;

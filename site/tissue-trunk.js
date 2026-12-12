@@ -36,7 +36,7 @@ function measure(c,ref) {
   return {ml:Math.abs(total)*1e6,error:error*1e6};
 }
 
-export function createTrunkTissue({bones,skinned,version=2,segments}) {
+export function createTrunkTissue({bones,skinned,version=2,segments,watchCollar=false}) {
   const mesh=skinned.filter(m=>!m.userData.wardrobe && !m.userData.__outline)[1];
   const position=mesh.geometry.attributes.position, sk=mesh.skeleton;
   const bind=new Matrix4().multiplyMatrices(bones.pelvis.matrixWorld,sk.boneInverses[sk.bones.indexOf(bones.pelvis)])
@@ -74,7 +74,7 @@ export function createTrunkTissue({bones,skinned,version=2,segments}) {
   const restMl=measure(rest).ml;
   if(!(restMl>1000) || rest.volume.some(v=>v*rest.volume[0]<=0)) throw new Error('Invalid elastic trunk');
   const saved=zeros(rings*stride*3), alpha=zeros(count), step=zeros(count);
-  const last=new Map(), watch=['spineLower','spineUpper','torso','leftThigh','rightThigh',
+  const last=new Map(), watch=[...(watchCollar?['neck','head']:[]),'spineLower','spineUpper','torso','leftThigh','rightThigh',
     ...['left','right'].flatMap(s=>['Scapula','UpperArm','Forearm','Hand','Shin','Foot'].map(k=>s+k))].map(k=>bones[k]);
   let dirty=false, needed=true, stats=report(), slots=[];
   function restore() {
