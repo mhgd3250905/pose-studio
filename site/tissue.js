@@ -15,7 +15,7 @@ import { createGluteTissue } from './tissue-glute.js';
 import { createNapeTissue } from './tissue-nape.js';
 import { createNeckTissue } from './tissue-neck.js';
 
-export function createTissue({ bones, skinned, version = 2, hipSlide = true, hipRoll = true, pelvicBend = true, neckBend = true, enabled = true, onChange }) {
+export function createTissue({ bones, skinned, version = 2, hipSlide = true, hipRoll = true, pelvicBend = true, neckBend = true, neckYaw = true, enabled = true, onChange }) {
   const context = { bones, skinned, version };
   const slide = version === 3 && hipSlide;
   // Evaluate all hip constraints in the same frame as the sliding skin.
@@ -37,7 +37,7 @@ export function createTissue({ bones, skinned, version = 2, hipSlide = true, hip
     ...(slide ? { thighs: createThighTissue(upper) } : {}),
     flexion: createFlexionTissue(upper),
     ...(version === 3 ? { glute: createGluteTissue(upper) } : {}),
-    neck: createNeckTissue(context),
+    neck: createNeckTissue({ ...context, neckYaw: version === 3 && neckYaw }),
     ...(version === 3 && neckBend ? { nape: createNapeTissue(context) } : {}),
   };
   const list = Object.values(modules);

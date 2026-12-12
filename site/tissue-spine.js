@@ -42,7 +42,7 @@ export function createSpineTissue({bones,skinned}) {
     const slide=seat*(.030+.052*rear)*Math.exp(-(((p.y-.973)/.140)**2));
     const drop=seat*(.027-.014*rear)*Math.exp(-(((p.y-.955)/.133)**2));
     const edge=smooth((.215-Math.abs(p.x))/.062)*smooth((1.44-p.y)/.055);
-    if(influences.length)nodes.push({id:i,dq:g.attributes.dqsW?.getX(i)||0,
+    if(influences.length)nodes.push({id:i,
       influences,slide,drop,saved:vec(),edge});
   }
   const {prepareSkin,invertSkin}=createSkinDifferential(mesh);
@@ -126,6 +126,7 @@ export function createSpineTissue({bones,skinned}) {
       }
       if(delta.lengthSq()<1e-14)continue;
       const length=delta.length();
+      n.dq=g.attributes.dqsW?.getX(n.id)||0;
       if(!invertSkin(n,delta))continue;
       report.maxMm=Math.max(report.maxMm,1000*length);
       n.saved.fromBufferAttribute(pos,n.id);

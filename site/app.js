@@ -785,6 +785,7 @@ async function initModel(gltf, apparel) {
     try {
       const { installJointFix } = await import('./jointfix.js');
       window.__jointFix = installJointFix({ bones, renderer, skinned, json: gltf.parser.json,
+        neckYaw: QS.get('yawSolver') !== 'original',
         meshCorrectives: apparel?.meshCorrectives, afterPose: () => tissue?.update() });
       if (window.__jointFix) preSkin.push(window.__jointFix.update);
     } catch (e) { console.error('jointfix failed', e); }
@@ -814,6 +815,7 @@ async function initModel(gltf, apparel) {
       hipRoll: QS.get('hipSolver') !== 'original',
       pelvicBend: QS.get('pelvisSolver') !== 'original',
       neckBend: QS.get('neckSolver') !== 'original',
+      neckYaw: QS.get('yawSolver') !== 'original',
       enabled: QS.get('tissue') !== '0',
       onChange: () => {
         photoEngine?.markLiveShadowDirty(true);

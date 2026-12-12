@@ -104,7 +104,7 @@ function cpuPatch(mesh) {
     _p.applyMatrix4(this.bindMatrixInverse); return vector.copy(_l).lerp(_p, k);
   };
 }
-export function installJointFix({ bones, renderer, skinned, json, meshCorrectives, afterPose }) {
+export function installJointFix({ bones, renderer, skinned, json, meshCorrectives, afterPose, neckYaw = true }) {
   const cfg = json?.extras?.jointFix; if (!cfg) return null;
   const authoredTrunk = [2, 3, 4].includes(json.extras?.nextBody?.version);
   const H = cfg.helpers.filter(h => bones[h.name] && bones[h.src] && bones[h.parent] && (!h.src2 || bones[h.src2]));
@@ -116,7 +116,13 @@ export function installJointFix({ bones, renderer, skinned, json, meshCorrective
   // S3 连续展开状态：每个带 unwrap 的 adapt 源骨记上一帧所用的 ±q；UQ[src] = 本帧展开后的 q（w 可 < 0）
   const UW = {}, UQ = {}, uq = new THREE.Quaternion();
   // nt1 颈扭转代理骨（同 wristfix-r3 W-A 代理骨写法）：同名、挂真颈骨下、静止局部 = 单位（boneInverse 不用改），替换各 Skeleton 里的颈骨
-  const NT = cfg.neckTwist && bones[cfg.neckTwist.src] && bones[cfg.neckTwist.dst] ? cfg.neckTwist : null; let ntPx = null, ntSk = 0; const ntAx = NT ? new THREE.Vector3(...NT.axis) : null, ntQ = [[0, 0, 0, 1], [0, 0, 0, 1]];
+  // Next 03 has a longer head transition. Keep sharing turn during a moderate
+  // bend instead of dropping the full twist into the narrow collar at 10°.
+  const neckProfile = neckYaw && json.extras.nextBody?.version === 3 && cfg.neckTwist
+    ? { ...cfg.neckTwist, rho: 52.5, gateUpNeck: [25, 60], gateUpHead: [8, 27],
+        gateHead: [32, 60], gateNeck: [14, 42] }
+    : cfg.neckTwist;
+  const NT = neckProfile && bones[neckProfile.src] && bones[neckProfile.dst] ? neckProfile : null; let ntPx = null, ntSk = 0; const ntAx = NT ? new THREE.Vector3(...NT.axis) : null, ntQ = [[0, 0, 0, 1], [0, 0, 0, 1]];
   if (NT) { const nb = bones[NT.dst]; ntPx = new THREE.Bone(); ntPx.name = nb.name; ntPx.userData.neckTwistProxy = true; nb.add(ntPx); ntPx.updateMatrixWorld(true);
     const sks = new Set(skinned.map(m => m.skeleton).filter(Boolean)); for (const sk of sks) { const i = sk.bones.indexOf(nb); if (i >= 0) { sk.bones[i] = ntPx; ntSk++; } } }
   let ntPhi = 0;

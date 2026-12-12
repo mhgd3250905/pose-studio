@@ -88,6 +88,8 @@ export function makeTable({ prof = 'normal', ham = true, nextBody = null } = {})
     // 防反折档（推荐默认）：核心拦住肘/膝反折与侧断、头颈/躯干/腕/踝/髋的绝对反人类角度，其余高张力动作（街舞定格、劈叉、倒立）不误报红点
     return {
       prof, ham: false,
+      // Next 03 同向转头的编辑上限。其余两档单段各 45°，本身就合计不超过 90°。
+      ...(next3 ? { headNeckRot: 105 } : {}),
       spineLower: next3 ? { kind: 'spine', flex: 50, ext: 30, lat: 30, rot: 30 } : { kind: 'spine', flex: 85, ext: 65, lat: 55, rot: 55 },
       spineUpper: next3 ? { kind: 'spine', flex: 35, ext: 20, lat: 20, rot: 30 } : { kind: 'spine', flex: 65, ext: 55, lat: 45, rot: 55 },
       torso: next3 ? { kind: 'spine', flex: 32, ext: 20, lat: 25, rot: 30 } : { kind: 'spine', flex: 55, ext: 45, lat: 40, rot: 55 },
@@ -180,13 +182,24 @@ function shoulderClamp(Qs, S) {
 }
 
 const spineK = (S, sx, sz) => Math.abs(sz) / S.lat > Math.abs(sx) / (sx >= 0 ? S.flex : S.ext) ? 'lat' : sx >= 0 ? 'flex' : 'ext';
+// 与 jointtwist-neck 的蒙皮分摊一致，累加两段局部绕 Y 的有符号扭转。
+// 不加欧拉 Y，也不把低头/侧倾带来的朝向变化算成扭转。只投影正在编辑的一段。
+function spineTwist(S, tau, ctx, T) {
+  const local = cl(tau, -S.rot, S.rot);
+  if (ctx.peerTau != null) {
+    const total = local + ctx.peerTau;
+    if (Math.abs(total) > T.headNeckRot)
+      return { k: 'headNeckRot', lim: T.headNeckRot, target: Math.sign(total) * T.headNeckRot - ctx.peerTau };
+  }
+  return { k: 'rot', lim: S.rot, target: local };
+}
 /* ---------- 单关节测量（左侧等价 q；ctx = 联动用的邻关节量） ---------- */
 function measureL(lid, q, ctx, T) {
   const S = T[lid];
   switch (S.kind) {
     case 'spine': { const { tau, sw } = swingTwist(q, EY), sx = sw[0], sz = sw[2], e = ell(sx, S.ext, S.flex, sz, S.lat, S.lat);
-      const os = e > 1 ? Math.hypot(sx, sz) * (1 - 1 / e) : 0, ot = Math.max(0, Math.abs(tau) - S.rot);
-      return { v: { flex: sx, lat: sz, rot: tau }, items: [{ k: spineK(S, sx, sz), over: os }, { k: 'rot', over: ot }] }; }
+      const os = e > 1 ? Math.hypot(sx, sz) * (1 - 1 / e) : 0, { k, target } = spineTwist(S, tau, ctx, T);
+      return { v: { flex: sx, lat: sz, rot: tau }, items: [{ k: spineK(S, sx, sz), over: os }, { k, over: Math.abs(tau - target) }] }; }
     case 'box': { const a = qToEuler(q); return { v: { e: a }, items: a.map((v, i) => ({ k: 'box' + i, over: Math.max(0, S.lim[i][0] - v, v - S.lim[i][1]) })) }; }
     case 'shoulder': { const P = shoulderParts(qm(ctx.scap || Q(), q), S); return { v: { th: P.th, ph: P.ph, rot: P.tc - P.o, ER: P.o - P.lo, IR: P.hi - P.o }, items: [{ k: 'reach', over: P.swingOver }, { k: P.tc > P.hi ? 'IR' : 'ER', over: P.twistOver }] }; }
     case 'elbow': { const { tau, sw } = swingTwist(q, EX), flex = -sw[1], off = sw[2], tot = wrap(tau + (ctx.handTau || 0));
@@ -202,22 +215,27 @@ function measureL(lid, q, ctx, T) {
   }
   return null;
 }
-export const ITEM_NAME = { flex: '前屈', ext: '后伸', lat: '侧屈', rot: '扭转', box0: '旋转', box1: '前伸/后缩', box2: '上提/下沉', reach: '抬臂方向', IR: '内旋', ER: '外旋',
+export const ITEM_NAME = { flex: '前屈', ext: '后伸', lat: '侧屈', rot: '扭转', headNeckRot: '头颈合计扭转', box0: '旋转', box1: '前伸/后缩', box2: '上提/下沉', reach: '抬臂方向', IR: '内旋', ER: '外旋',
   hyper: '过伸', off: '侧弯（出铰链平面）', pron: '旋前', sup: '旋后', wext: '背伸', wflex: '掌屈', uln: '尺偏', rad: '桡偏',
   hflex: '屈髋', hext: '后伸', abd: '外展', add: '内收', hER: '外旋', hIR: '内旋', kflex: '屈曲', khyper: '反折', krot: '旋转', kvv: '内外翻', pf: '跖屈', df: '背屈', fabd: '外展', fadd: '内收', ev: '外翻', inv: '内翻' };
 const getL = (P, id) => { const q = P[id] ? qn(P[id]) : Q(); return sideOf(id) === 'right' ? mirrorQ(q) : q; };
-function ctxOf(id, P, mode) {
+function ctxOf(id, P, T) {
   const sd = sideOf(id), lid = leftId(id), c = {};
   if (lid === 'leftUpperArm') c.scap = getL(P, sideId(sd, 'Scapula'));
   else if (lid === 'leftThigh' || lid === 'leftFoot') c.kneeFlex = swingTwist(getL(P, sideId(sd, 'Shin')), EY).sw[0];
   else if (lid === 'leftForearm') c.handTau = swingTwist(getL(P, sideId(sd, 'Hand')), EX).tau;
   else if (lid === 'leftHand') c.foreTau = swingTwist(getL(P, sideId(sd, 'Forearm')), EX).tau;
+  else if (T.headNeckRot != null && (id === 'neck' || id === 'head')) {
+    const peer = id === 'neck' ? 'head' : 'neck', max = T[peer].rot;
+    // 旧姿势主动执行全身夹回时，先按邻段自身边界预估，避免把本段推到反方向。
+    c.peerTau = cl(swingTwist(getL(P, peer), EY).tau, -max, max);
+  }
   return c;
 }
 /** 判定一个关节（P = {id: 四元数}，缺省 = 单位）。返回 { worst, items:[{k, over}], v } */
 export function measureJoint(id, P, T) {
   if (!LIMSET.has(id)) return null;
-  const m = measureL(leftId(id), getL(P, id), ctxOf(id, P), T); m.worst = Math.max(0, ...m.items.map(i => i.over)); return m;
+  const m = measureL(leftId(id), getL(P, id), ctxOf(id, P, T), T); m.worst = Math.max(0, ...m.items.map(i => i.over)); return m;
 }
 export function checkPose(P, T) { const out = {}; for (const id of jointsOfPose(P)) out[id] = measureJoint(id, P, T); return out; }
 export function poseOver(P, T, tol = TOL_SHOW) { const r = []; for (const id of jointsOfPose(P)) { const m = measureJoint(id, P, T); if (m.worst > tol) r.push({ id, worst: m.worst, items: m.items.filter(i => i.over > tol) }); } return r; }
@@ -229,7 +247,8 @@ function clampL(lid, q, ctx, T, mode) {
   switch (S.kind) {
     case 'spine': { let { tau, sw } = swingTwist(q, EY); const e = ell(sw[0], S.ext, S.flex, sw[2], S.lat, S.lat);
       if (e > 1 + 1e-9) { const os = Math.hypot(sw[0], sw[2]) * (1 - 1 / e); if (os > TOL) { const k = spineK(S, sw[0], sw[2]); items.push({ k, over: os, lim: k === 'flex' ? S.flex : k === 'ext' ? S.ext : S.lat }); sw = [sw[0] / e, 0, sw[2] / e]; } }
-      const t2 = cl(tau, -S.rot, S.rot); if (Math.abs(t2 - tau) > TOL) { items.push({ k: 'rot', over: Math.abs(t2 - tau), lim: S.rot }); tau = t2; }
+      const { k, target, lim } = spineTwist(S, tau, ctx, T);
+      if (Math.abs(target - tau) > TOL) { items.push({ k, over: Math.abs(target - tau), lim }); tau = target; }
       return items.length ? { q: composeST([sw[0], 0, sw[2]], EY, tau), items } : null; }
     case 'box': { const a = qToEuler(q), b = a.map((v, i) => cl(v, S.lim[i][0], S.lim[i][1]));
       a.forEach((v, i) => { if (Math.abs(b[i] - v) > TOL) items.push({ k: 'box' + i, over: Math.abs(b[i] - v), lim: b[i] }); });
@@ -267,7 +286,7 @@ function clampL(lid, q, ctx, T, mode) {
 /** 夹一个关节（其余关节当常量）。范围内返回 null；否则 { q（实际侧的新四元数）, items } */
 export function clampJoint(id, P, T, mode = 'active') {
   if (!LIMSET.has(id)) return null;
-  const r = clampL(leftId(id), getL(P, id), ctxOf(id, P, mode), T, mode); if (!r) return null;
+  const r = clampL(leftId(id), getL(P, id), ctxOf(id, P, T), T, mode); if (!r) return null;
   r.q = qn(r.q); if (sideOf(id) === 'right') r.q = mirrorQ(r.q); return r;
 }
 const worstOf = (id, P, T) => measureJoint(id, P, T).worst;

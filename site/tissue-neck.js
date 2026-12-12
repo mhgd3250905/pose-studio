@@ -1,7 +1,7 @@
 // The old neck-to-head transition occupies only 25 mm. Spread rotation
 // through the cervical surface, keeping the 108 shared collar vertices
 // and rigid face untouched. The application and CPU probes share weights.
-import { Matrix4, Vector3 } from 'three';
+import { Matrix4, Quaternion, Vector3 } from 'three';
 
 const smooth = t => (t=Math.max(0,Math.min(1,t)),t*t*(3-2*t));
 
@@ -60,9 +60,38 @@ function collarProfile(mesh, rest) {
   };
 }
 
-export function createNeckTissue({bones,skinned}) {
+// Linear blending pulls the two sides of a twisting collar inwards. Blend
+// toward rotation-preserving skinning on the shaft, fading out before the
+// shared rim. Use the skin's effective turn, including the proxy bone.
+function collarTurn(mesh,bones) {
+  const {geometry:g,skeleton:sk}=mesh;
+  const {position,dqsW}=g.attributes;
+  const bind=bones.pelvis.matrixWorld.clone().multiply(sk.boneInverses[sk.bones.indexOf(bones.pelvis)])
+    .multiply(mesh.bindMatrix);
+  const proxy=sk.bones.find(b=>b.name==='neck');
+  const p=new Vector3(),q=new Quaternion(),band=[];
+  for(let i=0;i<position.count;i++) {
+    p.fromBufferAttribute(position,i).applyMatrix4(bind);
+    const w=smooth((p.y-1.380)/.041)*smooth((1.464-p.y)/.012)*smooth((.123-Math.abs(p.x))/.042);
+    if(w)band.push({i,base:dqsW.getX(i),w});
+  }
+  let last=0;
+  return enabled=>{
+    q.copy(bones.neck.quaternion);
+    if(proxy?.userData.neckTwistProxy)q.multiply(proxy.quaternion);
+    const turn=2*Math.atan2(Math.abs(q.y),Math.abs(q.w));
+    const load=enabled?smooth((turn-.08)/.5)*smooth((1.2-turn)/.38)*smooth((.28-q.x*q.x-q.z*q.z)/.24):0;
+    if(last===load)return;
+    for(const {i,base,w} of band)dqsW.setX(i,base+(.76-base)*w*load);
+    dqsW.needsUpdate=true;
+    last=load;
+  };
+}
+
+export function createNeckTissue({bones,skinned,neckYaw}) {
   const [mesh,body]=skinned.filter(m=>!m.userData.wardrobe && !m.userData.__outline);
   const collar=collarProfile(body,bones.pelvis.matrixWorld);
+  const turn=neckYaw&&collarTurn(body,bones);
   const {geometry:g,skeleton:sk}=mesh;
   const {position,skinIndex,skinWeight,dqsW}=g.attributes;
   const bind=new Matrix4().multiplyMatrices(bones.pelvis.matrixWorld,
@@ -82,6 +111,7 @@ export function createNeckTissue({bones,skinned}) {
   let applied=false;
   function setEnabled(value) {
     if(value===applied) return;
+    if(!value&&turn)turn(false);
     collar(value);
     for(const {i,indices,weights,fraction,dq} of nodes) {
       if(value) {
@@ -97,6 +127,6 @@ export function createNeckTissue({bones,skinned}) {
     skinIndex.needsUpdate=skinWeight.needsUpdate=dqsW.needsUpdate=true;
     applied=value;
   }
-  function update(){setEnabled(true);}
+  function update(){setEnabled(true);if(turn)turn(true);}
   return {setEnabled,update,get report(){return {vertices:applied?nodes.length:0};}};
 }
