@@ -8,28 +8,37 @@ import { createHipTissue } from './tissue-hip.js';
 import { createWaistTissue } from './tissue-waist.js';
 import { createFlexionTissue } from './tissue-flexion.js';
 import { createThighTwist } from './tissue-thigh-twist.js';
+import { createRollNormals } from './tissue-roll-normals.js';
 import { createThighTissue } from './tissue-thigh.js';
 import { createGluteTissue } from './tissue-glute.js';
 import { createNeckTissue } from './tissue-neck.js';
 
-export function createTissue({ bones, skinned, version = 2, hipSlide = true, enabled = true, onChange }) {
+export function createTissue({ bones, skinned, version = 2, hipSlide = true, hipRoll = true, enabled = true, onChange }) {
   const context = { bones, skinned, version };
   const slide = version === 3 && hipSlide;
+  // Evaluate all hip constraints in the same frame as the sliding skin.
+  // The actual bones still drive the pose, knee, foot and contact solvers.
+  const frames = slide && hipRoll && [bones.leftThigh,bones.rightThigh].map(bone => ({
+    quaternion: bone.quaternion.clone(), getWorldPosition: v => bone.getWorldPosition(v), turn: 0
+  }));
+  const upper = frames ? { ...context, frames, bones: { ...bones, leftThigh: frames[0], rightThigh: frames[1] } } : context;
+  const normals = frames && createRollNormals(context);
   const modules = {
     knees: createLegTissue(context),
     arms: createArmTissue(context),
     support: createSupportTissue(context),
-    ...(slide ? { twist: createThighTwist(context) } : {}),
-    hips: createHipTissue(context),
-    waist: createWaistTissue(context),
+    ...(slide ? { twist: createThighTwist({ ...context, frames }) } : {}),
+    hips: createHipTissue(upper),
+    waist: createWaistTissue(upper),
     trunk: createTrunkTissue(context),
-    ...(slide ? { thighs: createThighTissue(context) } : {}),
-    flexion: createFlexionTissue(context),
-    ...(version === 3 ? { glute: createGluteTissue(context) } : {}),
+    ...(slide ? { thighs: createThighTissue(upper) } : {}),
+    flexion: createFlexionTissue(upper),
+    ...(version === 3 ? { glute: createGluteTissue(upper) } : {}),
     neck: createNeckTissue(context),
   };
   const list = Object.values(modules);
   function beforeTrunk() {
+    if (normals) normals.restore();
     modules.glute?.restore();
     modules.flexion.restore();
     modules.thighs?.restore();
@@ -54,12 +63,14 @@ export function createTissue({ bones, skinned, version = 2, hipSlide = true, ena
       modules.thighs?.update();
       modules.flexion.update();
       modules.glute?.update();
+      if (normals) normals.update(frames.map(f => Math.max(f.turn, f.fold)));
     }
     modules.neck.update();
   }
   function setEnabled(value) {
     if (enabled === !!value) return;
     enabled = !!value;
+    if (normals) normals.restore();
     for (const part of list.slice().reverse()) part.setEnabled(enabled);
     if (enabled) update();
     onChange?.();

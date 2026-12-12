@@ -7,7 +7,7 @@ const vec=()=>new Vector3();
 const smooth=t=>(t=Math.max(0,Math.min(1,t)),t*t*(3-2*t));
 const stats=()=>({moved:0,maxMm:0,contacts:0,abdomenMm:0});
 
-export function createThighTissue({bones,skinned}) {
+export function createThighTissue({bones,skinned,frames}) {
   const mesh=skinned.filter(m=>!m.userData.wardrobe&&!m.userData.__outline)[1];
   const {geometry:g,skeleton:sk}=mesh,pos=g.attributes.position;
   const bind=new Matrix4().multiplyMatrices(bones.pelvis.matrixWorld,sk.boneInverses[sk.bones.indexOf(bones.pelvis)])
@@ -16,13 +16,20 @@ export function createThighTissue({bones,skinned}) {
   const a=vec(),b=vec(),c=vec(),origin=vec(),jac=new Matrix3();
   const p=vec(),axis=vec(),normal=vec(),world=vec();
   const sides=[bones.leftThigh,bones.rightThigh].map(bone=>({
-    bone,hip:bone.getWorldPosition(vec()).sub(centre),nodes:[],belly:[]
+    bone,hip:bone.getWorldPosition(vec()).sub(centre),nodes:[],belly:[],fold:[]
   }));
   const lookup=[],moved=[];
   for(let i=0;i<pos.count;i++) {
     const {x,y,z}=p.fromBufferAttribute(pos,i).applyMatrix4(bind);
-    if(y<.673||y>1.167||z<-.02)continue;
+    if(y<.55||y>1.32||z<-.02)continue;
     const side=sides[+(x<0)];
+    if(frames && z>0) {
+      const weight=smooth((y-.682)/.063)*smooth((1.073-y)/.073)*
+        smooth(z/.045)*smooth((Math.abs(x)-.012)/.038);
+      const wide=smooth((y-.55)/.10)*smooth((1.32-y)/.135)*smooth(z/.057)*smooth((Math.abs(x)-.004)/.040);
+      if(weight||wide)side.fold.push({i,y,weight,wide,saved:vec()});
+    }
+    if(y<.673||y>1.167)continue;
     if(y>.905 && z>.004) {
       const weight=smooth((y-.905)/.057)*smooth((1.167-y)/.070)*smooth(Math.abs(x)/.045);
       side.belly.push({i,weight,saved:vec()});
@@ -73,7 +80,11 @@ export function createThighTissue({bones,skinned}) {
   let report=stats();
   function restore(){
     if(!moved.length)return;
-    for(const {i,saved} of moved)pos.setXYZ(i,saved.x,saved.y,saved.z);
+    // One vertex can receive both the pressure and the fold correction.
+    for(let k=moved.length-1;k>=0;k--){
+      const {i,saved}=moved[k];
+      pos.setXYZ(i,saved.x,saved.y,saved.z);
+    }
     pos.needsUpdate=true;
     moved.length=0;
   }
@@ -88,7 +99,7 @@ export function createThighTissue({bones,skinned}) {
     p.copy(world).multiplyScalar(amount).applyMatrix3(jac.invert()).add(n.saved);
     pos.setXYZ(i,p.x,p.y,p.z);
     moved.push(n);
-    report.maxMm=Math.max(report.maxMm,amount*1000);
+    report.maxMm=Math.max(report.maxMm,Math.abs(amount)*1000);
   }
   function update(){
     report=stats();
@@ -100,7 +111,12 @@ export function createThighTissue({bones,skinned}) {
       axis.set(0,-1,0).applyQuaternion(bone.quaternion);
       const load=smooth(axis.z/.39)*smooth((.58-axis.y)/.37)*
         smooth((.68-Math.abs(axis.x))/.39);
-      if(!load)continue;
+      // The sagittal fold only carries pressure when the thigh is
+      // facing the trunk. Leave wide splits to the pelvic bridge.
+      const deep=frames ? smooth((axis.y-.18)/.34)*smooth((.34-Math.abs(axis.x))/.25)*smooth((axis.z-.065)/.192) : 0;
+      const bend=frames ? load*smooth((axis.z-.34)/.60)*smooth((.51-Math.abs(axis.x))/.22) : 0;
+      if(frames)bone.fold=Math.max(bend,deep);
+      if(!load&&!deep)continue;
       normal.set(0,axis.z,-axis.y).normalize();
       world.copy(normal).applyQuaternion(rot);
       ceiling.fill(-Infinity);
@@ -139,6 +155,49 @@ export function createThighTissue({bones,skinned}) {
         const amount=n.weight*load*.004*Math.tanh(d/.021);
         if(amount>.000002)displace(n,amount);
         report.abdomenMm=Math.max(report.abdomenMm,amount*1000);
+      }
+      // Like the inner elbow, use one moving plane for both banks of
+      // the fold. The asymmetry of the abdomen and thigh tilts the plane
+      // towards the femur. Round its intersection with the thigh cap
+      // (all distances in metres). Keep a residual gap on either bank.
+      if(!frames || !bone.fold)continue;
+      const slope=.53-.48*axis.y, open=1-smooth((axis.y+.56)/.50);
+      for(const n of side.fold){
+        if(!deep && !n.weight)continue;
+        sample(n,hip);
+        const along=(n.v-5)*pitch;
+        const lateral=Math.abs(p.x);
+        const width=smooth((.087-lateral)/.066);
+        const depth=smooth((n.depth+.027)/.051)*smooth((.129-n.depth)/.043);
+        const reach=smooth((.213-along)/.052)*smooth((along-.005)/.042);
+        const curvature=16.5-8.5*smooth((along-.120)/.046);
+        const cap=.090-.0076*Math.tanh((along-.160)/.055)**2-curvature*lateral*lateral;
+        const seam=.079+slope*(along-.080);
+        const shape=.5*(seam+cap-Math.hypot(seam-cap,.007));
+        // Before contact, let the abdomen move freely.
+        const pull=1-open*smooth((n.depth-shape)/.012);
+        const gap=shape-n.depth;
+        // Bound inward travel on the abdominal bank, especially when
+        // the torso is also bent or twisted over the raised thigh.
+        const travel=gap>0 ? gap : .008*Math.tanh(gap/.008);
+        let amount=.93*pull*bend*n.weight*width*depth*reach*travel;
+        if(deep) {
+          // For an acute fold, bisect the angle between the femur and
+          // the upright pelvis in sagittal section (half-angle tangent).
+          // Offset the two banks continuously across the shared skin.
+          const plane=along*axis.z/(1+axis.y)+.0025*Math.tanh((n.y-.903)/.023);
+          const front=smooth((n.depth+.077)/.080);
+          const range=smooth((along-.013)/.050)*smooth((.35-along)/.09);
+          const bank=smooth((n.y-.85)/.065);
+          const outer=.090-8*lateral*lateral-.014*smooth((along-.16)/.16);
+          const thigh=.5*(plane+outer-Math.hypot(plane-outer,.012));
+          const target=thigh+bank*(plane-thigh);
+          const delta=target-n.depth;
+          const limit=delta<0 ? .069-.058*bank : .069;
+          const response=limit*Math.tanh(delta/limit);
+          amount+=(response*n.wide*front*range*width-amount)*deep;
+        }
+        if(Math.abs(amount)>.000002)displace(n,amount);
       }
     }
     report.moved=moved.length;

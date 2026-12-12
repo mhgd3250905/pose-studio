@@ -7,16 +7,16 @@ const smooth=t=>(t=Math.max(0,Math.min(1,t)),t*t*(3-2*t));
 const vec=()=>new Vector3();
 const stats=()=>({left:0,right:0,maxMm:0,vertices:0});
 
-export function createThighTwist({bones,skinned}) {
+export function createThighTwist({bones,skinned,frames}) {
   const mesh=skinned.filter(m=>!m.userData.wardrobe&&!m.userData.__outline)[1];
   const {geometry:g,skeleton:sk}=mesh,{position:pos,skinIndex,skinWeight}=g.attributes;
   const bind=new Matrix4().multiplyMatrices(bones.pelvis.matrixWorld,sk.boneInverses[sk.bones.indexOf(bones.pelvis)])
     .multiply(mesh.bindMatrix);
   const links=[],nodes=[],moved=[];
-  const legs=['left','right'].map(side=>{
+  const legs=['left','right'].map((side,index)=>{
     const thigh=bones[side+'Thigh'],shin=bones[side+'Shin'];
     const leg={side,thigh,shin,axis:shin.position.clone().normalize(),pivot:thigh.getWorldPosition(vec()),
-      swing:new Quaternion(),angle:0,load:0};
+      frame:frames && frames[index],swing:new Quaternion(),angle:0,load:0};
     for(let i=1;i<=6;i++){
       const bone=i===6?thigh:bones[side+'HipBlend'+i];
       links[sk.bones.indexOf(bone)]={bone,leg,frac:i/6,swing:new Quaternion()};
@@ -83,6 +83,10 @@ export function createThighTwist({bones,skinned}) {
   }
   function update(){
     report=stats();
+    // In a wide split the inner thighs share a stretched midline.
+    // Fade both the constraints and their skin to the old stretch profile.
+    const spread=frames ? smooth((a.copy(legs[0].axis).applyQuaternion(legs[0].thigh.quaternion).x-
+      b.copy(legs[1].axis).applyQuaternion(legs[1].thigh.quaternion).x-1.08)/.26) : 0;
     for(const leg of legs){
       const {thigh,axis}=leg;
       q.copy(thigh.quaternion).normalize();
@@ -94,6 +98,14 @@ export function createThighTwist({bones,skinned}) {
       // Never interpolate across the antipodal branch. Near the 180°
       // ambiguity or a folded hip, return continuously to the existing rig.
       leg.load=smooth(Math.abs(leg.angle)/.12)*smooth((leg.swing.w-.20)/.28)*smooth((q.w-.125)/.30);
+      if(leg.frame){
+        // In an overhead straddle the two thighs load the shared bridge
+        // from opposite sides. Keep the original straddle constraints.
+        const raised=tmp.copy(axis).applyQuaternion(thigh.quaternion);
+        const straddle=smooth((raised.y-.055)/.28)*smooth((Math.abs(raised.x)-.52)/.30);
+        leg.frame.quaternion.copy(thigh.quaternion).slerp(leg.swing,leg.load*(1-straddle)*(1-spread));
+        leg.frame.turn=smooth(Math.abs(leg.angle)*leg.load/.50);
+      }
       const shin=leg.shin.quaternion;
       leg.contact=smooth((shin.x*shin.x+shin.z*shin.z-.52)/.26);
       report[leg.side]=leg.angle*180/Math.PI;
@@ -108,7 +120,9 @@ export function createThighTwist({bones,skinned}) {
         const {leg,bone,frac,swing}=joint;
         if(!leg.load)continue;
         // Deep knee flexion reserves the distal band for calf contact.
-        const follow=smooth((.816-n.y)/(.228-.113*leg.contact));
+        const stretched=smooth((.816-n.y)/(.228-.113*leg.contact));
+        const follow=frames && spread<1 ?
+          (1-spread)*smooth((.775-n.y)/(.187-.079*leg.contact))+spread*stretched : stretched;
         twist.setFromAxisAngle(leg.axis,leg.angle*frac*follow);
         a.copy(r).applyQuaternion(twist).applyQuaternion(swing);
         b.copy(r).applyQuaternion(bone.quaternion);
