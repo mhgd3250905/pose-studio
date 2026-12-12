@@ -137,7 +137,7 @@ const STATIC_IDS = BASES.filter(b => isStaticId(b[0])).map(b => b[0]);
 const BODY_DEFAULT = 'v6j';   // 主线人体为关节 r3；V5 对照用 ?body=v5 或界面「模型」按钮
 const BODIES = { v6j: { glb: 'coach-v6j', wf: true, wa: true, jf: true, name: '关节优化 r3' }, v5: { glb: 'coach-v3r3-wristfix', wf: true, name: 'V5' }, v3r3: { glb: 'coach-v3r3', name: 'v3r3（v3r7 线上）' } };
 const RAW_BODY = (RAW_MODEL === 'v6j' || RAW_MODEL === 'v5') ? RAW_MODEL : QS.get('body');
-const BODY = MODEL === 'v3r3' ? (BODIES[RAW_BODY] ? RAW_BODY : BODY_DEFAULT) : null;
+const BODY = MODEL === 'v3r3' ? (RAW_BODY === 'next' ? 'v6j' : BODIES[RAW_BODY] ? RAW_BODY : BODY_DEFAULT) : null;
 const BODY_CFG = BODY ? BODIES[BODY] : {};
 let ANIM_NAME = (QS.get('anim') || (IS_R17 ? 'flare' : 'bboy-airchair-a')).replace(/[^a-z0-9-]/g, '');
 const animUrl = id => MODEL ? fetch('./anim/' + id + '-' + MODEL + '.json').then(r => r.ok ? r : fetch('./anim/' + id + '.json')) : fetch('./anim/' + id + '.json');
@@ -275,6 +275,8 @@ const emit = (k, ...a) => { for (const f of listeners[k] || []) try { f(...a); }
 /* ---------- 加载模型 ---------- */
 const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
 const wardrobeRequested = BODY === 'v6j' && QS.get('wardrobe') !== '0';
+// Next shares r3's pose format and rig, and is selected only for this URL.
+const nextBody = wardrobeRequested && RAW_BODY === 'next';
 let wardrobe = null, wardrobeError = null;
 let armContact = null;
 let toonCtrl = null;
@@ -851,7 +853,7 @@ async function loadModel() {
     try {
       const { prepareWardrobe } = await import('./wardrobe.js');
       apparel = await prepareWardrobe({
-        loader,
+        loader, nextBody,
         onChange: () => {
           toonCtrl?.ensureMeshNormals?.(skinned.filter(m => m.visible));
           armContact?.update();
@@ -884,12 +886,16 @@ async function loadModel() {
       });
     } catch (error) {
       console.warn('wardrobe load failed', error);
-      wardrobeError = '换装资源暂时无法加载，已显示原版人体';
+      wardrobeError = nextBody ? 'Next 候选模型加载失败，已回退到原版 r3' : '换装资源暂时无法加载，已显示原版人体';
       window.dispatchEvent(new CustomEvent('pose-wardrobe', { detail: { error: wardrobeError } }));
     }
   }
   const legacy = BODY ? './model/' + BODY_CFG.glb + '.glb' : MODEL ? './model/coach-' + MODEL + '.glb' : './model/coach.glb';
   await initModel(apparel?.body ?? await loader.loadAsync(legacy), apparel);
+  if (nextBody) {
+    if ($('bodyName')) $('bodyName').textContent = apparel ? '模型 Next' : '模型 r3（回退）';
+    if (!apparel) toast(wardrobeError);
+  }
   if (wardrobeRequested) window.dispatchEvent(new CustomEvent('pose-wardrobe', { detail: { error: wardrobeError } }));
 }
 loadModel().catch(err => {
@@ -2623,13 +2629,33 @@ function importCode(code, undoable = true) { const P = parseCode(code); if (P.ki
 function sig() {   // 用于判断「有没有未保存改动」：姿势 + 标注 + 底版（不含相机）
   const o = poseObj(); delete o.c; delete o.m; return JSON.stringify(o);
 }
-// model-joint-r1：一键切换人体模型（v6j ⇄ V5）。先触发姿势库的草稿保存，再带新 body 参数刷新；刷新后由草稿恢复姿势/相机/标注/当前文档
+// 切换人体模型。先触发姿势库的草稿保存，再带新 body 参数刷新。
 function switchBody(to) {
-  if (!BODY || !BODIES[to] || to === BODY) return;
+  if (!BODY || (!BODIES[to] && to !== 'next') || to === (nextBody ? 'next' : BODY)) return;
   emit('beforeReload');
-  const q = new URLSearchParams(location.search); q.set('body', to); location.href = location.pathname + '?' + q.toString();
+  const q = new URLSearchParams(location.search);
+  if (RAW_MODEL === 'v5' || RAW_MODEL === 'v6j') q.delete('model');
+  if (to === 'next') q.delete('wardrobe');
+  q.set('body', to); location.href = location.pathname + '?' + q.toString();
 }
-if (BODY) { const b = $('bodyBtn'); if (b) { b.hidden = false; $('bodyName').textContent = BODY === 'v6j' ? '模型 关节r3' : BODY === 'v5' ? '模型 V5' : '模型 v3r3'; b.title = `人体模型：当前「${BODY_CFG.name}」。点一下切到「${BODY === 'v6j' ? BODIES.v5.name : BODIES.v6j.name}」对比（姿势、相机、标注保留）`; b.onclick = () => switchBody(BODY === 'v6j' ? 'v5' : 'v6j'); } }
+if (BODY && $('bodyBtn')) {
+  const b = $('bodyBtn'), target = BODY === 'v6j' && !nextBody ? 'v5' : 'v6j';
+  b.hidden = false;
+  $('bodyName').textContent = nextBody ? '加载 Next…' : BODY === 'v6j' ? '模型 关节r3' : BODY === 'v5' ? '模型 V5' : '模型 v3r3';
+  b.title = `切到「${BODIES[target].name}」对比（保留姿势、相机和标注）`;
+  b.onclick = () => switchBody(target);
+  const picker = document.createElement('div');
+  picker.className = 'dd';
+  picker.innerHTML = '<button class="ib" title="选择人体模型" aria-label="选择人体模型"><svg class="i"><use href="#i-chevron-down"/></svg></button><div class="menu right" id="bodyMenu"></div>';
+  b.after(picker);
+  for (const [id, label] of [['v6j', '关节 r3'], ['next', 'Next · 新人体预览'], ['v5', 'V5']]) {
+    const item = document.createElement('button');
+    item.dataset.body = id;
+    item.textContent = label;
+    item.onclick = () => { closeMenus(); switchBody(id); };
+    $('bodyMenu').append(item);
+  }
+}
 function reloadWithBase(b, pend) {
   sessionStorage.setItem('ps4-pending', JSON.stringify(pend || {}));
   emit('beforeReload');

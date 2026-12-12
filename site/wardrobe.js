@@ -22,6 +22,23 @@ function assetUrl(file) {
   return new URL(file, catalogUrl).href;
 }
 
+const nextCuts = new Set(['tank', 'box-tee', 'shorts', 'barrel-pants']);
+function garmentUrl(catalog, entry) {
+  return catalog.body === 'body-next.glb' && nextCuts.has(entry.id)
+    ? new URL(`next/${entry.id}.glb`, catalogUrl).href : assetUrl(entry.file);
+}
+
+async function fetchGarment(catalog, entry) {
+  const url = garmentUrl(catalog, entry);
+  const res = await fetch(url);
+  // A partial preview may have the body before all four cuts are available.
+  if (url !== assetUrl(entry.file) && (res.status === 404 || res.headers.get('content-type')?.includes('text/html'))) {
+    return fetchBuffer(assetUrl(entry.file));
+  }
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.arrayBuffer();
+}
+
 function readCatalog(raw) {
   const body = typeof raw?.body === 'string' ? raw.body : raw?.body?.file;
   assetUrl(body);
@@ -214,6 +231,7 @@ function createCoverageMasker(body, meshes, variants) {
   function apply(selection = {}) {
     const topSpec = enabled ? specFor(TOP_COVERAGE, TOP_FALLBACK, selection.top) : null;
     const botSpec = enabled ? specFor(BOTTOM_COVERAGE, BOTTOM_FALLBACK, selection.bottom) : null;
+    const legY = variants.bottom.get(selection.bottom)?.[0]?.userData.wardrobe.legY ?? botSpec?.legY;
     const shoeSpec = enabled ? specFor(FOOTWEAR_COVERAGE, FOOTWEAR_FALLBACK, selection.footwear) : null;
     const bridgeWaist = !!(topSpec && botSpec);
     const bridgeAnkle = !!(botSpec && shoeSpec && botSpec.legY <= shoeSpec.topY + 0.055);
@@ -251,7 +269,7 @@ function createCoverageMasker(body, meshes, variants) {
         }
         if (!hit && botSpec) {
           const maxY = bridgeWaist ? 1.05 : 0.985;
-          const minY = bridgeAnkle ? 0.0 : botSpec.legY;
+          const minY = bridgeAnkle ? 0.0 : legY;
           if (y >= minY && y <= maxY && ax < 0.22) hit = true;
         }
         if (!hit && shoeSpec) {
@@ -385,9 +403,14 @@ function extractGarmentMeshes(gltf, liveMesh, slot, entry, visible) {
   const sourceMeshes = skinnedMeshes(gltf.scene);
   if (!sourceMeshes.length) throw new Error(`「${entry.name}」没有可绑定的衣物网格`);
   const correctives = new Map();
-  const cfg = gltf.parser.json.extras?.wardrobe?.correctives;
+  const meta = gltf.parser.json.extras?.wardrobe;
+  const cfg = meta?.correctives;
   const bound = sourceMeshes.map(source => {
     const mesh = bindGarment(source, liveMesh, slot, entry);
+    if (meta?.fit === 'next') {
+      mesh.userData.wardrobe.fit = 'next';
+      if (slot === 'bottom' && Number.isFinite(meta.legY)) mesh.userData.wardrobe.legY = meta.legY;
+    }
     mesh.visible = visible;
     const prim = gltf.parser.associations.get(source)?.primitives;
     if (cfg && Number.isInteger(prim)) correctives.set(mesh, { prim, cfg });
@@ -494,7 +517,7 @@ function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, lo
       loadingCount++;
       reportWardrobe();
       try {
-        const buf = await fetchBuffer(assetUrl(entry.file));
+        const buf = await fetchGarment(catalog, entry);
         if (slotSeq[slot] !== mySeq) return false;
         const job = parseChain.then(async () => {
           if (slotSeq[slot] !== mySeq) return false;
@@ -558,7 +581,7 @@ function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, lo
         const targetId = look[slot];
         const entry = entryMap[slot].get(targetId);
         if (entry?.file && selection[slot] !== targetId) {
-          fetch(assetUrl(entry.file)).catch(() => {});
+          fetch(garmentUrl(catalog, entry)).catch(() => {});
         }
       }
       for (const slot of Object.keys(slots)) {
@@ -571,10 +594,11 @@ function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, lo
   });
 }
 
-export async function prepareWardrobe({ loader, onChange, onGarmentLoaded, onGarmentUnloaded, onColorChange }) {
+export async function prepareWardrobe({ loader, nextBody, onChange, onGarmentLoaded, onGarmentUnloaded, onColorChange }) {
   const response = await fetch(catalogUrl);
   if (!response.ok) throw new Error('暂时无法读取换装目录');
-  const catalog = readCatalog(await response.json());
+  const raw = await response.json();
+  const catalog = readCatalog(nextBody ? { ...raw, body: 'body-next.glb' } : raw);
 
   const query = new URLSearchParams(location.search);
   const selection = { ...catalog.defaults, ...readStoredSelection(catalog) };
@@ -598,7 +622,7 @@ export async function prepareWardrobe({ loader, onChange, onGarmentLoaded, onGar
   const [bodyBuf, ...apparelBufs] = await Promise.all([
     fetchBuffer(assetUrl(catalog.body)),
     ...initialRequests.map(async ({ slot, entry }) => ({
-      buf: await fetchBuffer(assetUrl(entry.file)),
+      buf: await fetchGarment(catalog, entry),
       slot,
       entry,
     })),

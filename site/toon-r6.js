@@ -1115,6 +1115,7 @@ function syncOutlineColors() {
       if (extraNormalIters > 0) g.setAttribute('toonN', g.attributes.normal);
     }
     const srcName = m.material && m.material.name;
+    const lined = m.userData.wardrobe?.fit === 'next' && m.material?.side === THREE.DoubleSide;
     m.material = (!RA && (prim === 5 || prim === 6)) ? ribMat : (sockMat && srcName === 'sock') ? sockMat : (shoeMat && m === shoeUpper) ? shoeMat : toonMat;
     const wd = m.userData.wardrobe;
     if (wd) {
@@ -1133,7 +1134,8 @@ function syncOutlineColors() {
         m.material.uniforms.uBandWidth = { value: garment === 'tee'
           ? new THREE.Vector2(0.014, 0.021) : new THREE.Vector2(0.018, 0.030) };
       }
-      if (srcName === 'sneaker-upper' || srcName === 'shirt-jacket' || srcName === 'shirt-trim') m.material.side = THREE.DoubleSide;
+      // Keep the authored inner fabric visible through the hems in bent poses.
+      if (lined || srcName === 'sneaker-upper' || srcName === 'shirt-jacket' || srcName === 'shirt-trim') m.material.side = THREE.DoubleSide;
       m.material.name = 'fabric-' + garment;
       const entry = { mesh: m, slot, garment, region, role, mat: m.material };
       garmentMats.push(entry);
