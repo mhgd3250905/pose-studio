@@ -6,6 +6,7 @@
 
 | 版本 | 日期 | 内容 | 状态 | 路径 | 校验 | 部署 ID |
 |---|---|---|---|---|---|---|
+| **4.7.0 · Hub 个人预览 02** | 2026-12-13 | [第 67 轮](CHANGELOG.md)。Windows 包、按需素材和作品回存。 | 本地标签 `pose-studio-v4.7.0-hub-preview-02`，预览 Worker 已部署，网站与 App 保持原状 | [操作与指纹](HUB-PREVIEW.md) · [计划](HUB-PLAN.md) | 目录 8aa44e37，安装包 fe306d70 | — |
 | **V4 · Agent 摄影棚 4.7.0** | 2026-12-13 | [第 66 轮](CHANGELOG.md)。手指、抓握、搭景、道具、灯光、运镜和场景保存。 | 本地 `main`，标签 `pose-studio-v4.7.0`，未部署 | [工作台](WORKBENCH.md) · [Agent 技能](../skills/pose-studio/SKILL.md) · [动画示例](../examples/README.md) | CLI、手指、场景与镜头回归通过 | — |
 
 - **版本含义**　V4 指日常工作台。Next 03 指连续人体，Next 04 是分段髋部实验模型。`package.json`、CLI 和项目 Skill 的版本为 `4.7.0`，Agent 接口为 `pose-agent@4`。用 `node tools/pose-cli.mjs --version` 查询本地包版本。

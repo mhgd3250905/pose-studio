@@ -36,6 +36,7 @@ export const store = {
   putMany: list => tx('assets', 'readwrite', s => { for (const a of list) s.put(a); }),
   del: id => tx('assets', 'readwrite', s => { s.delete(id); }),
   kvGet: k => tx('kv', 'readonly', async (s, set) => set(await req(s.get(k)))),
+  kvPrefix: prefix => tx('kv', 'readonly', async (s, set) => set(await req(s.getAll(IDBKeyRange.bound(prefix, prefix + '\uffff'))))),
   kvSet: (k, v) => tx('kv', 'readwrite', s => { s.put(v, k); }),
   kvDel: k => tx('kv', 'readwrite', s => { s.delete(k); }),
 };

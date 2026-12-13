@@ -4784,6 +4784,8 @@ async function agentLoadSequence(seq = {}, opts = {}) {
     holdEndFrames,
     totalFrames,
     stageOrigin: stageOrigin.slice(),
+    sourceTrack: structuredClone(seq.cameraTrack),
+    sourceCamera: initial.camera,
     track,
     look: initial.look,
     keyframes: baked,
@@ -4995,6 +4997,33 @@ window.__poseStudio = { ready: false, PS, setOutline: v => window.__setOutline?.
   },
   photo: { render: renderPhoto, open: openPhotoStudio, scenes: PHOTO_SCENES, opt: photoOpt },
   agent: {
+    // Export resolved frames, never the original input (which can contain
+    // unrelated metadata) or just the differences against a local animation.
+    hubMotion() {
+      if (!anim.static) {
+        const frames=curFrames(), fps=anim.fps;
+        return { fps, duration:(frames.length-1)/fps, rom:{on:false},
+          keyframes:frames.map((fr,i)=>({ t:i/fps,
+            pelvisOffset:new V3().fromArray(fr.p).sub(pelvisRest).toArray(),
+            pose:Object.fromEntries(JOINTS.map(({id})=>{
+              const q=new THREE.Quaternion().fromArray(fr.q[id] || [0,0,0,1]).normalize();
+              const e=new THREE.Euler().setFromQuaternion(q);
+              return [id,[e.x,e.y,e.z].map(v=>r4(v/R))];
+            })), scapula03:glideValue(fr.scapula03), hands:{...handPose}, ...fingerState() })) };
+      }
+      if (!_agentSeq) return null;
+      const { fps,duration,holdStartFrames,holdEndFrames,keyframes,sourceTrack,sourceCamera }=_agentSeq;
+      return { fps,duration,holdStartFrames,holdEndFrames,rom:keyframes[0].diag.spec.rom,
+        ...(sourceTrack ? { cameraTrack:structuredClone(sourceTrack), camera:{state:sourceCamera} } : {}),
+        keyframes:keyframes.map(({diag,t,ease,arcY,face,ground})=>{
+          const {base,pose,pelvisOffset,scapula03,hands,fingers}=diag.spec;
+          return {t,ease,arcY,face,ground,base,pose,pelvisOffset,scapula03,hands,fingers};
+        }) };
+    },
+    sampleTime(t) { agentSampleSequenceTime(t); refreshUI(); invalidateStage(); },
+    clearSequence() { _agentSeq=null; },
+    replaceWorld: spec => agentWorld.load(spec ?? null),
+    pause,
     describe: agentDescribe,
     inspect: agentInspect,
     applySpec: agentApplySpec,

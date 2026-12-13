@@ -28,6 +28,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 const SITE_DIR = path.join(ROOT, 'site');
+const PROP_DIR = process.env.POSE_STUDIO_PROPS_DIR
+  ? path.resolve(process.env.POSE_STUDIO_PROPS_DIR) : path.join(SITE_DIR,'props');
 const RECIPES_PATH = path.join(ROOT, 'skills', 'pose-studio', 'references', 'recipes.json');
 const WORKBENCH = { studio: 'next', body: 'next3', inspect: '0' };
 const WEB_BASE = process.env.POSE_STUDIO_URL || 'http://127.0.0.1:8989/';
@@ -66,7 +68,7 @@ function startStaticServer() {
         if (rel === '/' || rel === '') rel = '/index.html';
         const fp = path.resolve(SITE_DIR, '.' + rel);
         if (fp !== SITE_DIR && !fp.startsWith(SITE_DIR + path.sep)) { res.writeHead(403); res.end('Forbidden'); return; }
-        let target = fp;
+        let target = /^\/props\/[a-f0-9]{64}\.glb$/.test(rel) ? path.join(PROP_DIR, path.basename(fp)) : fp;
         if (fs.existsSync(target) && fs.statSync(target).isDirectory()) target = path.join(target, 'index.html');
         if (!fs.existsSync(target) || !fs.statSync(target).isFile()) { res.writeHead(404); res.end('Not Found'); return; }
         const ext = path.extname(target).toLowerCase();
@@ -417,7 +419,11 @@ function mergeSpec(baseSpec, patchSpec) {
 function addWorld(spec,flags) {
   if (!flags.world) return;
   if (spec.world!==undefined) throw new Error('--world 与 JSON 中的 world 只能选一个');
-  spec.world=JSON.parse(fs.readFileSync(path.resolve(flags.world),'utf8').replace(/^\uFEFF/,''));
+  const input=JSON.parse(fs.readFileSync(path.resolve(flags.world),'utf8').replace(/^\uFEFF/,''));
+  if (input && Object.hasOwn(input,'world')) {
+    spec.world=input.world;
+    if (input.look?.scene) spec.look={scene:input.look.scene,...spec.look};
+  } else spec.world=input;
 }
 
 async function importProp(file) {
@@ -429,7 +435,7 @@ async function importProp(file) {
   validateGLB(data);
   const sha256=crypto.createHash('sha256').update(data).digest('hex');
   const src='props/'+sha256+'.glb';
-  const target=path.join(SITE_DIR,src);
+  const target=path.join(PROP_DIR,sha256+'.glb');
   fs.mkdirSync(path.dirname(target),{recursive:true});
   if (fs.existsSync(target)) {
     if (!fs.readFileSync(target).equals(data)) throw new Error('资源文件已存在且内容不符，未覆盖');
@@ -549,9 +555,12 @@ function printHelp() {
   console.log(`Pose Studio V4 · Next 03   node tools/pose-cli.mjs <命令> [选项]
 
   --version                     显示工作台与 CLI 的包版本
+  hub help                      探索、搜索、获取 Pose Hub 的动作参考和可编辑素材
+  doctor [--offline]            检查安装、渲染器、编码器及素材目录
+  studio [--author] [--port N]  启动仅本机工作台，--author 需要本机签名授权
   recipes                       列出配方
   schema [--section summary|joints|fingers|world|camera|bases|look|all]
-  import-glb 模型.glb           校验并复制到 site/props，返回可用于 world.objects 的 src
+  import-glb 模型.glb           校验并复制到本机道具目录，返回可用于 world.objects 的 src
   --world 场地.json             apply / patch / animate 共用场地，patch 按 id 合并
   apply [spec.json|-]           使用新版默认值，可加 --recipe ID 或 --code-file 文件
   patch [delta.json|-]          微调同一会话的造型和姿势（也支持 --json）
@@ -624,6 +633,43 @@ function summarizeReport(report, webBaseUrl) {
 }
 
 async function main() {
+  if (process.argv[2] === 'studio') {
+    const {parseArgs}=await import('node:util');
+    const {values}=parseArgs({args:process.argv.slice(3),options:{port:{type:'string'},author:{type:'boolean'}}});
+    const port=Number(values.port??8991);
+    if(!Number.isInteger(port)||port<1024||port>65535)throw Error('端口应在 1024–65535 范围内');
+    const {authorServer}=await import('./hub-service/author.mjs');
+    const srv=authorServer({svc:values.author?undefined:null,props:PROP_DIR});
+    await new Promise((ok,fail)=>srv.once('error',fail).listen(port,'127.0.0.1',ok));
+    console.log(JSON.stringify({ok:true,author:!!values.author,url:'http://127.0.0.1:'+port+'/?studio=next'}));
+    return;
+  }
+  if (process.argv[2] === 'doctor') {
+    const {runHub}=await import('./pose-hub.mjs');
+    const flags=process.argv.slice(3);
+    if(flags.some(x=>x!=='--offline'))throw Error('doctor 只支持 --offline');
+    const checks={
+      browser:fs.existsSync(process.env.CHROMIUM_PATH||chromium.executablePath()),
+      body:fs.existsSync(path.join(SITE_DIR,'model/wardrobe/body-next3.glb')),
+      skill:fs.existsSync(RECIPES_PATH),
+      ffmpeg:spawnSync('ffmpeg',['-version'],{windowsHide:true}).status===0,
+    };
+    let catalog;
+    try {
+      const h=await runHub(['overview',...flags]);
+      catalog={total:h.total,sha256:h.catalogSha256,mode:h.sourceMode,warning:h.warning};
+      checks.catalog=true;
+    }catch(e){checks.catalog=false;catalog={error:e.message};}
+    const ok=Object.values(checks).every(Boolean);
+    console.log(JSON.stringify({ok,checks,catalog,arch:process.arch,platform:process.platform},null,2));
+    if(!ok)process.exitCode=1;
+    return;
+  }
+  if (process.argv[2] === 'hub') {
+    const { runHub } = await import('./pose-hub.mjs');
+    console.log(JSON.stringify(await runHub(process.argv.slice(3)), null, 2));
+    return;
+  }
   if (process.argv[2] === '__daemon') {
     selectSession(process.env.POSE_CLI_SESSION);
     await runDaemon();
@@ -747,12 +793,16 @@ async function main() {
     }
 
     if (cmd === 'animate') {
-      const seqRaw = flags.json
+      let seqRaw = flags.json
         ? JSON.parse(String(flags.json).replace(/^\uFEFF/, ''))
         : pos[0]
           ? JSON.parse((pos[0] === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(path.resolve(pos[0]), 'utf8')).replace(/^\uFEFF/, ''))
           : null;
       if (!seqRaw) throw new Error('animate 命令需要传入序列 JSON 文件路径或 --json');
+      if (seqRaw.sequence) {
+        const {look,world,camera,sequence}=seqRaw;
+        seqRaw={look,world,camera,...sequence};
+      }
       addWorld(seqRaw,flags);
 
       const loadOpts = {};

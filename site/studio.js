@@ -1,4 +1,5 @@
 // The stage, undo stack, library and mobile drawer all use the same editor instance.
+import { mountHubSave } from './hub-save.js';
 const $ = id => document.getElementById(id);
 const icon = name => {
   const paths = {
@@ -64,6 +65,7 @@ function buildLooks(s) {
   return pane;
 }
 function mountEditor(s) {
+  mountHubSave(s);
   const app=$('app'), main=app.querySelector('main'), stage=$('stage');
   const w=s.wardrobe, pane=buildLooks(s);
   const phone=()=>document.documentElement.classList.contains('m-on');

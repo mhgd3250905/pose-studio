@@ -147,3 +147,33 @@ html.m-on .nx-subhead { margin-bottom:7px }
 html.m-on .nx-heads { grid-template-columns:repeat(4,minmax(0,1fr)) }
 html.m-on .nx-heads .nx-card span { aspect-ratio:1 }
 html.m-on [data-shelf=face] .nx-grid { grid-template-columns:repeat(4,minmax(0,1fr)) }
+
+/* Pose Hub is shared by the desktop library and the mobile sheet. */
+#lib #hubSave { min-height:36px }
+#hubDialog { width:min(740px,94vw);max-height:90dvh;padding:18px;border:1px solid var(--border);border-radius:16px;background:var(--surface);color:var(--text);box-shadow:var(--sh-pop);overscroll-behavior:contain }
+#hubDialog::backdrop { background:rgba(15,19,27,.46) }
+#hubDialog header { display:flex;align-items:center;justify-content:space-between;gap:8px }
+#hubTitle { font-size:17px }
+#hubStatus { margin:8px 0;overflow-wrap:anywhere;color:var(--accent);font-weight:600 }
+.hub-columns { display:grid;grid-template-columns:1.1fr 1fr;gap:20px }
+.hub-columns section { min-width:0 }
+.hub-columns label { display:grid;gap:4px;margin:10px 0 }
+.hub-columns input,.hub-columns select { min-width:0;width:100%;height:36px }
+.hub-preview,#hubList article { display:flex;align-items:center;gap:12px;overflow-wrap:anywhere }
+.hub-preview { padding:8px;background:var(--surface-2);border-radius:10px }
+.hub-preview img { width:96px;border-radius:6px }
+.hub-preview p,.hub-columns small,#hubList p { font-size:12px;color:var(--text-2);display:block;margin:3px 0 }
+.hub-actions { display:flex;gap:6px;flex-wrap:wrap;margin-top:12px }
+.hub-actions button { flex:auto;height:39px }
+#hubList { max-height:min(470px,60dvh);overflow:auto;overscroll-behavior:contain }
+#hubList article { border-top:1px solid var(--border);padding:12px 0;margin-top:8px }
+#hubList img { width:64px;border-radius:8px }
+#hubList button { margin:5px 6px 0 0 }
+#hubTimeline { position:absolute;bottom:12%;left:50%;transform:translateX(-50%);width:min(380px,85%);z-index:6;display:flex;gap:8px;align-items:center;padding:8px;background:var(--surface);border-radius:10px;pointer-events:auto }
+#hubTimeline input { flex:1;min-width:0 }
+@media (max-width:650px) {
+  #hubDialog { padding:14px }
+  .hub-columns { grid-template-columns:100% }
+  #hubDialog :is(button,input,select) { min-height:40px }
+  #hubList { max-height:none }
+}

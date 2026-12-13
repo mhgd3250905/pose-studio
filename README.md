@@ -6,6 +6,7 @@ V4 是本地 `main` 的日常创作工作台。人体用 Next 03，Agent 接口�
 |---|---|
 | 摆姿、换装、制作动画、导出 | [工作台操作、性能与复测](docs/WORKBENCH.md) · [本地启动](#本地运行) |
 | 交给 Agent 制作素材 | [V4 技能](skills/pose-studio/SKILL.md) · [CLI 示例](#ai-agent-调用) |
+| 使用云端素材库、安装 CLI 与回存作品 | [Windows 个人预览版与操作说明](docs/HUB-PREVIEW.md) · [完整计划和验收记录](docs/HUB-PLAN.md) · [早期试用记录](docs/HUB-PILOT.md) |
 | 调整人体与美术 | [Next 03](docs/NEXT-03.md) · [画风与场景](docs/ART-AND-SCENES.md) · [表情](docs/FACE-EXPRESSIONS.md) |
 | 核对阶段与部署 | [版本总索引](docs/VERSIONS.md) · [唯一迭代台账](docs/CHANGELOG.md) · [部署与回滚](docs/DEPLOY.md) |
 
