@@ -31,7 +31,7 @@
 <script>try{var q=new URLSearchParams(location.search).get('mobile'),p=localStorage.getItem(studioPrefix+'ps4-mobile'),m=q==='1'?1:q==='0'?0:p==='1'?1:p==='0'?0:((innerWidth<820||(matchMedia('(pointer:coarse)').matches&&innerWidth<1024))?1:0);if(m)document.documentElement.classList.add('m-on');}catch(e){}</script>
 <link rel="stylesheet" href="./style.css">
 <script>
-  if (nextStudio) for (const file of ['studio.css','studio-mobile.css']) {
+  if (nextStudio) for (const file of ['studio.css','studio-mobile.css','finger-panel.css']) {
     const link = document.createElement('link');
     link.rel = 'stylesheet'; link.href = './' + file;
     document.head.appendChild(link);

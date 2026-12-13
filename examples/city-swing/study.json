@@ -1,0 +1,1366 @@
+{
+  "title": "Slipstream",
+  "base": "base-tpose",
+  "fps": 30,
+  "duration": 3.8,
+  "rom": {
+    "on": true,
+    "profile": "guard"
+  },
+  "look": {
+    "art": "court-ink",
+    "scene": "rooftop",
+    "wardrobe": {
+      "look": "flow-03",
+      "colors": {
+        "top": "#ffaf14",
+        "bottom": "#0d3746",
+        "footwear": "panda"
+      }
+    },
+    "hair": {
+      "style": "spiky",
+      "color": "black"
+    },
+    "face": {
+      "eye": "focus",
+      "mouth": "flat",
+      "brow": "angry"
+    }
+  },
+  "camera": {
+    "position": [
+      -4.3,
+      1.45,
+      2
+    ],
+    "target": [
+      0,
+      1.1,
+      0
+    ],
+    "fov": 33
+  },
+  "keyframes": [
+    {
+      "t": 0,
+      "label": "展翼 1",
+      "pose": {
+        "pelvis": [
+          44,
+          -18,
+          13
+        ],
+        "spineLower": [
+          4.2,
+          9,
+          -3
+        ],
+        "spineUpper": [
+          3.3000000000000003,
+          10.799999999999999,
+          0
+        ],
+        "torso": [
+          2.5,
+          8.1,
+          0
+        ],
+        "neck": [
+          -29,
+          -7,
+          0
+        ],
+        "head": [
+          -23.9,
+          -5,
+          -5.59
+        ],
+        "rightScapula": [
+          0,
+          4,
+          -2
+        ],
+        "rightUpperArm": [
+          -22,
+          27,
+          21
+        ],
+        "rightForearm": [
+          0,
+          48,
+          0
+        ],
+        "rightHand": [
+          0,
+          0,
+          0
+        ],
+        "rightThigh": [
+          -67,
+          -9,
+          -22
+        ],
+        "rightShin": [
+          94,
+          0,
+          0
+        ],
+        "rightFoot": [
+          20,
+          0,
+          0
+        ],
+        "leftScapula": [
+          0,
+          -4,
+          2
+        ],
+        "leftUpperArm": [
+          8,
+          12,
+          5
+        ],
+        "leftForearm": [
+          0,
+          -12,
+          0
+        ],
+        "leftHand": [
+          0,
+          0,
+          0
+        ],
+        "leftThigh": [
+          -4,
+          9,
+          17
+        ],
+        "leftShin": [
+          43,
+          0,
+          0
+        ],
+        "leftFoot": [
+          28,
+          0,
+          0
+        ]
+      },
+      "hands": {
+        "right": "open",
+        "left": "open"
+      }
+    },
+    {
+      "t": 0.31,
+      "label": "瞄准 1",
+      "pose": {
+        "pelvis": [
+          42,
+          -12,
+          7
+        ],
+        "spineLower": [
+          1.68,
+          6,
+          -3
+        ],
+        "spineUpper": [
+          1.32,
+          7.199999999999999,
+          0
+        ],
+        "torso": [
+          1,
+          5.4,
+          0
+        ],
+        "neck": [
+          -29,
+          -7,
+          0
+        ],
+        "head": [
+          -21.099999999999998,
+          -5,
+          -3.01
+        ],
+        "rightScapula": [
+          0,
+          4,
+          -2
+        ],
+        "rightUpperArm": [
+          -10,
+          29,
+          -6
+        ],
+        "rightForearm": [
+          0,
+          66,
+          0
+        ],
+        "rightHand": [
+          0,
+          0,
+          -14
+        ],
+        "rightThigh": [
+          -53,
+          -9,
+          -24
+        ],
+        "rightShin": [
+          80,
+          0,
+          0
+        ],
+        "rightFoot": [
+          15,
+          0,
+          0
+        ],
+        "leftScapula": [
+          0,
+          -4,
+          2
+        ],
+        "leftUpperArm": [
+          16,
+          6,
+          -22
+        ],
+        "leftForearm": [
+          0,
+          -15,
+          0
+        ],
+        "leftHand": [
+          0,
+          0,
+          0
+        ],
+        "leftThigh": [
+          6,
+          9,
+          12
+        ],
+        "leftShin": [
+          41,
+          0,
+          0
+        ],
+        "leftFoot": [
+          26,
+          0,
+          0
+        ]
+      },
+      "hands": {
+        "right": "open",
+        "left": "open"
+      }
+    },
+    {
+      "t": 0.46,
+      "label": "射出 1",
+      "pose": {
+        "pelvis": [
+          34,
+          -6,
+          5
+        ],
+        "spineLower": [
+          1.26,
+          3,
+          -3
+        ],
+        "spineUpper": [
+          0.99,
+          3.5999999999999996,
+          0
+        ],
+        "torso": [
+          0.75,
+          2.7,
+          0
+        ],
+        "neck": [
+          -24.759999999999998,
+          -7,
+          0
+        ],
+        "head": [
+          -17.95,
+          -5,
+          -2.15
+        ],
+        "rightScapula": [
+          0,
+          4,
+          -12
+        ],
+        "rightUpperArm": [
+          -6,
+          14,
+          -54
+        ],
+        "rightForearm": [
+          0,
+          6,
+          0
+        ],
+        "rightHand": [
+          0,
+          0,
+          -14
+        ],
+        "rightThigh": [
+          -42,
+          -9,
+          -20
+        ],
+        "rightShin": [
+          74,
+          0,
+          0
+        ],
+        "rightFoot": [
+          24,
+          0,
+          0
+        ],
+        "leftScapula": [
+          0,
+          -4,
+          2
+        ],
+        "leftUpperArm": [
+          20,
+          10,
+          -35
+        ],
+        "leftForearm": [
+          0,
+          -21,
+          0
+        ],
+        "leftHand": [
+          0,
+          0,
+          0
+        ],
+        "leftThigh": [
+          12,
+          9,
+          12
+        ],
+        "leftShin": [
+          32,
+          0,
+          0
+        ],
+        "leftFoot": [
+          28,
+          0,
+          0
+        ]
+      },
+      "hands": {
+        "right": "open",
+        "left": "open"
+      }
+    },
+    {
+      "t": 0.69,
+      "label": "绷紧 1",
+      "pose": {
+        "pelvis": [
+          19,
+          -3,
+          7
+        ],
+        "spineLower": [
+          -2.1,
+          1.5,
+          -3
+        ],
+        "spineUpper": [
+          -1.6500000000000001,
+          1.7999999999999998,
+          0
+        ],
+        "torso": [
+          -1.25,
+          1.35,
+          0
+        ],
+        "neck": [
+          -13.719999999999999,
+          -7,
+          0
+        ],
+        "head": [
+          -9.899999999999999,
+          -5,
+          -3.01
+        ],
+        "rightScapula": [
+          0,
+          4,
+          -12
+        ],
+        "rightUpperArm": [
+          7,
+          9,
+          -59
+        ],
+        "rightForearm": [
+          0,
+          5,
+          0
+        ],
+        "rightHand": [
+          0,
+          0,
+          0
+        ],
+        "rightThigh": [
+          -25,
+          -9,
+          -16
+        ],
+        "rightShin": [
+          61,
+          0,
+          0
+        ],
+        "rightFoot": [
+          25,
+          0,
+          0
+        ],
+        "leftScapula": [
+          0,
+          -4,
+          2
+        ],
+        "leftUpperArm": [
+          22,
+          3,
+          -46
+        ],
+        "leftForearm": [
+          0,
+          -13,
+          0
+        ],
+        "leftHand": [
+          0,
+          0,
+          0
+        ],
+        "leftThigh": [
+          14,
+          9,
+          11
+        ],
+        "leftShin": [
+          24,
+          0,
+          0
+        ],
+        "leftFoot": [
+          30,
+          0,
+          0
+        ]
+      },
+      "hands": {
+        "right": "grip",
+        "left": "open"
+      }
+    },
+    {
+      "t": 1.1,
+      "label": "下坠 1",
+      "pose": {
+        "pelvis": [
+          6,
+          5,
+          9
+        ],
+        "spineLower": [
+          -4.2,
+          -2.5,
+          -3
+        ],
+        "spineUpper": [
+          -3.3000000000000003,
+          -3,
+          0
+        ],
+        "torso": [
+          -2.5,
+          -2.25,
+          0
+        ],
+        "neck": [
+          -5.08,
+          -7,
+          0
+        ],
+        "head": [
+          -3.6,
+          -5,
+          -3.87
+        ],
+        "rightScapula": [
+          0,
+          4,
+          -12
+        ],
+        "rightUpperArm": [
+          15,
+          7,
+          -61
+        ],
+        "rightForearm": [
+          0,
+          3,
+          0
+        ],
+        "rightHand": [
+          0,
+          0,
+          0
+        ],
+        "rightThigh": [
+          7,
+          -9,
+          -13
+        ],
+        "rightShin": [
+          54,
+          0,
+          0
+        ],
+        "rightFoot": [
+          31,
+          0,
+          0
+        ],
+        "leftScapula": [
+          0,
+          -4,
+          2
+        ],
+        "leftUpperArm": [
+          26,
+          6,
+          -53
+        ],
+        "leftForearm": [
+          0,
+          -16,
+          0
+        ],
+        "leftHand": [
+          0,
+          0,
+          0
+        ],
+        "leftThigh": [
+          13,
+          9,
+          8
+        ],
+        "leftShin": [
+          22,
+          0,
+          0
+        ],
+        "leftFoot": [
+          31,
+          0,
+          0
+        ]
+      },
+      "hands": {
+        "right": "grip",
+        "left": "open"
+      }
+    },
+    {
+      "t": 1.66,
+      "label": "掠过 1",
+      "pose": {
+        "pelvis": [
+          -9,
+          14,
+          10
+        ],
+        "spineLower": [
+          -2.52,
+          -7,
+          -3
+        ],
+        "spineUpper": [
+          -1.98,
+          -8.4,
+          0
+        ],
+        "torso": [
+          -1.5,
+          -6.3,
+          0
+        ],
+        "neck": [
+          0.1999999999999993,
+          -7,
+          0
+        ],
+        "head": [
+          0.25,
+          -5,
+          -4.3
+        ],
+        "rightScapula": [
+          0,
+          4,
+          -12
+        ],
+        "rightUpperArm": [
+          12,
+          6,
+          -64
+        ],
+        "rightForearm": [
+          0,
+          3,
+          0
+        ],
+        "rightHand": [
+          0,
+          0,
+          0
+        ],
+        "rightThigh": [
+          10,
+          -9,
+          -8
+        ],
+        "rightShin": [
+          34,
+          0,
+          0
+        ],
+        "rightFoot": [
+          32,
+          0,
+          0
+        ],
+        "leftScapula": [
+          0,
+          -4,
+          2
+        ],
+        "leftUpperArm": [
+          19,
+          4,
+          -59
+        ],
+        "leftForearm": [
+          0,
+          -27,
+          0
+        ],
+        "leftHand": [
+          0,
+          0,
+          0
+        ],
+        "leftThigh": [
+          -20,
+          9,
+          11
+        ],
+        "leftShin": [
+          35,
+          0,
+          0
+        ],
+        "leftFoot": [
+          25,
+          0,
+          0
+        ]
+      },
+      "hands": {
+        "right": "grip",
+        "left": "open"
+      }
+    },
+    {
+      "t": 2.04,
+      "label": "提膝 1",
+      "pose": {
+        "pelvis": [
+          -28,
+          18,
+          5
+        ],
+        "spineLower": [
+          3.78,
+          -9,
+          -3
+        ],
+        "spineUpper": [
+          2.97,
+          -10.799999999999999,
+          0
+        ],
+        "torso": [
+          2.25,
+          -8.1,
+          0
+        ],
+        "neck": [
+          2.119999999999999,
+          -7,
+          0
+        ],
+        "head": [
+          1.6499999999999995,
+          -5,
+          -2.15
+        ],
+        "rightScapula": [
+          0,
+          4,
+          -12
+        ],
+        "rightUpperArm": [
+          11,
+          8,
+          -62
+        ],
+        "rightForearm": [
+          0,
+          5,
+          0
+        ],
+        "rightHand": [
+          0,
+          0,
+          0
+        ],
+        "rightThigh": [
+          -12,
+          -9,
+          -14
+        ],
+        "rightShin": [
+          42,
+          0,
+          0
+        ],
+        "rightFoot": [
+          26,
+          0,
+          0
+        ],
+        "leftScapula": [
+          0,
+          -4,
+          2
+        ],
+        "leftUpperArm": [
+          -16,
+          -6,
+          -51
+        ],
+        "leftForearm": [
+          0,
+          -52,
+          0
+        ],
+        "leftHand": [
+          0,
+          0,
+          0
+        ],
+        "leftThigh": [
+          -58,
+          9,
+          22
+        ],
+        "leftShin": [
+          63,
+          0,
+          0
+        ],
+        "leftFoot": [
+          9,
+          0,
+          0
+        ]
+      },
+      "hands": {
+        "right": "grip",
+        "left": "open"
+      }
+    },
+    {
+      "t": 2.51,
+      "label": "上挑 1",
+      "pose": {
+        "pelvis": [
+          -46,
+          19,
+          -3
+        ],
+        "spineLower": [
+          8.82,
+          -9.5,
+          -3
+        ],
+        "spineUpper": [
+          6.930000000000001,
+          -11.4,
+          0
+        ],
+        "torso": [
+          5.25,
+          -8.55,
+          0
+        ],
+        "neck": [
+          5,
+          -7,
+          0
+        ],
+        "head": [
+          3.75,
+          -5,
+          1.29
+        ],
+        "rightScapula": [
+          0,
+          4,
+          -12
+        ],
+        "rightUpperArm": [
+          6,
+          8,
+          -61
+        ],
+        "rightForearm": [
+          0,
+          10,
+          0
+        ],
+        "rightHand": [
+          0,
+          0,
+          0
+        ],
+        "rightThigh": [
+          -35,
+          -9,
+          -14
+        ],
+        "rightShin": [
+          56,
+          0,
+          0
+        ],
+        "rightFoot": [
+          20,
+          0,
+          0
+        ],
+        "leftScapula": [
+          0,
+          -4,
+          2
+        ],
+        "leftUpperArm": [
+          -32,
+          -16,
+          -31
+        ],
+        "leftForearm": [
+          0,
+          -71,
+          0
+        ],
+        "leftHand": [
+          0,
+          0,
+          0
+        ],
+        "leftThigh": [
+          -81,
+          9,
+          26
+        ],
+        "leftShin": [
+          84,
+          0,
+          0
+        ],
+        "leftFoot": [
+          3,
+          0,
+          0
+        ]
+      },
+      "hands": {
+        "right": "grip",
+        "left": "open"
+      }
+    },
+    {
+      "t": 2.89,
+      "label": "脱手 1",
+      "pose": {
+        "pelvis": [
+          -53,
+          12,
+          -6
+        ],
+        "spineLower": [
+          10.08,
+          -6,
+          -3
+        ],
+        "spineUpper": [
+          7.92,
+          -7.199999999999999,
+          0
+        ],
+        "torso": [
+          6,
+          -5.4,
+          0
+        ],
+        "neck": [
+          6.92,
+          -7,
+          0
+        ],
+        "head": [
+          5.149999999999999,
+          -5,
+          2.58
+        ],
+        "rightScapula": [
+          0,
+          4,
+          -12
+        ],
+        "rightUpperArm": [
+          4,
+          4,
+          -52
+        ],
+        "rightForearm": [
+          0,
+          20,
+          0
+        ],
+        "rightHand": [
+          0,
+          0,
+          0
+        ],
+        "rightThigh": [
+          -41,
+          -9,
+          -18
+        ],
+        "rightShin": [
+          63,
+          0,
+          0
+        ],
+        "rightFoot": [
+          17,
+          0,
+          0
+        ],
+        "leftScapula": [
+          0,
+          -4,
+          2
+        ],
+        "leftUpperArm": [
+          -28,
+          -18,
+          -21
+        ],
+        "leftForearm": [
+          0,
+          -52,
+          0
+        ],
+        "leftHand": [
+          0,
+          0,
+          0
+        ],
+        "leftThigh": [
+          -84,
+          9,
+          26
+        ],
+        "leftShin": [
+          94,
+          0,
+          0
+        ],
+        "leftFoot": [
+          14,
+          0,
+          0
+        ]
+      },
+      "hands": {
+        "right": "open",
+        "left": "open"
+      }
+    },
+    {
+      "t": 3.18,
+      "label": "收腹 1",
+      "pose": {
+        "pelvis": [
+          -24,
+          9,
+          -14
+        ],
+        "spineLower": [
+          15.12,
+          -4.5,
+          -3
+        ],
+        "spineUpper": [
+          11.88,
+          -5.3999999999999995,
+          0
+        ],
+        "torso": [
+          9,
+          -4.05,
+          0
+        ],
+        "neck": [
+          -12.76,
+          -7,
+          0
+        ],
+        "head": [
+          -9.2,
+          -5,
+          6.02
+        ],
+        "rightScapula": [
+          0,
+          4,
+          -2
+        ],
+        "rightUpperArm": [
+          12,
+          -1,
+          -22
+        ],
+        "rightForearm": [
+          0,
+          26,
+          0
+        ],
+        "rightHand": [
+          0,
+          0,
+          0
+        ],
+        "rightThigh": [
+          -68,
+          -9,
+          -20
+        ],
+        "rightShin": [
+          102,
+          0,
+          0
+        ],
+        "rightFoot": [
+          23,
+          0,
+          0
+        ],
+        "leftScapula": [
+          0,
+          -4,
+          2
+        ],
+        "leftUpperArm": [
+          -35,
+          -19,
+          -14
+        ],
+        "leftForearm": [
+          0,
+          -44,
+          0
+        ],
+        "leftHand": [
+          0,
+          0,
+          0
+        ],
+        "leftThigh": [
+          -95,
+          9,
+          27
+        ],
+        "leftShin": [
+          114,
+          0,
+          0
+        ],
+        "leftFoot": [
+          18,
+          0,
+          0
+        ]
+      },
+      "hands": {
+        "right": "open",
+        "left": "open"
+      }
+    },
+    {
+      "t": 3.49,
+      "label": "腾空 1",
+      "pose": {
+        "pelvis": [
+          15,
+          17,
+          -19
+        ],
+        "spineLower": [
+          8.82,
+          -8.5,
+          -3
+        ],
+        "spineUpper": [
+          6.930000000000001,
+          -10.2,
+          0
+        ],
+        "torso": [
+          5.25,
+          -7.65,
+          0
+        ],
+        "neck": [
+          -24.28,
+          -7,
+          0
+        ],
+        "head": [
+          -17.6,
+          -5,
+          8.17
+        ],
+        "rightScapula": [
+          0,
+          4,
+          -2
+        ],
+        "rightUpperArm": [
+          13,
+          -4,
+          -14
+        ],
+        "rightForearm": [
+          0,
+          17,
+          0
+        ],
+        "rightHand": [
+          0,
+          0,
+          0
+        ],
+        "rightThigh": [
+          -33,
+          -9,
+          -16
+        ],
+        "rightShin": [
+          73,
+          0,
+          0
+        ],
+        "rightFoot": [
+          27,
+          0,
+          0
+        ],
+        "leftScapula": [
+          0,
+          -4,
+          2
+        ],
+        "leftUpperArm": [
+          -18,
+          -15,
+          -2
+        ],
+        "leftForearm": [
+          0,
+          -28,
+          0
+        ],
+        "leftHand": [
+          0,
+          0,
+          0
+        ],
+        "leftThigh": [
+          -87,
+          9,
+          24
+        ],
+        "leftShin": [
+          114,
+          0,
+          0
+        ],
+        "leftFoot": [
+          21,
+          0,
+          0
+        ]
+      },
+      "hands": {
+        "right": "open",
+        "left": "open"
+      }
+    },
+    {
+      "t": 3.8,
+      "label": "展翼 2",
+      "pose": {
+        "pelvis": [
+          44,
+          18,
+          -13
+        ],
+        "spineLower": [
+          4.2,
+          -9,
+          3
+        ],
+        "spineUpper": [
+          3.3000000000000003,
+          -10.799999999999999,
+          0
+        ],
+        "torso": [
+          2.5,
+          -8.1,
+          0
+        ],
+        "neck": [
+          -29,
+          7,
+          0
+        ],
+        "head": [
+          -23.9,
+          5,
+          5.59
+        ],
+        "leftScapula": [
+          0,
+          -4,
+          2
+        ],
+        "leftUpperArm": [
+          -22,
+          -27,
+          -21
+        ],
+        "leftForearm": [
+          0,
+          -48,
+          0
+        ],
+        "leftHand": [
+          0,
+          0,
+          0
+        ],
+        "leftThigh": [
+          -67,
+          9,
+          22
+        ],
+        "leftShin": [
+          94,
+          0,
+          0
+        ],
+        "leftFoot": [
+          20,
+          0,
+          0
+        ],
+        "rightScapula": [
+          0,
+          4,
+          -2
+        ],
+        "rightUpperArm": [
+          8,
+          -12,
+          -5
+        ],
+        "rightForearm": [
+          0,
+          12,
+          0
+        ],
+        "rightHand": [
+          0,
+          0,
+          0
+        ],
+        "rightThigh": [
+          -4,
+          -9,
+          -17
+        ],
+        "rightShin": [
+          43,
+          0,
+          0
+        ],
+        "rightFoot": [
+          28,
+          0,
+          0
+        ]
+      },
+      "hands": {
+        "left": "open",
+        "right": "open"
+      }
+    }
+  ]
+}

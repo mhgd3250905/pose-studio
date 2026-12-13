@@ -9,7 +9,7 @@ V4 是本地 `main` 的日常创作工作台。人体用 Next 03，Agent 接口�
 | 调整人体与美术 | [Next 03](docs/NEXT-03.md) · [画风与场景](docs/ART-AND-SCENES.md) · [表情](docs/FACE-EXPRESSIONS.md) |
 | 核对阶段与部署 | [版本总索引](docs/VERSIONS.md) · [唯一迭代台账](docs/CHANGELOG.md) · [部署与回滚](docs/DEPLOY.md) |
 
-2026-12-13 确立 V4 本地主线，尚未部署。历史名称 `v4r6`、`r4` 和 Pages 的 `v4` 预览各自指向更早的记录。
+2026-12-13 确立 V4 本地主线，尚未部署。本地版本 `4.7.0` 的工作台、CLI 和 Skill 一同保存在标签 `pose-studio-v4.7.0`。见[场地、标准抓握与运镜](skills/pose-studio/references/world.md)和[两部动画的完整制作示例](examples/README.md)。历史名称 `v4r6`、`r4` 和 Pages 的 `v4` 预览各自指向更早的记录。
 
 ## 日常工作台
 

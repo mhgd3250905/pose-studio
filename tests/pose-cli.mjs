@@ -26,6 +26,11 @@ function run(args, input, failure) {
   assert.equal(result.ok, true);
   return result;
 }
+const version=JSON.parse(readFileSync('package.json','utf8')).version;
+const cliVersion=spawnSync(process.execPath,['tools/pose-cli.mjs','--version'],{env,windowsHide:true,encoding:'utf8'});
+assert.equal(cliVersion.status,0,cliVersion.stderr);
+assert.equal(cliVersion.stdout.trim(),version);
+assert.equal(readFileSync('skills/pose-studio/SKILL.md','utf8').match(/^  version: "([^"]+)"/m)?.[1],version);
 const server = await serve('site', 0);
 let b;
 try {

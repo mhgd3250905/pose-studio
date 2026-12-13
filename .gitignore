@@ -9,6 +9,7 @@ node_modules/
 *.log
 test-results/
 tests/out/
+site/props/
 out/
 # 备份与临时
 *.bak*

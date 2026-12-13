@@ -1,0 +1,2269 @@
+{
+ "base": "bboy-stand",
+ "fps": 30,
+ "duration": 0.6666666666666666,
+ "stageOrigin": [
+  0,
+  0,
+  0
+ ],
+ "look": {
+  "art": "gouache",
+  "wardrobe": {
+   "look": "flow-sprint",
+   "colors": {
+    "top": "#df4030",
+    "bottom": "slate",
+    "footwear": "chicago"
+   }
+  },
+  "hair": {
+   "style": "spiky",
+   "color": "black"
+  },
+  "face": "cool"
+ },
+ "camera": {
+  "state": {
+   "p": [
+    -4,
+    0.85,
+    0.1
+   ],
+   "t": [
+    0,
+    0.85,
+    0
+   ],
+   "f": 31
+  }
+ },
+ "keyframes": [
+  {
+   "t": 0.0,
+   "pose": {
+    "pelvis": [
+     7,
+     4.045084971874737,
+     0
+    ],
+    "spineLower": [
+     3,
+     -4.045084971874737,
+     0
+    ],
+    "spineUpper": [
+     2,
+     -3.23606797749979,
+     0
+    ],
+    "torso": [
+     0,
+     -3.23606797749979,
+     0
+    ],
+    "neck": [
+     -6,
+     3.23606797749979,
+     0
+    ],
+    "head": [
+     -4,
+     3.23606797749979,
+     0
+    ],
+    "rightThigh": [
+     -37,
+     0,
+     1
+    ],
+    "rightShin": [
+     24,
+     0,
+     0
+    ],
+    "rightFoot": [
+     2,
+     0,
+     0
+    ],
+    "rightToe": [
+     0,
+     0,
+     0
+    ],
+    "rightUpperArm": [
+     27,
+     0,
+     80
+    ],
+    "rightForearm": [
+     0,
+     76,
+     0
+    ],
+    "leftThigh": [
+     2,
+     0,
+     -1
+    ],
+    "leftShin": [
+     92,
+     0,
+     0
+    ],
+    "leftFoot": [
+     12,
+     0,
+     0
+    ],
+    "leftToe": [
+     0,
+     0,
+     0
+    ],
+    "leftUpperArm": [
+     -41,
+     0,
+     -80
+    ],
+    "leftForearm": [
+     0,
+     -105,
+     0
+    ]
+   },
+   "ground": true,
+   "pelvisOffset": [
+    0,
+    0,
+    0
+   ],
+   "hands": {
+    "left": "grip",
+    "right": "grip"
+   },
+   "ease": "linear"
+  },
+  {
+   "t": 0.03333333333333333,
+   "pose": {
+    "pelvis": [
+     7,
+     2.938926261462366,
+     0
+    ],
+    "spineLower": [
+     3,
+     -2.938926261462366,
+     0
+    ],
+    "spineUpper": [
+     2,
+     -2.3511410091698925,
+     0
+    ],
+    "torso": [
+     0,
+     -2.3511410091698925,
+     0
+    ],
+    "neck": [
+     -6,
+     2.3511410091698925,
+     0
+    ],
+    "head": [
+     -4,
+     2.3511410091698925,
+     0
+    ],
+    "rightThigh": [
+     -34,
+     0,
+     1
+    ],
+    "rightShin": [
+     35,
+     0,
+     0
+    ],
+    "rightFoot": [
+     -8,
+     0,
+     0
+    ],
+    "rightToe": [
+     0,
+     0,
+     0
+    ],
+    "rightUpperArm": [
+     22,
+     0,
+     80
+    ],
+    "rightForearm": [
+     0,
+     78,
+     0
+    ],
+    "leftThigh": [
+     -12,
+     0,
+     -1
+    ],
+    "leftShin": [
+     110,
+     0,
+     0
+    ],
+    "leftFoot": [
+     9,
+     0,
+     0
+    ],
+    "leftToe": [
+     0,
+     0,
+     0
+    ],
+    "leftUpperArm": [
+     -35,
+     0,
+     -80
+    ],
+    "leftForearm": [
+     0,
+     -102,
+     0
+    ]
+   },
+   "ground": true,
+   "pelvisOffset": [
+    0,
+    0,
+    0
+   ],
+   "hands": {
+    "left": "grip",
+    "right": "grip"
+   },
+   "ease": "linear"
+  },
+  {
+   "t": 0.06666666666666667,
+   "pose": {
+    "pelvis": [
+     7,
+     1.5450849718747373,
+     0
+    ],
+    "spineLower": [
+     3,
+     -1.5450849718747373,
+     0
+    ],
+    "spineUpper": [
+     2,
+     -1.2360679774997898,
+     0
+    ],
+    "torso": [
+     0,
+     -1.2360679774997898,
+     0
+    ],
+    "neck": [
+     -6,
+     1.2360679774997898,
+     0
+    ],
+    "head": [
+     -4,
+     1.2360679774997898,
+     0
+    ],
+    "rightThigh": [
+     -28,
+     0,
+     1
+    ],
+    "rightShin": [
+     42,
+     0,
+     0
+    ],
+    "rightFoot": [
+     -21,
+     0,
+     0
+    ],
+    "rightToe": [
+     0,
+     0,
+     0
+    ],
+    "rightUpperArm": [
+     13,
+     0,
+     80
+    ],
+    "rightForearm": [
+     0,
+     81,
+     0
+    ],
+    "leftThigh": [
+     -27,
+     0,
+     -1
+    ],
+    "leftShin": [
+     119,
+     0,
+     0
+    ],
+    "leftFoot": [
+     8,
+     0,
+     0
+    ],
+    "leftToe": [
+     0,
+     0,
+     0
+    ],
+    "leftUpperArm": [
+     -26,
+     0,
+     -80
+    ],
+    "leftForearm": [
+     0,
+     -99,
+     0
+    ]
+   },
+   "ground": true,
+   "pelvisOffset": [
+    0,
+    0,
+    0
+   ],
+   "hands": {
+    "left": "grip",
+    "right": "grip"
+   },
+   "ease": "linear"
+  },
+  {
+   "t": 0.1,
+   "pose": {
+    "pelvis": [
+     7,
+     3.061616997868383e-16,
+     0
+    ],
+    "spineLower": [
+     3,
+     -3.061616997868383e-16,
+     0
+    ],
+    "spineUpper": [
+     2,
+     -2.4492935982947064e-16,
+     0
+    ],
+    "torso": [
+     0,
+     -2.4492935982947064e-16,
+     0
+    ],
+    "neck": [
+     -6,
+     2.4492935982947064e-16,
+     0
+    ],
+    "head": [
+     -4,
+     2.4492935982947064e-16,
+     0
+    ],
+    "rightThigh": [
+     -19,
+     0,
+     1
+    ],
+    "rightShin": [
+     42,
+     0,
+     0
+    ],
+    "rightFoot": [
+     -25,
+     0,
+     0
+    ],
+    "rightToe": [
+     -5,
+     0,
+     0
+    ],
+    "rightUpperArm": [
+     1,
+     0,
+     80
+    ],
+    "rightForearm": [
+     0,
+     86,
+     0
+    ],
+    "leftThigh": [
+     -42,
+     0,
+     -1
+    ],
+    "leftShin": [
+     119,
+     0,
+     0
+    ],
+    "leftFoot": [
+     6,
+     0,
+     0
+    ],
+    "leftToe": [
+     0,
+     0,
+     0
+    ],
+    "leftUpperArm": [
+     -14,
+     0,
+     -80
+    ],
+    "leftForearm": [
+     0,
+     -95,
+     0
+    ]
+   },
+   "ground": true,
+   "pelvisOffset": [
+    0,
+    0,
+    0
+   ],
+   "hands": {
+    "left": "grip",
+    "right": "grip"
+   },
+   "ease": "linear"
+  },
+  {
+   "t": 0.13333333333333333,
+   "pose": {
+    "pelvis": [
+     7,
+     -1.5450849718747368,
+     0
+    ],
+    "spineLower": [
+     3,
+     1.5450849718747368,
+     0
+    ],
+    "spineUpper": [
+     2,
+     1.2360679774997894,
+     0
+    ],
+    "torso": [
+     0,
+     1.2360679774997894,
+     0
+    ],
+    "neck": [
+     -6,
+     -1.2360679774997894,
+     0
+    ],
+    "head": [
+     -4,
+     -1.2360679774997894,
+     0
+    ],
+    "rightThigh": [
+     -8,
+     0,
+     1
+    ],
+    "rightShin": [
+     36,
+     0,
+     0
+    ],
+    "rightFoot": [
+     -18,
+     0,
+     0
+    ],
+    "rightToe": [
+     -14,
+     0,
+     0
+    ],
+    "rightUpperArm": [
+     -12,
+     0,
+     80
+    ],
+    "rightForearm": [
+     0,
+     91,
+     0
+    ],
+    "leftThigh": [
+     -54,
+     0,
+     -1
+    ],
+    "leftShin": [
+     110,
+     0,
+     0
+    ],
+    "leftFoot": [
+     4,
+     0,
+     0
+    ],
+    "leftToe": [
+     0,
+     0,
+     0
+    ],
+    "leftUpperArm": [
+     0,
+     0,
+     -80
+    ],
+    "leftForearm": [
+     0,
+     -90,
+     0
+    ]
+   },
+   "ground": true,
+   "pelvisOffset": [
+    0,
+    0,
+    0
+   ],
+   "hands": {
+    "left": "grip",
+    "right": "grip"
+   },
+   "ease": "linear"
+  },
+  {
+   "t": 0.16666666666666666,
+   "pose": {
+    "pelvis": [
+     7,
+     -2.938926261462365,
+     0
+    ],
+    "spineLower": [
+     3,
+     2.938926261462365,
+     0
+    ],
+    "spineUpper": [
+     2,
+     2.351141009169892,
+     0
+    ],
+    "torso": [
+     0,
+     2.351141009169892,
+     0
+    ],
+    "neck": [
+     -6,
+     -2.351141009169892,
+     0
+    ],
+    "head": [
+     -4,
+     -2.351141009169892,
+     0
+    ],
+    "rightThigh": [
+     3,
+     0,
+     1
+    ],
+    "rightShin": [
+     28,
+     0,
+     0
+    ],
+    "rightFoot": [
+     -3,
+     0,
+     0
+    ],
+    "rightToe": [
+     -24,
+     0,
+     0
+    ],
+    "rightUpperArm": [
+     -25,
+     0,
+     80
+    ],
+    "rightForearm": [
+     0,
+     96,
+     0
+    ],
+    "leftThigh": [
+     -62,
+     0,
+     -1
+    ],
+    "leftShin": [
+     95,
+     0,
+     0
+    ],
+    "leftFoot": [
+     2,
+     0,
+     0
+    ],
+    "leftToe": [
+     0,
+     0,
+     0
+    ],
+    "leftUpperArm": [
+     13,
+     0,
+     -80
+    ],
+    "leftForearm": [
+     0,
+     -86,
+     0
+    ]
+   },
+   "ground": true,
+   "pelvisOffset": [
+    0,
+    0,
+    0
+   ],
+   "hands": {
+    "left": "grip",
+    "right": "grip"
+   },
+   "ease": "linear"
+  },
+  {
+   "t": 0.2,
+   "pose": {
+    "pelvis": [
+     7,
+     -4.045084971874736,
+     0
+    ],
+    "spineLower": [
+     3,
+     4.045084971874736,
+     0
+    ],
+    "spineUpper": [
+     2,
+     3.2360679774997894,
+     0
+    ],
+    "torso": [
+     0,
+     3.2360679774997894,
+     0
+    ],
+    "neck": [
+     -6,
+     -3.2360679774997894,
+     0
+    ],
+    "head": [
+     -4,
+     -3.2360679774997894,
+     0
+    ],
+    "rightThigh": [
+     13,
+     0,
+     1
+    ],
+    "rightShin": [
+     19,
+     0,
+     0
+    ],
+    "rightFoot": [
+     15,
+     0,
+     0
+    ],
+    "rightToe": [
+     -36,
+     0,
+     0
+    ],
+    "rightUpperArm": [
+     -36,
+     0,
+     80
+    ],
+    "rightForearm": [
+     0,
+     101,
+     0
+    ],
+    "leftThigh": [
+     -64,
+     0,
+     -1
+    ],
+    "leftShin": [
+     75,
+     0,
+     0
+    ],
+    "leftFoot": [
+     0,
+     0,
+     0
+    ],
+    "leftToe": [
+     0,
+     0,
+     0
+    ],
+    "leftUpperArm": [
+     23,
+     0,
+     -80
+    ],
+    "leftForearm": [
+     0,
+     -81,
+     0
+    ]
+   },
+   "ground": true,
+   "pelvisOffset": [
+    0,
+    0,
+    0
+   ],
+   "hands": {
+    "left": "grip",
+    "right": "grip"
+   },
+   "ease": "linear"
+  },
+  {
+   "t": 0.23333333333333334,
+   "pose": {
+    "pelvis": [
+     7,
+     -4.755282581475767,
+     0
+    ],
+    "spineLower": [
+     3,
+     4.755282581475767,
+     0
+    ],
+    "spineUpper": [
+     2,
+     3.804226065180614,
+     0
+    ],
+    "torso": [
+     0,
+     3.804226065180614,
+     0
+    ],
+    "neck": [
+     -6,
+     -3.804226065180614,
+     0
+    ],
+    "head": [
+     -4,
+     -3.804226065180614,
+     0
+    ],
+    "rightThigh": [
+     17,
+     0,
+     1
+    ],
+    "rightShin": [
+     28,
+     0,
+     0
+    ],
+    "rightFoot": [
+     23,
+     0,
+     0
+    ],
+    "rightToe": [
+     -21,
+     0,
+     0
+    ],
+    "rightUpperArm": [
+     -43,
+     0,
+     80
+    ],
+    "rightForearm": [
+     0,
+     105,
+     0
+    ],
+    "leftThigh": [
+     -61,
+     0,
+     -1
+    ],
+    "leftShin": [
+     54,
+     0,
+     0
+    ],
+    "leftFoot": [
+     -2,
+     0,
+     0
+    ],
+    "leftToe": [
+     0,
+     0,
+     0
+    ],
+    "leftUpperArm": [
+     29,
+     0,
+     -80
+    ],
+    "leftForearm": [
+     0,
+     -78,
+     0
+    ]
+   },
+   "ground": false,
+   "pelvisOffset": [
+    0,
+    -0.014,
+    0
+   ],
+   "hands": {
+    "left": "grip",
+    "right": "grip"
+   },
+   "ease": "linear"
+  },
+  {
+   "t": 0.26666666666666666,
+   "pose": {
+    "pelvis": [
+     7,
+     -5.0,
+     0
+    ],
+    "spineLower": [
+     3,
+     5.0,
+     0
+    ],
+    "spineUpper": [
+     2,
+     4.0,
+     0
+    ],
+    "torso": [
+     0,
+     4.0,
+     0
+    ],
+    "neck": [
+     -6,
+     -4.0,
+     0
+    ],
+    "head": [
+     -4,
+     -4.0,
+     0
+    ],
+    "rightThigh": [
+     17,
+     0,
+     1
+    ],
+    "rightShin": [
+     47,
+     0,
+     0
+    ],
+    "rightFoot": [
+     23,
+     0,
+     0
+    ],
+    "rightToe": [
+     -8,
+     0,
+     0
+    ],
+    "rightUpperArm": [
+     -46,
+     0,
+     80
+    ],
+    "rightForearm": [
+     0,
+     108,
+     0
+    ],
+    "leftThigh": [
+     -54,
+     0,
+     -1
+    ],
+    "leftShin": [
+     35,
+     0,
+     0
+    ],
+    "leftFoot": [
+     -1,
+     0,
+     0
+    ],
+    "leftToe": [
+     0,
+     0,
+     0
+    ],
+    "leftUpperArm": [
+     32,
+     0,
+     -80
+    ],
+    "leftForearm": [
+     0,
+     -75,
+     0
+    ]
+   },
+   "ground": false,
+   "pelvisOffset": [
+    0,
+    -0.022,
+    0
+   ],
+   "hands": {
+    "left": "grip",
+    "right": "grip"
+   },
+   "ease": "linear"
+  },
+  {
+   "t": 0.3,
+   "pose": {
+    "pelvis": [
+     7,
+     -4.755282581475769,
+     0
+    ],
+    "spineLower": [
+     3,
+     4.755282581475769,
+     0
+    ],
+    "spineUpper": [
+     2,
+     3.804226065180615,
+     0
+    ],
+    "torso": [
+     0,
+     3.804226065180615,
+     0
+    ],
+    "neck": [
+     -6,
+     -3.804226065180615,
+     0
+    ],
+    "head": [
+     -4,
+     -3.804226065180615,
+     0
+    ],
+    "rightThigh": [
+     12,
+     0,
+     1
+    ],
+    "rightShin": [
+     70,
+     0,
+     0
+    ],
+    "rightFoot": [
+     19,
+     0,
+     0
+    ],
+    "rightToe": [
+     0,
+     0,
+     0
+    ],
+    "rightUpperArm": [
+     -45,
+     0,
+     80
+    ],
+    "rightForearm": [
+     0,
+     108,
+     0
+    ],
+    "leftThigh": [
+     -45,
+     0,
+     -1
+    ],
+    "leftShin": [
+     23,
+     0,
+     0
+    ],
+    "leftFoot": [
+     3,
+     0,
+     0
+    ],
+    "leftToe": [
+     0,
+     0,
+     0
+    ],
+    "leftUpperArm": [
+     31,
+     0,
+     -80
+    ],
+    "leftForearm": [
+     0,
+     -74,
+     0
+    ]
+   },
+   "ground": false,
+   "pelvisOffset": [
+    0,
+    -0.036,
+    0
+   ],
+   "hands": {
+    "left": "grip",
+    "right": "grip"
+   },
+   "ease": "linear"
+  },
+  {
+   "t": 0.3333333333333333,
+   "pose": {
+    "pelvis": [
+     7,
+     -4.045084971874737,
+     0
+    ],
+    "spineLower": [
+     3,
+     4.045084971874737,
+     0
+    ],
+    "spineUpper": [
+     2,
+     3.23606797749979,
+     0
+    ],
+    "torso": [
+     0,
+     3.23606797749979,
+     0
+    ],
+    "neck": [
+     -6,
+     -3.23606797749979,
+     0
+    ],
+    "head": [
+     -4,
+     -3.23606797749979,
+     0
+    ],
+    "rightThigh": [
+     2,
+     0,
+     1
+    ],
+    "rightShin": [
+     92,
+     0,
+     0
+    ],
+    "rightFoot": [
+     12,
+     0,
+     0
+    ],
+    "rightToe": [
+     0,
+     0,
+     0
+    ],
+    "rightUpperArm": [
+     -41,
+     0,
+     80
+    ],
+    "rightForearm": [
+     0,
+     105,
+     0
+    ],
+    "leftThigh": [
+     -37,
+     0,
+     -1
+    ],
+    "leftShin": [
+     24,
+     0,
+     0
+    ],
+    "leftFoot": [
+     2,
+     0,
+     0
+    ],
+    "leftToe": [
+     0,
+     0,
+     0
+    ],
+    "leftUpperArm": [
+     27,
+     0,
+     -80
+    ],
+    "leftForearm": [
+     0,
+     -76,
+     0
+    ]
+   },
+   "ground": true,
+   "pelvisOffset": [
+    0,
+    0,
+    0
+   ],
+   "hands": {
+    "left": "grip",
+    "right": "grip"
+   },
+   "ease": "linear"
+  },
+  {
+   "t": 0.36666666666666664,
+   "pose": {
+    "pelvis": [
+     7,
+     -2.9389262614623664,
+     0
+    ],
+    "spineLower": [
+     3,
+     2.9389262614623664,
+     0
+    ],
+    "spineUpper": [
+     2,
+     2.351141009169893,
+     0
+    ],
+    "torso": [
+     0,
+     2.351141009169893,
+     0
+    ],
+    "neck": [
+     -6,
+     -2.351141009169893,
+     0
+    ],
+    "head": [
+     -4,
+     -2.351141009169893,
+     0
+    ],
+    "rightThigh": [
+     -12,
+     0,
+     1
+    ],
+    "rightShin": [
+     110,
+     0,
+     0
+    ],
+    "rightFoot": [
+     9,
+     0,
+     0
+    ],
+    "rightToe": [
+     0,
+     0,
+     0
+    ],
+    "rightUpperArm": [
+     -35,
+     0,
+     80
+    ],
+    "rightForearm": [
+     0,
+     102,
+     0
+    ],
+    "leftThigh": [
+     -34,
+     0,
+     -1
+    ],
+    "leftShin": [
+     35,
+     0,
+     0
+    ],
+    "leftFoot": [
+     -8,
+     0,
+     0
+    ],
+    "leftToe": [
+     0,
+     0,
+     0
+    ],
+    "leftUpperArm": [
+     22,
+     0,
+     -80
+    ],
+    "leftForearm": [
+     0,
+     -78,
+     0
+    ]
+   },
+   "ground": true,
+   "pelvisOffset": [
+    0,
+    0,
+    0
+   ],
+   "hands": {
+    "left": "grip",
+    "right": "grip"
+   },
+   "ease": "linear"
+  },
+  {
+   "t": 0.4,
+   "pose": {
+    "pelvis": [
+     7,
+     -1.5450849718747377,
+     0
+    ],
+    "spineLower": [
+     3,
+     1.5450849718747377,
+     0
+    ],
+    "spineUpper": [
+     2,
+     1.2360679774997902,
+     0
+    ],
+    "torso": [
+     0,
+     1.2360679774997902,
+     0
+    ],
+    "neck": [
+     -6,
+     -1.2360679774997902,
+     0
+    ],
+    "head": [
+     -4,
+     -1.2360679774997902,
+     0
+    ],
+    "rightThigh": [
+     -27,
+     0,
+     1
+    ],
+    "rightShin": [
+     119,
+     0,
+     0
+    ],
+    "rightFoot": [
+     8,
+     0,
+     0
+    ],
+    "rightToe": [
+     0,
+     0,
+     0
+    ],
+    "rightUpperArm": [
+     -26,
+     0,
+     80
+    ],
+    "rightForearm": [
+     0,
+     99,
+     0
+    ],
+    "leftThigh": [
+     -28,
+     0,
+     -1
+    ],
+    "leftShin": [
+     42,
+     0,
+     0
+    ],
+    "leftFoot": [
+     -21,
+     0,
+     0
+    ],
+    "leftToe": [
+     0,
+     0,
+     0
+    ],
+    "leftUpperArm": [
+     13,
+     0,
+     -80
+    ],
+    "leftForearm": [
+     0,
+     -81,
+     0
+    ]
+   },
+   "ground": true,
+   "pelvisOffset": [
+    0,
+    0,
+    0
+   ],
+   "hands": {
+    "left": "grip",
+    "right": "grip"
+   },
+   "ease": "linear"
+  },
+  {
+   "t": 0.43333333333333335,
+   "pose": {
+    "pelvis": [
+     7,
+     -9.184850993605148e-16,
+     0
+    ],
+    "spineLower": [
+     3,
+     9.184850993605148e-16,
+     0
+    ],
+    "spineUpper": [
+     2,
+     7.347880794884119e-16,
+     0
+    ],
+    "torso": [
+     0,
+     7.347880794884119e-16,
+     0
+    ],
+    "neck": [
+     -6,
+     -7.347880794884119e-16,
+     0
+    ],
+    "head": [
+     -4,
+     -7.347880794884119e-16,
+     0
+    ],
+    "rightThigh": [
+     -42,
+     0,
+     1
+    ],
+    "rightShin": [
+     119,
+     0,
+     0
+    ],
+    "rightFoot": [
+     6,
+     0,
+     0
+    ],
+    "rightToe": [
+     0,
+     0,
+     0
+    ],
+    "rightUpperArm": [
+     -14,
+     0,
+     80
+    ],
+    "rightForearm": [
+     0,
+     95,
+     0
+    ],
+    "leftThigh": [
+     -19,
+     0,
+     -1
+    ],
+    "leftShin": [
+     42,
+     0,
+     0
+    ],
+    "leftFoot": [
+     -25,
+     0,
+     0
+    ],
+    "leftToe": [
+     -5,
+     0,
+     0
+    ],
+    "leftUpperArm": [
+     1,
+     0,
+     -80
+    ],
+    "leftForearm": [
+     0,
+     -86,
+     0
+    ]
+   },
+   "ground": true,
+   "pelvisOffset": [
+    0,
+    0,
+    0
+   ],
+   "hands": {
+    "left": "grip",
+    "right": "grip"
+   },
+   "ease": "linear"
+  },
+  {
+   "t": 0.4666666666666667,
+   "pose": {
+    "pelvis": [
+     7,
+     1.5450849718747361,
+     0
+    ],
+    "spineLower": [
+     3,
+     -1.5450849718747361,
+     0
+    ],
+    "spineUpper": [
+     2,
+     -1.236067977499789,
+     0
+    ],
+    "torso": [
+     0,
+     -1.236067977499789,
+     0
+    ],
+    "neck": [
+     -6,
+     1.236067977499789,
+     0
+    ],
+    "head": [
+     -4,
+     1.236067977499789,
+     0
+    ],
+    "rightThigh": [
+     -54,
+     0,
+     1
+    ],
+    "rightShin": [
+     110,
+     0,
+     0
+    ],
+    "rightFoot": [
+     4,
+     0,
+     0
+    ],
+    "rightToe": [
+     0,
+     0,
+     0
+    ],
+    "rightUpperArm": [
+     0,
+     0,
+     80
+    ],
+    "rightForearm": [
+     0,
+     90,
+     0
+    ],
+    "leftThigh": [
+     -8,
+     0,
+     -1
+    ],
+    "leftShin": [
+     36,
+     0,
+     0
+    ],
+    "leftFoot": [
+     -18,
+     0,
+     0
+    ],
+    "leftToe": [
+     -14,
+     0,
+     0
+    ],
+    "leftUpperArm": [
+     -12,
+     0,
+     -80
+    ],
+    "leftForearm": [
+     0,
+     -91,
+     0
+    ]
+   },
+   "ground": true,
+   "pelvisOffset": [
+    0,
+    0,
+    0
+   ],
+   "hands": {
+    "left": "grip",
+    "right": "grip"
+   },
+   "ease": "linear"
+  },
+  {
+   "t": 0.5,
+   "pose": {
+    "pelvis": [
+     7,
+     2.9389262614623646,
+     0
+    ],
+    "spineLower": [
+     3,
+     -2.9389262614623646,
+     0
+    ],
+    "spineUpper": [
+     2,
+     -2.3511410091698917,
+     0
+    ],
+    "torso": [
+     0,
+     -2.3511410091698917,
+     0
+    ],
+    "neck": [
+     -6,
+     2.3511410091698917,
+     0
+    ],
+    "head": [
+     -4,
+     2.3511410091698917,
+     0
+    ],
+    "rightThigh": [
+     -62,
+     0,
+     1
+    ],
+    "rightShin": [
+     95,
+     0,
+     0
+    ],
+    "rightFoot": [
+     2,
+     0,
+     0
+    ],
+    "rightToe": [
+     0,
+     0,
+     0
+    ],
+    "rightUpperArm": [
+     13,
+     0,
+     80
+    ],
+    "rightForearm": [
+     0,
+     86,
+     0
+    ],
+    "leftThigh": [
+     3,
+     0,
+     -1
+    ],
+    "leftShin": [
+     28,
+     0,
+     0
+    ],
+    "leftFoot": [
+     -3,
+     0,
+     0
+    ],
+    "leftToe": [
+     -24,
+     0,
+     0
+    ],
+    "leftUpperArm": [
+     -25,
+     0,
+     -80
+    ],
+    "leftForearm": [
+     0,
+     -96,
+     0
+    ]
+   },
+   "ground": true,
+   "pelvisOffset": [
+    0,
+    0,
+    0
+   ],
+   "hands": {
+    "left": "grip",
+    "right": "grip"
+   },
+   "ease": "linear"
+  },
+  {
+   "t": 0.5333333333333333,
+   "pose": {
+    "pelvis": [
+     7,
+     4.045084971874736,
+     0
+    ],
+    "spineLower": [
+     3,
+     -4.045084971874736,
+     0
+    ],
+    "spineUpper": [
+     2,
+     -3.2360679774997894,
+     0
+    ],
+    "torso": [
+     0,
+     -3.2360679774997894,
+     0
+    ],
+    "neck": [
+     -6,
+     3.2360679774997894,
+     0
+    ],
+    "head": [
+     -4,
+     3.2360679774997894,
+     0
+    ],
+    "rightThigh": [
+     -64,
+     0,
+     1
+    ],
+    "rightShin": [
+     75,
+     0,
+     0
+    ],
+    "rightFoot": [
+     0,
+     0,
+     0
+    ],
+    "rightToe": [
+     0,
+     0,
+     0
+    ],
+    "rightUpperArm": [
+     23,
+     0,
+     80
+    ],
+    "rightForearm": [
+     0,
+     81,
+     0
+    ],
+    "leftThigh": [
+     13,
+     0,
+     -1
+    ],
+    "leftShin": [
+     19,
+     0,
+     0
+    ],
+    "leftFoot": [
+     15,
+     0,
+     0
+    ],
+    "leftToe": [
+     -36,
+     0,
+     0
+    ],
+    "leftUpperArm": [
+     -36,
+     0,
+     -80
+    ],
+    "leftForearm": [
+     0,
+     -101,
+     0
+    ]
+   },
+   "ground": true,
+   "pelvisOffset": [
+    0,
+    0,
+    0
+   ],
+   "hands": {
+    "left": "grip",
+    "right": "grip"
+   },
+   "ease": "linear"
+  },
+  {
+   "t": 0.5666666666666667,
+   "pose": {
+    "pelvis": [
+     7,
+     4.755282581475767,
+     0
+    ],
+    "spineLower": [
+     3,
+     -4.755282581475767,
+     0
+    ],
+    "spineUpper": [
+     2,
+     -3.804226065180614,
+     0
+    ],
+    "torso": [
+     0,
+     -3.804226065180614,
+     0
+    ],
+    "neck": [
+     -6,
+     3.804226065180614,
+     0
+    ],
+    "head": [
+     -4,
+     3.804226065180614,
+     0
+    ],
+    "rightThigh": [
+     -61,
+     0,
+     1
+    ],
+    "rightShin": [
+     54,
+     0,
+     0
+    ],
+    "rightFoot": [
+     -2,
+     0,
+     0
+    ],
+    "rightToe": [
+     0,
+     0,
+     0
+    ],
+    "rightUpperArm": [
+     29,
+     0,
+     80
+    ],
+    "rightForearm": [
+     0,
+     78,
+     0
+    ],
+    "leftThigh": [
+     17,
+     0,
+     -1
+    ],
+    "leftShin": [
+     28,
+     0,
+     0
+    ],
+    "leftFoot": [
+     23,
+     0,
+     0
+    ],
+    "leftToe": [
+     -21,
+     0,
+     0
+    ],
+    "leftUpperArm": [
+     -43,
+     0,
+     -80
+    ],
+    "leftForearm": [
+     0,
+     -105,
+     0
+    ]
+   },
+   "ground": false,
+   "pelvisOffset": [
+    0,
+    -0.014,
+    0
+   ],
+   "hands": {
+    "left": "grip",
+    "right": "grip"
+   },
+   "ease": "linear"
+  },
+  {
+   "t": 0.6,
+   "pose": {
+    "pelvis": [
+     7,
+     5.0,
+     0
+    ],
+    "spineLower": [
+     3,
+     -5.0,
+     0
+    ],
+    "spineUpper": [
+     2,
+     -4.0,
+     0
+    ],
+    "torso": [
+     0,
+     -4.0,
+     0
+    ],
+    "neck": [
+     -6,
+     4.0,
+     0
+    ],
+    "head": [
+     -4,
+     4.0,
+     0
+    ],
+    "rightThigh": [
+     -54,
+     0,
+     1
+    ],
+    "rightShin": [
+     35,
+     0,
+     0
+    ],
+    "rightFoot": [
+     -1,
+     0,
+     0
+    ],
+    "rightToe": [
+     0,
+     0,
+     0
+    ],
+    "rightUpperArm": [
+     32,
+     0,
+     80
+    ],
+    "rightForearm": [
+     0,
+     75,
+     0
+    ],
+    "leftThigh": [
+     17,
+     0,
+     -1
+    ],
+    "leftShin": [
+     47,
+     0,
+     0
+    ],
+    "leftFoot": [
+     23,
+     0,
+     0
+    ],
+    "leftToe": [
+     -8,
+     0,
+     0
+    ],
+    "leftUpperArm": [
+     -46,
+     0,
+     -80
+    ],
+    "leftForearm": [
+     0,
+     -108,
+     0
+    ]
+   },
+   "ground": false,
+   "pelvisOffset": [
+    0,
+    -0.022,
+    0
+   ],
+   "hands": {
+    "left": "grip",
+    "right": "grip"
+   },
+   "ease": "linear"
+  },
+  {
+   "t": 0.6333333333333333,
+   "pose": {
+    "pelvis": [
+     7,
+     4.755282581475768,
+     0
+    ],
+    "spineLower": [
+     3,
+     -4.755282581475768,
+     0
+    ],
+    "spineUpper": [
+     2,
+     -3.8042260651806146,
+     0
+    ],
+    "torso": [
+     0,
+     -3.8042260651806146,
+     0
+    ],
+    "neck": [
+     -6,
+     3.8042260651806146,
+     0
+    ],
+    "head": [
+     -4,
+     3.8042260651806146,
+     0
+    ],
+    "rightThigh": [
+     -45,
+     0,
+     1
+    ],
+    "rightShin": [
+     23,
+     0,
+     0
+    ],
+    "rightFoot": [
+     3,
+     0,
+     0
+    ],
+    "rightToe": [
+     0,
+     0,
+     0
+    ],
+    "rightUpperArm": [
+     31,
+     0,
+     80
+    ],
+    "rightForearm": [
+     0,
+     74,
+     0
+    ],
+    "leftThigh": [
+     12,
+     0,
+     -1
+    ],
+    "leftShin": [
+     70,
+     0,
+     0
+    ],
+    "leftFoot": [
+     19,
+     0,
+     0
+    ],
+    "leftToe": [
+     0,
+     0,
+     0
+    ],
+    "leftUpperArm": [
+     -45,
+     0,
+     -80
+    ],
+    "leftForearm": [
+     0,
+     -108,
+     0
+    ]
+   },
+   "ground": false,
+   "pelvisOffset": [
+    0,
+    -0.036,
+    0
+   ],
+   "hands": {
+    "left": "grip",
+    "right": "grip"
+   },
+   "ease": "linear"
+  },
+  {
+   "t": 0.6666666666666666,
+   "pose": {
+    "pelvis": [
+     7,
+     4.045084971874741,
+     0
+    ],
+    "spineLower": [
+     3,
+     -4.045084971874741,
+     0
+    ],
+    "spineUpper": [
+     2,
+     -3.2360679774997925,
+     0
+    ],
+    "torso": [
+     0,
+     -3.2360679774997925,
+     0
+    ],
+    "neck": [
+     -6,
+     3.2360679774997925,
+     0
+    ],
+    "head": [
+     -4,
+     3.2360679774997925,
+     0
+    ],
+    "rightThigh": [
+     -37,
+     0,
+     1
+    ],
+    "rightShin": [
+     24,
+     0,
+     0
+    ],
+    "rightFoot": [
+     2,
+     0,
+     0
+    ],
+    "rightToe": [
+     0,
+     0,
+     0
+    ],
+    "rightUpperArm": [
+     27,
+     0,
+     80
+    ],
+    "rightForearm": [
+     0,
+     76,
+     0
+    ],
+    "leftThigh": [
+     2,
+     0,
+     -1
+    ],
+    "leftShin": [
+     92,
+     0,
+     0
+    ],
+    "leftFoot": [
+     12,
+     0,
+     0
+    ],
+    "leftToe": [
+     0,
+     0,
+     0
+    ],
+    "leftUpperArm": [
+     -41,
+     0,
+     -80
+    ],
+    "leftForearm": [
+     0,
+     -105,
+     0
+    ]
+   },
+   "ground": true,
+   "pelvisOffset": [
+    0,
+    0,
+    0
+   ],
+   "hands": {
+    "left": "grip",
+    "right": "grip"
+   },
+   "ease": "linear"
+  }
+ ]
+}

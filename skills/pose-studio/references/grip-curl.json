@@ -1,0 +1,27 @@
+{
+  "base": "bboy-stand",
+  "world": {
+    "objects": [
+      {"id":"weight","type":"group","grip":"right"},
+      {"id":"handle","type":"cylinder","parent":"weight","position":[0,0,0],"rotation":[90,0,0],"size":[0.032,0.165,0.032],"color":"#30354b","material":"rubber"},
+      {"id":"collar-a","type":"cylinder","parent":"weight","position":[0,0,-0.087],"rotation":[90,0,0],"size":[0.042,0.012,0.042],"color":"#ffaf34","material":"metal"},
+      {"id":"plate-a","type":"cylinder","parent":"weight","position":[0,0,-0.118],"rotation":[90,0,0],"size":[0.126,0.055,0.126],"color":"#2656bd","material":"matte"},
+      {"id":"rim-a","type":"cylinder","parent":"weight","position":[0,0,-0.147],"rotation":[90,0,0],"size":[0.093,0.005,0.093],"color":"#4788ff","material":"matte"},
+      {"id":"cap-a","type":"cylinder","parent":"weight","position":[0,0,-0.15],"rotation":[90,0,0],"size":[0.043,0.006,0.043],"color":"#ffaf34","material":"metal"},
+      {"id":"collar-b","type":"cylinder","parent":"weight","position":[0,0,0.087],"rotation":[90,0,0],"size":[0.042,0.012,0.042],"color":"#ffaf34","material":"metal"},
+      {"id":"plate-b","type":"cylinder","parent":"weight","position":[0,0,0.118],"rotation":[90,0,0],"size":[0.126,0.055,0.126],"color":"#2656bd","material":"matte"},
+      {"id":"rim-b","type":"cylinder","parent":"weight","position":[0,0,0.147],"rotation":[90,0,0],"size":[0.093,0.005,0.093],"color":"#4788ff","material":"matte"},
+      {"id":"cap-b","type":"cylinder","parent":"weight","position":[0,0,0.15],"rotation":[90,0,0],"size":[0.043,0.006,0.043],"color":"#ffaf34","material":"metal"}
+    ]
+  },
+  "look": {"art":"cel-anime","scene":"dancehall"},
+  "title": "Hammer Curl",
+  "duration": 2.5,
+  "fps": 24,
+  "cameraTrack": {"follow":"rightHand","keys":[{"t":0,"p":[-1.19,0.15,0.38],"target":[0,-0.04,0.025],"f":30},{"t":1.25,"p":[-1.16,0.1,0.42],"target":[0,0.012,0.05],"f":27,"ease":"inout"},{"t":2.5,"p":[-1.19,0.15,0.38],"target":[0,-0.04,0.025],"f":30,"ease":"inout"}]},
+  "keyframes": [
+    {"t":0,"pose":{"rightForearm":[0,22,0]},"ease":"inout","label":"Start"},
+    {"t":1.25,"pose":{"rightForearm":[0,115,0]},"ease":"inout","label":"Curl"},
+    {"t":2.5,"pose":{"rightForearm":[0,22,0]},"ease":"inout","label":"Return"}
+  ]
+}

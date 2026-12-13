@@ -1,0 +1,134 @@
+/* 保留原有的手型选择框，在它旁边提供手指编辑入口。 */
+.finger-entry-row,
+#mHandCard:has(.finger-entry) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.finger-entry-row { margin: 12px 0; }
+.finger-entry-row:has(.finger-entry[hidden]) { display: none; }
+.finger-entry-row .field,
+#mHandCard:has(.finger-entry) .m-field {
+  flex: 1;
+  min-width: 0;
+  flex-direction: row;
+  align-items: center;
+  margin: 0;
+}
+.finger-entry-row select { flex: 1; min-width: 0; }
+.finger-entry {
+  gap: 4px;
+  padding: 0 8px;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-color: transparent;
+  font-weight: 600;
+  box-shadow: none;
+}
+.finger-entry .i:last-child { width: 13px; }
+#mEditFingers { min-height: 40px; margin-block: 4px; }
+#mHandCard:has(.finger-entry) .m-selbox { min-width: 0; flex: 1; }
+
+/* 只替换关节编辑区，不改动底层控件各自维护的 hidden 状态。 */
+:is(#tab-joint, #mPaneTune).finger-open > :not(#fingerPanel) { display: none; }
+#fingerPanel {
+  --finger-bg: var(--surface);
+  --finger-height: 32px;
+  --thumb: var(--accent);
+  padding-bottom: 8px;
+  color: var(--text);
+}
+#fingerPanel button {
+  min-width: 0;
+  height: var(--finger-height);
+  padding: 0 3px;
+  font-size: 12.5px;
+  gap: 3px;
+  border-radius: 8px;
+  box-shadow: none;
+}
+#fingerPanel button[aria-pressed="true"] {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  font-weight: 650;
+}
+.finger-head, .finger-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+}
+.finger-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-block: 10px;
+  background: var(--finger-bg);
+  border-bottom: 1px solid var(--border);
+}
+#fingerPanel .finger-head button { color: var(--accent-text); }
+.finger-head strong { font-size: 14px; white-space: nowrap; }
+.finger-digits, .finger-presets {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  margin-block: 14px 8px;
+}
+.finger-presets {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 7px;
+}
+.finger-sub > span { color: var(--text-3); font-size: 12px; }
+.finger-whole { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 10px; }
+.finger-slider {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 58px;
+  align-items: center;
+  gap: 10px;
+  min-height: calc(var(--finger-height) + 10px);
+  font-size: 13px;
+  color: var(--text-2);
+}
+.finger-slider.is-active label { color: var(--accent-text); font-weight: 650; }
+.finger-slider label { cursor: pointer; }
+.finger-slider input[type=range] {
+  width: 100%;
+  min-width: 0;
+  height: var(--finger-height);
+  touch-action: pan-y;
+}
+.finger-slider > span {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.finger-slider input[type=number] {
+  width: 45px;
+  padding: 0 2px;
+  appearance: textfield;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.finger-slider input::-webkit-inner-spin-button,
+.finger-slider input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.finger-slider.is-active input[type=number] { border-color: var(--accent); }
+
+/* 二级菜单自带返回和手别，保留抽屉的折叠按钮。 */
+#mDrawer:has(#mPaneTune.finger-open) .m-dh { display: contents; }
+#mDrawer:has(#mPaneTune.finger-open) :is(.m-sel,#mSide) { display: none; }
+#app:has(#mPaneTune.finger-open) #stage :is(#mMode,#mFine,#mCleanBtn,#mViews) { display: none; }
+#mPaneTune #fingerPanel {
+  --finger-bg: var(--ms-bg, var(--surface));
+  --finger-height: 40px;
+  padding-bottom: 10px;
+}
+#mPaneTune #fingerPanel button { font-size: 13px; }
+#mPaneTune .finger-head { padding-block: 4px; }
+#mPaneTune .finger-digits { margin-top: 8px; }
+#mPaneTune .finger-slider { grid-template-columns: 34px minmax(0, 1fr) 66px; min-height: 43px; }
+#mPaneTune .finger-slider input[type=number] { width: 52px; height: 35px; font-size: 16px; }
+#mPaneTune .finger-slider input[type=range]::-webkit-slider-thumb { width: 21px; height: 21px; margin-top: -8.5px; }

@@ -1,0 +1,42 @@
+{
+  "base": "bboy-airchair-a",
+  "look": {"scene":"rooftop","art":"cel-anime","face":"cool"},
+  "camera": {"position":[-1.38,1.2,4.2],"target":[0,0.64,0],"fov":28},
+  "world": {
+    "objects": [
+      {"id":"deck","type":"group","position":[-1.36,0,-0.32],"rotation":[0,20,0]},
+      {"id":"crate","type":"box","position":[0,0.205,0],"size":[0.68,0.41,0.5],"color":"#ba6e37","parent":"deck","material":"wood"},
+      {"id":"slat0","type":"box","position":[0,0.075,0.253],"size":[0.66,0.116,0.014],"color":"#e1a563","parent":"deck","material":"wood"},
+      {"id":"slat1","type":"box","position":[0,0.203,0.253],"size":[0.66,0.116,0.014],"color":"#e1a563","parent":"deck","material":"wood"},
+      {"id":"slat2","type":"box","position":[0,0.331,0.253],"size":[0.66,0.116,0.014],"color":"#e1a563","parent":"deck","material":"wood"},
+      {"id":"strap-1","type":"box","position":[-0.273,0.209,0],"size":[0.042,0.418,0.539],"color":"#34435c","parent":"deck","material":"metal"},
+      {"id":"strap1","type":"box","position":[0.273,0.209,0],"size":[0.042,0.418,0.539],"color":"#34435c","parent":"deck","material":"metal"},
+      {"id":"radio","type":"box","position":[0,0.587,0],"size":[0.61,0.33,0.19],"color":"#14263e","parent":"deck"},
+      {"id":"face","type":"box","position":[0,0.58,0.102],"size":[0.58,0.29,0.016],"color":"#32465b","parent":"deck"},
+      {"id":"tuner","type":"box","position":[0,0.595,0.119],"size":[0.126,0.065,0.02],"color":"#111724","parent":"deck"},
+      {"id":"meter","type":"box","position":[0,0.595,0.132],"size":[0.094,0.022,0.01],"color":"#ffc45c","parent":"deck"},
+      {"id":"handle","type":"box","position":[0,0.831,0],"size":[0.32,0.025,0.044],"color":"#182034","parent":"deck"},
+      {"id":"bracket-1","type":"box","position":[-0.15,0.787,0],"size":[0.023,0.075,0.044],"color":"#253c49","parent":"deck"},
+      {"id":"rim-1","type":"cylinder","position":[-0.177,0.56,0.117],"size":[0.205,0.018,0.205],"color":"#f7bf56","parent":"deck","rotation":[90,0,0],"material":"metal"},
+      {"id":"speaker-1","type":"cylinder","position":[-0.177,0.56,0.135],"size":[0.185,0.018,0.185],"color":"#10172b","parent":"deck","rotation":[90,0,0],"material":"metal"},
+      {"id":"dome-1","type":"cylinder","position":[-0.177,0.56,0.147],"size":[0.078,0.018,0.078],"color":"#39496a","parent":"deck","rotation":[90,0,0],"material":"metal"},
+      {"id":"bracket1","type":"box","position":[0.15,0.787,0],"size":[0.023,0.075,0.044],"color":"#253c49","parent":"deck"},
+      {"id":"rim1","type":"cylinder","position":[0.177,0.56,0.117],"size":[0.205,0.018,0.205],"color":"#f7bf56","parent":"deck","rotation":[90,0,0],"material":"metal"},
+      {"id":"speaker1","type":"cylinder","position":[0.177,0.56,0.135],"size":[0.185,0.018,0.185],"color":"#10172b","parent":"deck","rotation":[90,0,0],"material":"metal"},
+      {"id":"dome1","type":"cylinder","position":[0.177,0.56,0.147],"size":[0.078,0.018,0.078],"color":"#39496a","parent":"deck","rotation":[90,0,0],"material":"metal"},
+      {"id":"marker","type":"group","position":[1.18,0,0.12]},
+      {"id":"coneBase","type":"box","position":[0,0.022,0],"size":[0.32,0.044,0.32],"color":"#292e47","parent":"marker","rotation":[0,23,0],"material":"rubber"},
+      {"id":"cone","type":"cone","position":[0,0.245,0],"size":[0.253,0.448,0.253],"color":"#fe5530","parent":"marker"},
+      {"id":"stripe","type":"cylinder","position":[0,0.238,0],"size":[0.147,0.041,0.147],"color":"#ffedd0","parent":"marker"}
+    ],
+    "lights": [
+      {"id":"sunset","type":"directional","position":[-2,2,1],"target":[0,0.8,0],"color":"#ffac6a","intensity":1.05},
+      {"id":"edge","type":"point","position":[1.1,1.5,0.12],"color":"#718cff","intensity":1.85,"distance":2.8}
+    ]
+  },
+  "title": "Rooftop Freeze",
+  "fps": 24,
+  "duration": 3.5,
+  "keyframes": [{"t":0,"label":"Freeze"}],
+  "cameraTrack": {"orbit":36,"keys":[{"t":0,"p":[-1.38,1.2,4.2],"target":[0,0.64,0],"f":28},{"t":1.85,"p":[-1.28,0.52,3.98],"target":[0,0.62,0],"f":27,"ease":"inout"},{"t":3.5,"p":[-1.4,0.96,4.3],"target":[0,0.64,0],"f":28,"ease":"inout"}]}
+}

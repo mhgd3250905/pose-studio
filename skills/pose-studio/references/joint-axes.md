@@ -52,6 +52,21 @@
 
 直臂支撑时可用 `ik.scapula03` 调整两侧肩胛。传入 −1 到 +1 的有符号目标值，−1 为收拢下沉，0 为中立，+1 为推起展开。先单独调整这个值，再看侧视图里的手掌和肘部。
 
+## 手型和手指
+
+`hands` 按人物自己的 `left`、`right` 设整手预设。可选 `open` 张开、`relaxed` 放松、`support` 撑地、`fist` 握拳、`grip` [抓握标准握把](world.md#标准抓握模板)、`point` 指向、`victory` 剪刀手、`like` 点赞和 `pinch` 捏合。先设预设，再用顶层 `fingers` 覆盖个别手指。例如左手比剪刀手，右手指向并稍微弯曲食指。
+
+```json
+{
+  "hands": { "left": "victory", "right": "point" },
+  "fingers": { "right": { "index": [10, 15, 5, 3] } }
+}
+```
+
+每根指定的手指都要写全角度，单位为度。前三项从指根到指尖依次为三段屈曲角。食指 `index`、中指 `middle`、无名指 `ring`、小指 `pinky` 的第四项是侧摆角 `spread`，正值朝拇指侧。拇指 `thumb` 在这四项后加第五项对掌角 `opposition`，正值向掌心对掌。两手使用同一套符号。范围见 `node tools/pose-cli.mjs schema --section fingers` 返回的 `schema.fingers.limits`。
+
+继续调整时，给 `patch` 只传 `{"fingers":{"right":{"thumb":[5,10,5,0,15]}}}` 会保留其他九指。重新指定 `hands.right` 会重置右手五指。用 `inspect` 读取两手完整角度，`export --format spec` 只为自定义过的手保存整侧五指角度。
+
 ## 限位与接地
 
 默认选 `"rom": { "on": true, "profile": "guard" }`。另有 `trainer` 和 `normal`。工作台按关节摆动、扭转和相邻关节的姿态联动判定。例如 `guard` 下头与颈合计扭转上限为 105°，前脚掌仅可绕 X 转动，范围为 −90° 至 +40°。不要把各轴单独能达到的极限直接叠加。

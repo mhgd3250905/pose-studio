@@ -13,6 +13,11 @@ import { ART_CATALOG as ALL_ART, ART_MODES, NEXT_ART_CATALOG, NEXT_ART_MODES, ar
 import { FACE_EYES, FACE_MOUTHS, FACE_BROWS, FACE_PRESETS, DEFAULT_FACE, normalizeFace, isDefaultFace, matchFacePreset, faceMiniSvg } from './face-expr.js';
 import { HAIR_STYLES, HAIR_COLORS, CAP_COLORS, CAP_COLOR_STYLES, capColorLabel } from './hair-catalog.js';
 import { isValidSlotColor } from './wardrobe-palettes.js';
+import * as Fingers from './finger-rig.js';
+import { createFingerPanel } from './finger-panel.js';
+import { createFingerFocus } from './finger-focus.js';
+import { createAgentWorld, worldSchema } from './agent-world.js';
+import { createCameraTrack, cameraTrackSchema } from './camera-track.js';
 
 // 2026-12-06 rom-r2「生理限位」：开关改为按人体关节活动范围限位（rom.js，swing-twist 判定，替换逐欧拉轴硬夹的「解剖学限位」）。
 //   默认开、记在 localStorage ps4-rom（?rom=0 本页强制关，不写入）；底版/动画/预设/分享码原样载入，超限则对该姿势临时关并标红；分享码加 rom:1（lim 保留）。
@@ -308,6 +313,10 @@ new ResizeObserver(() => { resize(); stage.classList.toggle('narrow', stage.clie
 
 /* ---------- 状态 ---------- */
 const bones = {};
+const agentWorld = createAgentWorld(scene,bones,()=>{
+  photoEngine?.markLiveShadowDirty(true);
+  invalidateStage();
+});
 let pelvisRest = new V3();
 const restWorld = {};
 let selected = null, limitsOn = true /* rom 段按偏好重设 */, tool = 'rotate', snapDeg = 0, pin = '', autoGround = false;
@@ -781,37 +790,109 @@ if ($('faceBrowSel')) {
 if ($('faceBoxMore')) $('faceBoxMore').onclick = e => { e.stopPropagation(); closeMenus(); toggleStudioPop('facePop', 'facePickBtn'); };
 syncFaceUI();
 
-const HAND_PRESETS = Object.freeze({ open: '张开', relaxed: '放松', support: '撑地', fist: '握拳' });
+const HAND_SHAPES = { open: '张开', relaxed: '放松', support: '撑地', fist: '握拳' };
+const HAND_PRESETS = Object.freeze({ ...HAND_SHAPES, ...(isNextStudio ? Fingers.labels : {}) });
 const HAND_SIDES = ['left', 'right'];
-const HAND_TARGETS = HAND_SIDES.flatMap(side => Object.keys(HAND_PRESETS).filter(preset => preset !== 'open').map(preset => ({
+const HAND_TARGETS = HAND_SIDES.flatMap(side => Object.keys(HAND_SHAPES).filter(preset => preset !== 'open').map(preset => ({
   side, preset, name: side + 'Hand' + preset[0].toUpperCase() + preset.slice(1),
 })));
 let handPose = { left: 'open', right: 'open' };
 const handBindings = [];
 const handSideForJoint = id => id === 'leftHand' ? 'left' : id === 'rightHand' ? 'right' : null;
 const isHandPreset = preset => typeof preset === 'string' && Object.hasOwn(HAND_PRESETS, preset);
-const hasHandPose = () => HAND_SIDES.some(side => handPose[side] !== 'open');
+let fingerRig, fingerPanel, fingerFocus, customFingers = {};
+const currentHand = side => customFingers[side] ? 'custom' : handPose[side];
+const hasHandPose = () => HAND_SIDES.some(side => currentHand(side) !== 'open');
+const fingerAngles = side => customFingers[side] ?? Fingers.poses[handPose[side]];
+const fingerState = () => Object.keys(customFingers).length ? { fingers: structuredClone(customFingers) } : {};
+const readFingers = () => structuredClone({ left:fingerAngles('left'), right:fingerAngles('right') });
 
-function restoreHandPose(values) {
+function restoreHandPose(values, fingers = {}) {
+  if (fingerRig) Fingers.checkFingers(fingers);
   handPose = Object.fromEntries(HAND_SIDES.map(side => [side, isHandPreset(values?.[side]) ? values[side] : 'open']));
+  customFingers = {};
+  if (fingerRig) for (const side of HAND_SIDES) {
+    const preset = Fingers.poses[handPose[side]];
+    if (fingers[side]) {
+      const pose = { ...preset, ...fingers[side] };
+      if (Fingers.digits.some(d => pose[d].some((v,i)=>v!==preset[d][i]))) customFingers[side] = structuredClone(pose);
+    }
+    fingerRig.apply(side, fingerAngles(side));
+  }
+  const weights = HAND_TARGETS.map(({side,preset})=>fingerRig
+    ? Fingers.correction(fingerAngles(side),preset) : Number(handPose[side]===preset));
   for (const { mesh, indices } of handBindings) {
-    HAND_TARGETS.forEach(({ side, preset }, i) => { mesh.morphTargetInfluences[indices[i]] = handPose[side] === preset ? 1 : 0; });
+    indices.forEach((index,i)=>{ mesh.morphTargetInfluences[index] = weights[i]; });
   }
 }
 
+function patchHands(hands = {}, fingers = {}) {
+  const overrides = { ...customFingers };
+  for (const side of HAND_SIDES) {
+    if (hands[side]) delete overrides[side];
+    if (fingers[side]) overrides[side] = { ...overrides[side], ...fingers[side] };
+  }
+  restoreHandPose({ ...handPose, ...hands }, overrides);
+}
+function copyHands(left, right) {
+  const fingers = {};
+  if (customFingers[left]) fingers.left = customFingers[left];
+  if (customFingers[right]) fingers.right = customFingers[right];
+  restoreHandPose({ left:handPose[left], right:handPose[right] }, fingers);
+}
 function chooseHandPose(side, preset) {
-  if (!handBindings.length || !HAND_SIDES.includes(side) || !isHandPreset(preset) || handPose[side] === preset) return;
+  if (!handBindings.length || !HAND_SIDES.includes(side) || !isHandPreset(preset) || currentHand(side) === preset) return;
   pause();
   pushUndo();
-  restoreHandPose({ ...handPose, [side]: preset });
+  patchHands({ [side]: preset });
   refreshUI();
+}
+
+function initFingerEditor() {
+  const update = (side, change) => {
+    patchHands({}, { [side]:change });
+    refreshUI();
+  };
+  const api = {
+    limits:Fingers.limits, presets:HAND_PRESETS, current:currentHand, get:fingerAngles,
+    levels:side=>Fingers.levels(fingerAngles(side)),
+    begin:pushUndo, update, preset:chooseHandPose,
+    grip:(side,v)=>update(side,Fingers.adjust(fingerAngles(side),'grip',v)),
+    spread:(side,v)=>update(side,Fingers.adjust(fingerAngles(side),'spread',v)),
+    mirror(side) {
+      pushUndo();
+      copyHands(side,side);
+      refreshUI();
+      toast(side==='left'?'已复制到右手':'已复制到左手');
+    },
+    enter(side) {
+      pause();
+      hoverJ = null; hl.visible = false; $('hoverTip').hidden = true;
+      fingerFocus.enter(side);
+      syncGizmoVisibility();
+    },
+    exit() { fingerFocus.exit(); syncGizmoVisibility(); },
+    highlight:(digit,index)=>fingerFocus.highlight(digit,index),
+  };
+  fingerFocus = createFingerFocus({stage,cvs,getCamera:()=>camera,camState,
+    applyCamState(c) {
+      const damping = orbit.enableDamping;
+      orbit.enableDamping = false;
+      orbit.update();
+      applyCamState(c);
+      orbit.enableDamping = damping;
+    },
+    rig:fingerRig, api, select:(d,i)=>fingerPanel.select(d,i), redraw:invalidateStage });
+  fingerPanel = createFingerPanel(api);
 }
 
 const handShapes = {
   presets: HAND_PRESETS,
   sideForJoint: handSideForJoint,
   get available() { return handBindings.length > 0; },
-  get pose() { return { ...handPose }; },
+  get pose() { return { left:currentHand('left'),right:currentHand('right') }; },
+  get panel() { return fingerPanel; },
+  get fingers() { return fingerRig ? readFingers() : null; },
   set: chooseHandPose,
 };
 
@@ -830,6 +911,11 @@ function bindHandShapes() {
   const text = document.createElement('span'); text.textContent = '手型';
   const picker = document.createElement('select'); picker.id = 'handShape';
   Object.entries(HAND_PRESETS).forEach(([key, title]) => picker.add(new Option(title, key)));
+  if (isNextStudio) {
+    const custom = new Option('自定义','custom');
+    custom.disabled = true;
+    picker.add(custom);
+  }
   picker.onchange = () => chooseHandPose(handSideForJoint(selected), picker.value);
   label.append(text, picker);
   $('sliders').after(label);
@@ -878,6 +964,11 @@ async function initModel(gltf, apparel) {
   if ($('hairPickBtn')) $('hairPickBtn').hidden = !toonCtrl?.setHair;
   const hs = document.querySelector('#artBar [data-sep="hair"]'); if (hs) hs.hidden = !toonCtrl?.setHair;
   bindHandShapes();
+  if (isNextStudio && handBindings.length) {
+    // Next 03's third skin primitive is the paired hand mesh (see tissue-foot).
+    const handMesh = skinned.filter(m=>!m.userData.wardrobe && !m.userData.__outline)[2];
+    fingerRig = Fingers.createFingerRig(handMesh,bones);
+  }
   pelvisRest.copy(bones.pelvis.position);
   for (const j of JOINTS) {
     j.restQ = bones[j.id].quaternion.clone();
@@ -932,6 +1023,7 @@ async function initModel(gltf, apparel) {
       changed: () => { refreshUI(); scheduleAnalysis(true); window.dispatchEvent(new Event('pose-wardrobe')); },
     });
   }
+  if (fingerRig) { restoreHandPose(); initFingerEditor(); }
   setBaseRest();
   await animP; anim = await animP; await staticP;
   buildBaseBar(); buildNewMenu();
@@ -1331,7 +1423,7 @@ function invDragChange() {
 }
 function invPinWarn() { if (pin && movingSet().has(pin)) toast(`固定支撑点「${PIN_NAME[pin]}」在会动的一侧，转${sideNames(selected)[1]}时不保持它`); }
 function syncGizmoVisibility() {
-  const show = gizmoVisible && !MOBH.on;
+  const show = gizmoVisible && !MOBH.on && !fingerFocus?.active;
   const allowDrag = show && !isPanActive();
   gizmo.getHelper().visible = show;
   gizmo.enabled = allowDrag;
@@ -1400,7 +1492,7 @@ function getState(authored = false) {
     q,
     p: bones.pelvis.position.toArray(), f: curFrame,
     ...(scapulaValue() ? { scapula03: scapulaValue() } : {}),
-    hands: { ...handPose }, face: { ...faceExpr }, support: supportState(),
+    hands: { ...handPose }, ...fingerState(), ...agentWorld.snapshot(), face: { ...faceExpr }, support: supportState(),
     // Consecutive undo/redo clicks can arrive while a previous mesh is loading.
     ...(isNextStudio ? { look: restoringLook || currentLook() } : {}),
     n: notes.map(n => ({ b: n.bone, p: n.p.toArray(), t: n.text })),
@@ -1419,7 +1511,8 @@ function setState(s, { preview = false } = {}) {
   for (const [id, q] of Object.entries(s.q)) if (bones[id] && (!isForefoot(id) || J[id])) bones[id].quaternion.fromArray(q);
   bones.pelvis.position.fromArray(s.p);
   updateGlide(s.scapula03);
-  restoreHandPose(s.hands);
+  restoreHandPose(s.hands,s.fingers);
+  if (isNextStudio && !preview) agentWorld.load(s.world ?? null).catch(e=>toast('场景恢复失败：'+e.message));
   if ('face' in s) restoreFaceExpr(s.face);
   if (isNextStudio && !preview && s.look) restoreLook(s.look);
   restoreSupport(s.support);
@@ -1694,8 +1787,9 @@ function refreshUI(live) {
   const handShape = $('handShape'), handSide = handSideForJoint(selected);
   if (handShape) {
     handShape.parentElement.hidden = !handSide;
-    if (handSide) handShape.value = handPose[handSide];
+    if (handSide) handShape.value = currentHand(handSide);
   }
+  if (!MOBH.on) fingerPanel?.sync(handSide);
   const rgs = limitsOn && ROMJ.isLimited(selected) ? romRanges(selected, e) : null;   // rom-r2：滑块范围 = 另两轴固定时这一轴的生理可达段（随另两轴实时变）
   $('sliders').querySelectorAll('.sl').forEach((row, i) => {
     const rng = row.querySelector('input[type=range]'), num = row.querySelector('input[type=number]');
@@ -1761,27 +1855,34 @@ $('resetOne').onclick = () => { if (!selected) return; poseOp(() => {
   bones[selected].quaternion.copy(base.q[selected]);
   if (selected === 'pelvis') bones.pelvis.position.copy(base.p);
   const side = handSideForJoint(selected);
-  if (side) restoreHandPose({ ...handPose, [side]: 'open' });
+  if (side) patchHands({ [side]: 'open' });
 }); if (limitsOn && romOverList().length) { romAfterLoad(); refreshUI(); } updateTimeline(); toast(`「${J[selected].name}」已复位`); };
 $('resetAll').onclick = () => { pushUndo(); restoreHandPose(); restoreFaceExpr(DEFAULT_FACE); applyBase(); romAfterLoad(); refreshUI(); updateTimeline(); scheduleAnalysis(true); toast(curFrame == null ? '已全部复位' : anim?.static ? `已复位到底版「${anim.short}」原样` : `已复位到第 ${curFrame} 帧原样`); };
 const LIMBS = { leftArm: ['leftScapula', 'leftUpperArm', 'leftForearm', 'leftHand'], rightArm: ['rightScapula', 'rightUpperArm', 'rightForearm', 'rightHand'], leftLeg: ['leftThigh', 'leftShin', 'leftFoot'], rightLeg: ['rightThigh', 'rightShin', 'rightFoot'], trunk: ['spineLower', 'spineUpper', 'torso', 'neck', 'head'] };
 const LIMB_NAME = { leftArm: '左臂', rightArm: '右臂', leftLeg: '左腿', rightLeg: '右腿', trunk: '躯干（腰到头）' };
 const limbKey = id => Object.keys(LIMBS).find(k => LIMBS[k].includes(id)) || null;
-$('copyLimb').onclick = () => { const k = limbKey(selected); if (!k) { toast('骨盆没有肢体可复制，选手臂、腿或躯干的关节'); return; } const hand = handPose[handSideForJoint(LIMBS[k].at(-1))]; localStorage.setItem('ps4-clip', JSON.stringify({ k, hand, q: Object.fromEntries(LIMBS[k].map(id => [id, bones[id].quaternion.toArray()])) })); toast(`已复制${LIMB_NAME[k]}的姿势；打开别的姿势后选同一肢体（或另一侧）点「粘贴肢体」`); };
+$('copyLimb').onclick = () => {
+  const k = limbKey(selected);
+  if (!k) { toast('骨盆没有肢体可复制，选手臂、腿或躯干的关节'); return; }
+  const side = handSideForJoint(LIMBS[k].at(-1));
+  const q = Object.fromEntries(LIMBS[k].map(id => [id, bones[id].quaternion.toArray()]));
+  localStorage.setItem('ps4-clip', JSON.stringify({ k, hand:handPose[side], fingers:customFingers[side], q }));
+  toast(`已复制${LIMB_NAME[k]}的姿势；打开别的姿势后选同一肢体（或另一侧）点「粘贴肢体」`);
+};
 $('pasteLimb').onclick = () => {
   let c; try { c = JSON.parse(localStorage.getItem('ps4-clip') || 'null'); } catch (e) { } if (!c) { toast('还没复制过肢体'); return; }
   const k = limbKey(selected) || c.k, same = k === c.k, okPair = same || (k.replace(/^(left|right)/, '') === c.k.replace(/^(left|right)/, '') && k !== 'trunk');
   if (!okPair) { toast(`剪贴板里是${LIMB_NAME[c.k]}，请先选中${LIMB_NAME[c.k]}或另一侧对应的关节`); return; }
   poseOp(() => { const done = []; for (const [id, q] of Object.entries(c.q)) { const t = same ? id : otherSide(id); if (!bones[t]) continue; if (same) bones[t].quaternion.fromArray(q); else bones[t].quaternion.set(q[0], -q[1], -q[2], q[3]); done.push(t); }
     const side = handSideForJoint(LIMBS[k].at(-1));
-    if (side && isHandPreset(c.hand)) restoreHandPose({ ...handPose, [side]: c.hand });
+    if (side && isHandPreset(c.hand)) patchHands({ [side]: c.hand }, c.fingers ? { [side]: c.fingers } : {});
     if (limitsOn) for (let k = 0; k < 2; k++) for (const t of done) { const cj = ROMJ.clampJoint(t, poseQ(), romTable, 'pose'); if (cj) romSetQ(t, cj.q); } });   // rom-r2：剪贴板来自超限姿势时按限位收回
   toast(same ? `已粘贴${LIMB_NAME[k]}` : `已把${LIMB_NAME[c.k]}镜像粘贴到${LIMB_NAME[k]}`);
 };
 $('copySide').onclick = () => { const o = otherSide(selected); if (!o) return; poseOp(() => {
   const q = bones[selected].quaternion; bones[o].quaternion.set(q.x, -q.y, -q.z, q.w);
   const side = handSideForJoint(o);
-  if (side) restoreHandPose({ ...handPose, [side]: handPose[handSideForJoint(selected)] });
+  if (side) copyHands(handSideForJoint(selected),handSideForJoint(selected));
 }); toast(`已把「${J[selected].name}」镜像复制到「${J[o].name}」`); };
 $('limitToggle').onchange = e => setLimits(e.target.checked, { user: true });
 /* rom-r2：开关 / 档位 / 联动 */
@@ -1936,7 +2037,7 @@ function mirror(mode) {
       if (mode === 'all') bones[j.id].quaternion.copy(m(snap[o || j.id]));
       else if (o && j.id.startsWith(mode === 'LR' ? 'right' : 'left')) bones[j.id].quaternion.copy(m(snap[o]));
     }
-    restoreHandPose({ left: mode === 'LR' ? handPose.left : handPose.right, right: mode === 'RL' ? handPose.right : handPose.left });
+    copyHands(mode === 'LR' ? 'left' : 'right',mode === 'RL' ? 'right' : 'left');
     if (mode === 'all') {
       const p = bones.pelvis.position; p.x = 2 * pelvisRest.x - p.x;
       for (const n of notes) { const o = otherSide(n.bone); n.p.x = -n.p.x; if (o) moveNote(n, o); }
@@ -2442,11 +2543,13 @@ const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 let downXY = null, hoverPending = null, refDrag = null;
 const cvs = renderer.domElement;
 cvs.addEventListener('pointerdown', e => {
+  if (fingerFocus?.active) return;
   downXY = [e.clientX, e.clientY];
   if (isPanActive() && e.button === 0) stage.classList.add('cam-panning');
   if (refMoving && ref) { refDrag = { x: e.clientX, y: e.clientY, ox: ref.x, oy: ref.y }; orbit.enabled = false; cvs.setPointerCapture(e.pointerId); }
 });
 cvs.addEventListener('pointermove', e => {
+  if (fingerFocus?.active) return;
   if (refDrag) { const r = stage.getBoundingClientRect(); ref.x = refDrag.ox + (e.clientX - refDrag.x) / r.width; ref.y = refDrag.oy + (e.clientY - refDrag.y) / r.height; layoutRef(); return; }
   if (e.buttons || gizmo.dragging || !ready || e.pointerType === 'touch') { if (hoverJ) { hoverJ = null; hl.visible = false; $('hoverTip').hidden = true; } return; }
   if (isNextStudio && cleanPreview) return;
@@ -2472,6 +2575,7 @@ function doHover(x, y) {
 }
 function ndcFrom(x, y) { const r = cvs.getBoundingClientRect(); ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1); }
 cvs.addEventListener('pointerup', e => {
+  if (fingerFocus?.active) return;
   stage.classList.remove('cam-panning');
   if (refDrag) { refDrag = null; orbit.enabled = true; emit('change'); return; }
   if (isPanActive()) return;
@@ -2944,6 +3048,7 @@ function restoreLook(look) {
   return lookReady;
 }
 async function whenLookReady() {
+  await agentWorld.ready();
   while (restoringLook || wardrobe?.busy) {
     if (restoringLook) await lookReady;
     else await new Promise(resolve => addEventListener('pose-wardrobe', resolve, { once: true }));
@@ -2958,11 +3063,12 @@ function poseObj() {
   const q = { ...parkedForefoot };
   for (const j of JOINTS) { const b = bones[j.id]; if (b.quaternion.angleTo(new THREE.Quaternion()) > 1e-4) q[j.id] = b.quaternion.toArray().map(r4); }
   const d = bones.pelvis.position.clone().sub(pelvisRest);
-  const o = { v: 1, m: MODEL_ID, ...(curFrame != null ? { a: anim.id, b: ANIM_NAME, f: curFrame } : {}), lim: limitsOn ? 1 : 0, rom: 1, q, p: d.toArray().map(r4), c: camState(), n: notes.map(n => ({ b: n.bone, p: n.p.toArray().map(r4), t: n.text })) };
+  const o = { v: 1, m: MODEL_ID, ...(curFrame != null ? { a: anim.id, b: ANIM_NAME, f: curFrame } : {}), lim: limitsOn ? 1 : 0, rom: 1, q, p: d.toArray().map(r4), c: fingerFocus?.savedCamera ?? camState(), n: notes.map(n => ({ b: n.bone, p: n.p.toArray().map(r4), t: n.text })) };
   if (arrows.length) o.ar = arrows.map(a => ({ a: { b: a.a.b, p: a.a.p.toArray().map(r4) }, z: { b: a.z.b, p: a.z.p.toArray().map(r4) }, t: a.t }));
   if (Object.keys(jc).length) o.jc = { ...jc };
   if (scapulaValue()) o.scapula03 = r4(scapulaValue());
   if (hasHandPose()) o.h = { ...handPose };
+  Object.assign(o, fingerState(), agentWorld.snapshot());
   if (!isDefaultFace(faceExpr)) o.fe = { e: faceExpr.eye, m: faceExpr.mouth, b: faceExpr.brow };
   if (isNextStudio) o.look = currentLook();
   return o;
@@ -2997,17 +3103,26 @@ async function loadCode(code, { undoable = true, pend = {} } = {}) {
   const P = parseCode(code);
   if (P.kind === 'project') { if (anim?.static) throw new Error('工程码（PSK1）是托马斯关键帧工程，请先切到「托马斯全旋」底版再导入'); return { kind: 'project', msg: importProject(P.code) }; }
   const o = P.pose, b = codeBase(o);
+  if (isNextStudio && (o.world || agentWorld.active)) {
+    const previous = undoable && getState();
+    await agentWorld.load(o.world ?? null);
+    if (previous) rememberUndo(previous);
+    undoable = false;
+  }
   if (b && b !== ANIM_NAME) {
     if (staticCache[b] && anim?.static) { if (undoable) pushUndo(); switchBaseSync(b, { keepPose: true }); undoable = false; }
     else { reloadWithBase(b, { ...pend, code: P.kind === 'asset' ? code : exportFromObj(o) }); return { kind: 'reload' }; }
   }
-  importObj(o, undoable);
+  importObj(o, undoable, { worldReady:true });
   if (isNextStudio && o.look) await whenLookReady();
   return P;
 }
 function exportFromObj(o) { return CODE_PREFIX + LZString.compressToEncodedURIComponent(JSON.stringify(o)); }
-function importObj(o, undoable = true, { preview = false } = {}) {
+function importObj(o, undoable = true, { preview = false, worldReady = false } = {}) {
+  if (fingerRig && o.fingers !== undefined) Fingers.checkFingers(o.fingers);
+  if (!preview) fingerPanel?.close();
   if (undoable) pushUndo();
+  if (isNextStudio && !preview && !worldReady) agentWorld.load(o.world ?? null).catch(e=>toast('场景恢复失败：'+e.message));
   pause();
   if (o.f != null) { if (!anim) throw new Error('动画数据未加载'); curFrame = Math.max(0, Math.min(anim.count - 1, o.f | 0)); setBaseFrame(curFrame); }
   else { curFrame = null; setBaseRest(); }
@@ -3018,7 +3133,7 @@ function importObj(o, undoable = true, { preview = false } = {}) {
   for (const [id, q] of Object.entries(o.q || {})) if (bones[id] && (!isForefoot(id) || J[id])) bones[id].quaternion.fromArray(q).normalize();
   bones.pelvis.position.copy(pelvisRest).add(new V3(...(o.p || [0, 0, 0])));
   updateGlide(o.scapula03);
-  restoreHandPose(o.h);
+  restoreHandPose(o.h,o.fingers);
   restoreFaceExpr(o.fe ? { eye: o.fe.e ?? o.fe.eye, mouth: o.fe.m ?? o.fe.mouth, brow: o.fe.b ?? o.fe.brow } : DEFAULT_FACE);
   if (isNextStudio && !preview && o.look) restoreLook(o.look);
   rebaseSupport();
@@ -3107,6 +3222,7 @@ function reloadWithBase(b, pend) {
 /* ---------- 底版切换 ---------- */
 function switchBaseSync(id, { keepPose, preview = false } = {}) {
   const A = staticCache[id]; if (!A) return false;
+  if (!preview && !keepPose) fingerPanel?.close();
   anim = A; ANIM_NAME = id; curFrame = 0; setBaseFrame(0);
   if (!keepPose) { restoreHandPose(); applyBase(); }
   // Thumbnail renders must not change the live URL or clear the mobile selection.
@@ -3212,9 +3328,10 @@ function makeCam(dir, w, h, { ortho: isO = camera === ortho } = {}) {
   cam.up.copy(f.up); cam.position.copy(f.target).addScaledVector(dir.clone().normalize(), f.dist); cam.lookAt(f.target); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
   return cam;
 }
-function renderView({ w = 1024, h = 1024, dir = null, view = null, transparent = true, anno = true, cam = null, renderArt = artStyle } = {}) {
+function renderView({ w = 1024, h = 1024, dir = null, view = null, transparent = true, anno = true, cam = null, renderArt = artStyle, backdrop = null } = {}) {
   armContact?.update();
   bones.pelvis.updateWorldMatrix(true, true);
+  agentWorld.update();
   const d = dir || (view && view !== 'video' ? new V3(...VIEW_DIR[view]) : camera.position.clone().sub(orbit.target));
   if (!cam) cam = view === 'video' && anim?.cams?.v0 ? (() => { const c = new THREE.PerspectiveCamera(anim.cams.v0.f || 32, w / h, 0.05, 50); c.position.fromArray(anim.cams.v0.p); c.lookAt(new V3(...anim.cams.v0.t)); c.updateMatrixWorld(); return c; })() : makeCam(d, w, h);
   const restore = hideForExport(transparent, renderArt);
@@ -3225,11 +3342,13 @@ function renderView({ w = 1024, h = 1024, dir = null, view = null, transparent =
     exporting = true;
     renderer.setDrawingBufferSize(w, h, 1);
     if (transparent) renderer.setClearColor(0, 0);
-    renderer.render(scene, cam);
+    if (backdrop) scene.background = backdrop;
+    agentWorld.render(renderer, cam, toonCtrl);
     g.drawImage(renderer.domElement, 0, 0, w, h);
   } finally {
     exporting = false;
-    renderer.setClearColor(cc, ca); restore(); resize(pr); renderer.render(scene, camera);
+    renderer.setClearColor(cc, ca); restore(); resize(pr);
+    if (agentWorld.active) invalidateStage(); else renderer.render(scene,camera);
   }
   if (anno && annoOn) drawAnno(g, cam, w, h);
   return { canvas: c, cam };
@@ -3415,8 +3534,8 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', keepCam = false, shad
   if (expr) toonCtrl?.setFaceExpr?.(expr);
 
   try {
-    if (transparent || sceneId === 'none') {
-      const { canvas: fg } = renderView({ w, h: renH, transparent, anno: false, cam, renderArt: useArt });
+    if (transparent || sceneId === 'none' || agentWorld.background) {
+      const { canvas: fg } = renderView({ w, h: renH, transparent:transparent || !!agentWorld.background, anno:false, cam, renderArt:useArt, backdrop:transparent?null:agentWorld.background });
       if (separate) { g.drawImage(fg, 0, 0, w, renH); fg.width = fg.height = 1; }
       else { c = fg; g = c.getContext('2d'); }
     } else {
@@ -3428,11 +3547,12 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', keepCam = false, shad
       let restoreScene = null;
       try {
         exporting = true;
-        const origin = stageOrigin ?? (keepCam && sceneId === liveScene ? liveStageOrigin : null);
-        restoreScene = eng.begin({ sceneId, artIdx, cam, center, radius, shadow, keepWorld: keepCam && (sceneId === liveScene || !!stageOrigin), stageOrigin: origin, toonCtrl });
+        agentWorld.update();
+        const origin = agentWorld.origin ?? stageOrigin ?? (agentWorld.active || (keepCam && sceneId === liveScene) ? liveStageOrigin : null);
+        restoreScene = eng.begin({ sceneId, artIdx, cam, center, radius, shadow, keepWorld:agentWorld.active || (keepCam && (sceneId === liveScene || !!stageOrigin)), stageOrigin: origin, toonCtrl });
         renderer.setDrawingBufferSize(w, renH, 1);
         renderer.setClearColor(0x000000, 1);
-        renderer.render(scene, cam);
+        agentWorld.render(renderer, cam, toonCtrl);
         g.drawImage(renderer.domElement, 0, 0, w, renH);
       } finally {
         exporting = false;
@@ -3440,7 +3560,7 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', keepCam = false, shad
         renderer.setClearColor(cc, ca);
         restoreVis();
         resize(pr);
-        renderer.render(scene, camera);
+        if (agentWorld.active) invalidateStage(); else renderer.render(scene,camera);
       }
       eng.postFinish(g, w, renH, { sceneId, artStyle: useArt });
     }
@@ -3618,6 +3738,7 @@ function showHelp() {
     d.querySelector('.tips').innerHTML = `<h4>V4 工作台</h4><ul>
       <li>在「造型」换装、选发型和表情，在「画风」和「场景」调整画面。</li>
       <li>进入「摆姿」后点选关节，或用「拖手脚」调整姿势。切换到托马斯全旋前请先保存。</li>
+      <li>选中手腕，点「编辑手指」拉近镜头。上下拖动指节点，或在面板中调整角度。点「返回」恢复原视角。</li>
       <li>作品保存在当前浏览器和网址下。旧版作品可通过库文件或分享码导入。</li>
       <li>「拍照」可选实景或纯透明背景。顶栏的备份按钮可导出作品库。</li></ul>`;
   } else {
@@ -3726,8 +3847,13 @@ renderer.setAnimationLoop(ts => {
   // The shadow pass also visits jointfix. Both passes must share the same
   // pose. Never use a transient edit for exports or CPU analysis.
   drawingEditPreview = fastEdits && editing && !playing && !exporting;
+  const restoreHelpers = fingerFocus?.active && hideLiveAux();
   try { drawViewport(); }
-  finally { drawingEditPreview = false; }
+  finally {
+    drawingEditPreview = false;
+    if (restoreHelpers) restoreHelpers();
+  }
+  if (fingerFocus?.active) fingerFocus.frame();
   if (fastEdits && editing && ts - anLast >= 110 && (balGroup.visible || !$('hud').hidden)) {
     anLast = ts;
     analyzeSamples(sampleBody(true)); drawBalance(); updateHud();
@@ -3738,11 +3864,12 @@ renderer.setAnimationLoop(ts => {
 });
 
 function drawViewport() {
+  agentWorld.update();
   if (ready && liveScene !== 'none') {
     const refBehind = !!(ref && ref.url && ref.behind);
     floor.visible = refBehind;
     const { center, radius } = bodyCenterAndRadius();
-    getPhotoEngine().updateLive({ cam: camera, artIdx: artIndex(artStyle), center, radius, stageOrigin: liveStageOrigin, toonCtrl, hideAux: hideLiveAux, supressed: refBehind });
+    getPhotoEngine().updateLive({ cam: camera, artIdx: artIndex(artStyle), center, radius, stageOrigin: agentWorld.origin ?? liveStageOrigin, toonCtrl, hideAux: hideLiveAux, supressed: refBehind || !!agentWorld.background });
   }
   // Apply the same paper as the still render only for this viewport frame.
   // Keep the canvas clear when tracing a reference photo or exporting alpha.
@@ -3750,7 +3877,8 @@ function drawViewport() {
     && toonCtrl?.outlineMode?.() === 'ss' && window.__ssOutline?.enabled;
   const background = scene.background;
   if (paper) scene.background = document.documentElement.dataset.theme === 'dark' ? darkPaper : lightPaper;
-  try { renderer.render(scene, camera); }
+  if (agentWorld.background && !ref?.behind) scene.background=agentWorld.background;
+  try { agentWorld.render(renderer, camera, toonCtrl); }
   finally { scene.background = background; }
 }
 
@@ -3997,8 +4125,9 @@ const PS = {
   snapThumb(size = 256) { return renderView({ w: size, h: size, transparent: false, anno: false }).canvas.toDataURL('image/webp', 0.86); },
   withCode(code, fn) { // 临时载入某个分享码做事（如生成缩略图），之后恢复当前状态
     const st = JSON.stringify(getState(true)), cam = camState(), r0 = ref, lim0 = limitsOn, lt0 = romTemp;
+    const restoreWorld = agentWorld.hide();
     try { const P = parseCode(code), b = codeBase(P.pose); if (b && b !== ANIM_NAME) { if (!(staticCache[b] && anim?.static)) return null; switchBaseSync(b, { keepPose: true, preview: true }); } importObj(P.pose, false, { preview: true }); return fn(); }
-    finally { limitsOn = lim0; romTemp = lt0; $('limitToggle').checked = lim0; setState(JSON.parse(st), { preview: true }); applyCamState(cam); if (r0 !== ref) setRef(r0, { silent: true }); }
+    finally { restoreWorld(); limitsOn = lim0; romTemp = lt0; $('limitToggle').checked = lim0; setState(JSON.parse(st), { preview: true }); applyCamState(cam); if (r0 !== ref) setRef(r0, { silent: true }); }
   },
   canRender(code) { try { const P = parseCode(code), b = codeBase(P.pose); return !b || b === ANIM_NAME || (staticCache[b] && anim?.static); } catch (e) { return false; } },
 };
@@ -4040,6 +4169,9 @@ function agentDescribe() {
       axes: j.ax, limits: j.lim || null, currentDeg: bones[j.id] ? jointEuler(j.id).map(x => +x.toFixed(1)) : [0, 0, 0],
     })),
     hands: { sides: HAND_SIDES, presets: HAND_PRESETS },
+    ...(isNextStudio ? { world:worldSchema, cameraTrack:cameraTrackSchema,
+      camera:{position:'world XYZ metres',target:'world XYZ metres',fov:'vertical degrees',focus:'joint name or object id',operations:['view','state','ortho','fit','orbit','pan','zoom']} } : {}),
+    ...(fingerRig ? { fingers:{limits:Fingers.limits, units:'degrees', axes:['base','middle','tip','spread','opposition (thumb only)']} } : {}),
     art: ART_CATALOG.map(({ id, short, name, sub }) => ({ id, short, name, sub })),
     scenes: LIVE_SCENE_CATALOG.map(({ id, short, name, sub }) => ({ id, short, name, sub })),
     photoThemes: PHOTO_SCENES.map(({ id, name, short, dark }) => ({ id, name, short, dark: !!dark })),
@@ -4103,7 +4235,9 @@ function agentInspect() {
     pelvisOffset: pOff,
     moved,
     joints,
+    ...(isNextStudio ? { world:agentWorld.inspect(),jointPositions:Object.fromEntries(JOINTS.map(j=>[j.id,wp(j.id).toArray().map(r4)])) } : {}),
     hands: { ...handPose },
+    ...(fingerRig ? { fingers:readFingers() } : {}),
     look,
     camera: camState(),
     spec: {
@@ -4112,6 +4246,8 @@ function agentInspect() {
       pose: sparsePose,
       ...(nextBody === 'next3' ? { scapula03: scapulaValue() } : {}),
       ...(hasHandPose() ? { hands: { ...handPose } } : {}),
+      ...fingerState(),
+      ...agentWorld.snapshot(),
       rom: { on: limitsOn, profile: romProf, ham: romHam },
       camera: { state: camState() },
       look: { ...look, face: { ...faceExpr } },
@@ -4168,7 +4304,11 @@ function checkAgentSpec(spec) {
     if (!Array.isArray(v) || v.length !== length || !v.every(Number.isFinite)) throw new Error(key + ' 需要 ' + length + ' 个数值');
   };
   if (!spec) throw new Error('spec 需要 JSON 对象');
-  fields('spec', spec, ['base','code','pose','poseDelta','pelvisOffset','pelvisOffsetDelta','scapula03','ik','hands','ground','mirror','rom','look','camera']);
+  fields('spec', spec, ['base','code','pose','poseDelta','pelvisOffset','pelvisOffsetDelta','scapula03','ik','hands','fingers','ground','mirror','rom','look','camera','world']);
+  if (spec.fingers !== undefined) {
+    if (!fingerRig) throw new Error('fingers 需要 Next 03 工作台');
+    Fingers.checkFingers(spec.fingers);
+  }
   if (spec.code != null && (typeof spec.code !== 'string' || !spec.code.trim())) throw new Error('code 需要非空分享码');
   if (spec.base && spec.code) throw new Error('base 和 code 只能选择一个起点');
   if (spec.scapula03 != null && spec.ik?.scapula03 != null) throw new Error('已求解的 scapula03 和 ik.scapula03 不能同时提供');
@@ -4201,7 +4341,11 @@ function checkAgentSpec(spec) {
   }
   for (const key of ['pelvisOffset','pelvisOffsetDelta']) if (spec[key] != null) vector(key, spec[key], 3);
   const C = spec.camera || {};
-  fields('camera', C, ['state','view','orbit','pan','zoom','ortho','fit']);
+  fields('camera', C, ['state','view','orbit','pan','zoom','ortho','fit','position','target','fov','focus']);
+  for (const key of ['position','target']) if (key in C) vector('camera.'+key,C[key],3);
+  if ('fov' in C && (!Number.isFinite(C.fov) || C.fov<=0 || C.fov>=180)) throw new Error('camera.fov 无效');
+  if ('focus' in C && (typeof C.focus!=='string' || !C.focus || C.target)) throw new Error('camera.focus 需要关节名或物体 ID，不能与 target 共用');
+  if (C.position && C.target && C.position.every((v,i)=>v===C.target[i])) throw new Error('相机位置和目标不能重合');
   choice('camera.view', C.view, [...Object.keys(VIEW_DIR), 'video']);
   for (const key of ['pan','orbit']) if (C[key] != null) vector('camera.'+key, C[key], 2);
   if (C.state) {
@@ -4258,12 +4402,18 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
       }
     }
     if (spec.look?.wardrobe) outfit = agentOutfit(spec.look.wardrobe);
+    const focus=spec.camera?.focus;
+    const objectFocus=focus && !Object.hasOwn(J,focus) ? focus : undefined;
+    if (!poseOnly && !spec.code && (spec.world!==undefined || (fresh && agentWorld.active) || objectFocus)) {
+      await agentWorld.load(spec.world===undefined && !reset ? {} : spec.world ?? null,!reset,objectFocus);
+    }
     if (wardrobe.inspecting) await wardrobe.inspectBody(false);
   }
   if (spec && typeof spec === 'object') {
     pause();
     if (typeof spec.code === 'string' && spec.code.trim()) {
       await loadCode(spec.code, { undoable: false });
+      if (spec.world!==undefined) await agentWorld.load(spec.world,true);
     } else if (reset) {
       if (spec.base) {
         if (staticCache[spec.base] && anim?.static) switchBaseSync(spec.base, { keepPose: false });
@@ -4340,9 +4490,7 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
       }
     }
 
-    if (spec.hands && typeof spec.hands === 'object') {
-      restoreHandPose({ ...handPose, ...spec.hands });
-    }
+    if (spec.hands || spec.fingers) patchHands(spec.hands ?? {}, spec.fingers);
     if (spec.mirror === true || spec.mirror === 'lr') {
       for (const j of JOINTS) {
         const o = otherSide(j.id);
@@ -4351,10 +4499,18 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
         bones[j.id].quaternion.set(b.x, -b.y, -b.z, b.w);
         bones[o].quaternion.set(a.x, -a.y, -a.z, a.w);
       }
-      restoreHandPose({ left: handPose.right, right: handPose.left });
+      copyHands('right','left');
       for (const k in eulC) delete eulC[k];
     }
 
+    // A grip belongs to the prop's side, including when mirroring the body.
+    // Use the fixed pose for every baked key unless explicitly overridden.
+    if (fingerRig && agentWorld.active) {
+      for (const side of agentWorld.grips) {
+        const requested=spec.world?.objects?.some(o=>o.grip===side);
+        if ((requested || (reset && !spec.code)) && !spec.hands?.[side]) patchHands({[side]:'grip'},spec.fingers?.[side]?{[side]:spec.fingers[side]}:{});
+      }
+    }
     if (spec.look && typeof spec.look === 'object') {
       const L = spec.look;
       if (L.art) {
@@ -4409,6 +4565,22 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
       if (C.state) applyCamState(C.state);
       if ('ortho' in C) setOrtho(!!C.ortho, true);
       if (C.view) fitView(C.view);
+      if (C.position || C.target || C.focus || C.fov) {
+        const state=camState();
+        if (C.position) state.p=C.position;
+        if (C.target) state.t=C.target;
+        if (C.fov) state.f=C.fov;
+        if (C.focus) {
+          if (Object.hasOwn(J,C.focus)) state.t=wp(C.focus).toArray();
+          else {
+            const obj=agentWorld.inspect()?.objects.find(o=>o.id===C.focus);
+            if (!obj) throw new Error('camera.focus 未找到关节或物体 '+C.focus);
+            state.t=obj.min.map((v,i)=>(v+obj.max[i])/2);
+          }
+        }
+        if (state.p.every((v,i)=>v===state.t[i])) throw new Error('相机位置和目标不能重合');
+        applyCamState(state);
+      }
       if (C.fit) fitCurrent();
       if (Array.isArray(C.orbit)) orbitCamera(C.orbit[0] || 0, C.orbit[1] || 0);
       if (Array.isArray(C.pan)) panCamera(C.pan[0] || 0, C.pan[1] || 0);
@@ -4498,7 +4670,7 @@ function agentRenderCanvas(opts = {}) {
   if (mode === 'photo') {
     const theme = opts.transparent ? 'transparent' : opts.theme || liveScene;
     return renderPhoto({
-      theme, ratio: opts.ratio || '3:4', keepCam: opts.keepCam ?? false,
+      theme, ratio: opts.ratio || '3:4', keepCam: opts.keepCam ?? agentWorld.active,
       shadow: opts.shadow ?? true, frame: opts.frame ?? (theme !== 'none'),
       anno: !!opts.anno, hiRes: !!opts.hiRes, art: art || null, expr: opts.expr || null,
       title: opts.title || null, stageOrigin: opts.stageOrigin || null,
@@ -4512,7 +4684,7 @@ function agentRenderCanvas(opts = {}) {
     return renderView({
       w, h, view: opts.view || null, renderArt: art || artStyle,
       transparent: !!opts.transparent, anno: !!opts.anno,
-      cam: opts.keepCam && !opts.view ? cloneCurCam(w, h) : null,
+      cam: (opts.keepCam ?? agentWorld.active) && !opts.view ? cloneCurCam(w, h) : null,
     }).canvas;
   } finally {
     if (override) { toonCtrl?.setArtStyle?.(artStyle); applySceneTheme(); invalidateStage(); }
@@ -4541,7 +4713,7 @@ async function agentLoadSequence(seq = {}, opts = {}) {
   const fps = opts.fps ?? seq.fps ?? 24;
   const holdStartFrames = opts.holdStartFrames ?? seq.holdStartFrames ?? 0;
   const holdEndFrames = opts.holdEndFrames ?? seq.holdEndFrames ?? 0;
-  const stageOrigin = seq.stageOrigin ?? [0, 0, 0];
+  const stageOrigin = seq.world?.origin ?? seq.stageOrigin ?? [0, 0, 0];
   if (!Number.isFinite(fps) || fps < 8 || fps > 60) throw new Error('fps 必须在 8 到 60 之间');
   if (![holdStartFrames, holdEndFrames].every(n => Number.isSafeInteger(n) && n >= 0)) {
     throw new Error('holdStartFrames 和 holdEndFrames 必须是非负整数');
@@ -4550,7 +4722,7 @@ async function agentLoadSequence(seq = {}, opts = {}) {
     throw new Error('stageOrigin 需要三个有限的坐标值');
   }
   if (seq.duration != null && (!Number.isFinite(seq.duration) || seq.duration <= 0)) throw new Error('duration 必须为正数');
-  const poseKeys = ['base', 'pelvisOffset', 'pelvisOffsetDelta', 'pose', 'poseDelta', 'scapula03', 'ik', 'hands', 'mirror', 'ground'];
+  const poseKeys = ['base', 'pelvisOffset', 'pelvisOffsetDelta', 'pose', 'poseDelta', 'scapula03', 'ik', 'hands', 'fingers', 'mirror', 'ground'];
   const frames = kfsIn.map((kf, index) => {
     const path = `keyframes[${index}]`;
     if (!kf || typeof kf !== 'object' || Array.isArray(kf)) throw new Error(`${path} 需要关键帧对象`);
@@ -4569,15 +4741,18 @@ async function agentLoadSequence(seq = {}, opts = {}) {
   for (let i = 1; i < frames.length; i++) {
     if (frames[i].t === frames[i - 1].t) throw new Error(`keyframes[${frames[i].index}].t 与其他关键帧重复`);
   }
-  const t0 = frames[0].t, tEnd = frames[frames.length - 1].t;
-  const duration = seq.duration ?? (tEnd - t0 || 1.6);
+  const t0 = frames[0].t, lastTime = frames.at(-1).t;
+  const duration = seq.duration ?? (lastTime - t0 || 1.6);
+  const tEnd = seq.cameraTrack && frames.length===1 ? t0+duration : lastTime;
   const motionFrames = Math.max(2, Math.round(duration * fps) + 1);
   const totalFrames = holdStartFrames + motionFrames + holdEndFrames;
   if (!Number.isSafeInteger(totalFrames)) throw new Error('序列帧数超出范围');
 
   // Apply the outfit before grounding. Relative camera moves must run only once.
   _agentSeq = null;
-  const initial = await agentApplySpec({ base: seq.base ?? agentDefaults.base, rom: seq.rom, look: seq.look, camera: seq.camera });
+  const initial = await agentApplySpec({ base: seq.base ?? agentDefaults.base, rom: seq.rom, look: seq.look, camera: seq.camera, world:seq.world });
+  const track = seq.cameraTrack===undefined ? null : createCameraTrack(seq.cameraTrack,initial.camera,
+    {start:t0,end:tEnd,joints:JOINTS.map(j=>j.id)});
   const globalFace = { ...faceExpr };
   const baked = [];
   for (const { index, t, label, ease, arcY, face, spec } of frames) {
@@ -4594,7 +4769,7 @@ async function agentLoadSequence(seq = {}, opts = {}) {
       index, t, label, ease, arcY, ground: !!spec.ground, base: diag.base, diag,
       q: Object.fromEntries(JOINTS.map(j => [j.id, bones[j.id].quaternion.clone()])),
       p: bones.pelvis.position.clone(), scapula03: scapulaValue(),
-      hands: { ...handPose }, face: { ...faceExpr },
+      hands: { ...handPose }, ...fingerState(), face: { ...faceExpr },
     });
   }
 
@@ -4609,6 +4784,7 @@ async function agentLoadSequence(seq = {}, opts = {}) {
     holdEndFrames,
     totalFrames,
     stageOrigin: stageOrigin.slice(),
+    track,
     look: initial.look,
     keyframes: baked,
   };
@@ -4619,6 +4795,8 @@ async function agentLoadSequence(seq = {}, opts = {}) {
     base: initial.base,
     look: initial.look,
     camera: initial.camera,
+    ...(track ? { cameraTrack:seq.cameraTrack } : {}),
+    ...(initial.world ? { world:initial.world } : {}),
     fps,
     duration,
     motionFrames,
@@ -4662,7 +4840,13 @@ function agentSampleSequenceTime(timeVal) {
   }
   bones.pelvis.position.lerpVectors(a.p, b.p, u);
   updateGlide(THREE.MathUtils.lerp(a.scapula03, b.scapula03, u));
-  restoreHandPose(activeKf.hands);
+  const fingers = { ...activeKf.fingers };
+  if (fingerRig && u>0 && u<1) for (const side of HAND_SIDES) {
+    if (a.fingers?.[side] || b.fingers?.[side] || a.hands[side]!==b.hands[side]) {
+      fingers[side] = Fingers.interpolate(a.diag.fingers[side],b.diag.fingers[side],u);
+    }
+  }
+  restoreHandPose(activeKf.hands,fingers);
   setFaceExpr(activeKf.face, { silent: true, undoable: false });
   // Joint rotations change the lowest point, even between two grounded poses.
   if (u > 0 && u < 1 && a.ground && b.ground) groundNow(true);
@@ -4670,6 +4854,8 @@ function agentSampleSequenceTime(timeVal) {
   armContact?.update();
   bones.pelvis.updateWorldMatrix(true, true);
   _agentSeq.time = timeVal;
+  if (_agentSeq.track) applyCamState(_agentSeq.track(timeVal,id=>wp(id).toArray()));
+  agentWorld.update();
   return { kf: activeKf, time: timeVal };
 }
 function sequenceRenderOptions(S, opts) {
@@ -4695,7 +4881,7 @@ function agentRenderSequenceFrame(frameIdx, opts = {}) {
     S.tStart + motion / (S.motionFrames - 1) * (S.tEnd - S.tStart);
   const { kf, time } = agentSampleSequenceTime(timeVal);
   const res = agentRender(sequenceRenderOptions(S, opts));
-  return { frameIdx: idx, t: +time.toFixed(3), label: kf.label, ...res };
+  return { frameIdx: idx, t: +time.toFixed(3), label: kf.label, camera:camState(), ...res };
 }
 function agentRenderSequenceStrip(opts = {}) {
   if (!_agentSeq) throw new Error('尚未加载动作序列');
@@ -4708,7 +4894,9 @@ function agentRenderSequenceStrip(opts = {}) {
   }
 }
 function drawSequenceStrip(S, opts) {
-  const kfs = S.keyframes;
+  const kfs = S.track && S.keyframes.length===1
+    ? Array.from({length:4},(_,i)=>({...S.keyframes[0],t:S.tStart+(S.tEnd-S.tStart)*i/3}))
+    : S.keyframes;
   if (opts.cols != null && (!Number.isInteger(opts.cols) || opts.cols < 1)) throw new Error('cols 必须为正整数');
   const cols = Math.min(4, kfs.length, opts.cols ?? 4);
   const rows = Math.ceil(kfs.length / cols);

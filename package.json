@@ -1,7 +1,7 @@
 {
   "name": "pose-studio",
   "private": true,
-  "version": "4.6.0",
+  "version": "4.7.0",
   "description": "Pose Studio 姿势摆放：浏览器里给 3D 人体模型摆姿势的静态网页工具",
   "type": "module",
   "scripts": {
@@ -12,6 +12,8 @@
     "test:paint": "node tests/painted-faces.mjs",
     "test:edit": "node tests/tissue-edit.mjs && node tests/next03-pants.mjs --sweep && node tests/next03-hem.mjs && node tests/workbench-edit.mjs",
     "test:pose-cli": "node tests/pose-cli.mjs && node tests/agent-sequence.mjs",
+    "test:fingers": "node tests/finger-editor.mjs && node tests/finger-cli.mjs",
+    "test:world": "node tests/camera-track.mjs && node tests/agent-world.mjs",
     "bench:workbench": "node tools/studio-bench.mjs",
     "test": "bash tests/run-local.sh site tests/out",
     "test:quick": "SKIP_SLIDER=1 bash tests/run-local.sh site tests/out",

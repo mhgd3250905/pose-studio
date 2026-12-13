@@ -6,9 +6,9 @@
 
 | 版本 | 日期 | 内容 | 状态 | 路径 | 校验 | 部署 ID |
 |---|---|---|---|---|---|---|
-| **V4 创作工作台** | 2026-12-13 | [第 65 轮](CHANGELOG.md)，承接律动套装 `3dcd12d` 及第 61 至 64 轮。Next 03 人体、独立穿搭、12 种画风、4 个实景、动作编辑及 Agent 制作。 | 本地 `main`，未部署 | [工作台](WORKBENCH.md) · `/` 或 `/?studio=next` | 工作台、描边、笔触、CLI 和编辑专项见第 65 轮 | — |
+| **V4 · Agent 摄影棚 4.7.0** | 2026-12-13 | [第 66 轮](CHANGELOG.md)。手指、抓握、搭景、道具、灯光、运镜和场景保存。 | 本地 `main`，标签 `pose-studio-v4.7.0`，未部署 | [工作台](WORKBENCH.md) · [Agent 技能](../skills/pose-studio/SKILL.md) · [动画示例](../examples/README.md) | CLI、手指、场景与镜头回归通过 | — |
 
-- **版本含义**　V4 指日常工作台。Next 03 指连续人体，Next 04 是分段髋部实验模型。`package.json` 的包版本为 `4.6.0`，Agent 接口为 `pose-agent@4`。这几项独立编号。
+- **版本含义**　V4 指日常工作台。Next 03 指连续人体，Next 04 是分段髋部实验模型。`package.json`、CLI 和项目 Skill 的版本为 `4.7.0`，Agent 接口为 `pose-agent@4`。用 `node tools/pose-cli.mjs --version` 查询本地包版本。
 - **兼容**　旧版使用 `/?studio=classic`，默认 r3。历史链接及旧库继续保留。早期工具版 `v4r6`、旧预览分支 `v4` 和本地 V4 需按入口、日期及部署号区分。
 - **部署**　[部署说明](DEPLOY.md)与本表最近一次生产记录均为 2026-12-10 的 r4（`ae74e1ae`，当时源码 `055da45`），上一个生产部署为 r3m（`089ce487`）。本次未查询线上，也未更新预览或生产。
 
@@ -18,6 +18,7 @@
 
 | 版本 | 日期 | 内容 | 当时状态 | 路径（站点目录） | 校验 | 部署 ID |
 |---|---|---|---|---|---|---|
+| **V4 创作工作台 4.6.0** | 2026-12-13 | [第 65 轮](CHANGELOG.md)，承接律动套装 `3dcd12d` 及第 61 至 64 轮。Next 03 人体、独立穿搭、12 种画风、4 个实景、动作编辑及 Agent 制作。 | 本地 `48f188a`，未部署 | [工作台](WORKBENCH.md) · `/` 或 `/?studio=next` | 工作台、描边、笔触、CLI 和编辑专项见第 65 轮 | — |
 | **Next 03 创作工作台** | 2026-12-12 23:51 | [桌面与手机工作台、性能实测](WORKBENCH.md)，见[台账](CHANGELOG.md)第 64 轮。 | 本地工作区，旧版保留 | `site/`，新版 `?studio=next`，旧版 `?studio=classic` | 工作流、内存、播放、导出与恢复回归 | — |
 | **灌篮手绘与发型 v5** | 2026-12-12 22:54 | [灌篮手绘、刺猬头、圆寸、爆炸头](ART-AND-SCENES.md)，见 [台账](CHANGELOG.md) 第 63 轮。 | 本地工作区，未部署 | `site/`，参数 `?art=court-ink&scene=none` | `node tests/anime-styles.mjs` 和三款四视图 | — |
 | **两种动画画风** | 2026-12-12 21:45 | [吉卜力与赛璐璐](ART-AND-SCENES.md)，见 [台账](CHANGELOG.md) 第 62 轮。 | 本地工作区，原 10 种画风保留 | `site/`，参数 `?art=ghibli` 或 `?art=cel-anime` | `node tests/anime-styles.mjs` 桌面与手机视口通过 | — |

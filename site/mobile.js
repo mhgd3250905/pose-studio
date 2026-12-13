@@ -396,6 +396,7 @@ function setTab(tab) {
     ['tool', $('mPaneTool')], ['wardrobe', $('mPaneWardrobe')],
   ]);
   if (!panes.get(tab)) return;
+  if (tab !== 'tune') M.handShapes.panel?.close();
   MOB.tab = tab;
   if (isNextStudio && MOB.on) {
     $('mDrawer').dataset.pane = tab;
@@ -459,10 +460,11 @@ function syncNow() {
   }
   const handSide = M.handShapes.sideForJoint(sel), handCard = $('mHandCard');
   handCard.hidden = !M.handShapes.available || !handSide;
+  M.handShapes.panel?.sync(handSide);
   if (!handCard.hidden) {
     const preset = M.handShapes.pose[handSide];
     $('mHandShape').value = preset;
-    $('mHandShapeTxt').textContent = M.handShapes.presets[preset];
+    $('mHandShapeTxt').textContent = preset === 'custom' ? '自定义' : M.handShapes.presets[preset];
   }
   const faceApi = M.face, hasFace = !!faceApi?.available;
   const fc = $('mFaceCard'), ft = $('mFaceToolRow');
@@ -542,6 +544,7 @@ function selectM(id, { buzz = true, toTune = true } = {}) {
   sync();
 }
 function deselect() {
+  M.handShapes.panel?.sync(null);
   MOB.sel = null; M.unmark(); selMesh.visible = false;
   if (MOB.tab === 'tune') setTab('skel');
   sync();
@@ -693,7 +696,7 @@ function onDown(e) {
   ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY });
   if (ptrs.size === 1) {
     G = { k: 'pend', t0: e.timeStamp, x0: e.clientX, y0: e.clientY };
-    if (M.tool === 'ik' && !(isNextStudio && MOB.clean)) { const h = ikHit(e.clientX, e.clientY); if (h) G.ikHit = h; }
+    if (M.tool === 'ik' && !M.handShapes.panel?.active && !(isNextStudio && MOB.clean)) { const h = ikHit(e.clientX, e.clientY); if (h) G.ikHit = h; }
   } else if (ptrs.size === 2) {
     if (G?.k === 'rot') rotEnd(); if (G?.k === 'ik') ikEnd();
     const t = two(); G = { k: 'two', a0: t.a, d0: t.d, c0: [t.cx, t.cy], last: t };
@@ -703,7 +706,7 @@ function onMove(e) {
   if (!ptrs.has(e.pointerId)) return; e.stopPropagation(); e.preventDefault();
   const p = ptrs.get(e.pointerId); p.lx = p.x; p.ly = p.y; p.x = e.clientX; p.y = e.clientY;
   if (!G) return;
-  const rotatePart = MOB.sel && M.tool !== 'ik' && !(isNextStudio && MOB.clean);
+  const rotatePart = MOB.sel && !M.handShapes.panel?.active && M.tool !== 'ik' && !(isNextStudio && MOB.clean);
   if (ptrs.size === 1) {
     const dx = p.x - p.lx, dy = p.y - p.ly;
     if (G.k === 'pend') {
@@ -736,7 +739,7 @@ function onUp(e, cancel) {
   if (!ptrs.size) { G = null; gestureLabel(''); } else G = { k: 'done' };
 }
 function tap(x, y) {
-  if (isNextStudio && MOB.clean) return;
+  if (M.handShapes.panel?.active || (isNextStudio && MOB.clean)) return;
   if (M.tool === 'ik') { const h = ikHit(x, y); if (h) { M.setIkEnd(h.e); selectM(h.e); return; } }
   const id = pickAt(x, y);
   if (id) selectM(id); else if (MOB.sel) deselect();
@@ -744,7 +747,7 @@ function tap(x, y) {
 
 /* ---------- 每帧：选中高亮、放大镜 ---------- */
 function frame() {
-  if (!MOB.clean && MOB.sel && M.bones[MOB.sel] && !M.invOn) {
+  if (!MOB.clean && MOB.sel && !M.handShapes.panel?.active && M.bones[MOB.sel] && !M.invOn) {
     const [a, b] = M.segOf(MOB.sel), d = b.clone().sub(a), L = Math.max(d.length(), .05), r = RAD[MOB.sel] * 0.9;
     selMesh.position.copy(a).addScaledVector(d, .5); selMesh.quaternion.setFromUnitVectors(new V3(0, 1, 0), d.normalize()); selMesh.scale.set(r, L, r); selMesh.visible = true;
   } else selMesh.visible = false;
@@ -754,6 +757,7 @@ function frame() {
 /* ---------- 副页 ---------- */
 function closeSheets() { app.classList.remove('m-lib', 'm-panel'); $('mMenu').hidden = true; $('mShare').hidden = true; }
 function openSheet(k) {
+  M.handShapes.panel?.close();
   closeSheets();
   if (isNextStudio && (k === 'menu' || k === 'poses')) {
     const menu = $('mMenu');
@@ -809,6 +813,7 @@ function apply(on) {
   root.classList.toggle('m-on', on);
   if (!M) return;
   if (on === MOB.on) { sync(); return; }
+  M.handShapes.panel?.close();
   MOB.on = on; M.MOBH.on = on; M.gizmo.enabled = !on && (M.viewOverlay?.gizmo ?? true);
   ptrs.clear(); G = null; rot = null; ik = null;
   if (on) { MOB.sel = null; M.unmark(); if (M.tool !== 'rotate' && M.tool !== 'ik') M.setTool('rotate'); closeSheets(); setTab(isNextStudio ? 'wardrobe' : 'skel'); sync(); setTimeout(refit, 60); }
@@ -860,7 +865,7 @@ function fitMobile(view) {
 function refit() {
   if (!MOB.on || !M || !M.bones.pelvis) return;
   dispatchEvent(new Event('resize'));
-  requestAnimationFrame(() => { if (MOB.on) fitMobile(); });
+  requestAnimationFrame(() => { if (MOB.on && !M.handShapes.panel?.active) fitMobile(); });
 }
 // iOS：禁止双指缩放整页、双击缩放
 document.addEventListener('gesturestart', e => { if (MOB.on) e.preventDefault(); });
@@ -960,6 +965,7 @@ function wire() {
   // 抽屉展开/收起 + 顶部把手长按拖拽自由调节高度
   $('mSide').querySelectorAll('[data-s]').forEach(b => b.onclick = () => { document.querySelector(`#sideTg [data-side=${b.dataset.s}]`).click(); sync(); });
   const setDrawer = v => {
+    if (!v) M.handShapes.panel?.close();
     MOB.drawer = v; app.classList.toggle('m-collapsed', !v);
     if (isNextStudio) $('mCollapse').setAttribute('aria-label', v ? '收起' : '展开');
     setTimeout(() => dispatchEvent(new Event('resize')), 0); setTimeout(refit, 240);
@@ -1031,6 +1037,11 @@ function wire() {
   $('mReset').onclick = () => $('resetOne').click(); $('mOther').onclick = () => $('copySide').click();
   const handShape = $('mHandShape');
   Object.entries(M.handShapes.presets).forEach(([key, title]) => handShape.add(new Option(title, key)));
+  if (M.handShapes.panel) {
+    const custom = new Option('自定义', 'custom');
+    custom.disabled = true;
+    handShape.add(custom);
+  }
   handShape.onchange = () => M.handShapes.set(M.handShapes.sideForJoint(MOB.sel), handShape.value);
   {
     const rng = $('mChestRng'); let ed = false;

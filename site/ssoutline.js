@@ -136,6 +136,7 @@ void main() {
   if (d >= 1.0) { gl_FragColor = vec4(1.0); return; }
   vec4 g = gAt(q); vec3 Pq = viewPos(q, d); vec3 Nq = vec3(g.xy * 2.0 - 1.0, 0.0); Nq.z = sqrt(max(0.0, 1.0 - dot(Nq.xy, Nq.xy)));
   float tq = tag(g);
+  if (tq == 0.) { gl_FragColor = vec4(1.0); return; } // Opaque prop, no ink seed.
   bool s = disc(q, Pq, Nq, tq, vec2(1.0, 0.0)) || disc(q, Pq, Nq, tq, vec2(-1.0, 0.0)) || disc(q, Pq, Nq, tq, vec2(0.0, 1.0)) || disc(q, Pq, Nq, tq, vec2(0.0, -1.0));
   if (!s) { gl_FragColor = vec4(1.0); return; }
   // Reconstruct the contour between pixels from the local foreground area.
@@ -190,6 +191,7 @@ void main() {
   vec2 s = floor(pos);
   float ds = dAt(s); vec4 gs = gAt(s); float w = gs.w * uWmax; float l = length(p + .5 - pos);
   float sourceTag = tag(gs), destTag = tag(gAt(p));
+  if (destTag == 0. && dAt(p) < ds) discard;
   bool binding = isBinding(sourceTag);
   bool overlap = false;
   if (sourceTag >= 8.0 && destTag >= 8.0 && l < w + 1.0) {
@@ -634,7 +636,7 @@ void main() {
     vec3 col = base.rgb;
   #endif
   float d0 = texture2D(tD, vUv).x;
-  bool onBody = d0 < 0.9995;
+  bool onBody = d0 < 0.9995 && texture2D(tG, vUv).b > 0.;
   #if defined(INK_POST) && ART_STYLE != 3
     // Subpixel coverage on the high-contrast eyes, mouth and ink details.
     // Combine in perceptual space to preserve dark lines on light pigment.
@@ -869,6 +871,10 @@ export function installSSOutline({ renderer, scene, bones, meshes, hairMeshes = 
   const uni = { uPaintFace: paintFace, uF: { value: OL2.frac }, uW0: { value: OL2.frac / (OL2.refP11 / (2 * OL2.refZ)) }, uK: { value: OL2.k } };
   const gMat = (hasW, id, mult) => new THREE.ShaderMaterial({ name: 'ssol-g', uniforms: { ...uni, uMult: { value: mult }, uHasW: { value: hasW ? 1 : 0 }, uId: { value: id } }, vertexShader: G_VS, fragmentShader: G_FS });
   const bodyG = gMat(true, 1, 1), hairG = gMat(false, 5, OL2.hair);
+  // Opaque props must cover the figure in the contour pass too. Write
+  // zero RGBA (no region or ink) while keeping the real prop depth.
+  const propG = [THREE.FrontSide,THREE.BackSide,THREE.DoubleSide].map(side=>
+    new THREE.MeshBasicMaterial({side,color:0,opacity:0,transparent:true,blending:THREE.NoBlending,depthWrite:true}));
   const scalpG = gMat(false, 1, OL2.hair);
   const bindingG = gMat(true, 1, 1);
   bindingG.defines = { CLOTH_BINDING: '' };
@@ -1049,7 +1055,7 @@ export function installSSOutline({ renderer, scene, bones, meshes, hairMeshes = 
         // Keep the actual eye, brow and mouth materials for depth-tested RGB.
         expression.push(o);
       } else if (o.visible) {
-        const material = G.get(o);
+        const material = o.userData.__propOccluder ? propG[o.material.side] : G.get(o);
         if (material) {
           swapped.push(o, o.material);
           o.material = material;
