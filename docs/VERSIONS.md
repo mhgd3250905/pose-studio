@@ -6,6 +6,7 @@
 
 | 版本 | 日期 | 内容 | 状态 | 路径 | 校验 | 部署 ID |
 |---|---|---|---|---|---|---|
+| **4.7.0 · 本机开发版** | 2026-12-13 | [第 68 轮](CHANGELOG.md)。跨项目调用与作者工作台。 | 本机命令和技能指向 Studio 工作区，基于第 67 轮 `769e09f` 继续开发 | [入口](WORKBENCH.md#本机开发版与独立分发) · [本机配置](HUB-PLAN.md) | 两个命令入口、源码 CLI、Skill 和包版本一致 | — |
 | **4.7.0 · Hub 个人预览 02** | 2026-12-13 | [第 67 轮](CHANGELOG.md)。Windows 包、按需素材和作品回存。 | 本地标签 `pose-studio-v4.7.0-hub-preview-02`，预览 Worker 已部署，网站与 App 保持原状 | [操作与指纹](HUB-PREVIEW.md) · [计划](HUB-PLAN.md) | 目录 8aa44e37，安装包 fe306d70 | — |
 | **V4 · Agent 摄影棚 4.7.0** | 2026-12-13 | [第 66 轮](CHANGELOG.md)。手指、抓握、搭景、道具、灯光、运镜和场景保存。 | 本地 `main`，标签 `pose-studio-v4.7.0`，未部署 | [工作台](WORKBENCH.md) · [Agent 技能](../skills/pose-studio/SKILL.md) · [动画示例](../examples/README.md) | CLI、手指、场景与镜头回归通过 | — |
 

@@ -7,7 +7,7 @@ description: 用 3D-Pose-Studio 的 Pose Studio V4 工作台和 pose-cli 制作�
 
 # Pose Studio V4
 
-在含 `tools/pose-cli.mjs`、`site/` 和 `skills/pose-studio/` 的 **3D-Pose-Studio 项目根目录**执行。直接用 CLI 操作工作台，无需在画布上模拟拖拽。项目副本中的技能和 CLI 一起更新，复制本文件到其他机器时仍需完整项目。
+在含 `tools/pose-cli.mjs` 的 **3D-Pose-Studio 项目根目录**可直接运行下文示例。跨项目使用开发版时，留在用户的工作目录，先运行 `pose --version`。将本文和参考文档中的 `node tools/pose-cli.mjs` 统一替换为 `pose`，将 `skills/pose-studio/references/` 换成本技能 SKILL.md 旁的 `references/` 绝对路径。输入、输出路径仍相对用户工作目录。勿在其他项目安装 Studio 的依赖。源码更新后，新建独立会话或使用 `--no-daemon` 加载新版。
 
 ## 第一次接手
 

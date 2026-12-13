@@ -10,7 +10,9 @@ V4 是本地 `main` 的日常创作工作台。人体用 Next 03，Agent 接口�
 | 调整人体与美术 | [Next 03](docs/NEXT-03.md) · [画风与场景](docs/ART-AND-SCENES.md) · [表情](docs/FACE-EXPRESSIONS.md) |
 | 核对阶段与部署 | [版本总索引](docs/VERSIONS.md) · [唯一迭代台账](docs/CHANGELOG.md) · [部署与回滚](docs/DEPLOY.md) |
 
-2026-12-13 确立 V4 本地主线，尚未部署。本地版本 `4.7.0` 的工作台、CLI 和 Skill 一同保存在标签 `pose-studio-v4.7.0`。见[场地、标准抓握与运镜](skills/pose-studio/references/world.md)和[两部动画的完整制作示例](examples/README.md)。历史名称 `v4r6`、`r4` 和 Pages 的 `v4` 预览各自指向更早的记录。
+**本机自用**　已配置开发版的 Windows 用户可在任意项目中调用 `$pose-studio`，用 `pose doctor` 自检。新会话使用本地工作区的代码，未提交的修改也会生效。需要把作品存回 Hub 时，打开[作者工作台](http://127.0.0.1:8991/?studio=next)。启动和切换方式见[工作台说明](docs/WORKBENCH.md#本机开发版与独立分发)。
+
+**版本与分发**　V4 网站尚未发布到 Pages。工作台基线标签为 `pose-studio-v4.7.0`，Hub 个人预览 02 的源码标签为 `pose-studio-v4.7.0-hub-preview-02`。两者和本机开发版均显示 `4.7.0`。分发时按选定的源码版本打包，已发包保持原样。见[版本总索引](docs/VERSIONS.md)、[场地、标准抓握与运镜](skills/pose-studio/references/world.md)和[动画制作示例](examples/README.md)。
 
 ## 日常工作台
 
