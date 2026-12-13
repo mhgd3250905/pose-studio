@@ -45,6 +45,27 @@ export function createRollNormals({bones,skinned}) {
     }
   }
   const regions=patches.map(faces=>faces&&({faces,patch:[...new Set(faces)]}));
+  // During playback only the exposed skin contributes to the frame. Preserve
+  // each visible vertex's full triangle fan, including covered neighbours.
+  let maskIndex, maskVersion, exposed;
+  const visibleRegions=[];
+  function playbackRegion(region) {
+    if(g.index.array===ix)return regions[region];
+    if(maskIndex!==g.index || maskVersion!==g.index.version) {
+      maskIndex=g.index; maskVersion=g.index.version;
+      exposed=new Uint8Array(position.count);
+      const start=g.drawRange.start,end=Math.min(maskIndex.count,start+g.drawRange.count);
+      for(let k=start;k<end;k++)exposed[maskIndex.array[k]]=1;
+      visibleRegions.length=0;
+    }
+    if(visibleRegions[region])return visibleRegions[region];
+    const all=regions[region].faces, faces=[];
+    for(let i=0;i<all.length;i+=3) {
+      const a=all[i], b=all[i+1], c=all[i+2];
+      if(exposed[a.id] || exposed[b.id] || exposed[c.id])faces.push(a,b,c);
+    }
+    return visibleRegions[region]={faces,patch:[...new Set(faces)]};
+  }
 
   const matrix=new Matrix4(),linear=sk.bones.map(()=>new Matrix3()),inv=new Matrix3();
   const moved=[];
@@ -57,11 +78,13 @@ export function createRollNormals({bones,skinned}) {
     for(const attr of attrs)attr.needsUpdate=true;
     moved.length=0;
   }
-  function update(turns,bend=0) {
+  function update(turns,bend=0,playback=false) {
     restore();
     const mask=(turns[0]>0?1:0)|(turns[1]>0?2:0)|(bend?4:0);
     if(!mask)return;
-    const {faces,patch}=regions[bend?4:mask];
+    const region=bend?4:mask;
+    const {faces,patch}=playback?playbackRegion(region):regions[region];
+    if(!patch.length)return;
     for(const node of patch) {
       mesh.getVertexPosition(node.id,node.p);
       node.n.setScalar(0);

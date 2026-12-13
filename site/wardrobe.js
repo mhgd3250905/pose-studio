@@ -1,4 +1,5 @@
 import { BufferAttribute, Float32BufferAttribute, SkinnedMesh, Vector3 } from 'three';
+import { localStorage, isNextStudio } from './studio-state.js';
 import {
   TOP_COLORS,
   BOTTOM_COLORS,
@@ -8,7 +9,7 @@ import {
   DEFAULT_WARDROBE_COLORS,
   isValidSlotColor,
   normalizeSlotColor,
-} from './wardrobe-palettes.js';
+} from './wardrobe-palettes.js?v=next3';
 
 const catalogUrl = new URL('./model/wardrobe/index.json', import.meta.url);
 const slots = { top: { label: '上衣', region: 1 }, bottom: { label: '下装', region: 2 }, footwear: { label: '鞋', region: 3 } };
@@ -36,13 +37,13 @@ function garmentUrl(catalog, entry) {
     ? new URL(`next/${entry.id}.glb`, catalogUrl).href : assetUrl(entry.file);
 }
 
-async function fetchGarment(catalog, entry) {
+async function fetchGarment(catalog, entry, retry = false, signal) {
   const url = garmentUrl(catalog, entry);
-  const res = await fetch(url);
+  const res = await fetch(url, { cache: retry ? 'reload' : 'default', signal });
   // A partial preview may have the body before all four cuts are available.
   if (entry.fit !== 'next3' && url !== assetUrl(entry.file) &&
       (res.status === 404 || res.headers.get('content-type')?.includes('text/html'))) {
-    return fetchBuffer(assetUrl(entry.file));
+    return fetchBuffer(assetUrl(entry.file), signal);
   }
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.arrayBuffer();
@@ -67,7 +68,8 @@ function readCatalog(raw) {
       if (dedicated.includes(entry)) cut.fit = 'next3';
       return Object.freeze(cut);
     });
-    const selected = dedicated.length ? NEXT3_LOOKS[0][slot] : raw.defaults?.[slot];
+    const preferred = NEXT3_LOOKS[0][slot];
+    const selected = dedicated.length && ids.has(preferred) ? preferred : raw.defaults?.[slot];
     if (!ids.has(selected)) throw new Error(`换装目录缺少默认${label}`);
     defaults[slot] = selected;
     choices[slot] = Object.freeze([...choices[slot], none]);
@@ -109,14 +111,18 @@ function bindGarment(source, body, slot, entry) {
     geometry.setAttribute('_region', new Float32BufferAttribute(new Float32Array(count).fill(slots[slot].region), 1));
   }
   if (!geometry.hasAttribute('_dqs')) geometry.setAttribute('_dqs', new Float32BufferAttribute(new Float32Array(count), 1));
-  const mesh = new SkinnedMesh(geometry, source.material);
-  mesh.name = `wardrobe-${slot}-${entry.id}`;
-  mesh.userData.wardrobe = { slot, id: entry.id };
+  return makeGarmentMesh(body, geometry, source.material, source.matrixWorld, source.bindMatrix, { slot, id: entry.id });
+}
+
+function makeGarmentMesh(body, geometry, material, matrix, bindMatrix, wardrobe) {
+  const mesh = new SkinnedMesh(geometry, material);
+  mesh.name = `wardrobe-${wardrobe.slot}-${wardrobe.id}`;
+  mesh.userData.wardrobe = wardrobe;
   // Attach each standalone mesh in the canonical rest space, using only the live
   // skeleton. No nodes from the clothing asset's armature enter the scene.
-  mesh.matrix.copy(source.matrixWorld);
+  mesh.matrix.copy(matrix);
   mesh.matrixAutoUpdate = false;
-  mesh.bind(body.skeleton, source.bindMatrix);
+  mesh.bind(body.skeleton, bindMatrix);
   return mesh;
 }
 
@@ -414,7 +420,7 @@ function saveStored(catalog, key, values) {
   try { localStorage.setItem(key, JSON.stringify(stored)); } catch {}
 }
 
-function extractGarmentMeshes(gltf, liveMesh, slot, entry, visible) {
+function extractGarmentMeshes(gltf, liveMesh, slot, entry) {
   const sourceMeshes = skinnedMeshes(gltf.scene);
   if (!sourceMeshes.length) throw new Error(`「${entry.name}」没有可绑定的衣物网格`);
   const correctives = new Map();
@@ -429,7 +435,6 @@ function extractGarmentMeshes(gltf, liveMesh, slot, entry, visible) {
       mesh.userData.wardrobe.fit = meta.fit;
       if (slot === 'bottom' && Number.isFinite(meta.legY)) mesh.userData.wardrobe.legY = meta.legY;
     }
-    mesh.visible = visible;
     const prim = gltf.parser.associations.get(source)?.primitives;
     if (cfg && Number.isInteger(prim)) correctives.set(mesh, { prim, cfg });
     return mesh;
@@ -437,8 +442,8 @@ function extractGarmentMeshes(gltf, liveMesh, slot, entry, visible) {
   return { bound, correctives };
 }
 
-async function fetchBuffer(url) {
-  const res = await fetch(url);
+async function fetchBuffer(url, signal) {
+  const res = await fetch(url, { signal });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.arrayBuffer();
 }
@@ -469,18 +474,84 @@ function disposeMeshes(meshes) {
     }
     mesh.morphTargetInfluences = undefined;
     mesh.morphTargetDictionary = undefined;
-    if (mesh.material && !Array.isArray(mesh.material)) {
-      mesh.material.dispose?.();
-    }
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) m?.dispose?.();
   }
 }
 
-function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, loader, onChange, onGarmentLoaded, onGarmentUnloaded, onColorChange, coverage, deferInitial }) {
-  const looks = catalog.body === nextAssets.next3 ? NEXT3_LOOKS : OUTFIT_LOOKS;
+// Per-body LRU. Keep only validated Next 03 CPU templates, never the GLTF
+// parser, armature, renderer meshes or runtime picking / mask attributes.
+function createGarmentCache() {
+  const limit = 5 * 1024 * 1024, items = new Map();
+  let used = 0;
+  function drop(entry) {
+    const item = items.get(entry);
+    if (!item) return;
+    items.delete(entry);
+    used -= item.bytes;
+    for (const part of item.parts) {
+      part.geometry.dispose();
+      part.material.dispose();
+    }
+  }
+  function remember(entry, { bound, correctives }) {
+    if (entry.fit !== 'next3' || correctives.size) return;
+    let bytes = 0;
+    for (const { geometry, material } of bound) {
+      if (Object.keys(geometry.morphAttributes).length || Array.isArray(material) ||
+          Object.values(material).some(v => v?.isTexture)) return;
+      for (const attr of [geometry.index, ...Object.values(geometry.attributes)]) {
+        if (!attr) continue;
+        if (attr.isInterleavedBufferAttribute) return;
+        bytes += attr.array.byteLength;
+      }
+    }
+    if (bytes > limit) return;
+    drop(entry);
+    while (items.size >= 6 || used + bytes > limit) drop(items.keys().next().value);
+    const parts = bound.map(m => ({
+      geometry: m.geometry.clone(), material: m.material.clone(), wardrobe: { ...m.userData.wardrobe },
+      matrix: m.matrix.clone(), bindMatrix: m.bindMatrix.clone(),
+    }));
+    items.set(entry, { parts, bytes });
+    used += bytes;
+  }
+  function get(entry) {
+    const item = items.get(entry);
+    if (!item) return null;
+    items.delete(entry);
+    items.set(entry, item);
+    return item.parts;
+  }
+  return { get, remember, drop };
+}
+
+function instantiateGarment(parts, body) {
+  const bound = parts.map(p => makeGarmentMesh(body, p.geometry.clone(), p.material.clone(),
+    p.matrix, p.bindMatrix, { ...p.wardrobe }));
+  return { bound, correctives: new Map() };
+}
+
+async function parseGarment(loader, buf, liveMesh, slot, entry, cache, signal) {
+  const gltf = await loader.parseAsync(buf, '');
+  try {
+    const garment = extractGarmentMeshes(gltf, liveMesh, slot, entry);
+    if (!signal?.aborted) cache?.remember(entry, garment);
+    return garment;
+  } catch (error) {
+    disposeGltfScene(gltf.scene);
+    throw error;
+  }
+}
+
+function makeWardrobe({ catalog, selection, colors, variants, failures, body, liveMesh, loader, cache, meshCorrectives, onChange, onGarmentLoaded, onGarmentUnloaded, onColorChange, coverage, deferInitial }) {
   const entryMap = Object.fromEntries(Object.keys(slots).map(slot => [
     slot,
     new Map(catalog.slots[slot].map(e => [e.id, e])),
   ]));
+  // Avoid offering presets for files absent from a stale or partial catalog.
+  const presets = catalog.body === nextAssets.next3 ? NEXT3_LOOKS : OUTFIT_LOOKS;
+  const looks = Object.freeze(presets.filter(look => Object.keys(slots).every(slot => entryMap[slot].has(look[slot]))));
   let loadingCount = 0;
   let inspect = deferInitial;
   let deferred = deferInitial, restoring = null, wantOutfit = false;
@@ -491,9 +562,8 @@ function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, lo
     }
     coverage.apply(inspect ? {} : selection);
   }
-  let lookSeq = 0;
   let parseChain = Promise.resolve();
-  const slotSeq = { top: 0, bottom: 0, footwear: 0 };
+  const pending = new Map();
 
   function showInspection(value) {
     inspect = value;
@@ -522,13 +592,74 @@ function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, lo
     return false;
   }
 
+  function releaseGarment(slot, id, meshes) {
+    for (const mesh of meshes) meshCorrectives.delete(mesh);
+    try {
+      onGarmentUnloaded?.({ slot, id, meshes });
+    } catch (error) {
+      console.warn('Garment cleanup failed', id, error);
+    } finally {
+      disposeMeshes(meshes);
+    }
+  }
+
   function evictSlot(slot, prevId) {
     if (!prevId || prevId === none.id) return;
     const prevMeshes = variants[slot].get(prevId);
     variants[slot].delete(prevId);
-    if (!prevMeshes?.length) return;
-    onGarmentUnloaded?.({ slot, id: prevId, meshes: prevMeshes });
-    disposeMeshes(prevMeshes);
+    if (prevMeshes?.length) releaseGarment(slot, prevId, prevMeshes);
+  }
+
+  async function replaceGarment(slot, entry, restoringSlot, retry, signal) {
+    const { id } = entry;
+    try {
+      if (signal.aborted) return false;
+      const parts = !retry && cache?.get(entry);
+      const buf = parts ? null : await fetchGarment(catalog, entry, retry, signal);
+      if (signal.aborted) return false;
+      const job = parseChain.then(async () => {
+        if (signal.aborted) return false;
+        // Keep the old mesh and mask in place until its replacement has
+        // been registered. The outline pass needs a visible mesh at setup.
+        const { bound, correctives } = parts ? instantiateGarment(parts, liveMesh)
+          : await parseGarment(loader, buf, liveMesh, slot, entry, cache, signal);
+        if (signal.aborted) {
+          disposeMeshes(bound);
+          return false;
+        }
+        body.scene.add(...bound);
+        try {
+          await onGarmentLoaded?.({ slot, id, meshes: bound, correctives });
+        } catch (err) {
+          releaseGarment(slot, id, bound);
+          throw err;
+        }
+        if (signal.aborted) {
+          releaseGarment(slot, id, bound);
+          return false;
+        }
+        evictSlot(slot, selection[slot]);
+        variants[slot].set(id, bound);
+        selection[slot] = id;
+        if (!restoringSlot) saveStored(catalog, WARDROBE_STORE, selection);
+        updateCoverage();
+        onChange?.();
+        reportWardrobe();
+        return true;
+      });
+      parseChain = job.catch(() => {});
+      return await job;
+    } catch (error) {
+      if (signal.aborted) return false;
+      cache?.drop(entry);
+      failures.set(slot, entry);
+      console.warn('Garment change failed', id, error);
+      throw error;
+    } finally {
+      if (!signal.aborted) pending.delete(slot);
+      loadingCount--;
+      reportWardrobe();
+    }
   }
 
   function applyColorValue(slot, value) {
@@ -550,6 +681,8 @@ function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, lo
     }),
     get selection() { return { ...selection }; },
     get colors() { return { ...colors }; },
+    get failedGarments() { return Array.from(failures, ([slot, entry]) => ({ slot, id: entry.id, name: entry.name })); },
+    get incompleteCatalog() { return looks.length < presets.length; },
     get busy() { return loadingCount > 0; },
     get inspecting() { return inspect; },
     inspectBody(value) {
@@ -567,7 +700,12 @@ function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, lo
       const slotMap = Object.hasOwn(entryMap, slot) && entryMap[slot];
       if (!slotMap?.has(id)) throw new Error('这个选项不属于当前衣物类别');
       if (deferred && !restoringSlot && selection[slot] === id) return true;
-      const mySeq = ++slotSeq[slot];
+      const previous = pending.get(slot);
+      if (previous?.id === id) return previous.job;
+      previous?.controller.abort();
+      pending.delete(slot);
+      const retry = failures.get(slot)?.id === id;
+      failures.delete(slot);
       if (selection[slot] === id && variants[slot].has(id)) return true;
       if (id === none.id || (deferred && !restoringSlot)) {
         evictSlot(slot, selection[slot]);
@@ -578,51 +716,16 @@ function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, lo
         reportWardrobe();
         return true;
       }
-      const entry = entryMap[slot].get(id);
+      const entry = slotMap.get(id);
       if (!entry?.file) throw new Error('这个选项不属于当前衣物类别');
 
+      // Give same-tick preset / manual clicks a chance to settle before I/O.
+      const controller = new AbortController();
+      const job = Promise.resolve().then(() => replaceGarment(slot, entry, restoringSlot, retry, controller.signal));
+      pending.set(slot, { id, controller, job });
       loadingCount++;
       reportWardrobe();
-      try {
-        const buf = await fetchGarment(catalog, entry);
-        if (slotSeq[slot] !== mySeq) return false;
-        const job = parseChain.then(async () => {
-          if (slotSeq[slot] !== mySeq) return false;
-          const prevId = selection[slot];
-          evictSlot(slot, prevId);
-          let gltf;
-          try {
-            gltf = await loader.parseAsync(buf, '');
-          } catch (err) {
-            if (!restoringSlot && prevId && prevId !== none.id) {
-              selection[slot] = none.id;
-              updateCoverage();
-              onChange?.();
-              reportWardrobe();
-            }
-            throw err;
-          }
-          if (slotSeq[slot] !== mySeq) {
-            disposeGltfScene(gltf.scene);
-            return false;
-          }
-          const { bound, correctives } = extractGarmentMeshes(gltf, liveMesh, slot, entry, !inspect);
-          body.scene.add(...bound);
-          variants[slot].set(id, bound);
-          selection[slot] = id;
-          await onGarmentLoaded?.({ slot, id, meshes: bound, correctives });
-          if (!restoringSlot) saveStored(catalog, WARDROBE_STORE, selection);
-          updateCoverage();
-          onChange?.();
-          reportWardrobe();
-          return true;
-        });
-        parseChain = job.catch(() => {});
-        return await job;
-      } finally {
-        loadingCount = Math.max(0, loadingCount - 1);
-        reportWardrobe();
-      }
+      return job;
     },
     setColor(slot, value) {
       if (catalog.body === nextAssets.next4) return false;
@@ -633,11 +736,24 @@ function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, lo
       reportWardrobe();
       return true;
     },
+    // An individual project may come from a different garment catalog.
+    // Apply supported pieces independently, allowing absent slots to stay put.
+    async restoreOutfit(saved) {
+      if (catalog.body === nextAssets.next4) return;
+      const jobs = [];
+      for (const slot of Object.keys(slots)) {
+        const id = saved[slot], color = saved.colors?.[slot];
+        if (entryMap[slot].has(id)) jobs.push(this.setGarment(slot, id));
+        if (isValidSlotColor(slot, color)) this.setColor(slot, color);
+      }
+      const results = await Promise.allSettled(jobs);
+      const failed = results.find(result => result.status === 'rejected');
+      if (failed) throw failed.reason;
+    },
     async applyLook(lookId) {
       if (catalog.body === nextAssets.next4) return false;
       const look = looks.find(l => l.id === lookId);
       if (!look) throw new Error(`未知搭配预设: ${lookId}`);
-      const myLook = ++lookSeq;
       let colorChanged = false;
       for (const slot of Object.keys(slots)) {
         if (look.colors?.[slot] && applyColorValue(slot, look.colors[slot])) colorChanged = true;
@@ -646,31 +762,20 @@ function makeWardrobe({ catalog, selection, colors, variants, body, liveMesh, lo
         saveStored(catalog, WARDROBE_COLOR_STORE, colors);
         onColorChange?.({ ...colors });
       }
-      if (deferred) {
-        // Stage the entire preset before the queued restore reads the slots.
-        await Promise.all(Object.keys(slots).map(slot => this.setGarment(slot, look[slot])));
-        reportWardrobe();
-        return { selection: { ...selection }, colors: { ...colors } };
-      }
-      for (const slot of Object.keys(slots)) {
-        const targetId = look[slot];
-        const entry = entryMap[slot].get(targetId);
-        if (entry?.file && selection[slot] !== targetId) {
-          fetch(garmentUrl(catalog, entry)).catch(() => {});
-        }
-      }
-      for (const slot of Object.keys(slots)) {
-        if (lookSeq !== myLook) break;
-        await this.setGarment(slot, look[slot]);
-      }
+      // Reserve every slot immediately. A later click supersedes that slot
+      // even if a different garment from the preset is still downloading.
+      // parseChain continues to bind one garment at a time.
+      const results = await Promise.allSettled(Object.keys(slots).map(slot => this.setGarment(slot, look[slot])));
       reportWardrobe();
+      const failed = results.find(result => result.status === 'rejected');
+      if (failed) throw failed.reason;
       return { selection: { ...selection }, colors: { ...colors } };
     },
   });
 }
 
 export async function prepareWardrobe({ loader, nextBody, inspectOnLoad, onChange, onGarmentLoaded, onGarmentUnloaded, onColorChange }) {
-  const response = await fetch(catalogUrl);
+  const response = await fetch(catalogUrl, { cache: 'no-cache' });
   if (!response.ok) throw new Error('暂时无法读取换装目录');
   const raw = await response.json();
   const catalog = readCatalog(nextBody ? { ...raw, body: nextAssets[nextBody] } : raw);
@@ -695,24 +800,12 @@ export async function prepareWardrobe({ loader, nextBody, inspectOnLoad, onChang
     return entry?.file ? { slot, entry } : null;
   }).filter(Boolean);
 
-  const [bodyBuf, ...apparelBufs] = await Promise.all([
+  const [bodyBuf, apparelBufs] = await Promise.all([
     fetchBuffer(assetUrl(catalog.body)),
-    ...initialRequests.map(async ({ slot, entry }) => ({
-      buf: await fetchGarment(catalog, entry),
-      slot,
-      entry,
-    })),
+    Promise.allSettled(initialRequests.map(({ entry }) => fetchGarment(catalog, entry))),
   ]);
 
   const body = await loader.parseAsync(bodyBuf, '');
-  const initialApparel = [];
-  for (const { buf, slot, entry } of apparelBufs) {
-    initialApparel.push({
-      gltf: await loader.parseAsync(buf, ''),
-      slot,
-      entry,
-    });
-  }
 
   const baseMeshes = skinnedMeshes(body.scene);
   const shape = body.parser.json.extras?.nextBody;
@@ -724,12 +817,23 @@ export async function prepareWardrobe({ loader, nextBody, inspectOnLoad, onChang
   if (!liveMesh || baseMeshes.some(mesh => mesh.skeleton !== liveMesh.skeleton)) throw new Error('完整人体必须使用同一副骨架');
 
   const variants = Object.fromEntries(Object.keys(slots).map(slot => [slot, new Map([[none.id, []]])]));
-  const meshCorrectives = new Map(), initialMeshes = [];
-  for (const { gltf, slot, entry } of initialApparel) {
-    const { bound, correctives } = extractGarmentMeshes(gltf, liveMesh, slot, entry, true);
-    for (const [mesh, corr] of correctives) meshCorrectives.set(mesh, corr);
-    initialMeshes.push(...bound);
-    variants[slot].set(entry.id, bound);
+  const cache = isNextStudio && nextBody === 'next3' ? createGarmentCache() : null;
+  const meshCorrectives = new Map(), failures = new Map(), initialMeshes = [];
+  for (const [i, result] of apparelBufs.entries()) {
+    const { slot, entry } = initialRequests[i];
+    try {
+      if (result.status === 'rejected') throw result.reason;
+      const { bound, correctives } = await parseGarment(loader, result.value, liveMesh, slot, entry, cache);
+      for (const [mesh, corr] of correctives) meshCorrectives.set(mesh, corr);
+      initialMeshes.push(...bound);
+      variants[slot].set(entry.id, bound);
+    } catch (error) {
+      // One missing GLB must not disable the entire wardrobe or change the
+      // selected body. Do not overwrite the saved outfit on a failed load.
+      console.warn('Initial garment unavailable', entry.id, error);
+      failures.set(slot, entry);
+      selection[slot] = none.id;
+    }
   }
 
   const coverage = createCoverageMasker(body, baseMeshes, variants);
@@ -739,9 +843,12 @@ export async function prepareWardrobe({ loader, nextBody, inspectOnLoad, onChang
     selection,
     colors,
     variants,
+    failures,
     body,
     liveMesh,
     loader,
+    cache,
+    meshCorrectives,
     onChange,
     onGarmentLoaded,
     onGarmentUnloaded,

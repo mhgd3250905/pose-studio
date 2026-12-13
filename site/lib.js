@@ -1,6 +1,7 @@
 // Pose Studio v4：姿势库（长期资产）、当前文档状态、工作草稿自动保存、备份。
 // 资产记录：{ id, name, tags[], note, base, code(PS1), thumb, vthumb, ref?, created, updated, versions[{t, code, vthumb}], deleted? }
 import { store, uid } from './store.js';
+import { isNextStudio, localStorage } from './studio-state.js';
 
 const $ = id => document.getElementById(id);
 const ICO = n => `<svg class="i"><use href="#i-${n}"/></svg>`;   // v4r3 内联图标（index.html 里的 symbol）
@@ -34,10 +35,19 @@ function updateDocUI() {
   renderVersions(a);
   document.querySelectorAll('#libGrid .card').forEach(c => c.classList.toggle('cur', c.dataset.id === doc.id));
 }
-let draftTimer = 0;
-function onChange() { updateDocUI(); clearTimeout(draftTimer); draftTimer = setTimeout(saveDraft, 700); }
+let draftTimer = 0, restoringDraft = isNextStudio;
+function onChange() {
+  if (restoringDraft || (isNextStudio && PS.lookRestoring)) return;
+  updateDocUI(); clearTimeout(draftTimer); draftTimer = setTimeout(saveDraft, 700);
+}
 function saveDraft() {
-  try { localStorage.setItem('ps4-draft', JSON.stringify({ code: PS.exportCode(), base: PS.base, docId: doc.id, meta: { name: doc.name, tags: doc.tags, note: doc.note, created: doc.created }, savedSig: doc.savedSig, savedMeta: doc.savedMeta, refSig: refSig(), t: Date.now() })); } catch (e) { }
+  if (restoringDraft || (isNextStudio && PS.lookRestoring)) return;
+  try { localStorage.setItem('ps4-draft', JSON.stringify({
+    code: PS.exportCode(), base: PS.base, docId: doc.id,
+    meta: { name: doc.name, tags: doc.tags, note: doc.note, created: doc.created },
+    savedSig: doc.savedSig, savedMeta: doc.savedMeta, refSig: refSig(), t: Date.now(),
+    ...(isNextStudio ? { dirty: isDirty() } : {}),
+  })); } catch (e) { }
   const rs = refSig(); if (rs !== saveDraft._rs) { saveDraft._rs = rs; store.kvSet('draftRef', PS.ref || null).catch(() => { }); }
 }
 function setDoc(a, { keepSaved } = {}) {
@@ -64,13 +74,21 @@ function renderTagSuggest() {
 $('metaTags').addEventListener('focus', renderTagSuggest);
 
 /* ---------- 保存 ---------- */
-async function thumbs() { return { thumb: PS.snapThumb(256), vthumb: PS.snapThumb(112) }; }
+function thumbs() {
+  const cv = PS.renderView({ w: 256, h: 256, transparent: false, anno: false }).canvas;
+  const small = document.createElement('canvas'); small.width = small.height = 112;
+  const ctx = small.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(cv, 0, 0, 112, 112);
+  return { thumb: cv.toDataURL('image/webp', .86), vthumb: small.toDataURL('image/webp', .86) };
+}
 let saving = false;
 export async function save() {
   if (saving) return; if (!dbOk) { noDb(); return; }
   if (!doc.id) return saveAs({ fromSave: true });
   saving = true;
   try {
+    if (isNextStudio) await PS.whenLookReady();
     const a = await store.get(doc.id); if (!a || a.deleted) { doc.id = null; saving = false; return saveAs({ fromSave: true }); }
     const code = PS.exportCode(), now = Date.now(), sigAt = curSig(), metaAt = metaSig(), poseChanged = doc.savedSig !== sigAt;
     if (!poseChanged && doc.savedMeta === metaSig()) { PS.toast('没有改动，不用保存'); return; }
@@ -101,6 +119,7 @@ export function saveAs({ fromSave } = {}) {
       title: fromSave ? '保存到姿势库' : '另存为新姿势', desc: '保存后会出现在左边的姿势库里，以后随时打开继续改。', body: f, onClose: () => res(false),
       buttons: [{ label: '取消', fn: () => res(false) }, { label: '保存', primary: true, fn: async () => {
         const m = f.get(); if (!m.name) { $('modalMsg').textContent = '起个名字吧'; return false; }
+        if (isNextStudio) await PS.whenLookReady();
         const now = Date.now(), code = PS.exportCode(), sigAt = curSig(), a = { id: uid(), name: m.name, tags: m.tags, note: m.note, base: PS.base, code, ref: PS.ref || null, created: now, updated: now, versions: [], ...(await thumbs()) };
         try { await store.put(a); } catch (e) { $('modalMsg').textContent = '保存失败：' + e.message; return false; }
         setDoc(a, { keepSaved: true }); doc.savedSig = sigAt; doc.savedMeta = metaSig(); await reload(); bump(); PS.toast(`已存进姿势库：「${a.name}」`); askPersist(); res(true);
@@ -148,7 +167,7 @@ function renderLib() {
   if (!list.length) { g.innerHTML = trashMode ? `<div class="empty"><span class="ei">${ICO('trash')}</span><b>回收站是空的</b>删除的姿势会先放在这里，<br>随时可以恢复。</div>` : live.length ? `<div class="empty"><span class="ei">${ICO('search')}</span><b>没有符合条件的姿势</b>换个关键词，或清掉标签/底版筛选。</div>` : `<div class="empty"><span class="ei">${ICO('folder')}</span><b>还没有保存的姿势</b>摆好后按 <kbd>Ctrl</kbd>+<kbd>S</kbd> 或点右上角「保存」。</div>`; }
   for (const a of list) {
     const c = document.createElement('div'); c.className = 'card' + (a.id === doc.id ? ' cur' : ''); c.dataset.id = a.id; c.title = `${a.name}\n${(a.tags || []).join('、')}\n${a.note || ''}`.trim();
-    c.innerHTML = `<div class="th">${a.thumb ? `<img src="${a.thumb}" alt="">` : `<span class="muted small">${PS.canRender(a.code) && !a.noThumb ? '生成缩略图…' : '打开后生成缩略图'}</span>`}${a.versions?.length ? `<em title="历史版本数">${a.versions.length + 1} 版</em>` : ''}${a.ref ? '<em class="ph" title="带参考照片"><svg viewBox="0 0 24 24" class="ico"><rect x="3" y="6" width="18" height="13" rx="2"/><circle cx="12" cy="12.5" r="3.5"/></svg></em>' : ''}</div>
+    c.innerHTML = `<div class="th">${a.thumb ? `<img loading="lazy" decoding="async" src="${a.thumb}" alt="">` : `<span class="muted small">${PS.canRender(a.code) && !a.noThumb ? '生成缩略图…' : '打开后生成缩略图'}</span>`}${a.versions?.length ? `<em title="历史版本数">${a.versions.length + 1} 版</em>` : ''}${a.ref ? '<em class="ph" title="带参考照片"><svg viewBox="0 0 24 24" class="ico"><rect x="3" y="6" width="18" height="13" rx="2"/><circle cx="12" cy="12.5" r="3.5"/></svg></em>' : ''}</div>
       <div class="nm">${esc(a.name)}</div><div class="mt">${esc((a.tags || []).join(' · ') || PS.BASE_NAME[a.base] || a.base)}</div><div class="mt">${trashMode ? '删除于 ' + fmt(a.deleted) : fmt(a.updated)}</div>
       <button class="more" title="更多操作" aria-label="更多操作">${ICO('more')}</button>`;
     c.onclick = e => { if (e.target.closest('.more')) return; if (trashMode) cardMenu(a, c.querySelector('.more')); else openAsset(a); };
@@ -227,11 +246,13 @@ function renderVersions(a) {
 
 /* ---------- 缩略图补生成（种子资产、导入的资产） ---------- */
 let thumbBusy = false;
+if (isNextStudio) addEventListener('studio-library', queueThumbs);
 function queueThumbs() {
+  if (isNextStudio && $('app').dataset.area !== 'library' && !$('app').classList.contains('m-lib')) return;
   if (thumbBusy) return; const a = assets.find(x => !x.thumb && !x.noThumb && !x.deleted && PS.canRender(x.code)); if (!a) return;
   thumbBusy = true;
   setTimeout(async () => {
-    try { const t = PS.withCode(a.code, () => ({ thumb: PS.snapThumb(256), vthumb: PS.snapThumb(112) })); const x = await store.get(a.id); if (x) { if (t) Object.assign(x, t); else x.noThumb = true; await store.put(x); } }
+    try { const t = PS.withCode(a.code, thumbs); const x = await store.get(a.id); if (x) { if (t) Object.assign(x, t); else x.noThumb = true; await store.put(x); } }
     catch (e) { console.error(e); const x = await store.get(a.id); if (x) { x.noThumb = true; await store.put(x); } }
     thumbBusy = false; await reload();
   }, 120);
@@ -334,7 +355,7 @@ export async function initLibrary(api, restored) {
   PS.on('change', onChange); PS.on('base', () => { onChange(); }); PS.on('beforeReload', saveDraft);
   addEventListener('beforeunload', e => { saveDraft(); if (isDirty() && doc.id) { e.preventDefault(); e.returnValue = ''; } });
   // 恢复：链接 > 刷新前待载入 > 草稿
-  if (restored === 'link') { setDoc(null); doc.savedSig = null; updateDocUI(); }
+  if (restored === 'link') { setDoc(null); if (!isNextStudio) { doc.savedSig = null; updateDocUI(); } }
   else if (restored && typeof restored === 'object') {
     if (restored.assetId) { const a = assets.find(x => x.id === restored.assetId); if (a) { PS.setRef(a.ref || null, { silent: true }); setDoc(a); } else setDoc(null); }
     else if (restored.code && /^PSA1\./.test(restored.code)) { try { adoptImported(PS.parseCode(restored.code).meta); } catch (e) { setDoc(null); } }
@@ -348,11 +369,15 @@ export async function initLibrary(api, restored) {
         if (dr.refSig) { try { const r = await store.kvGet('draftRef'); if (r) PS.setRef(r, { silent: true }); } catch (e) { } }
         const a = dr.docId && assets.find(x => x.id === dr.docId && !x.deleted);
         doc.id = a ? a.id : null; Object.assign(doc, { name: dr.meta?.name || '', tags: dr.meta?.tags || [], note: dr.meta?.note || '', created: dr.meta?.created || null });
-        doc.savedSig = dr.savedSig ?? null; doc.savedMeta = dr.savedMeta ?? null; updateDocUI();
+        // A clean pose can round differently after quaternion normalization on reload.
+        if (isNextStudio && dr.dirty === false && dr.refSig === refSig()) markSaved();
+        else { doc.savedSig = dr.savedSig ?? null; doc.savedMeta = dr.savedMeta ?? null; updateDocUI(); }
         if (isDirty()) PS.toast(`已恢复上次的工作${doc.name ? '「' + doc.name + '」' : ''}（有未保存改动）`); else if (doc.name) PS.toast(`已恢复上次打开的「${doc.name}」`);
       } catch (e) { console.error('draft restore failed', e); setDoc(null); }
     } else setDoc(null);
   }
-  saveDraft._rs = refSig();
+  saveDraft._rs = isNextStudio && restored ? undefined : refSig();
+  restoringDraft = false;
+  if (isNextStudio && restored) saveDraft();
   updateChip(); updateDocUI();
 }

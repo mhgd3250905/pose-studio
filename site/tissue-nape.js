@@ -55,7 +55,7 @@ function surface(mesh,bones,isHead,collar) {
     position.needsUpdate=true;
     for(const attr of attrs)attr.needsUpdate=true;
   }
-  function update(head,neck,deep) {
+  function update(head,neck,deep,quick) {
     if(!neck.load&&(!head.load||!isHead))return;
     const peak=.0505+.0037*deep, end=.101+.025*deep;
     prepareSkin();
@@ -88,6 +88,7 @@ function surface(mesh,bones,isHead,collar) {
       moved.push(node);
     }
     position.needsUpdate=true;
+    if(quick)return;
     for(const node of patch) {
       mesh.getVertexPosition(node.id,node.p).applyMatrix4(mesh.matrixWorld);
       node.n.setScalar(0);
@@ -139,10 +140,11 @@ export function createNapeTissue({bones,skinned}) {
     for(const part of parts)part.restore();
     head.load=neck.load=0;
   }
-  function update() {
+  function update(quick=false) {
     const angle=extension(bones.head,head,60);
     extension(bones.neck,neck,65);
-    for(const part of parts)part.update(head,neck,smooth((angle-35)/25));
+    for(const part of parts)part.update(head,neck,smooth((angle-35)/25),quick);
+    if(quick)return;
     for(const part of parts)part.accumulate();
     for(const part of parts)part.shade();
   }

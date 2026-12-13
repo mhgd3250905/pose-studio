@@ -576,8 +576,8 @@ export function createArmTissue({ bones, skinned, version }) {
   const watch = ['spineLower', 'spineUpper', 'torso', ...sides.flatMap(s =>
     ['Scapula','UpperArm','Forearm','Hand'].map(k => s+k))].map(id => bones[id]);
   const last = watch.map(b => b.quaternion.clone());
-  let ready = false, enabled = true, report = empty(), lastScapula = 0;
-  function update() {
+  let ready = false, enabled = true, report = empty(), lastScapula = 0, preview = false;
+  function update(quick = false) {
     if (!enabled) return;
     for (const mesh of caches.keys()) if (!skinned.includes(mesh)) caches.delete(mesh);
     // Surface-bound sleeves inherit this displacement from the live arm.
@@ -586,7 +586,8 @@ export function createArmTissue({ bones, skinned, version }) {
       ready = false;
     }
     const scapula = version === 3 ? bones.torso.userData.scapula03 || 0 : 0;
-    if (ready && scapula === lastScapula && watch.every((b, i) => b.quaternion.equals(last[i]))) return;
+    if (ready && (!preview || quick) && scapula === lastScapula && watch.every((b, i) => b.quaternion.equals(last[i]))) return;
+    preview = quick;
     lastScapula = scapula;
     watch.forEach((b, i) => last[i].copy(b.quaternion));
     ready = true;
@@ -615,9 +616,12 @@ export function createArmTissue({ bones, skinned, version }) {
       sectionStress(s, report);
     }
     for (const arm of arms) spreadPressure(arm, arm.load);
-    const planes = contactPlanes(bones, report);
+    const planes = !quick && contactPlanes(bones, report);
     for (const cache of caches.values()) {
       deform(cache, arms, patches, report);
+      // Retain section pressure and sleeve motion during a drag. Resolve
+      // individual skin contacts when the exact surface is requested.
+      if (quick) continue;
       project(cache, planes, report);
       resolveChest(cache, ribs[0], arms, report);
       resolveAxilla(cache, ribs[0], bones, report);

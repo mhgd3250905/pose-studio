@@ -1,5 +1,7 @@
 # 部署（Cloudflare Pages）
 
+V4 当前为本地源码阶段。Pages 的 `v4` 分支名沿用自早期预览，不能据此判断部署内容。发布状态按[版本总索引](VERSIONS.md)中的部署号核对。
+
 站点是纯静态目录 `site/`，用 Cloudflare Pages「Direct Upload」部署，不需要 wrangler。工具在 `tools/deploy/`：
 
 | 文件 | 作用 |
@@ -54,8 +56,8 @@ tools/deploy/deploy.sh site --verify-only d9275ad2 --out /tmp/verify
 |---|---|---|
 | 分支 | `joint`、`v4`、`bboy`、`v3r7` … | `main` |
 | 访问 | `https://<分支>.pose-studio.pages.dev`、`https://<部署号>.pose-studio.pages.dev` | `https://pose.uuugk.win`（自定义域名）与 `https://pose-studio.pages.dev` |
-| 谁能放行 | 按当期授权（关节优化期间我可自行上 joint 预览） | **必须开哥同意**；脚本要求显式确认 |
-| 现状（2026-12-10） | joint = c887cb34；v4 = 7d995509；bboy = 5539574c | 生产 = r4（ae74e1ae，main 055da45）；上一版 r3m（089ce487）为回滚点 |
+| 谁能放行 | 按本次明确授权的目标执行 | **必须开哥同意**；脚本要求显式确认 |
+| 历史快照（2026-12-10） | joint = c887cb34；v4 = 7d995509；bboy = 5539574c | 生产 = r4（ae74e1ae，main 055da45）；上一版 r3m（089ce487）为回滚点 |
 
 所有站点都带 `noindex`（`site/_headers`）和 `robots.txt Disallow: /`，预览与生产都不让搜索引擎收录。
 
@@ -64,6 +66,6 @@ tools/deploy/deploy.sh site --verify-only d9275ad2 --out /tmp/verify
 Pages 每次部署都保留；回滚 = 让分支（或生产）重新指向旧部署，有两种做法：
 
 1. **Dashboard / API rollback（首选，生产）**：Cloudflare Pages → 项目 → Deployments → 选旧部署 → Rollback。等价 API：`POST /accounts/$CF_ACCOUNT_ID/pages/projects/$CF_PAGES_PROJECT/deployments/<旧部署id>/rollback`（只对生产分支有效）。
-2. **重新上传旧目录（预览分支也适用）**：把旧版本的站点目录（`git checkout <提交> -- site` 或 Drive 存档解包）先 `md5sum -c deploy/md5/<旧部署>.MD5SUMS`，再 `deploy.sh` 部署到同一分支；内容寻址，未变的文件不会重传。
+2. **重新上传旧目录（预览分支也适用）**：把目标提交的 `site/` 或对应存档提取到独立空目录，保留工作区。按目标部署的校验清单逐文件核对后，用 `tools/deploy/deploy.sh` 从该目录部署到已获授权的分支。
 
 回滚后同样跑回读与 noindex 检查。生产回滚属于生产部署，须先经开哥同意。各版本部署号与 md5 见 `docs/VERSIONS.md`。

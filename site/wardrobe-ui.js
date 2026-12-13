@@ -1,4 +1,5 @@
-import { matchOutfitLook, resolveSlotColor } from './wardrobe-palettes.js';
+import { matchOutfitLook, resolveSlotColor } from './wardrobe-palettes.js?v=next3';
+import { isNextStudio } from './studio-state.js';
 
 const optedOut = new URLSearchParams(location.search).get('wardrobe') === '0';
 const views = [];
@@ -12,10 +13,10 @@ const shortNames = {
   'cargo-pants': '工装裤', 'track-pants': '条纹裤', 'denim-pants': '牛仔裤',
   'low-sneakers': '板鞋', 'high-tops': '高帮鞋', 'chunky-runners': '老爹鞋', boots: '马丁靴', none: '无',
 };
-let failed = false;
+let failure = '';
 
 export function hasWardrobeEntry(studio) {
-  return !optedOut && studio?.body === 'v6j';
+  return (isNextStudio || !optedOut) && studio?.body === 'v6j';
 }
 
 function syncBarSummary(catalog, selection) {
@@ -38,17 +39,21 @@ function swatchStyle(slot, item) {
 }
 
 function render() {
-  const wardrobe = window.__poseStudio?.wardrobe;
+  const studio = window.__poseStudio;
+  const wardrobe = studio?.wardrobe;
   const catalog = wardrobe?.catalog;
   const palettes = wardrobe?.palettes;
   const selection = wardrobe?.selection;
   const colors = wardrobe?.colors;
-  const loading = !failed && (!wardrobe || wardrobe.busy || pending.size > 0 || !!pendingLook);
-  const message = failed
-    ? (wardrobe ? '服装加载失败，已保留原选择。' : '换装加载失败，已保留原服装。')
-    : (loading ? '正在按需加载服装…' : '');
-  const bodyOnly = window.__poseStudio?.tissue?.version === 4;
-  syncBarSummary(catalog, bodyOnly ? {} : selection);
+  const loading = !studio?.ready || wardrobe?.busy || pending.size > 0 || !!pendingLook;
+  const bodyOnly = studio?.tissue?.version === 4;
+  const missing = wardrobe?.failedGarments || [];
+  const error = studio?.wardrobeError || (missing.length
+    ? `${missing.map(e => '「' + e.name + '」').join('、')}加载失败，可重试或另选款式。`
+    : failure);
+  const notice = bodyOnly ? 'Next 04 仅供检查素体。'
+    : error || (wardrobe?.incompleteCatalog ? '服装目录不完整，已显示可用款式。' : '');
+  syncBarSummary(catalog, wardrobe?.inspecting ? {} : selection);
 
   for (const view of views) {
     const tissue = window.__poseStudio?.tissue;
@@ -59,11 +64,15 @@ function render() {
       view.contact.lastChild.textContent = ' 软组织贴合（保留姿势）';
     }
     view.contact.firstElementChild.checked = !!contact?.enabled;
-    view.fields.hidden = bodyOnly || !catalog;
+    view.fields.hidden = bodyOnly || !catalog || !studio?.ready;
     view.fields.setAttribute('aria-busy', String(loading));
-    view.status.classList.toggle('is-error', failed);
-    const note = bodyOnly ? 'Next 04 · 分段素体，暂不加载服装。' : message;
-    if (view.status.textContent !== note) view.status.textContent = note;
+    view.status.classList.toggle('is-error', !!error);
+    view.status.hidden = !notice;
+    view.status.firstElementChild.textContent = notice;
+    view.retry.hidden = !bodyOnly && !missing.length && !studio?.wardrobeError && !wardrobe?.incompleteCatalog;
+    view.retry.disabled = !!loading;
+    view.retry.textContent = bodyOnly ? '切到 Next 03 换装' : missing.length ? '重试' : '刷新重试';
+    view.loading.hidden = !loading;
     if (bodyOnly) continue;
 
     const looksWrap = view.looksWrap;
@@ -143,16 +152,16 @@ function render() {
 async function applySlotChange(slot, id) {
   const wardrobe = window.__poseStudio.wardrobe;
   if (wardrobe?.inspecting) window.__poseStudio.inspectBody(false);
-  if (!wardrobe || (pending.get(slot)?.id ?? wardrobe.selection[slot]) === id) return;
+  if (!wardrobe || pending.get(slot)?.id === id) return;
 
   const change = { id };
   pending.set(slot, change);
-  failed = false;
+  failure = '';
   render();
   try {
     await wardrobe.setGarment(slot, id);
   } catch {
-    if (pending.get(slot) === change) failed = true;
+    if (pending.get(slot) === change && !wardrobe.failedGarments?.length) failure = '无法切换这件服装，请重新选择。';
   } finally {
     if (pending.get(slot) === change) {
       pending.delete(slot);
@@ -167,12 +176,13 @@ async function applyLookChange(lookId) {
   if (!wardrobe || !lookId) return;
   const req = { id: lookId };
   pendingLook = req;
-  failed = false;
+  pending.clear();
+  failure = '';
   render();
   try {
     await wardrobe.applyLook(lookId);
   } catch {
-    if (pendingLook === req) failed = true;
+    if (pendingLook === req && !wardrobe.failedGarments?.length) failure = '这套搭配暂时不可用，请重新选择。';
   } finally {
     if (pendingLook === req) {
       pendingLook = null;
@@ -186,6 +196,18 @@ function changeGarment(event) {
   if (slot && id) applySlotChange(slot, id);
 }
 
+function retryWardrobe() {
+  const studio = window.__poseStudio;
+  if (studio.tissue?.version === 4) return studio.switchBody('next3', { outfit: true });
+  const missing = studio.wardrobe?.failedGarments;
+  if (missing?.length) {
+    for (const { slot, id } of missing) applySlotChange(slot, id);
+  } else {
+    studio.PS.emit('beforeReload');
+    location.reload();
+  }
+}
+
 export function mountWardrobe(panel) {
   if (!panel) return;
   panel.innerHTML = `
@@ -193,6 +215,7 @@ export function mountWardrobe(panel) {
       <h2 class="wardrobe-title">服装搭配</h2>
       <small class="wardrobe-sub">按需加载 · 分区配色 · 姿势保留</small>
     </div>
+    <p class="wardrobe-status" role="status" hidden><span></span> <button type="button" class="small" hidden></button></p>
     <div class="wardrobe-fields" hidden>
       <div class="wd-looks-sec">
         <span class="wd-looks-lbl">一键穿搭预设</span>
@@ -210,7 +233,7 @@ export function mountWardrobe(panel) {
       `).join('')}
     </div>
     <label class="arm-contact-option" title="允许衣袖与手臂贴近，仅在骨骼中心过近时微调姿势" hidden><input type="checkbox"> 手臂防穿（允许贴合）</label>
-    <p class="wardrobe-status" role="status"></p>`;
+    <p class="wardrobe-loading small" role="status" hidden>正在加载服装…</p>`;
   const fields = panel.querySelector('.wardrobe-fields');
   fields.addEventListener('change', changeGarment);
   fields.addEventListener('click', e => {
@@ -219,10 +242,12 @@ export function mountWardrobe(panel) {
     const swBtn = e.target.closest('.wd-swatch');
     if (swBtn) {
       try {
-        failed = false;
-        window.__poseStudio.wardrobe?.setColor(swBtn.dataset.colorSlot, swBtn.dataset.colorId);
+        failure = '';
+        const studio = window.__poseStudio;
+        if (studio.wardrobe?.inspecting) studio.inspectBody(false);
+        studio.wardrobe?.setColor(swBtn.dataset.colorSlot, swBtn.dataset.colorId);
         render();
-      } catch { failed = true; render(); }
+      } catch { failure = '配色未能应用，请重新选择。'; render(); }
       return;
     }
     const chipBtn = e.target.closest('.wd-chip');
@@ -233,21 +258,21 @@ export function mountWardrobe(panel) {
     const api = window.__poseStudio;
     (api?.tissue || api?.armContact)?.setEnabled(e.target.checked);
   });
+  const retry = panel.querySelector('.wardrobe-status button');
+  retry.addEventListener('click', retryWardrobe);
   views.push({
     fields,
     looksWrap: panel.querySelector('.wd-looks'),
     contact,
     status: panel.querySelector('.wardrobe-status'),
+    loading: panel.querySelector('.wardrobe-loading'),
+    retry,
   });
   panel.hidden = false;
   render();
 }
 
-if (hasWardrobeEntry(window.__poseStudio)) {
-  addEventListener('pose-wardrobe', event => {
-    // Individual selection failures are handled by the corresponding request.
-    if (!window.__poseStudio.wardrobe && event.detail?.error) failed = true;
-    render();
-  });
+if (!isNextStudio && hasWardrobeEntry(window.__poseStudio)) {
+  addEventListener('pose-wardrobe', render);
   mountWardrobe(document.getElementById('wardrobePanel'));
 }

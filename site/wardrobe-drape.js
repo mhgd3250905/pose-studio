@@ -1,7 +1,7 @@
-// Next 03 patterns and their mannequin share a bind frame. Apply only
-// tissue displacement at the linked stations, preserving the authored
-// silhouette everywhere else. Always evaluate from rest, even on a seek.
+// Start with the authored cut at every seek. Transfer tissue displacement
+// at the linked stations, then resolve the remaining pressure in the seat.
 import { Vector3 } from 'three';
+import { createHipDrape } from './wardrobe-hip.js';
 
 function ramp(x, low, high) {
   const u = Math.max(0, Math.min(1, (x-low)/(high-low)));
@@ -26,23 +26,29 @@ export function createDrape(skinned, bones) {
   }
 
   function update(reset = false) {
+    const trousers = !reset && skinned.some(m => m.userData.wardrobe?.slot === 'bottom' &&
+      m.userData.wardrobe.fit === 'next3');
     for (const mesh of skinned) {
       const { position, _drape: links, _stitch: stitch, dqsW: blend } = mesh.geometry.attributes;
       if (!links || mesh.userData.wardrobe?.fit !== 'next3') continue;
+      const { slot } = mesh.userData.wardrobe;
+      const top = slot === 'top';
       let pattern = patterns.get(mesh);
       if (!pattern) {
         if (reset) continue;
         pattern = { base: position.array.slice() };
+        if (top || slot === 'bottom') pattern.hips = createHipDrape(mesh, bones, pattern.base);
         patterns.set(mesh, pattern);
       }
-      const top = mesh.userData.wardrobe.slot === 'top';
+      const hips = trousers ? pattern.hips : null;
       const left = reset ? 0 : load(top, 'left', 1);
       const right = reset ? 0 : load(top, 'right', -1);
       const version = reset ? -1 : skin.version;
       if (pattern.version === version && pattern.dq === dqsW.version &&
-          pattern.left === left && pattern.right === right) continue;
+          pattern.left === left && pattern.right === right &&
+          pattern.hipContact === hips && !hips?.changed()) continue;
       const syncHip = !top && pattern.dq !== dqsW.version;
-      Object.assign(pattern, { version, left, right, dq:dqsW.version });
+      Object.assign(pattern, { version, left, right, dq:dqsW.version, hipContact:hips });
       const base = pattern.base, out = position.array;
       for (let i = 0; i < links.count; i++) {
         // Subdivision points follow the displacement of both parent stitches.
@@ -72,6 +78,7 @@ export function createDrape(skinned, bones) {
         }
       }
       if (syncHip) blend.needsUpdate = true;
+      if (hips) hips.apply();
       position.needsUpdate = true;
     }
   }

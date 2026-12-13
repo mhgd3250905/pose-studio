@@ -7,6 +7,12 @@
   "scripts": {
     "start": "npx --yes serve site -l 8000",
     "test:smoke": "node tests/smoke.mjs site tests/out/smoke",
+    "test:workbench": "node tests/workbench.mjs",
+    "test:ink": "node tests/workbench-ink.mjs",
+    "test:paint": "node tests/painted-faces.mjs",
+    "test:edit": "node tests/tissue-edit.mjs && node tests/next03-pants.mjs --sweep && node tests/next03-hem.mjs && node tests/workbench-edit.mjs",
+    "test:pose-cli": "node tests/pose-cli.mjs && node tests/agent-sequence.mjs",
+    "bench:workbench": "node tools/studio-bench.mjs",
     "test": "bash tests/run-local.sh site tests/out",
     "test:quick": "SKIP_SLIDER=1 bash tests/run-local.sh site tests/out",
     "decode": "node tools/decode.mjs",

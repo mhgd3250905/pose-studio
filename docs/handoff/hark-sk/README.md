@@ -1,4 +1,6 @@
-# Pose Studio 交接文档（hark-sk，2026-12-07）
+# 历史交接快照（hark-sk，2026-12-07）
+
+> 此处的主线、待办和授权仅反映交接当日。当前制作请从 [V4 项目入口](../../../README.md) 和 [工作台说明](../../WORKBENCH.md) 开始。
 
 > 写给以后接手 Pose Studio 的 agent / 开发者。作者：hark-sk（开哥的 Hark 统筹 agent）。
 > 与 3D-Pose-Hub 的交接同名约定：`docs/handoff/hark-sk/`，交接标记 tag `handoff/hark-sk-20261207`（轻量 tag，**不是发布 tag**）。

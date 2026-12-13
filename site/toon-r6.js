@@ -14,9 +14,17 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/GLTFLoader.js';
 import { buildFaceRig, DEFAULT_FACE } from './face-expr.js';
-import { DEFAULT_WARDROBE_COLORS, resolveSlotColor } from './wardrobe-palettes.js';
+import { DEFAULT_WARDROBE_COLORS, resolveSlotColor } from './wardrobe-palettes.js?v=next3';
 import { panelFunctions, panelFinish } from './wardrobe-finish.js';
+import { mediaFunctions, portrait } from './art-media.js';
+import { ART_MODES, NEXT_ART_MODES, artIndex as ART_IDX, restoreArtId } from './art-catalog.js';
+import { isNextStudio } from './studio-state.js';
 import { HAIR_STYLES, HAIR_COLORS, CAP_COLORS, HAIR_STYLE_IDS, HAIRC, CAPC } from './hair-catalog.js';
+import { hairFinish } from './hair-finish.js';
+import { buzzFinish } from './hair-buzz.js';
+import { streetFinish } from './hair-street.js';
+
+const HAIR_ASSET = './model/hair-v5.glb';
 
 const PAL = {
   base: ['#f7d9c4', '#3f6fd8', '#2b2f45', '#f3f1ee'],   // 皮肤 上衣 裤 鞋
@@ -47,9 +55,8 @@ const SNEAKER_FABRIC = {
 const HAIR_PARAM = QS.get('hair');
 const HAIR = HAIR_STYLE_IDS.includes(HAIR_PARAM) ? HAIR_PARAM : 'spiky';
 const OUTFIT = OUTFITS[QS.get('outfit')] ? QS.get('outfit') : 'default';
-const ART_MODES = ['cel', 'shinkai', 'indie', 'pen', 'sketch', 'watercolor', 'oil', 'oil-classic', 'gouache', 'arcane'];
-const ART_INIT = ART_MODES.includes(QS.get('art')) ? QS.get('art') : 'cel';
-const ART_IDX = m => Math.max(0, ART_MODES.indexOf(m));
+const requestedArt = restoreArtId(QS.get('art'), isNextStudio);
+const ART_INIT = ART_MODES.includes(requestedArt) ? requestedArt : 'cel';
 // r2（v3r7-fx r2）：?ol=0 回到 v3r6b 原描边与原明暗（像素一致）；默认启用粗描边 + 三阶明暗 + 侧逆光边缘高光
 const STYLE2 = QS.get('ol') !== '0';
 // r4（v3r7-fx r4）：默认去掉身体/头发上所有边缘光、菲涅耳 rim、第三阶背光深影、裤子蓝灰线 → 干净两阶平涂（亮/暗硬边）；?rim=1 找回 r3 的明暗
@@ -118,7 +125,8 @@ float formHatch(float coord, float freq, float wobble, float fill) {
   return 1.0 - smoothstep(fill - fw, fill + fw, dist);
 }
 #endif
-vec3 applyArtShading(vec3 alb, vec3 shc, vec3 n, vec3 v, float nl, vec3 objPos, vec3 keyCol, vec3 ambTint, vec3 bounceCol, vec3 upDir) {
+${mediaFunctions}
+vec3 applyArtShading(vec3 alb, vec3 shc, vec3 n, vec3 v, float nl, vec3 objPos, vec3 keyCol, vec3 ambTint, vec3 bounceCol, vec3 upDir, int region) {
   float nv = abs(dot(n, v));
   float lum = dot(alb, vec3(0.2126, 0.7152, 0.0722));
   float pLum = sqrt(max(lum, 0.0));
@@ -150,58 +158,8 @@ vec3 applyArtShading(vec3 alb, vec3 shc, vec3 n, vec3 v, float nl, vec3 objPos, 
     lit = mix(lit, clamp(lit * 0.45 + rimTint * 0.65, 0.0, 1.0), rimCut * mix(0.22, 0.56, lightSide));
     lit += alb * max(bounceCol, vec3(0.05, 0.038, 0.032)) * downF * (0.45 + 0.55 * (1.0 - b1));
     return clamp(lit, 0.0, 1.0);
-  #elif ART_STYLE == 2
-    // 2: 日系手绘插画（参考图3 — 温润莫兰迪平涂色块 + 干净暖调肤影/牛仔蓝影 + 零油腻高光）
-    float aB = max(fwidth(nl), 1e-4);
-    float b1 = smoothstep(0.05 - aB, 0.05 + aB, nl);
-    float b2 = smoothstep(-0.48 - aB, -0.48 + aB, nl);
-    float isWhite = smoothstep(0.86, 0.95, pLum);
-    float isSkin = smoothstep(0.58, 0.84, pLum) * (1.0 - isWhite) * smoothstep(0.06, 0.22, alb.r - alb.b);
-    // 把鲜艳原色柔和调成高级复古日系牛仔蓝 / 暖米肤 / 暖褐发色板（绝不刺眼）
-    vec3 warmCream = vec3(0.94, 0.89, 0.81);
-    vec3 mutedAlb = mix(satBoost(alb, 0.66) * vec3(1.03, 1.00, 0.96), warmCream, mix(0.12, 0.06, smoothstep(0.35, 0.85, pLum)));
-    // 皮肤调成图3清透暖米杏，暗部干净暖杏红不发灰
-    mutedAlb = mix(mutedAlb, mix(mutedAlb, vec3(0.92, 0.72, 0.56), 0.32), isSkin);
-    // 极深头发/裤子抬成复古暖褐/雾霾灰棕，呈现图3般通透轻盈的插画配色
-    float isDark = 1.0 - smoothstep(0.16, 0.42, pLum);
-    mutedAlb = mix(mutedAlb, mutedAlb * vec3(1.20, 1.09, 1.00) + vec3(0.036, 0.028, 0.024), isDark * 0.70);
-    vec3 litCol = mutedAlb * mix(vec3(1.0), keyCol * vec3(1.02, 1.00, 0.97), 0.32);
-    vec3 clothSh = mix(satBoost(shBase, 0.78) * vec3(0.80, 0.86, 1.08), mutedAlb * vec3(0.56, 0.62, 0.78), 0.50);
-    vec3 skinSh = mutedAlb * vec3(0.84, 0.66, 0.58);
-    vec3 shCol = mix(clothSh, skinSh, isSkin * 0.85);
-    vec3 deepCol = shCol * mix(vec3(0.76, 0.79, 0.90), vec3(0.86, 0.78, 0.74), isSkin);
-    vec3 lit = mix(mix(deepCol, shCol, b2), litCol, b1);
-    float paper = vnoise2(sp * 0.36) * 0.6 + vnoise2(sp * 0.92) * 0.4;
-    lit *= (0.986 + 0.026 * paper);
-    return clamp(lit, 0.0, 1.0);
-  #elif ART_STYLE == 3
-    // 3: 钢笔速写（参考图1 — 洁净纯白素描纸 + 绝不涂死黑块 + 成簇松弛 52° 手绘细斜排线 + 灵动发丝！）
-    float grain = vnoise2(sp * 0.38) * 0.6 + vnoise2(sp * 0.95) * 0.4;
-    float hPatch = fbm3(objPos * 2.8);
-    float hBreak = vnoise3(objPos * 5.8 + vec3(4.3, 9.1, 2.7));
-    float wob = (vnoise3(objPos * 3.8) - 0.5) * 1.05;
-    vec3 paper = vec3(0.985, 0.982, 0.974) * (0.988 + 0.022 * grain);
-    vec3 midInk = vec3(0.085, 0.085, 0.100); // sRGB ~0.33：清晰可读的钢笔/针管笔手绘斜排线灰
-    vec3 darkInk = vec3(0.010, 0.010, 0.015);
-    // 随手腕自然斜扫的松弛 52° 平行细排线（间距 6.2px + 笔簇打断，告别机械网格感！）
-    float h1 = hatchLine(sp, 0.91, 6.2, wob, 0.16);
-    float h2 = hatchLine(sp, 1.26, 6.8, -wob, 0.14);
-    float isHair = 1.0 - smoothstep(0.07, 0.16, pLum);
-    float isDarkCloth = (1.0 - smoothstep(0.18, 0.56, pLum)) * (1.0 - isHair);
-    float isMidCloth = (1.0 - smoothstep(0.54, 0.72, pLum)) * smoothstep(0.18, 0.36, pLum);
-    // 亮面大面积保留洁净纯白，暗部与衣物以成簇的松弛斜排线勾出体积（绝不填黑块！）
-    float shadeBand = 1.0 - smoothstep(-0.08, 0.36, nl + (hPatch - 0.5) * 0.36);
-    float clothBand = (isDarkCloth * 0.85 + isMidCloth * 0.55) * (1.0 - smoothstep(0.14, 0.62, nl + (hPatch - 0.5) * 0.34));
-    float cluster = smoothstep(0.24, 0.74, hPatch * 0.68 + hBreak * 0.32);
-    float primaryH = h1 * clamp(shadeBand * 0.92 + clothBand, 0.0, 1.0) * (0.38 + 0.62 * cluster);
-    // 头发：灵动随性的发丝线条（保留纸白高光，不涂黑坨）
-    float hairStroke = hatchLine(sp, 1.15, 4.6, wob * 1.2, 0.22) * isHair * (0.45 + 0.55 * (1.0 - smoothstep(0.18, 0.72, nl)));
-    // 深折缝/背光处叠加克制的第二层深色顿挫交叉线
-    float deepCrease = (1.0 - smoothstep(-0.52, -0.18, nl)) * (0.55 + 0.45 * isDarkCloth);
-    float secH = h2 * deepCrease * (0.45 + 0.55 * hBreak);
-    vec3 lit = mix(paper, midInk, clamp(primaryH * 0.90 + hairStroke * 0.78, 0.0, 0.94));
-    lit = mix(lit, darkInk, secH * 0.78);
-    return clamp(lit, 0.0, 1.0);
+  #elif defined(PAINT_MEDIA)
+    return printColor(alb, shc, n, nl, objPos, keyCol, ambTint, region);
   #elif ART_STYLE == 4
     // 4: 学院派色纸炭笔素描（Charcoal & White Chalk on Toned Ingres Paper）
     float tooth = vnoise2(sp * 0.40) * 0.56 + vnoise2(sp * 1.02) * 0.44;
@@ -319,42 +277,6 @@ vec3 applyArtShading(vec3 alb, vec3 shc, vec3 n, vec3 v, float nl, vec3 objPos, 
     float weave = mix(wx, wy, 0.5) * 0.55 + (wx * wy) * 0.45;
     lit *= 0.972 + 0.052 * weave;
     return clamp(lit, 0.0, 1.0);
-  #elif ART_STYLE == 7
-    // 7: 柔绘油画（保留上一版 r4.1 经典细腻油画）
-    vec3 q = objPos * 8.0;
-    vec3 flow = vec3(vnoise3(q * 0.42), vnoise3(q * 0.42 + 11.3), vnoise3(q * 0.42 + 23.7)) - 0.5;
-    vec3 bp1 = (q + flow * 1.50) * vec3(1.2, 3.2, 1.2);
-    vec3 bp2 = (q - flow * 1.15) * vec3(2.9, 1.05, 2.2) + vec3(4.1, 7.3, 2.9);
-    float dab1 = vnoise3(bp1);
-    float dab2 = vnoise3(bp2);
-    float dab = mix(dab1, dab2, smoothstep(0.32, 0.68, vnoise3(q * 0.80)));
-    float bristle = vnoise3(bp1 * vec3(3.8, 0.85, 3.8));
-    float oNl = nl + (dab - 0.5) * 0.44 + (bristle - 0.5) * 0.10;
-    float p1 = smoothstep(-0.36, -0.24, oNl);
-    float p2 = smoothstep(0.03, 0.14, oNl);
-    float p3 = smoothstep(0.45, 0.58, oNl);
-    vec3 deepOil = shBase * vec3(0.62, 0.68, 0.96);
-    vec3 midSh = mix(shBase * 0.96, satBoost(shBase * vec3(1.05, 0.96, 0.90), 1.25), 0.55);
-    vec3 midLit = satBoost(alb, 1.16) * mix(vec3(1.0), keyCol, 0.82);
-    vec3 hiOil = mix(alb * 1.18 * keyCol, vec3(1.0, 0.92, 0.74) * keyCol, 0.30);
-    vec3 lit = mix(deepOil, midSh, p1);
-    lit = mix(lit, midLit, p2);
-    lit = mix(lit, hiOil, p3);
-    float termT = (oNl - 0.07) / 0.15;
-    float termBand = exp(-(termT * termT));
-    lit = mix(lit, satBoost(lit * vec3(1.15, 0.96, 0.82), 1.34), termBand * 0.48 * smoothstep(0.04, 0.30, lum + 0.08));
-    lit *= mix(vec3(0.92, 0.97, 1.08), vec3(1.08, 1.00, 0.89), dab2);
-    float ridge = smoothstep(0.58, 0.90, bristle) * (0.38 + 0.62 * p2);
-    lit *= 0.90 + 0.20 * dab;
-    lit += mix(alb, vec3(1.0, 0.95, 0.84), 0.58) * ridge * 0.11 * (0.35 + 0.65 * p3);
-    lit += alb * bounceCol * downF * (0.60 + 0.40 * (1.0 - p2));
-    float jx = (vnoise2(sp * 0.09) - 0.5) * 1.8;
-    float jy = (vnoise2(sp * 0.09 + 19.3) - 0.5) * 1.8;
-    float wx = 0.5 + 0.5 * sin((sp.x + jx) * 1.05);
-    float wy = 0.5 + 0.5 * sin((sp.y + jy) * 1.05);
-    float weave = mix(wx, wy, 0.5) * 0.55 + (wx * wy) * 0.45;
-    lit *= 0.978 + 0.042 * weave;
-    return clamp(lit, 0.0, 1.0);
   #elif ART_STYLE == 8
     // 8: 复古海报水粉（无描边 Studio Ghibli / Vintage Poster Gouache）
     vec3 gp = objPos * vec3(3.4, 15.0, 3.4);
@@ -382,40 +304,7 @@ vec3 applyArtShading(vec3 alb, vec3 shc, vec3 n, vec3 v, float nl, vec3 objPos, 
     lit += alb * bounceCol * downF * (0.50 + 0.50 * (1.0 - gHiStep));
     return clamp(lit, 0.0, 1.0);
   #else
-    // 9: 双城之战 / Arcane Fortiche（雕塑级硬切块面厚涂 + 深邃明暗反差 + 暖赭石交界 + 干笔阴影肌理）
-    vec3 q = objPos * 3.8;
-    vec3 flow = vec3(vnoise3(q * 0.44), vnoise3(q * 0.44 + 11.7), vnoise3(q * 0.44 + 23.1)) - 0.5;
-    float b1 = vnoise3((q + flow * 1.25) * vec3(0.92, 2.55, 0.92));
-    float b2 = vnoise3((q - flow * 0.95) * vec3(2.45, 0.88, 2.05) + vec3(5.7, 9.2, 3.1));
-    float rawBrush = mix(b1, b2, 0.45);
-    float facet = mix(rawBrush, floor(rawBrush * 3.0 + 0.5) / 3.0, 0.64);
-    float dryStreak = vnoise3((q + flow * 0.85) * vec3(4.0, 0.92, 4.0));
-    float tooth = vnoise2(sp * 0.36) * 0.58 + vnoise2(sp * 0.92) * 0.42;
-    float aNl = nl + (facet - 0.5) * 0.46 + (b1 - 0.5) * 0.16;
-    vec3 mutedAlb = satBoost(alb, 0.78) * vec3(1.01, 0.97, 0.92);
-    float pDeep = smoothstep(-0.32, -0.22, aNl);
-    float pMid  = smoothstep(0.04, 0.13, aNl);
-    float pHi   = smoothstep(0.50, 0.58, aNl);
-    vec3 deepArc = mix(satBoost(shBase, 0.96) * vec3(0.28, 0.36, 0.50), vec3(0.026, 0.044, 0.068), 0.42);
-    vec3 midSh   = mix(shBase * vec3(0.58, 0.62, 0.74), mutedAlb * vec3(0.42, 0.44, 0.52), 0.36);
-    vec3 midLit  = mutedAlb * 0.90 * mix(vec3(1.02, 0.98, 0.92), keyCol, 0.86);
-    vec3 hiPlane = mix(midLit * 1.24, vec3(1.0, 0.90, 0.72) * keyCol, 0.28 * smoothstep(0.18, 0.85, pLum));
-    vec3 lit = mix(deepArc, midSh, pDeep);
-    lit = mix(lit, midLit, pMid);
-    lit = mix(lit, hiPlane, pHi);
-    float termT = (aNl - 0.04) / 0.14;
-    float termBand = exp(-(termT * termT));
-    lit = mix(lit, satBoost(lit * vec3(1.28, 0.80, 0.56), 1.44), termBand * 0.62 * smoothstep(0.12, 0.76, pLum));
-    lit *= mix(vec3(0.88, 0.94, 1.08), vec3(1.10, 0.99, 0.86), b2);
-    float shDry = mix(0.86 + 0.26 * dryStreak, 1.0, pMid);
-    lit *= (0.84 + 0.28 * mix(facet, dryStreak, 0.40)) * shDry * (0.96 + 0.07 * tooth);
-    float fr = pow(1.0 - clamp(nv, 0.0, 1.0), 2.7);
-    float rimCut = smoothstep(0.42, 0.60, fr);
-    float lightSide = smoothstep(-0.15, 0.20, nl);
-    vec3 rimColNeutral = mix(vec3(0.32, 0.56, 0.62), vec3(0.98, 0.84, 0.60), lightSide);
-    lit = mix(lit, clamp(lit * 0.68 + rimColNeutral * 0.40, 0.0, 1.0), rimCut * mix(0.16, 0.20, lightSide));
-    lit += alb * max(bounceCol, vec3(0.032, 0.048, 0.054)) * downF * (0.48 + 0.52 * (1.0 - pMid));
-    return clamp(lit, 0.0, 1.0);
+    return alb;
   #endif
 }
 #endif
@@ -467,6 +356,7 @@ void main() {
 const toonFS = /* glsl */`
 uniform bool uInspectBody;
 uniform vec3 uBase[4];
+uniform mat4 uFaceLocal;
 uniform vec3 uShade[4];
 uniform vec3 uLight;
 uniform vec3 uUpDir;
@@ -536,7 +426,8 @@ void main() {
   shc = mix(shc, alb * vec3(0.78, 0.64, 0.70), 0.55);        // 暖色阴影
   vec3 lit;
   #if ART_STYLE > 0
-    lit = applyArtShading(alb, shc, n, v, nl, vObjPos, uKeyCol, uAmbTint, uBounceCol, uUpDir);
+    lit = applyArtShading(alb, shc, n, v, nl, vObjPos, uKeyCol, uAmbTint, uBounceCol, uUpDir, r);
+    ${portrait}
   #else
   #if defined(STYLE2) && !defined(RIM)
   float lum = dot(alb, vec3(0.2126, 0.7152, 0.0722));
@@ -570,16 +461,14 @@ void main() {
   lit += mix(alb, vec3(1.0), 0.5) * smoothstep(0.62 - aR, 0.62 + aR, fr) * 0.35 * b;   // 硬边缘光
   #endif
   #endif
-  // 场景物理轮廓背光（仅场景拍照激活，实时编辑为 0；日系手绘/钢笔速写关闭3D光斑，炭笔转白粉轮廓）
-  #if ART_STYLE != 2 && ART_STYLE != 3
+  // Painted media already account for the scene light.
+  #ifndef PAINT_MEDIA
   float rimMag = dot(uRimCol, uRimCol);
   if (rimMag > 1e-5) {
     float frS = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.4);
     float rdS = dot(normalize(n.xy + 1e-5), normalize(uRimDir + vec2(1e-5, 0.0)));
     #if ART_STYLE == 0
     float rimSoft = smoothstep(0.46, 0.56, frS);
-    #elif ART_STYLE == 9
-    float rimSoft = smoothstep(0.36, 0.54, frS);
     #else
     float rimSoft = smoothstep(0.32, 0.80, frS);
     #endif
@@ -587,7 +476,7 @@ void main() {
     #if ART_STYLE == 4
     lit = mix(lit, vec3(0.95, 0.91, 0.84), rimSoft * rimSide * clamp(length(uRimCol) * 0.62, 0.0, 0.68));
     #else
-    lit = clamp(lit + uRimCol * rimSoft * rimSide * (ART_STYLE == 0 ? 0.65 : (ART_STYLE == 9 ? 0.78 : 0.48)), 0.0, 1.0);
+    lit = clamp(lit + uRimCol * rimSoft * rimSide * (ART_STYLE == 0 ? 0.65 : 0.48), 0.0, 1.0);
     #endif
   }
   #endif
@@ -679,6 +568,7 @@ function makeToonMaterial(pal = PAL, envU = createEnvUniforms({ value: ART_IDX(A
     name: 'toon3r2',
     uniforms: {
       uInspectBody: { value: false },
+      uFaceLocal: { value: new THREE.Matrix4() },
       uBase: { value: pal.base.map(c => new THREE.Color(c)) },
       uShade: { value: pal.shade.map(c => new THREE.Color(c)) },
       uLight: envU.uLight,
@@ -748,7 +638,7 @@ function smoothNormalsDual(g, baseIters = 12, extraIters = 0) {
     if (qx >= 0 && qx < 131072 && qy >= 0 && qy < 131072 && qz >= 0 && qz < 131072) {
       const k = (qx * 131072 + qy) * 131072 + qz;
       let u = id.get(k);
-      if (u === undefined) { u = id.size; id.set(k, u); }
+      if (u === undefined) { u = id.size + (fallback?.size || 0); id.set(k, u); }
       rep[i] = u;
     } else {
       if (!fallback) fallback = new Map();
@@ -761,9 +651,8 @@ function smoothNormalsDual(g, baseIters = 12, extraIters = 0) {
   const U = id.size + (fallback ? fallback.size : 0);
   const acc = new Float32Array(U * 3);
   const deg = new Int32Array(U);
-  const T = (tc / 3) | 0;
-  const eu = new Int32Array(T * 6), ev = new Int32Array(T * 6);
-  let ec = 0;
+  // Count the neighbours while accumulating face normals. The triangle
+  // indices already contain the edges, so don't duplicate them in two 6T arrays.
   for (let t = 0; t < tc; t += 3) {
     const i0 = idx ? idx[t] : t, i1 = idx ? idx[t + 1] : t + 1, i2 = idx ? idx[t + 2] : t + 2;
     const bx = P.getX(i1), by = P.getY(i1), bz = P.getZ(i1);
@@ -774,14 +663,20 @@ function smoothNormalsDual(g, baseIters = 12, extraIters = 0) {
     acc[r0 * 3] += nx; acc[r0 * 3 + 1] += ny; acc[r0 * 3 + 2] += nz;
     acc[r1 * 3] += nx; acc[r1 * 3 + 1] += ny; acc[r1 * 3 + 2] += nz;
     acc[r2 * 3] += nx; acc[r2 * 3 + 1] += ny; acc[r2 * 3 + 2] += nz;
-    if (r0 !== r1) { eu[ec] = r0; ev[ec] = r1; ec++; deg[r0]++; eu[ec] = r1; ev[ec] = r0; ec++; deg[r1]++; }
-    if (r1 !== r2) { eu[ec] = r1; ev[ec] = r2; ec++; deg[r1]++; eu[ec] = r2; ev[ec] = r1; ec++; deg[r2]++; }
-    if (r2 !== r0) { eu[ec] = r2; ev[ec] = r0; ec++; deg[r2]++; eu[ec] = r0; ev[ec] = r2; ec++; deg[r0]++; }
+    if (r0 !== r1) { deg[r0]++; deg[r1]++; }
+    if (r1 !== r2) { deg[r1]++; deg[r2]++; }
+    if (r2 !== r0) { deg[r2]++; deg[r0]++; }
   }
   const off = new Int32Array(U + 1);
   for (let u = 0; u < U; u++) off[u + 1] = off[u] + deg[u];
-  const nbS = new Int32Array(ec), ptr = new Int32Array(off);
-  for (let i = 0; i < ec; i++) { const u = eu[i]; nbS[ptr[u]++] = ev[i]; }
+  const nbS = new Int32Array(off[U]), ptr = deg;
+  ptr.set(off.subarray(0, U));
+  for (let t = 0; t < tc; t += 3) {
+    const a = rep[idx ? idx[t] : t], b = rep[idx ? idx[t + 1] : t + 1], c = rep[idx ? idx[t + 2] : t + 2];
+    if (a !== b) { nbS[ptr[a]++] = b; nbS[ptr[b]++] = a; }
+    if (b !== c) { nbS[ptr[b]++] = c; nbS[ptr[c]++] = b; }
+    if (c !== a) { nbS[ptr[c]++] = a; nbS[ptr[a]++] = c; }
+  }
   const nbC = new Int32Array(U + 1);
   let writePos = 0;
   for (let u = 0; u < U; u++) {
@@ -808,7 +703,8 @@ function smoothNormalsDual(g, baseIters = 12, extraIters = 0) {
         const ko = nbS[j] * 3;
         x += cur[ko]; y += cur[ko + 1]; z += cur[ko + 2];
       }
-      const l = Math.hypot(x, y, z) || 1;
+      // Sums of unit normals have bounded length, even at high-valence vertices.
+      const l = Math.sqrt(x * x + y * y + z * z) || 1;
       nxt[o] = x / l; nxt[o + 1] = y / l; nxt[o + 2] = z / l;
     }
     const tmp = cur; cur = nxt; nxt = tmp;
@@ -1002,13 +898,13 @@ export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, 
   if (grid) grid.removeFromParent();
   if (floor) floor.material = new THREE.MeshBasicMaterial({ color: 0xe6dccd, transparent: true, opacity: .6 });
   const head = bones.head;
-  const hairGlbP = head ? new GLTFLoader().loadAsync('./model/hair-v4.glb') : null;
+  const hairGlbP = head ? new GLTFLoader().loadAsync(HAIR_ASSET) : null;
   // primitive 编号按 glb 顺序（three 拆成同名多网格，按遍历顺序）
   const meshes = skinned.slice();
   const pIdx = new Map(meshes.map((m, i) => [m, i]));
   // 领口轮廓
   let collar = null;
-  { const m = meshes[5]; if (m) { const R = restMatrix(m, 'torso'), P = m.geometry.attributes.position, v = new THREE.Vector3(), pts = [];
+  { const m = meshes[5]; if (m && meshes.some(o => !o.geometry.attributes._region)) { const R = restMatrix(m, 'torso'), P = m.geometry.attributes.position, v = new THREE.Vector3(), pts = [];
     for (let i = 0; i < P.count; i++) pts.push(v.fromBufferAttribute(P, i).applyMatrix4(R).clone()); collar = collarProfile(pts); } }
 const OF = OUTFITS[OUTFIT];
 const outlineShade = OUTFIT === 'default' && meshes.some(m => m.userData.wardrobe)
@@ -1107,6 +1003,8 @@ function syncOutlineColors() {
   if (hm && head) {
     // A remeshed face already has its final profile before expressions attach.
     info.faceFix = hm.userData.faceSurface ? { surface: hm.userData.faceSurface, active: 0 } : faceFix(hm, head, { hx: 0.026, y0: -0.036, y1: 0.045, f: 0.012, iters: 60 });
+    const headBind = hm.skeleton.boneInverses[hm.skeleton.bones.indexOf(head)];
+    if (headBind) toonMat.uniforms.uFaceLocal.value.multiplyMatrices(headBind, hm.bindMatrix);
     info.face = buildFaceRig(head, headLocalProxy(hm, head));
     info.face.setArtStyle(curArt);
   }
@@ -1143,6 +1041,8 @@ function syncOutlineColors() {
   };
   // 描边：每个蒙皮网格挂一个反向外壳
   let ss = null, olOn = true;
+  const outlines = new Set();
+  const regionCounts = new WeakMap();
   const olMat = STYLE2
     ? new THREE.ShaderMaterial({ name: 'toon-outline-r2', uniforms: { ...ol2Uniforms(), uShade: { value: outlineShade.map(c => new THREE.Color(c)) }, uInk: { value: new THREE.Color(OL2.ink) } }, vertexShader: outline2VS, fragmentShader: outline2FS, side: THREE.BackSide })
     : new THREE.ShaderMaterial({ name: 'toon3r2-outline', uniforms: { uColor: { value: new THREE.Color(LINE) } }, vertexShader: outlineVS, fragmentShader: outlineFS, side: THREE.BackSide });
@@ -1150,18 +1050,19 @@ function syncOutlineColors() {
   function setupMesh(m, { deferNormals = false } = {}) {
     const prim = pIdx.get(m), g = m.geometry, P = g.attributes.position, J = g.attributes.skinIndex, Wt = g.attributes.skinWeight;
     const RA = g.attributes._region, tw = new Float32Array(P.count * 4);
+    const counts = [0, 0, 0, 0];
     if (RA) {
       for (let i = 0; i < P.count; i++) {
         const r = Math.min(3, Math.max(0, Math.round(RA.getX(i))));
         tw[4 * i + r] = 1;
-        info.counts[r]++;
+        counts[r]++;
       }
     } else {
       const R = restMatrix(m, 'pelvis'), v = new THREE.Vector3(), names = m.skeleton.bones.map(b => b.name);
       for (let i = 0; i < P.count; i++) {
         let bi = 0, bw = -1; for (let k = 0; k < 4; k++) { const w = Wt.getComponent(i, k); if (w > bw) { bw = w; bi = J.getComponent(i, k); } }
         v.fromBufferAttribute(P, i).applyMatrix4(R);
-        const w = regionOf(prim, names[bi], v, collar); tw.set(w, 4 * i); info.counts[w.indexOf(Math.max(...w))]++;
+        const w = regionOf(prim, names[bi], v, collar); tw.set(w, 4 * i); counts[w.indexOf(Math.max(...w))]++;
       }
     }
     g.setAttribute('toonW', new THREE.BufferAttribute(tw, 4));
@@ -1228,6 +1129,9 @@ function syncOutlineColors() {
     ol.userData.__outline = true; ol.frustumCulled = false; ol.renderOrder = -1; ol.raycast = () => { };
     ol.visible = !ss && olOn && m.visible !== false;
     m.add(ol);
+    outlines.add(ol);
+    regionCounts.set(m, counts);
+    for (let i = 0; i < counts.length; i++) info.counts[i] += counts[i];
     info.prims.push({ prim, name: PRIM[prim], verts: P.count });
   }
   for (const m of meshes) setupMesh(m, { deferNormals: true });
@@ -1241,9 +1145,16 @@ function syncOutlineColors() {
     const tgt = new THREE.Vector3(0, 0.07, 0.03).applyQuaternion(q).add(hp);
     const dir = new THREE.Vector3(dx, 0.05, 1).applyQuaternion(q).normalize(), up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
     const cam = new THREE.PerspectiveCamera(12, w / h, 0.05, 50); cam.up.copy(up); cam.position.copy(tgt).addScaledVector(dir, 1.6); cam.lookAt(tgt); cam.updateMatrixWorld();
-    const ow = renderer.domElement.width, oh = renderer.domElement.height, pr = renderer.getPixelRatio();
-    renderer.setPixelRatio(1); renderer.setSize(w, h, false); if (hideUi) hideUi(true); renderer.render(scene, cam);
-    const u = renderer.domElement.toDataURL('image/png'); if (hideUi) hideUi(false); renderer.setPixelRatio(pr); renderer.setSize(ow / pr, oh / pr, false); return u;
+    const size = renderer.getSize(new THREE.Vector2()), pr = renderer.getPixelRatio();
+    try {
+      renderer.setDrawingBufferSize(w, h, 1);
+      hideUi?.(true);
+      renderer.render(scene, cam);
+      return renderer.domElement.toDataURL('image/png');
+    } finally {
+      renderer.setDrawingBufferSize(size.x, size.y, pr);
+      hideUi?.(false);
+    }
   };
   let curHair = {
     style: HAIR,
@@ -1251,19 +1162,27 @@ function syncOutlineColors() {
     cap: /^[0-9a-f]{6}$/i.test(QS.get('cap') || '') ? '#' + QS.get('cap') : (CAPC[QS.get('cap')] ? QS.get('cap') : 'red'),
   };
   let hairRuntime = null;
-  if (head) info.hairReady = loadHair(head, info, OF, envU, artMats, () => curHair, () => olOn, () => ss, hairGlbP).then(rt => { hairRuntime = rt; hairRuntime.apply(curHair); return rt.out; });
+  if (head) info.hairReady = loadHair(head, info, OF, envU, artMats, () => curHair, () => olOn, () => ss, hairGlbP).then(rt => {
+    hairRuntime = rt;
+    rt.grp.traverse(o => { if (o.userData.__outline) outlines.add(o); });
+    hairRuntime.apply(curHair);
+    return rt.out;
+  });
   // r3 · D：屏幕空间描边（默认）；?ssol=0 回反向外壳。setOutline(false) = 完全不画描边（扫描用），true = 按当前模式画
-  const hulls = () => { const a = []; root.traverse(o => { if (o.userData.__outline) a.push(o); }); return a; };
+  const hulls = () => outlines;
+  const hairMeshes = () => hairRuntime?.grp.children || [];
   const BG_BY_ART = {
     cel: BG, shinkai: '#ebf3fc', indie: '#fbf6ee', pen: '#fdfcf9', sketch: '#c4b7a4',
     watercolor: '#eceae4', oil: '#e8dfd0', 'oil-classic': '#ede5d6', gouache: '#f1e9da', arcane: '#d6d3cd',
+    ghibli: '#cce2d0', 'cel-anime': '#ccebfb', 'court-ink': '#ede4d8',
   };
   const FLOOR_BY_ART = {
     cel: 0xe6dccd, shinkai: 0xdce7f5, indie: 0xeee6d8, pen: 0xf1f0ec, sketch: 0xb2a490,
     watercolor: 0xe2dfd8, oil: 0xd8cdb8, 'oil-classic': 0xdccfb9, gouache: 0xe3d8c4, arcane: 0xc2beb6,
+    ghibli: 0xacc58c, 'cel-anime': 0xf5d65a, 'court-ink': 0xc18251,
   };
   const applyArt = mode => {
-    curArt = ART_MODES.includes(mode) ? mode : 'cel';
+    curArt = ART_MODES.includes(mode) ? restoreArtId(mode, isNextStudio) : 'cel';
     const idx = ART_IDX(curArt);
     const key = String(idx);
     artUni.value = idx;
@@ -1311,7 +1230,7 @@ function syncOutlineColors() {
     if (typeof opt.paperBg === 'boolean') ss?.setPaperBg?.(opt.paperBg);
   };
   info.outlineReady = (STYLE2 && QS.get('ssol') !== '0') ? import('./ssoutline.js').then(({ installSSOutline }) => {
-    ss = installSSOutline({ renderer, scene, meshes, hairMeshes: () => hulls().filter(h => !h.isSkinnedMesh && (!h.parent || h.parent.visible)).map(h => h.parent), OL2, shade: outlineShade, hullMeshes: hulls });
+    ss = installSSOutline({ renderer, scene, bones, meshes, hairMeshes, OL2, shade: outlineShade, hullMeshes: hulls });
     info.ss = window.__ssOutline = ss.info; ss.setEnabled(olOn); if (ss.setArtStyle) ss.setArtStyle(artUni.value); syncOutlineColors(); for (const h of hulls()) h.visible = false; return 'ss';
   }).catch(e => { console.error('ssoutline failed', e); return 'hull'; }) : Promise.resolve('hull');
   info.setOutline = v => { olOn = !!v; if (ss) { ss.setEnabled(olOn); for (const h of hulls()) h.visible = false; } else for (const h of hulls()) h.visible = olOn && (!h.parent || h.parent.visible); };
@@ -1349,14 +1268,21 @@ function syncOutlineColors() {
     if (!oldMeshes?.length) return;
     const set = new Set(oldMeshes);
     for (let i = meshes.length - 1; i >= 0; i--) {
-      if (set.has(meshes[i])) meshes.splice(i, 1);
+      if (!set.has(meshes[i])) continue;
+      const counts = regionCounts.get(meshes[i]);
+      if (counts) for (let r = 0; r < counts.length; r++) info.counts[r] -= counts[r];
+      info.prims.splice(i, 1);
+      meshes.splice(i, 1);
     }
     pIdx.clear();
-    for (let i = 0; i < meshes.length; i++) pIdx.set(meshes[i], i);
+    for (let i = 0; i < meshes.length; i++) {
+      pIdx.set(meshes[i], i);
+      info.prims[i].prim = i;
+    }
     for (const m of oldMeshes) {
       pendingSmooth.delete(m);
       for (const child of m.children.slice()) {
-        if (child.userData?.__outline) m.remove(child);
+        if (child.userData?.__outline) { outlines.delete(child); m.remove(child); }
       }
     }
     for (let i = garmentMats.length - 1; i >= 0; i--) {
@@ -1389,24 +1315,45 @@ function syncOutlineColors() {
     return { ...curColors };
   };
   info.getWardrobeColors = () => ({ ...curColors });
-  info.artModes = ART_MODES;
+  info.artModes = isNextStudio ? NEXT_ART_MODES : ART_MODES;
   return info;
 }
 
 /* ---------- 发型（刚性挂 head 骨骼 = 100% 权重绑头骨） ---------- */
 const hairVS = /* glsl */`
+attribute vec3 _oln;
+attribute vec4 _groom;
+varying vec4 vGroom;
+varying vec3 vHairAxis;
+uniform float uRib;
 varying vec3 vN;
 varying vec3 vV;
 varying vec3 vL;
 varying vec3 vNL;
 void main() {
-  vN = normalize(normalMatrix * normal);
-  vL = position; vNL = normal;
+  // Group the cel shadow across nearby locks. Keep a sharper turn on the fabric.
+  #ifdef BUZZ_CUT
+    vNL = normalize(_oln);
+  #else
+    vNL = normalize(mix(normal, _oln, uRib == 0.0 ? .76 : .18));
+  #endif
+  vN = normalize(normalMatrix * vNL);
+  vGroom = _groom;
+  #ifdef CLOUD_CUT
+    vHairAxis = normalMatrix * (position-vec3(0.,.158,-.012));
+  #else
+    vHairAxis = normalMatrix * (position-vec3(0.,.105,.003));
+  #endif
+  vL = position;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   vV = -mv.xyz;
   gl_Position = projectionMatrix * mv;
 }`;
 const hairFS = /* glsl */`
+uniform vec3 uScalp;
+uniform vec3 uScalpShade;
+varying vec4 vGroom;
+varying vec3 vHairAxis;
 uniform vec3 uBase;
 uniform vec3 uShade;
 uniform vec3 uHi;
@@ -1424,6 +1371,11 @@ varying vec3 vV;
 varying vec3 vL;
 varying vec3 vNL;
 ${ART_NOISE}
+${hairFinish}
+#if defined(BUZZ_CUT) || defined(STREET_CUT) || defined(CLOUD_CUT)
+${buzzFinish}
+${streetFinish}
+#endif
 void main() {
   vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
   vec3 v = normalize(vV), l = normalize(uLight);
@@ -1431,50 +1383,49 @@ void main() {
   float aB = max(fwidth(nl), 1e-4);
   float b = smoothstep(0.10 - aB, 0.10 + aB, nl);           // 两阶明暗（与身体同阈值）
   #if ART_STYLE > 0
-  vec3 lit = applyArtShading(uBase, uShade, n, v, nl, vL * 2.2, uKeyCol, uAmbTint, uBounceCol, uUpDir);
+  vec3 lit = applyArtShading(uBase, uShade, n, v, nl, vL * 2.2, uKeyCol, uAmbTint, uBounceCol, uUpDir, 4);
   #else
   vec3 lit = mix(uShade * uAmbTint, uBase * uKeyCol, b);
   #endif
+  #if defined(BUZZ_CUT) || defined(STREET_CUT) || defined(CLOUD_CUT)
+    // Round the light field independently of the silhouette. Even the
+    // pointed hair and the afro have just one coherent shadow.
+    vec3 roundN = normalize(vHairAxis);
+    float light = dot(roundN,l);
+    #if ART_STYLE == 0 || ART_STYLE == 10 || ART_STYLE == 11 || ART_STYLE == 12
+      float aa = max(.015,fwidth(light)*.71);
+      float key = smoothstep(.13-aa,.13+aa,light);
+      vec3 dye = uBase;
+      #if ART_STYLE == 10 || ART_STYLE == 12
+        dye = mix(dye,vec3(dot(dye,vec3(.3,.59,.11))),.36)*vec3(1.07,.94,.82);
+      #endif
+      lit = mix(mix(uShade,dye,.13)*uAmbTint,dye*uKeyCol,key);
+    #endif
+    lit = animeHair(lit,light);
+    #ifdef BUZZ_CUT
+      #if ART_STYLE > 0
+        vec3 skin = applyArtShading(uScalp, uScalpShade, n, v, nl, vL, uKeyCol, uAmbTint, uBounceCol, uUpDir, 0);
+      #else
+        vec3 skin = mix(uScalpShade*uAmbTint, uScalp*uKeyCol*1.04, b);
+      #endif
+      lit = buzzHair(lit,skin);
+    #endif
+  #else
   if (uRib > 0.0) {                                           // 毛线帽竖向罗纹：细的暗条
     float a = atan(vL.x, vL.z) * uRib / 6.2831853;
     float fr = abs(fract(a) - 0.5); float aw = max(fwidth(a), 1e-4);
     lit *= 1.0 - 0.10 * smoothstep(0.36 - aw, 0.36 + aw, fr);
-  } else if (uRib >= -0.5) {                                  // 头发高光（硬边小色块）；uRib<-0.5 为哑光帽/发圈
-    float ny = normalize(vNL).y; float aS = max(fwidth(ny), 1e-4);
-    float ring = smoothstep(0.50 - aS, 0.50 + aS, ny) * (1.0 - smoothstep(0.66 - aS, 0.66 + aS, ny));
-    float face = smoothstep(0.25, 0.35, nl);
-    #if ART_STYLE == 0
-    float hiK = 0.60; vec3 hiCol = uHi * uKeyCol;
-    #elif ART_STYLE == 1
-    float hiK = 0.88; vec3 hiCol = uHi * uKeyCol;
-    #elif ART_STYLE == 2
-    float hiK = 0.24; vec3 hiCol = vec3(0.42, 0.36, 0.33);
-    #elif ART_STYLE == 3
-    float hiK = 0.0; vec3 hiCol = vec3(0.98, 0.98, 0.97);
-    #elif ART_STYLE == 4
-    float hiK = 0.58; vec3 hiCol = vec3(0.92, 0.88, 0.80);
-    #elif ART_STYLE == 5
-    float hiK = 0.38; vec3 hiCol = vec3(0.86, 0.85, 0.81);
-    #elif ART_STYLE == 6
-    float hiK = 0.60; vec3 hiCol = uHi * uKeyCol;
-    #elif ART_STYLE == 7
-    float hiK = 0.52; vec3 hiCol = uHi * uKeyCol;
-    #elif ART_STYLE == 8
-    float hiK = 0.44; vec3 hiCol = uHi * uKeyCol;
-    #else
-    float hiK = 0.44; vec3 hiCol = mix(uHi, vec3(0.95, 0.90, 0.80), 0.34) * uKeyCol;
-    #endif
-    lit = mix(lit, hiCol, ring * face * hiK);
+  } else if (uRib >= -0.5) {
+    lit = brushedHair(lit, nl, l, v);
   }
-  #if ART_STYLE != 2 && ART_STYLE != 3
+  #endif
+  #ifndef PAINT_MEDIA
   float rimMag = dot(uRimCol, uRimCol);
   if (rimMag > 1e-5) {
     float frS = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.5);
     float rdS = dot(normalize(n.xy + 1e-5), normalize(uRimDir + vec2(1e-5, 0.0)));
     #if ART_STYLE == 4
     lit = mix(lit, vec3(0.95, 0.91, 0.84), smoothstep(0.40, 0.78, frS) * smoothstep(0.10, 0.55, rdS) * clamp(length(uRimCol) * 0.55, 0.0, 0.62));
-    #elif ART_STYLE == 9
-    lit = clamp(lit + uRimCol * smoothstep(0.34, 0.60, frS) * smoothstep(0.06, 0.48, rdS) * 0.72, 0.0, 1.0);
     #else
     lit = clamp(lit + uRimCol * smoothstep(0.38, 0.78, frS) * smoothstep(0.10, 0.55, rdS) * 0.42, 0.0, 1.0);
     #endif
@@ -1498,7 +1449,7 @@ const hairOlVS = /* glsl */`
 attribute vec3 _oln;
 void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position + normalize(_oln) * ${HAIR_LINE_W.toFixed(4)}, 1.0); }`;
 async function loadHair(head, info, OF, envU, artMats, getInitHair, isOlOn, getSS, hairGlbP) {
-  const gltf = await (hairGlbP || new GLTFLoader().loadAsync('./model/hair-v4.glb'));
+  const gltf = await (hairGlbP || new GLTFLoader().loadAsync(HAIR_ASSET));
   const resolveCap = cap => {
     if (CAPC[cap]) return CAPC[cap];
     const h = String(cap || '').replace(/^#/, '');
@@ -1519,7 +1470,25 @@ async function loadHair(head, info, OF, envU, artMats, getInitHair, isOlOn, getS
     if (artMats) artMats.push(m);
     return m;
   };
-  const mats = { hair: mk(hc[0], hc[1], hc[2], 0), beanie: mk(capC[0], capC[1], capC[0], 46), cap: mk(capC[0], capC[1], capC[0], -1), fade: mk(fadeC[0], fadeC[1], fadeC[0], -1) };
+  const mats = {
+    hair: mk(hc[0], hc[1], hc[2], 0),
+    beanie: mk(capC[0], capC[1], capC[0], 58),
+    cap: mk(capC[0], capC[1], capC[0], -1),
+    fade: mk(fadeC[0], fadeC[1], fadeC[0], -1),
+    trim: mk(capC[1], capC[1], capC[0], -1),
+    patch: mk('#fff3db', '#cebaa4', '#fff3db', -1),
+  };
+  // Match the underlying skin at the edge, including custom lighting and
+  // the current art palette. Keep the dye shared across all hair materials.
+  const skin = new THREE.Color(OF.base[0]);
+  mats.hair.uniforms.uScalp = { value: skin };
+  mats.hair.uniforms.uScalpShade = { value: new THREE.Color(OF.shade[0]).lerp(
+    skin.clone().multiply(new THREE.Color(.78,.64,.70)),.55) };
+  for (const [region, define] of [['buzz','BUZZ_CUT'],['street','STREET_CUT'],['cloud','CLOUD_CUT']]) {
+    const mat = mats[region] = mk(hc[0],hc[1],hc[2],0);
+    mat.defines[define] = 1;
+    mat.uniforms = mats.hair.uniforms;
+  }
   const olMat = STYLE2
     ? new THREE.ShaderMaterial({ name: 'toon-hair-outline-r2', uniforms: { ...ol2Uniforms(), uColor: { value: new THREE.Color(OL2.hairInk) } }, vertexShader: hairOl2VS, fragmentShader: outlineFS, side: THREE.BackSide })
     : new THREE.ShaderMaterial({ name: 'toon-hair-outline', uniforms: { uColor: { value: new THREE.Color(LINE) } }, vertexShader: hairOlVS, fragmentShader: outlineFS, side: THREE.BackSide });
@@ -1555,6 +1524,8 @@ async function loadHair(head, info, OF, envU, artMats, getInitHair, isOlOn, getS
     mats.cap.uniforms.uBase.value.set(cp[0]);
     mats.cap.uniforms.uShade.value.set(cp[1]);
     mats.cap.uniforms.uHi.value.set(cp[0]);
+    mats.trim.uniforms.uBase.value.set(cp[1]);
+    mats.trim.uniforms.uShade.value.set(cp[1]).multiplyScalar(.58);
     const ssActive = !!getSS?.();
     const olActive = isOlOn ? !!isOlOn() : true;
     out.style = s;

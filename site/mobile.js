@@ -5,6 +5,7 @@
 // 只在 html.m-on 时生效；电脑端（m-off）不碰任何东西。所有新 DOM 带 .m-ui，电脑端 display:none。
 import * as THREE from 'three';
 import { hasWardrobeEntry, mountWardrobe } from './wardrobe-ui.js';
+import { localStorage, isNextStudio } from './studio-state.js';
 
 const QS = new URLSearchParams(location.search);
 const root = document.documentElement, app = document.getElementById('app');
@@ -29,8 +30,8 @@ const ICO = n => `<svg class="i"><use href="#i-${n}"/></svg>`;
 
 /* ---------- DOM ---------- */
 function el(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
-function buildDom(wardrobe, hasHair) {
-  const showStyleTab = wardrobe || hasHair;
+function buildDom(wardrobe, hasHair, artCatalog) {
+  const showStyleTab = isNextStudio || wardrobe || hasHair;
   const main = app.querySelector('main');
   app.insertBefore(el(`<header id="mTop" class="m-ui">
     <button id="mMenuBtn" class="mb" aria-label="菜单">${ICO('menu')}</button>
@@ -45,6 +46,7 @@ function buildDom(wardrobe, hasHair) {
       <button data-mv="front">正</button><button data-mv="left">侧</button><button data-mv="top">俯</button><button data-mv="q34">3/4</button>
       <button id="mFit" aria-label="对准">${ICO('focus')}</button></div>`));
   stage.append(el(`<button id="mPhotoBtn" class="m-ui m-ov" aria-label="拍照出图">${ICO('camera')}</button>`));
+  if (isNextStudio) stage.append(el(`<button id="mPosePick" class="m-ui m-ov" aria-label="切换姿势">${ICO('person')}姿势</button>`));
   stage.append(el(`<button id="mCleanBtn" class="m-ui m-ov" aria-label="纯净预览（隐藏骨骼与选中高亮）">${ICO('eye-off')}</button>`));
   stage.append(el(`<div id="mMode" class="m-ui m-ov"><button data-mm="rotate" class="on">${ICO('rotate')}<span>旋转</span></button><button data-mm="ik">${ICO('ik')}<span>拖手脚</span></button></div>`));
   stage.append(el(`<button id="mFine" class="m-ui" aria-label="细调：按住时灵敏度 1/4，轻点一下锁定">细</button>`));
@@ -155,16 +157,7 @@ function buildDom(wardrobe, hasHair) {
           <div class="m-art-row">
             <span>美学画风</span>
             <div class="m-art-seg m-art-grid" id="mArtSeg">
-              <button type="button" data-art="cel" class="on">平涂</button>
-              <button type="button" data-art="shinkai">新海诚</button>
-              <button type="button" data-art="indie">日系手绘</button>
-              <button type="button" data-art="pen">钢笔画</button>
-              <button type="button" data-art="sketch">素描</button>
-              <button type="button" data-art="watercolor">水彩</button>
-              <button type="button" data-art="oil">厚油画</button>
-              <button type="button" data-art="oil-classic">柔油画</button>
-              <button type="button" data-art="gouache">水粉</button>
-              <button type="button" data-art="arcane">双城之战</button>
+              ${artCatalog.map(a => `<button type="button" data-art="${a.id}" title="${a.name}">${a.short}</button>`).join('')}
             </div>
           </div>
           <div class="m-art-row">
@@ -206,7 +199,7 @@ function buildDom(wardrobe, hasHair) {
   </section>`));
   // 全屏副页：菜单、分享码
   document.body.append(el(`<div id="mMenu" class="m-ui m-sheet" hidden>
-    <div class="m-sheet-h"><b>Pose Studio</b><button class="mb m-close" aria-label="关闭">${ICO('x')}</button></div>
+    <div class="m-sheet-h"><b>Pose Studio</b>${isNextStudio ? '<a id="mClassic" href="/?studio=classic">回到旧版工作台</a>' : ''}<button class="mb m-close" aria-label="关闭">${ICO('x')}</button></div>
     <div class="m-sheet-b">
       <div class="m-list">
         <button data-mm2="lib">${ICO('folder')}<span><b>姿势库</b><small>打开、搜索、管理存过的姿势</small></span></button>
@@ -244,6 +237,18 @@ function buildDom(wardrobe, hasHair) {
       <textarea id="mShIn" rows="4" placeholder="或者把分享码 / 资产码 / 链接粘贴到这里（PS1.… / PSA1.…）" aria-label="粘贴分享码"></textarea>
       <button id="mShLoad" class="m-big ghost">${ICO('import')}<span>载入框里的分享码</span></button>
     </div></div>`));
+  if (isNextStudio) {
+    // One shared looks panel follows the breakpoint. Retire the old local
+    // controls before wire() so they never bind to the same actions twice.
+    $('mPaneWardrobe').replaceChildren(el(`<div id="mStudioSections" role="group" aria-label="造型分类">
+      ${[['wear','穿搭'],['hair','发型'],['face','表情'],['art','画风'],['scene','场景']].map(([id, title]) =>
+        `<button type="button" data-studio-section="${id}" aria-pressed="${id === 'wear'}" aria-controls="mStudioMount">${title}</button>`).join('')}
+    </div>`), el('<div id="mStudioMount"></div>'));
+    document.querySelectorAll('#mPaneTool .m-art-row, #mFaceToolRow, #mFaceCard').forEach(row => row.remove());
+    $('mTabs').prepend($('mWardrobeTab'));
+    $('mTabs').querySelector('[data-mtab="skel"] span').textContent = '摆姿';
+    $('mTabs').after($('mCollapse'));
+  }
   // 姿势库、右侧面板当全屏副页时的标题栏
   $('lib').prepend(el(`<div class="m-sheet-h m-ui"><b>姿势库</b><button class="mb m-close" data-close="lib" aria-label="关闭">${ICO('x')}</button></div>`));
   $('panel').prepend(el(`<div class="m-sheet-h m-ui"><b id="mPanelTitle">标注</b><button class="mb m-close" data-close="panel" aria-label="关闭">${ICO('x')}</button></div>`));
@@ -380,6 +385,11 @@ function syncSl() {
     if (document.activeElement !== val) val.value = fmt(v);
   });
 }
+function studioEdit(edit) {
+  MOB.clean = !edit;
+  dispatchEvent(new CustomEvent('studio-edit', { detail: edit }));
+  sync();
+}
 function setTab(tab) {
   const panes = new Map([
     ['skel', $('mPaneSkel')], ['tune', $('mPaneTune')],
@@ -387,6 +397,15 @@ function setTab(tab) {
   ]);
   if (!panes.get(tab)) return;
   MOB.tab = tab;
+  if (isNextStudio && MOB.on) {
+    $('mDrawer').dataset.pane = tab;
+    if (tab === 'wardrobe') {
+      MOB.sel = null;
+      M.unmark();
+      if (M.tool === 'ik') M.setTool('rotate');
+      studioEdit(false);
+    } else if (tab === 'skel' || tab === 'tune') studioEdit(true);
+  }
   $('mTabs').querySelectorAll('[data-mtab]').forEach(b => {
     const on = b.dataset.mtab === tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false');
   });
@@ -449,7 +468,7 @@ function syncNow() {
   const fc = $('mFaceCard'), ft = $('mFaceToolRow');
   if (fc) fc.hidden = !hasFace || sel !== 'head';
   if (ft) ft.hidden = !hasFace;
-  if (hasFace) {
+  if (hasFace && !isNextStudio) {
     const fe = faceApi.expr, pid = faceApi.matchPreset();
     const eN = faceApi.eyes.find(x => x.id === fe.eye)?.name || fe.eye;
     const mN = faceApi.mouths.find(x => x.id === fe.mouth)?.name || fe.mouth;
@@ -488,10 +507,13 @@ function syncNow() {
       if (hApi?.available) {
         const hs = hApi.state, sMeta = hApi.styles.find(x => x.id === hs.style);
         if ($('mHairCur')) $('mHairCur').textContent = sMeta?.name || hs.style;
+        const more = hc.querySelector('.hair-more');
+        if (more && sMeta && !sMeta.featured && more.dataset.last !== hs.style) more.open = true;
+        if (more) more.dataset.last = hs.style;
         hc.querySelectorAll('[data-mhs]').forEach(b => b.classList.toggle('on', b.dataset.mhs === hs.style));
         hc.querySelectorAll('[data-mhc]').forEach(b => b.classList.toggle('on', b.dataset.mhc === hs.color));
         hc.querySelectorAll('[data-mcap]').forEach(b => b.classList.toggle('on', b.dataset.mcap === hs.cap));
-        if ($('mHairColWrap')) $('mHairColWrap').classList.toggle('dim', hs.style === 'none' || hs.style === 'beanie');
+        if ($('mHairColWrap')) $('mHairColWrap').classList.toggle('dim', hs.style === 'none');
         const hasCap = hApi.hasCapColor ? hApi.hasCapColor(hs.style) : ['beanie', 'cap', 'bun', 'ekko'].includes(hs.style);
         if ($('mHairCapWrap')) {
           $('mHairCapWrap').hidden = !hasCap;
@@ -502,6 +524,7 @@ function syncNow() {
     }
   }
   if ($('mCleanBtn')) $('mCleanBtn').classList.toggle('on', MOB.clean);
+  if (isNextStudio) $('mCleanBtn').setAttribute('aria-pressed', String(MOB.clean));
   $('stage').classList.toggle('m-clean-preview', MOB.clean);
   document.querySelectorAll('#mMode [data-mm]').forEach(b => b.classList.toggle('on', b.dataset.mm === (ik ? 'ik' : 'rotate')));
   $('mFine').hidden = (!sel && !ik) || MOB.clean; $('mFine').classList.toggle('on', MOB.fine || MOB.fineLatch); $('mFine').classList.toggle('latch', MOB.fineLatch);
@@ -670,7 +693,7 @@ function onDown(e) {
   ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY });
   if (ptrs.size === 1) {
     G = { k: 'pend', t0: e.timeStamp, x0: e.clientX, y0: e.clientY };
-    if (M.tool === 'ik') { const h = ikHit(e.clientX, e.clientY); if (h) G.ikHit = h; }
+    if (M.tool === 'ik' && !(isNextStudio && MOB.clean)) { const h = ikHit(e.clientX, e.clientY); if (h) G.ikHit = h; }
   } else if (ptrs.size === 2) {
     if (G?.k === 'rot') rotEnd(); if (G?.k === 'ik') ikEnd();
     const t = two(); G = { k: 'two', a0: t.a, d0: t.d, c0: [t.cx, t.cy], last: t };
@@ -680,12 +703,13 @@ function onMove(e) {
   if (!ptrs.has(e.pointerId)) return; e.stopPropagation(); e.preventDefault();
   const p = ptrs.get(e.pointerId); p.lx = p.x; p.ly = p.y; p.x = e.clientX; p.y = e.clientY;
   if (!G) return;
+  const rotatePart = MOB.sel && M.tool !== 'ik' && !(isNextStudio && MOB.clean);
   if (ptrs.size === 1) {
     const dx = p.x - p.lx, dy = p.y - p.ly;
     if (G.k === 'pend') {
       if (Math.hypot(p.x - G.x0, p.y - G.y0) < TAP_PX && !G.ikHit) return;
       if (G.ikHit) { G.k = 'ik'; ikBegin(G.ikHit, p.x, p.y); return; }
-      if (MOB.sel && M.tool !== 'ik') { G.k = 'rot'; rotBegin(); gestureLabel(`转${M.J[MOB.sel].name}${(MOB.fine || MOB.fineLatch) ? ' · 细' : ''}`); rotDrag(p.x - G.x0, p.y - G.y0); return; }
+      if (rotatePart) { G.k = 'rot'; rotBegin(); gestureLabel(`转${M.J[MOB.sel].name}${(MOB.fine || MOB.fineLatch) ? ' · 细' : ''}`); rotDrag(p.x - G.x0, p.y - G.y0); return; }
       G.k = 'orbit'; orbitBy(p.x - G.x0, p.y - G.y0); return;
     }
     if (G.k === 'rot') rotDrag(dx, dy); else if (G.k === 'orbit') orbitBy(dx, dy); else if (G.k === 'ik') ikMove(p.x, p.y);
@@ -693,8 +717,8 @@ function onMove(e) {
     const t = two(), L = G.last; let da = t.a - L.a; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
     if (G.k === 'two') {
       let ta = t.a - G.a0; if (ta > Math.PI) ta -= 2 * Math.PI; if (ta < -Math.PI) ta += 2 * Math.PI;
-      if (MOB.sel && !hingeSel() && M.tool !== 'ik' && Math.abs(ta) > 0.12 && Math.abs(Math.log(t.d / G.d0)) < 0.12) { G.k = 'twist'; rotBegin(); gestureLabel(`拧${M.J[MOB.sel].name}（绕自身转）`); rotTwist(ta); G.last = t; return; }
-      if (!MOB.sel || M.tool === 'ik' || Math.abs(Math.log(t.d / G.d0)) > 0.06 || Math.hypot(t.cx - G.c0[0], t.cy - G.c0[1]) > 16) { G.k = 'cam'; gestureLabel(''); }
+      if (rotatePart && !hingeSel() && Math.abs(ta) > 0.12 && Math.abs(Math.log(t.d / G.d0)) < 0.12) { G.k = 'twist'; rotBegin(); gestureLabel(`拧${M.J[MOB.sel].name}（绕自身转）`); rotTwist(ta); G.last = t; return; }
+      if (!rotatePart || Math.abs(Math.log(t.d / G.d0)) > 0.06 || Math.hypot(t.cx - G.c0[0], t.cy - G.c0[1]) > 16) { G.k = 'cam'; gestureLabel(''); }
       else return;
     }
     if (G.k === 'twist') rotTwist(da);
@@ -712,6 +736,7 @@ function onUp(e, cancel) {
   if (!ptrs.size) { G = null; gestureLabel(''); } else G = { k: 'done' };
 }
 function tap(x, y) {
+  if (isNextStudio && MOB.clean) return;
   if (M.tool === 'ik') { const h = ikHit(x, y); if (h) { M.setIkEnd(h.e); selectM(h.e); return; } }
   const id = pickAt(x, y);
   if (id) selectM(id); else if (MOB.sel) deselect();
@@ -730,7 +755,18 @@ function frame() {
 function closeSheets() { app.classList.remove('m-lib', 'm-panel'); $('mMenu').hidden = true; $('mShare').hidden = true; }
 function openSheet(k) {
   closeSheets();
-  if (k === 'lib') app.classList.add('m-lib');
+  if (isNextStudio && (k === 'menu' || k === 'poses')) {
+    const menu = $('mMenu');
+    menu.classList.toggle('m-pose-list', k === 'poses');
+    menu.querySelector('.m-sheet-h b').textContent = k === 'poses' ? '选择姿势' : 'Pose Studio';
+    menu.hidden = false;
+    menu.querySelector('.m-sheet-b').scrollTop = 0;
+    return;
+  }
+  if (k === 'lib') {
+    app.classList.add('m-lib');
+    if (isNextStudio) dispatchEvent(new Event('studio-library'));
+  }
   else if (k === 'anno' || k === 'asset') { app.classList.add('m-panel'); PS.showTab(k); $('mPanelTitle').textContent = k === 'anno' ? '标注' : '名称 · 标签 · 备注'; }
   else if (k === 'menu') $('mMenu').hidden = false;
   else if (k === 'share') { $('mShare').hidden = false; $('mShOut').value = M.exportCode(); }
@@ -756,13 +792,14 @@ async function pasteCode() {
 function mobileHelp() {
   const d = document.createElement('div'); d.className = 'help m-help';
   d.innerHTML = `<ul>
-<li><b>选部位</b>：点身体任意一段（命中范围已加粗），或在底部「骨架」菜单里直接点节点选中。选中会变橙色并轻震。</li>
+${isNextStudio ? '<li>在「造型」里选穿搭、发型、表情、画风和场景。单指拖动画面转动视角，点右侧「姿势」可直接选择动作。</li>' : ''}
+<li><b>选部位</b>：${isNextStudio ? '打开「摆姿」，点身体或骨架图上的关节。' : '点身体任意一段（命中范围已加粗），或在底部「骨架」菜单里直接点节点选中。'}选中会变橙色并轻震。</li>
 <li><b>转它</b>：选中后，单指在画面<b>任何地方</b>拖——末端跟着手指在画面里摆；顺着肢体往外推 = 往屏幕里压，往回拉 = 朝你抬。</li>
 <li><b>自转</b>：两根手指像拧瓶盖一样拧 = 绕肢体自身转（前臂旋前/旋后等）。</li>
 <li><b>细调</b>：按住右下角「细」再拖，灵敏度变 1/4；轻点一下「细」锁定，再点解锁。切到底部「微调」菜单可用 X/Y/Z 滑条精调：横拖相对调节，手指上移更细（×1/4、×1/10），点数值可直接输入。</li>
 <li><b>转上身 / 转下身</b>：抽屉顶上的开关，和电脑版一样（黄色 = 会动的一侧）。</li>
 <li><b>拖手脚</b>：画面左下切到「拖手脚」，按住手/脚下方一点拖；真正的拖点在手指上方约 2 cm（十字），左上角放大镜看手指下面。</li>
-<li><b>看</b>：点空白处取消选中；没选中时单指拖 = 转视角，双指捏 = 缩放，双指一起移 = 平移；顶上 正/侧/俯/3/4 一键视角；底部「工具」里也可点按或长按方向键微调镜头上下左右移动。</li>
+<li><b>看</b>：点空白处取消选中；没选中时单指拖 = 转视角，双指捏 = 缩放，双指一起移 = 平移；${isNextStudio ? '左侧' : '顶上'} 正/侧/俯/3/4 一键视角；底部「工具」里也可点按或长按方向键微调镜头上下左右移动。</li>
 <li><b>工具与布局</b>：底部「工具」菜单提供拍照、贴地、镜像、重置、固定支撑点、生理限位与分享码互传；按住底部菜单顶部的分界横条可上下拖拽，自由调整画面与菜单比例；顶栏「保存」存进姿势库。</li></ul>`;
   M.dialog({ title: '手机操作', body: d, buttons: [{ label: '好', primary: true }] });
 }
@@ -774,13 +811,15 @@ function apply(on) {
   if (on === MOB.on) { sync(); return; }
   MOB.on = on; M.MOBH.on = on; M.gizmo.enabled = !on && (M.viewOverlay?.gizmo ?? true);
   ptrs.clear(); G = null; rot = null; ik = null;
-  if (on) { MOB.sel = null; M.unmark(); if (M.tool !== 'rotate' && M.tool !== 'ik') M.setTool('rotate'); closeSheets(); setTab('skel'); sync(); setTimeout(refit, 60); }
+  if (on) { MOB.sel = null; M.unmark(); if (M.tool !== 'rotate' && M.tool !== 'ik') M.setTool('rotate'); closeSheets(); setTab(isNextStudio ? 'wardrobe' : 'skel'); sync(); setTimeout(refit, 60); }
   else {
-    if (MOB.clean) { MOB.clean = false; M.viewOverlay?.setMarkers(true, { silent: true }); if (M.viewOverlay?.balGroup) M.viewOverlay.balGroup.visible = $('tgBalance')?.classList.contains('on') ?? true; }
+    if (isNextStudio) { MOB.clean = false; $('stage').classList.remove('m-clean-preview'); }
+    else if (MOB.clean) { MOB.clean = false; M.viewOverlay?.setMarkers(true, { silent: true }); if (M.viewOverlay?.balGroup) M.viewOverlay.balGroup.visible = $('tgBalance')?.classList.contains('on') ?? true; }
     closeSheets(); selMesh.visible = false; $('mCursor').hidden = true; $('mLoupe').hidden = true; if ($('mBubble')) $('mBubble').hidden = true;
     const s = M.selected; if (s) for (const j of M.JOINTS) j.marker.material = j.id === s ? M.markerSelMat : M.markerMat;
     M.gizmo.getHelper().visible = !!M.gizmo.object && (M.viewOverlay?.gizmo ?? true);
   }
+  if (isNextStudio) dispatchEvent(new CustomEvent('studio-mobile-ready', { detail: on }));
   setTimeout(() => dispatchEvent(new Event('resize')), 0);
 }
 window.__psMobile = {
@@ -796,6 +835,10 @@ let rz = 0, lastOri = null; addEventListener('resize', () => { clearTimeout(rz);
 function drawerBounds() {
   const topH = $('mTop')?.getBoundingClientRect().height || 52;
   const avail = Math.max(320, innerHeight - topH);
+  if (isNextStudio) {
+    const safe = parseFloat(getComputedStyle($('mDrawer')).paddingBottom) || 0;
+    return { avail, colH: 62 + safe, minH: Math.ceil(innerHeight * .34 + 106 + safe), maxH: Math.round(avail * .72) };
+  }
   return { avail, colH: 62, minH: Math.min(220, Math.round(avail * 0.28)), maxH: Math.round(avail * 0.72) };
 }
 function applyDrawerH(px) {
@@ -809,7 +852,16 @@ function applySavedDrawerH() {
   if (!Number.isFinite(raw) || raw < 0.2 || raw > 0.75) { root.style.removeProperty('--m-drawer-h'); return; }
   applyDrawerH(raw * drawerBounds().avail);
 }
-function refit() { if (!MOB.on || !M || !M.bones.pelvis) return; dispatchEvent(new Event('resize')); requestAnimationFrame(() => { M.fitCurrent(); }); }
+function fitMobile(view) {
+  if (view) M.fitView(view); else M.fitCurrent();
+  // The joint bounds omit the volume of the hair and shoe soles.
+  if (isNextStudio) M.zoomCamera(.93);
+}
+function refit() {
+  if (!MOB.on || !M || !M.bones.pelvis) return;
+  dispatchEvent(new Event('resize'));
+  requestAnimationFrame(() => { if (MOB.on) fitMobile(); });
+}
 // iOS：禁止双指缩放整页、双击缩放
 document.addEventListener('gesturestart', e => { if (MOB.on) e.preventDefault(); });
 document.addEventListener('touchmove', e => { if (MOB.on && e.touches.length > 1) e.preventDefault(); }, { passive: false });
@@ -820,14 +872,14 @@ let lastTouchEnd = 0, lastTouchTarget = null; document.addEventListener('touchen
   M = S.mob; PS = S.PS;
   const wardrobe = hasWardrobeEntry(S);
   const hasHair = !!M.hair?.available;
-  buildDom(wardrobe, hasHair);
-  if (wardrobe) mountWardrobe($('mWardrobePanel'));
+  buildDom(wardrobe, hasHair, S.art.catalog);
+  if (wardrobe && !isNextStudio) mountWardrobe($('mWardrobePanel'));
   wire(); MOB.ready = true;
   M.helpers.add(selMesh); M.MOBH.frame = frame;
   const on = want(); MOB.on = !on; apply(on);
-  if (on && M.selected === QS.get('joint')) selectM(M.selected, { buzz: false });
+  if (on && (!isNextStudio || QS.has('joint')) && M.selected === QS.get('joint')) selectM(M.selected, { buzz: false });
   // 手机上第一次打开：电脑版「新版说明」（讲快捷键）换成手机手势说明
-  if (on && !$('modal').hidden && /新版说明/.test($('modalTitle').textContent)) { M.closeModal(true); mobileHelp(); }
+  if (on && !$('modal').hidden && /新版说明/.test($('modalTitle').textContent)) { M.closeModal(true); if (!isNextStudio) mobileHelp(); }
 })();
 
 function wire() {
@@ -844,8 +896,8 @@ function wire() {
   $('mSave').onclick = () => $('saveBtn').click();
   $('mMenuBtn').onclick = () => openSheet('menu'); $('mShareBtn').onclick = () => openSheet('share'); $('mDoc').onclick = () => openSheet('asset');
   // 视角
-  document.querySelectorAll('#mViews [data-mv]').forEach(b => b.onclick = () => { M.fitView(b.dataset.mv); clearViewOn(); b.classList.add('on'); });
-  $('mFit').onclick = () => M.fitCurrent();
+  document.querySelectorAll('#mViews [data-mv]').forEach(b => b.onclick = () => { fitMobile(b.dataset.mv); clearViewOn(); b.classList.add('on'); });
+  $('mFit').onclick = () => fitMobile();
   {
     const bindHold = (el, stepFn, holdFn) => {
       let timer = 0, raf = 0, last = 0, pid = null;
@@ -891,7 +943,7 @@ function wire() {
       const dir = Number(b.dataset.mczoom) || 1;
       bindHold(b, () => { M.zoomCamera(dir > 0 ? 1.12 : 1 / 1.12); clearViewOn(); }, dt => { M.zoomCamera(Math.pow(1.75, dir * dt)); clearViewOn(); });
     });
-    if ($('mCamFit')) $('mCamFit').onclick = () => M.fitCurrent();
+    if ($('mCamFit')) $('mCamFit').onclick = () => fitMobile();
   }
   // 模式
   document.querySelectorAll('#mMode [data-mm]').forEach(b => b.onclick = () => {
@@ -907,7 +959,11 @@ function wire() {
   fine.addEventListener('contextmenu', e => e.preventDefault());
   // 抽屉展开/收起 + 顶部把手长按拖拽自由调节高度
   $('mSide').querySelectorAll('[data-s]').forEach(b => b.onclick = () => { document.querySelector(`#sideTg [data-side=${b.dataset.s}]`).click(); sync(); });
-  const setDrawer = v => { MOB.drawer = v; app.classList.toggle('m-collapsed', !v); setTimeout(() => dispatchEvent(new Event('resize')), 0); setTimeout(refit, 240); };   // 抽屉开合后画面高度变了：保持视角方向，重新取景
+  const setDrawer = v => {
+    MOB.drawer = v; app.classList.toggle('m-collapsed', !v);
+    if (isNextStudio) $('mCollapse').setAttribute('aria-label', v ? '收起' : '展开');
+    setTimeout(() => dispatchEvent(new Event('resize')), 0); setTimeout(refit, 240);
+  };
   $('mCollapse').onclick = () => setDrawer(!MOB.drawer);
   applySavedDrawerH();
   const h = $('mHandle'), drw = $('mDrawer'); let hd = null, hRaf = 0;
@@ -948,6 +1004,7 @@ function wire() {
       root.style.setProperty('--m-drawer-h', fh + 'px');
       LS.set('ps4-m-drawer-r', (fh / avail).toFixed(4));
       MOB.drawer = true; app.classList.remove('m-collapsed');
+      if (isNextStudio) $('mCollapse').setAttribute('aria-label', '收起');
       setTimeout(() => dispatchEvent(new Event('resize')), 0);
       setTimeout(refit, 120);
     }
@@ -955,7 +1012,20 @@ function wire() {
   h.addEventListener('pointerup', e => handleUp(e, false));
   h.addEventListener('pointercancel', e => handleUp(e, true));
   h.addEventListener('lostpointercapture', e => handleUp(e, true));
-  $('mTabs').querySelectorAll('[data-mtab]').forEach(b => b.onclick = () => { setTab(b.dataset.mtab); sync(); });
+  $('mTabs').querySelectorAll('[data-mtab]').forEach(b => b.onclick = () => {
+    if (isNextStudio && !MOB.drawer) setDrawer(true);
+    setTab(b.dataset.mtab); sync();
+  });
+  if (isNextStudio) {
+    $('mPosePick').onclick = () => openSheet('poses');
+    const sections = $('mStudioSections').querySelectorAll('[data-studio-section]');
+    addEventListener('studio-section', ({ detail }) => {
+      for (const item of sections) item.setAttribute('aria-pressed', String(item.dataset.studioSection === detail));
+      $('mStudioMount').scrollTop = 0;
+    });
+    for (const button of sections) button.onclick = () =>
+      dispatchEvent(new CustomEvent('studio-section', { detail: button.dataset.studioSection }));
+  }
   $('mGoTune').onclick = () => { setTab('tune'); sync(); };
   $('mToSkel').onclick = () => { setTab('skel'); sync(); };
   $('mReset').onclick = () => $('resetOne').click(); $('mOther').onclick = () => $('copySide').click();
@@ -1007,6 +1077,7 @@ function wire() {
   }
   $('mPhotoBtn').onclick = () => M.doExport('photo');
   if ($('mCleanBtn')) $('mCleanBtn').onclick = () => {
+    if (isNextStudio) { studioEdit(MOB.clean); return; }
     MOB.clean = !MOB.clean;
     M.viewOverlay?.setMarkers(!MOB.clean, { silent: true });
     if (M.viewOverlay?.balGroup) M.viewOverlay.balGroup.visible = !MOB.clean && ($('tgBalance')?.classList.contains('on') ?? true);
@@ -1015,7 +1086,10 @@ function wire() {
   };
   if (M.hair?.available && $('mHairStyles')) {
     const hApi = M.hair;
-    $('mHairStyles').innerHTML = hApi.styles.map(s => `<button type="button" data-mhs="${s.id}">${s.name}</button>`).join('');
+    const hairButtons = featured => hApi.styles.filter(s => !!s.featured === featured).map(s =>
+      `<button type="button" data-mhs="${s.id}">${s.name}</button>`).join('');
+    $('mHairStyles').innerHTML = `${hairButtons(true)}
+      <details class="hair-more"><summary>更多发型</summary><div class="m-hair-styles">${hairButtons(false)}</div></details>`;
     $('mHairCols').innerHTML = hApi.colors.map(c => `<button type="button" data-mhc="${c.id}" title="${c.name}"><i style="background:${c.hex}"></i><span>${c.name}</span></button>`).join('');
     $('mHairCaps').innerHTML = hApi.caps.map(c => `<button type="button" data-mcap="${c.id}" title="${c.name}"><i style="background:${c.hex}"></i><span>${c.name}</span></button>`).join('');
     $('mHairStyles').querySelectorAll('[data-mhs]').forEach(b => { b.onclick = () => { hApi.set({ style: b.dataset.mhs }); sync(); }; });
@@ -1065,7 +1139,7 @@ function wire() {
   addEventListener('ps-art', sync);
   document.querySelectorAll('#mSceneSeg button').forEach(b => { b.onclick = () => { window.__poseStudio?.scene?.set(b.dataset.sc); sync(); }; });
   addEventListener('ps-scene', sync);
-  if (M.face) {
+  if (M.face && !isNextStudio) {
     const fApi = M.face;
     const mkPresets = elBox => {
       if (!elBox) return;

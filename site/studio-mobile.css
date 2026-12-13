@@ -1,0 +1,225 @@
+/* The desktop and mobile workspaces share one set of looks controls. */
+html.m-on[data-studio="next"] {
+  --ms-bg: var(--nx-bg, var(--bg));
+  --ms-card: var(--nx-surface, var(--surface));
+  --ms-line: var(--nx-line, var(--border));
+  --ms-hot: var(--nx-accent, #ff714e);
+  --ms-rail: color-mix(in srgb, var(--ms-card) 92%, transparent);
+  --ms-drawer: calc(34dvh + 106px + env(safe-area-inset-bottom));
+}
+html.m-on[data-studio="next"] #stage > :is(#artBar,#artPop,#scenePop,#wardrobePop,#hairPop,#facePop) {
+  display: none !important;
+}
+html.m-on[data-studio="next"] #mTop {
+  background: var(--ms-bg);
+  border-color: var(--ms-line);
+  padding-inline: 6px 10px;
+}
+html.m-on[data-studio="next"] #mTop .mb { width: 40px; color: var(--text-2); }
+html.m-on[data-studio="next"] #mTop #mDoc { font-size: 14px; }
+html.m-on[data-studio="next"] #mTop #mSave {
+  height: 36px;
+  min-height: 36px;
+  padding-inline: 12px;
+  color: #191b20;
+  background: var(--ms-hot);
+  font-size: 14px;
+  font-weight: 650;
+  border: 0;
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+/* Leave the middle of the canvas clear, especially above the player's face. */
+html.m-on[data-studio="next"] #stage .m-ov {
+  background: var(--ms-rail);
+  border-color: var(--ms-line);
+  border-radius: 11px;
+  box-shadow: 0 2px 8px #0001;
+}
+html.m-on[data-studio="next"] #mViews {
+  left: 10px;
+  top: 10px;
+  transform: none;
+  flex-direction: column;
+  max-height: calc(100% - 20px);
+  overflow-y: auto;
+  scrollbar-width: none;
+  touch-action: pan-y;
+  padding: 2px;
+  gap: 1px;
+}
+html.m-on[data-studio="next"] #mViews button {
+  width: 37px;
+  min-width: 0;
+  height: 38px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 550;
+}
+html.m-on[data-studio="next"] #mViews button.on,
+html.m-on[data-studio="next"] #stage #mCleanBtn.on {
+  background: color-mix(in srgb, var(--ms-hot) 13%, var(--ms-card));
+  color: var(--accent-text);
+  box-shadow: none;
+}
+html.m-on[data-studio="next"] #mViews #mFit { color: var(--text); }
+html.m-on[data-studio="next"] #stage :is(#mPhotoBtn,#mPosePick,#mCleanBtn) {
+  left: auto;
+  right: 10px;
+  width: 43px;
+  height: 43px;
+  padding: 0;
+  color: var(--text);
+}
+html.m-on[data-studio="next"] #mPhotoBtn { top: 10px; }
+html.m-on[data-studio="next"] #mPosePick {
+  top: 61px;
+  flex-direction: column;
+  font-size: 11px;
+  gap: 1px;
+}
+html.m-on[data-studio="next"] #mCleanBtn { top: 112px; }
+html.m-on[data-studio="next"] #app:has(#mDrawer[data-pane="wardrobe"]) #mCleanBtn { display: none; }
+html.m-on[data-studio="next"] #mMode button { height: 36px; font-size: 13px; border-radius: 8px; }
+html.m-on[data-studio="next"] #mFine { width: 44px; height: 44px; }
+
+/* Even the folded drawer keeps its four destinations visible. */
+html.m-on[data-studio="next"] #mDrawer {
+  position: relative;
+  background: var(--ms-bg);
+  border-color: var(--ms-line);
+  box-shadow: none;
+  border-radius: 0;
+  height: var(--m-drawer-h, var(--ms-drawer));
+  overflow: hidden;
+}
+html.m-on[data-studio="next"] #mHandle { height: 14px; }
+html.m-on[data-studio="next"] #mHandle::before { inset: -4px 0 -1px; }
+html.m-on[data-studio="next"] #mHandle i { height: 3px; width: 36px; }
+html.m-on[data-studio="next"] #app #mTabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 0;
+  gap: 2px;
+  margin: 0 50px 0 8px;
+  background: transparent;
+}
+html.m-on[data-studio="next"] #mTabs button {
+  height: 42px;
+  padding: 0 3px;
+  border-radius: 8px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  gap: 5px;
+  box-shadow: none;
+}
+html.m-on[data-studio="next"] #mTabs button::before { content: none; }
+html.m-on[data-studio="next"] #mTabs button.on {
+  color: var(--accent-text);
+  background: color-mix(in srgb, var(--ms-hot) 12%, var(--ms-card));
+}
+html.m-on[data-studio="next"] #mTabs button.on .i { color: currentColor; }
+html.m-on[data-studio="next"] #mCollapse {
+  position: absolute;
+  top: 14px;
+  right: 5px;
+  height: 42px;
+  width: 42px;
+  color: var(--text-2);
+}
+html.m-on[data-studio="next"] #mDrawer .m-dh {
+  order: 1;
+  padding: 6px 14px;
+}
+html.m-on[data-studio="next"] #mDrawer[data-pane="wardrobe"] .m-dh,
+html.m-on[data-studio="next"] #mDrawer[data-pane="tool"] .m-dh { display: none; }
+html.m-on[data-studio="next"] #mBody { order: 2; }
+html.m-on[data-studio="next"] #mDrawer[data-pane="tool"] #mBody { padding-top: 10px; }
+html.m-on[data-studio="next"] #mDrawer[data-pane="wardrobe"] #mBody {
+  padding: 0;
+  overflow: hidden;
+  touch-action: manipulation;
+}
+html.m-on[data-studio="next"] #mPaneWardrobe { height: 100%; gap: 0; }
+html.m-on[data-studio="next"] #mStudioSections {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding: 0 10px;
+  flex: none;
+  border-bottom: 1px solid var(--ms-line);
+}
+html.m-on[data-studio="next"] #mStudioSections button {
+  height: 44px;
+  padding: 0;
+  position: relative;
+  background: none;
+  border: none;
+  box-shadow: none;
+  color: var(--text-2);
+  font-size: 13px;
+}
+html.m-on[data-studio="next"] #mStudioSections button[aria-pressed="true"] { color: var(--text); font-weight: 650; }
+html.m-on[data-studio="next"] #mStudioSections button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  bottom: -1px;
+  width: 28px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ms-hot);
+}
+html.m-on[data-studio="next"] #mStudioMount {
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  background: var(--ms-card);
+}
+html.m-on[data-studio="next"] #mStudioMount #studioLooks {
+  position: static;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  max-height: none;
+  overflow: visible;
+}
+html.m-on[data-studio="next"] #mClassic {
+  color: var(--accent-text);
+  font-size: 13px;
+  font-weight: 550;
+  margin-left: auto;
+  padding: 12px 8px;
+  text-decoration: none;
+}
+html.m-on[data-studio="next"] .m-pose-list #mClassic,
+html.m-on[data-studio="next"] #mMenu.m-pose-list .m-sheet-b > :not(:first-child,#mNewBaseList,#mNewBboyList,.m-lh:has(+ #mNewBaseList,+ #mNewBboyList)),
+html.m-on[data-studio="next"] #mMenu.m-pose-list [data-mm2]:not([data-mm2="lib"]) { display: none; }
+html.m-on[data-studio="next"] #timeline { padding: 6px 8px; }
+html.m-on[data-studio="next"] #timeline .tl-row { gap: 3px; }
+html.m-on[data-studio="next"] #timeline .tl-row button { min-width: 30px; padding-inline: 5px; }
+html.m-on[data-studio="next"] #tlSpeed { width: 60px; }
+
+@media (orientation: portrait) {
+  html.m-on[data-studio="next"] #app:not(.m-collapsed) #mDrawer[data-pane="wardrobe"]:not(.resizing) {
+    min-height: var(--ms-drawer);
+  }
+  html.m-on[data-studio="next"] #app.m-collapsed #mDrawer { height: calc(62px + env(safe-area-inset-bottom)); }
+  html.m-on[data-studio="next"] #app.m-collapsed .m-dh { display: none; }
+  html.m-on[data-studio="next"] #app:not(.m-collapsed) ~ #toast {
+    bottom: calc(var(--m-drawer-h,var(--ms-drawer)) + 12px);
+  }
+}
+@media (orientation: landscape) {
+  html.m-on[data-studio="next"] #app #mTabs { margin: 6px 6px 0; }
+  html.m-on[data-studio="next"] #mDrawer { padding-bottom: env(safe-area-inset-bottom); }
+}
+@media (max-width: 355px), (orientation: landscape) and (max-width: 740px) {
+  html.m-on[data-studio="next"] #mTabs button { font-size: 13px; gap: 3px; }
+  html.m-on[data-studio="next"] #mTop .mb { width: 36px; }
+  html.m-on[data-studio="next"] #mTop #mSave { padding-inline: 9px; }
+}

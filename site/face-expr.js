@@ -1,6 +1,6 @@
 /* face-expr.js：豆豆眼漫画表情系统（12 种眼型 × 12 种嘴型 × 5 种眉型 × 12 套快捷预设）
  * - 在 head 骨局部坐标构建贴合人脸曲面的 3D 立体水密线条/色块，不穿模、不悬空
- * - 与 9 大美学画风联动着色（ink / white / inner / tear 四色随画风自动匹配）
+ * - 与 各画风联动着色（ink / white / inner / tear 四色随画风自动匹配）
  * - 默认经典（dot + none + flat）逐参数延续原版豆豆眼与粗直眉，不改动既有分享码 */
 import * as THREE from 'three';
 
@@ -109,6 +109,9 @@ export const FACE_PALETTE_BY_ART = {
   'oil-classic': { ink: '#261d24', white: '#f6efe3', inner: '#9b4844', tear: '#5c95bc' },
   gouache:       { ink: '#281e34', white: '#f6eee0', inner: '#ba4f4c', tear: '#66b2dc' },
   arcane:        { ink: '#1d171a', white: '#e8e2d8', inner: '#8a3c3a', tear: '#58b4b8' },
+  ghibli:        { ink: '#34251d', white: '#fff9e5', inner: '#c66348', tear: '#76c6db' },
+  'cel-anime':   { ink: '#18142c', white: '#fffef9', inner: '#cf3241', tear: '#2ab3fd' },
+  'court-ink':   { ink: '#302126', white: '#f8f1e9', inner: '#964942', tear: '#85a8ba' },
 };
 
 /* ---------- 3D 贴合人脸曲面的水密几何体构造 ---------- */
@@ -298,6 +301,44 @@ function tagFaceMesh(m) {
 }
 
 /* ---------- 默认原版豆豆眼 & 粗直眉（1:1 保持经典款） ---------- */
+// The dot and the open half of a wink keep their original geometry. Paint
+// a lower iris and a catchlight in eye-local coordinates for animation cels.
+function animationEyeMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { vivid: { value: false }, court: { value: false } },
+    vertexShader: `
+      varying vec2 iris;
+      void main() {
+        iris = position.xy;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
+      }`,
+    fragmentShader: `
+      varying vec2 iris;
+      uniform bool vivid;
+      uniform bool court;
+      void main() {
+        vec3 ink = vivid ? vec3(.006,.004,.022) : vec3(.036,.017,.009);
+        vec3 tint = vivid ? vec3(.058,.33,.56) : vec3(.268,.098,.027);
+        float warm = (1.-smoothstep(.68,.86,length(iris))) * (1.-smoothstep(-.54,-.13,iris.y));
+        float blink = 1.-smoothstep(.16,.31,length((iris-vec2(-.27,.34))*vec2(.85,1.28)));
+        vec3 col = mix(ink,tint,warm);
+        if (court) {
+          // Keep a dark pupil and a narrow arc of umber below it. The
+          // paper glint stays inside the moving eye, even in profile.
+          float r = length((iris-vec2(.0,.07))*vec2(.92,1.04));
+          float ring = smoothstep(.36,.52,r) * (1.-smoothstep(.71,.82,r));
+          col = mix(vec3(.016,.009,.011),vec3(.152,.051,.017),
+                    ring * (1.-smoothstep(-.44,.21,iris.y)));
+          float d = length((iris-vec2(-.25,.26))*vec2(.83,1.24));
+          float aa = clamp(.5*fwidth(d),.014,.13);
+          blink = 1.-smoothstep(.15-aa,.15+aa,d);
+        }
+        gl_FragColor = vec4(mix(col,vec3(1.,.985,.89),blink),1.);
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
 function makeExactBeanEye(s, zAt, inkMat) {
   const x = s * 0.032, y = 0.069, zs = zAt(x, y);
   const e = tagFaceMesh(new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), inkMat));
@@ -669,6 +710,66 @@ function buildBrowGroup(type, zAt, mats) {
   return { grp, records };
 }
 
+// Court-ink alternate strokes live in the expression panels. Switching a
+// preset therefore hides the matching crease and lip with the eye and mouth.
+function buildCourtStrokes(eyes, brows, mouths, zAt, ink) {
+  const brush = new THREE.MeshBasicMaterial({ vertexColors: true });
+  const pigment = new THREE.Color(FACE_PALETTE_BY_ART['court-ink'].ink);
+  const crease = new THREE.MeshBasicMaterial({ color: '#784d40' });
+  const plain = [], painted = [];
+  // Head-local millimetres. Draw a quadratic centre line from the inner
+  // corner to the tail, changing the pressure along the stroke.
+  function stroke(panel, [x0, y0, bend, x1, y1], width, mat, original) {
+    const brow = mat === brush, colors = [];
+    const geo = makeConformedPatch((u, v) => {
+      const t = x1 < x0 ? 1 - u : u;
+      const x = x0 + (x1 - x0) * t;
+      const y = y0 + (y1 - y0) * t + 4 * t * (1 - t) * bend;
+      const pressure = brow ? (.61 + .47 * Math.sin(4.4 * t)) * (1 - .85 * t * t)
+                            : .08 + .92 * Math.sin(Math.PI * t);
+      if (brow) {
+        // Fine oblique dry-brush breaks follow the brow on both sides.
+        const grain = .5 + .5 * Math.sin(110 * t + 5 * v + Math.sin(37 * t));
+        const k = .69 + .52 * grain * grain + .32 * v;
+        const { r, g, b } = pigment;
+        colors.push(r * k, g * k, b * k, r * k, g * k, b * k);
+      }
+      return [x * .001, (y + (v - .5) * width * pressure) * .001];
+    }, brow ? 54 : 14, brow ? 5 : 2, zAt, .0022, .0023);
+    if (brow) geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    const m = tagFaceMesh(new THREE.Mesh(geo, mat));
+    m.visible = false;
+    panel.add(m);
+    painted.push(m);
+    if (original) plain.push(original);
+  }
+  for (const [type, [inner, bend, outer]] of Object.entries({
+    flat: [99, 3.1, 103], up: [108, 6.2, 105], angry: [93, 3.3, 110], sad: [109, 1.3, 94],
+  })) {
+    const panel = brows[type];
+    for (const [i, s] of [-1, 1].entries()) {
+      stroke(panel, [s * 11, inner, bend, s * 56, outer], 7.8, brush, panel.children[i]);
+    }
+  }
+  for (const type of ['dot', 'wink', 'focus', 'glare']) {
+    const low = type === 'dot' || type === 'wink' ? 53 : 57;
+    for (const [i, s] of [-1, 1].entries()) {
+      if (type === 'wink' && s < 0) continue;
+      stroke(eyes[type].children[i], [s * 32, low, -.85, s * 44, low + 4], 1.25, crease);
+    }
+  }
+  for (const [type, path] of Object.entries({
+    smile: [-19, .4, -6, 19, 1], flat: [-15, -3, -.35, 15, -3],
+    smirk: [-15, -5, -2.1, 20, 3], frown: [-18, -7, 5.7, 18, -7],
+  })) {
+    stroke(mouths[type], path, 3.3, ink, mouths[type].children[0]);
+  }
+  return enabled => {
+    for (const m of plain) m.visible = !enabled;
+    for (const m of painted) m.visible = enabled;
+  };
+}
+
 export function buildFaceRig(head, zAt) {
   const pal = FACE_PALETTE_BY_ART.cel;
   const inkMat = new THREE.MeshBasicMaterial({ color: pal.ink });
@@ -683,6 +784,8 @@ export function buildFaceRig(head, zAt) {
 
   const eyeGroups = {}, mouthGroups = {}, browGroups = {};
   const classicEyes = [], classicBrows = [];
+  const highlights = [], dotEyes = [];
+  const animatedEye = animationEyeMaterial();
 
   for (const e of FACE_EYES) {
     const g = new THREE.Group();
@@ -690,6 +793,20 @@ export function buildFaceRig(head, zAt) {
     for (const s of [-1, 1]) {
       const side = buildEyeSide(e.id, s, zAt, mats);
       g.add(side);
+      // Keep the original dot silhouette. A small painted catchlight follows
+      // the open eye, including the one on the right during a wink.
+      if (e.id === 'dot' || (e.id === 'wink' && s > 0)) {
+        const spot = tagFaceMesh(new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), whiteMat));
+        spot.position.copy(side.children[0].position);
+        spot.position.x -= .0024;
+        spot.position.y += .0041;
+        spot.position.z += .003;
+        spot.scale.set(.00235, .00250, .0009);
+        spot.visible = false;
+        highlights.push(spot);
+        dotEyes.push(side.children[0]);
+        side.add(spot);
+      }
       if (e.id === 'dot' && side.children[0]) {
         const mesh = side.children[0];
         classicEyes.push({ p: mesh.position.toArray().map(v => +v.toFixed(4)), surf: zAt(s * 0.032, 0.069) });
@@ -717,6 +834,9 @@ export function buildFaceRig(head, zAt) {
     if (b.id === 'flat') classicBrows.push(...records);
   }
 
+  // Finish fitting the strokes now so the rig needn't retain the head's
+  // triangle lookup table after construction.
+  const courtStrokes = buildCourtStrokes(eyeGroups, browGroups, mouthGroups, zAt, inkMat);
   let state = { ...DEFAULT_FACE };
   const set = next => {
     state = normalizeFace(next);
@@ -731,6 +851,13 @@ export function buildFaceRig(head, zAt) {
     whiteMat.color.set(p.white);
     innerMat.color.set(p.inner);
     tearMat.color.set(p.tear);
+    for (const spot of highlights) spot.visible = artId === 'indie' || artId === 'oil-classic' || artId === 'arcane';
+    animatedEye.uniforms.vivid.value = artId === 'cel-anime';
+    const court = artId === 'court-ink';
+    animatedEye.uniforms.court.value = court;
+    courtStrokes(court);
+    const usePaintedEye = artId === 'ghibli' || artId === 'cel-anime' || court;
+    for (const eye of dotEyes) eye.material = usePaintedEye ? animatedEye : inkMat;
   };
 
   return {

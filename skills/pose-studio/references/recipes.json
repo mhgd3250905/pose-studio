@@ -2,10 +2,30 @@
   "version": 1,
   "recipes": [
     {
+      "id": "studio-stand",
+      "title": "中立站姿",
+      "tags": ["基础", "全身", "手机竖版"],
+      "description": "Next 03 默认造型，律动训练套装配黑色刺猬头，灌篮手绘画风，阳光练舞室场景。适合从全身站姿开始改动作。",
+      "photo": { "theme": "dancehall", "ratio": "3:4" },
+      "spec": {
+        "base": "bboy-stand",
+        "rom": { "on": true, "profile": "guard" },
+        "ground": true,
+        "look": {
+          "art": "court-ink",
+          "scene": "dancehall",
+          "wardrobe": { "look": "flow-03" },
+          "hair": { "style": "spiky", "color": "black" },
+          "face": { "eye": "dot", "mouth": "smile", "brow": "up" }
+        },
+        "camera": { "view": "video" }
+      }
+    },
+    {
       "id": "rooftop-wave",
       "title": "天台招手",
       "tags": ["日常", "新海诚", "挥手"],
-      "description": "日落天台新海诚画风：宽松卫衣+阔腿裤+球鞋，右手举起挥手微笑打招呼",
+      "description": "日落天台，新海诚日漫画风。穿热身长袖和宽松长裤，举起右手微笑打招呼。",
       "photo": { "theme": "rooftop", "ratio": "3:4" },
       "spec": {
         "base": "bboy-stand",
@@ -33,7 +53,7 @@
         "look": {
           "art": "shinkai",
           "scene": "rooftop",
-          "wardrobe": { "top": "sweatshirt", "bottom": "wide-pants", "footwear": "low-sneakers" },
+          "wardrobe": { "look": "flow-warmup" },
           "hair": { "style": "spiky", "color": "black" },
           "face": "smile"
         },
@@ -44,7 +64,7 @@
       "id": "court-hero",
       "title": "球场街头酷姿",
       "tags": ["街头", "帅气", "站姿"],
-      "description": "街头球场平涂画风：毛线帽+落肩五分袖+九分裤，单手插兜感侧身酷帅站姿",
+      "description": "街头球场平涂画风。圆寸配律动训练套装，侧身站立，左手握拳。",
       "photo": { "theme": "court", "ratio": "3:4" },
       "spec": {
         "base": "bboy-stand",
@@ -70,8 +90,8 @@
         "look": {
           "art": "cel",
           "scene": "court",
-          "wardrobe": { "top": "box-tee", "bottom": "barrel-pants", "footwear": "low-sneakers" },
-          "hair": { "style": "beanie", "color": "black", "cap": "red" },
+          "wardrobe": { "look": "flow-03" },
+          "hair": { "style": "buzz", "color": "black" },
           "face": "cool"
         },
         "camera": { "view": "q34", "orbit": [12, -6], "zoom": 1.15 }
@@ -81,83 +101,97 @@
       "id": "dancehall-sit",
       "title": "练舞室小憩",
       "tags": ["坐姿", "俏皮", "日系手绘"],
-      "description": "阳光练舞室日系手绘风：微倾坐姿回看镜头，俏皮猫嘴表情",
+      "description": "阳光练舞室，日系手绘风。坐在木地板上，双手撑在身后，左膝屈起，转头向镜头眨眼。",
       "photo": { "theme": "dancehall", "ratio": "3:4" },
       "spec": {
         "base": "base-sit",
         "pose": {
-          "spineLower": [10, 8, 4],
-          "spineUpper": [6, 8, 2],
-          "neck": [-6, -14, -3],
-          "head": [-8, -16, -4],
-          "leftUpperArm": [28, -12, -64],
-          "leftForearm": [10, -42, 0],
-          "rightUpperArm": [-24, 10, 62],
-          "rightForearm": [-12, 68, 0],
-          "leftThigh": [-92, 14, 10],
-          "leftShin": [96, 0, 0],
-          "rightThigh": [-82, -16, -8],
-          "rightShin": [76, 0, 0],
-          "rightFoot": [12, 0, 0]
+          "pelvis": [-20, 0, 0],
+          "spineLower": [-8, 0, 0],
+          "spineUpper": [-4, 0, 0],
+          "neck": [13, -15, 1],
+          "head": [7, -14, 3],
+          "leftScapula": [0, 0, -9],
+          "leftUpperArm": [39, 0, -69],
+          "leftForearm": [0, -4, 0],
+          "leftHand": [0, 0, 67],
+          "rightScapula": [0, 0, 9],
+          "rightUpperArm": [39, 0, 69],
+          "rightForearm": [0, 4, 0],
+          "rightHand": [0, 0, -67],
+          "leftThigh": [-100, 0, 12],
+          "leftShin": [66, 0, 0],
+          "leftFoot": [-24, 0, 0],
+          "rightThigh": [-76, 0, -14],
+          "rightShin": [16, 0, 0],
+          "rightFoot": [8, 0, 0]
         },
-        "hands": { "left": "support", "right": "relaxed" },
+        "hands": { "left": "support", "right": "support" },
         "ground": true,
         "look": {
           "art": "indie",
           "scene": "dancehall",
-          "wardrobe": { "top": "tee", "bottom": "joggers", "footwear": "low-sneakers" },
-          "hair": { "style": "mid", "color": "brown" },
+          "wardrobe": { "look": "flow-03" },
+          "hair": { "style": "afro", "color": "brown" },
           "face": "wink"
         },
-        "camera": { "view": "q34", "pan": [0, 0.04], "zoom": 1.15 }
+        "camera": { "view": "q34", "orbit": [10, -6] }
       }
     },
     {
       "id": "stage-airchair",
       "title": "舞台 Air Chair",
       "tags": ["Breaking", "定格", "舞台"],
-      "description": "聚光舞台厚油画风：经典宽分腿 Air Chair 定格，发力神情",
+      "description": "聚光舞台，赛璐璐画风。右手单撑，右肘顶腰，双腿屈膝，转头看向镜头。",
       "photo": { "theme": "stage", "ratio": "1:1" },
       "spec": {
         "base": "bboy-airchair-a",
+        "pose": {
+          "neck": [2, -14, 0],
+          "head": [2, -15, 0]
+        },
         "hands": { "left": "open", "right": "support" },
         "ground": true,
         "look": {
-          "art": "oil",
+          "art": "cel-anime",
           "scene": "stage",
-          "wardrobe": { "top": "tank", "bottom": "shorts", "footwear": "low-sneakers" },
+          "wardrobe": { "look": "flow-sprint" },
           "hair": { "style": "spiky", "color": "black" },
           "face": "effort"
         },
-        "camera": { "view": "video", "zoom": 1.08 }
+        "camera": { "view": "video", "orbit": [63, -8] }
       }
     },
     {
       "id": "stage-handstand",
       "title": "单手倒立定格",
       "tags": ["Breaking", "倒立", "舞台"],
-      "description": "聚光舞台：单手倒立定格配帅气冷帽与低视角张力构图",
+      "description": "聚光舞台，赛璐璐画风。圆寸配酒红色短袖，右手撑地倒立，左臂向侧面展开。",
       "photo": { "theme": "stage", "ratio": "3:4" },
       "spec": {
         "base": "bboy-onehand",
-        "hands": { "left": "support", "right": "open" },
+        "pose": {
+          "neck": [-9, 0, 0],
+          "head": [-5, 0, 0]
+        },
+        "hands": { "left": "open", "right": "support" },
         "ground": true,
         "look": {
-          "art": "shinkai",
+          "art": "cel-anime",
           "scene": "stage",
-          "wardrobe": { "top": "box-tee", "bottom": "wide-pants", "footwear": "low-sneakers" },
-          "hair": { "style": "beanie", "color": "black", "cap": "charcoal" },
+          "wardrobe": { "look": "flow-03", "colors": { "top": "crimson" } },
+          "hair": { "style": "buzz", "color": "black" },
           "face": "cool"
         },
-        "camera": { "view": "q34", "orbit": [-14, -8], "zoom": 1.08 }
+        "camera": { "view": "front", "orbit": [-15, 6] }
       }
     },
     {
       "id": "sketch-action-leap",
       "title": "速写冲刺挥拳",
       "tags": ["动态", "格斗", "钢笔画"],
-      "description": "钢笔速写风：弓步前压蓄力挥右拳，配合咬牙发力神情与低斜角取景",
-      "photo": { "theme": "none", "ratio": "3:4" },
+      "description": "钢笔速写风。弓步前压，咬牙挥出右拳，斜侧取景。",
+      "photo": { "theme": "dancehall", "ratio": "3:4" },
       "spec": {
         "base": "bboy-stand",
         "pose": {
@@ -183,8 +217,8 @@
         "ground": true,
         "look": {
           "art": "pen",
-          "scene": "none",
-          "wardrobe": { "top": "tee", "bottom": "joggers", "footwear": "low-sneakers" },
+          "scene": "dancehall",
+          "wardrobe": { "look": "flow-sprint" },
           "hair": { "style": "spiky", "color": "black" },
           "face": "effort"
         },
@@ -195,7 +229,7 @@
       "id": "watercolor-lookback",
       "title": "水彩回眸肖像",
       "tags": ["肖像", "水彩", "情绪"],
-      "description": "透明水彩风：半身回眸微笑特写，日落天台柔和色光",
+      "description": "透明水彩风。日落天台上回眸微笑，配合 --keep-cam 保留半身构图。",
       "photo": { "theme": "rooftop", "ratio": "3:4" },
       "spec": {
         "base": "bboy-stand",
@@ -219,8 +253,8 @@
         "look": {
           "art": "watercolor",
           "scene": "rooftop",
-          "wardrobe": { "top": "sweatshirt", "bottom": "barrel-pants", "footwear": "low-sneakers" },
-          "hair": { "style": "mid", "color": "silver" },
+          "wardrobe": { "look": "flow-warmup" },
+          "hair": { "style": "afro", "color": "silver" },
           "face": "smile"
         },
         "camera": { "view": "front", "orbit": [-28, 4], "pan": [0, 0.2], "zoom": 1.68 }
@@ -230,7 +264,7 @@
       "id": "gouache-victory",
       "title": "水粉高举欢呼",
       "tags": ["活力", "欢呼", "水粉"],
-      "description": "复古水粉海报风：双臂高举大字欢呼、微蹲大笑、街头球场亮色对比",
+      "description": "复古水粉海报风。街头球场上微蹲大笑，举起双臂欢呼。",
       "photo": { "theme": "court", "ratio": "3:4" },
       "spec": {
         "base": "bboy-stand",
@@ -255,7 +289,7 @@
         "look": {
           "art": "gouache",
           "scene": "court",
-          "wardrobe": { "top": "tank", "bottom": "shorts", "footwear": "low-sneakers" },
+          "wardrobe": { "look": "flow-sprint" },
           "hair": { "style": "spiky", "color": "wine" },
           "face": "laugh"
         },

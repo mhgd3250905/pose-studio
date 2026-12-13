@@ -1,16 +1,17 @@
 export const HAIR_STYLES = Object.freeze([
-  { id: 'spiky', name: '刺猬头', sub: '动感立体短发' },
-  { id: 'mid', name: '中分短发', sub: '清爽日漫中分' },
+  { id: 'spiky', name: '刺猬头', sub: '上扬短刺 · 短鬓角', featured: true },
+  { id: 'buzz', name: '圆寸', sub: '贴颅短发 · 利落收边', featured: true },
+  { id: 'mid', name: '中分短发', sub: '弧形中分刘海' },
   { id: 'wolf', name: '狼尾碎发', sub: '日系层次长尾' },
   { id: 'slick', name: '微分背头', sub: '利落街头背头' },
   { id: 'curly', name: '蓬松微卷', sub: '空气感卷短发' },
-  { id: 'dreads', name: '散开脏辫', sub: '放射双股麻花辫' },
-  { id: 'ekko', name: '艾克脏辫', sub: '侧扫粗脏辫+发环' },
-  { id: 'afro', name: '爆炸头', sub: '复古蓬松大卷' },
+  { id: 'dreads', name: '散开脏辫', sub: '错落双股短辫' },
+  { id: 'ekko', name: '侧扫脏辫', sub: '侧扫宽辫与发环' },
+  { id: 'afro', name: '爆炸头', sub: '圆弧轮廓 · 蓬松短卷', featured: true },
   { id: 'bun', name: '潮流丸子头', sub: '束发顶髻+发圈' },
   { id: 'cap', name: '街头棒球帽', sub: '弯檐潮帽+碎发' },
-  { id: 'beanie', name: '毛线帽', sub: '街头冷帽造型' },
-  { id: 'none', name: '无发型', sub: '光头方便调头骨' },
+  { id: 'beanie', name: '毛线帽', sub: '翻边罗纹与碎发' },
+  { id: 'none', name: '无发型', sub: '显示完整头形', featured: true },
 ].map(Object.freeze));
 
 export const HAIR_COLORS = Object.freeze([

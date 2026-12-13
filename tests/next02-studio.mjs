@@ -89,6 +89,7 @@ async function controls(page, phone) {
     await press('#wardrobePickBtn');
     await press('#hairPickBtn');
   }
+  await press(phone ? '#mHairStyles .hair-more summary' : '#hairPop .hair-more summary');
   await press(phone ? '#mHairStyles [data-mhs="mid"]' : '#hairPop [data-hs="mid"]');
   await press(phone ? 'button[data-mtab="tool"]' : '#facePickBtn');
   await press(phone ? '#mFacePresetGrid [data-fp="wink"]' : '#facePop [data-fp="wink"]');

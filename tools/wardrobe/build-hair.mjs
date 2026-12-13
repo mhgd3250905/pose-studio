@@ -1,15 +1,19 @@
-// node tools/wardrobe/build-hair.mjs [hair-v3r5.glb] [body.glb] [output.glb]
+// node tools/wardrobe/build-hair.mjs --v5 [output.glb] | --only=cuts|tied|locs|curls [output.glb]
+// Legacy v4 reproduction: node tools/wardrobe/build-hair.mjs [hair-v3r5.glb] [body.glb] [output.glb]
 import fs from 'node:fs';
+import { buildV5 } from './hair-v5.mjs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { pathToFileURL } from 'node:url';
 
+const only = process.argv[2]?.match(/^--only=(.+)$/)?.[1];
+const v5 = process.argv[2] === '--v5' || !!only;
 const [
   baseHairPath = 'site/model/hair-v3r5.glb',
   bodyPath = 'site/model/wardrobe/body.glb',
   outputPath = 'site/model/hair-v4.glb',
-] = process.argv.slice(2);
+] = v5 ? [undefined, undefined, process.argv[3] ?? (only ? 'out/hair/' + only + '.glb' : 'site/model/hair-v5.glb')] : process.argv.slice(2);
 
 const vendor = name => pathToFileURL(path.resolve('site/vendor', name)).href;
 const threeUrl = vendor('three.module.min.js');
@@ -31,8 +35,8 @@ function loadGlb(file) {
   return loader.parseAsync(new Uint8Array(fs.readFileSync(file)).buffer, '');
 }
 
-const [baseHairGltf, bodyGltf] = await Promise.all([loadGlb(baseHairPath), loadGlb(bodyPath)]);
-baseHairGltf.scene.updateMatrixWorld(true);
+const [baseHairGltf, bodyGltf] = await Promise.all([v5 ? null : loadGlb(baseHairPath), loadGlb(bodyPath)]);
+baseHairGltf?.scene.updateMatrixWorld(true);
 bodyGltf.scene.updateMatrixWorld(true);
 
 const ease = t => {
@@ -258,6 +262,7 @@ function addScalpCap(col, {
   naz = 56,
   nel = 20,
   hairlineEl,
+  comb = 0,
   offsetFn,
   tuckDepth = 0.0035,
 }) {
@@ -277,6 +282,14 @@ function addScalpCap(col, {
       const po = skull.skullPoint(az, el, off);
       const pi = skull.skullPoint(az, el, Math.min(0.0004, off - tuckDepth));
       ringOut.push(col.addVertex(po.x, po.y, po.z));
+      if (v5) {
+        // Comb the underlayer, too. Mirror the cross coordinate at the back
+        // seam, so no stroke jumps across the parting line.
+        const grain = col.groom ??= [];
+        const drift = .28*frac + .080*Math.sin(az*3 + frac*5) + comb*frac*Math.sin(az);
+        const phase = Math.acos(Math.cos(az + drift))/Math.PI;
+        grain[ringOut.at(-1)] = [phase, .93 - .84*frac, .5, 1];
+      }
       ringIn.push(col.addVertex(pi.x, pi.y, pi.z));
     }
     outer.push(ringOut);
@@ -762,7 +775,17 @@ function finalizePart(col, { center = CRANIUM_CENTER, radialBlend = 0.42 } = {})
     oln[i * 3] = fn.x; oln[i * 3 + 1] = fn.y; oln[i * 3 + 2] = fn.z;
   }
 
-  return { position: pos, normal: nrm, _oln: oln, indices: idxArr };
+  const part = { position: pos, normal: nrm, _oln: oln, indices: idxArr };
+  if (v5) {
+    part.groom = col.precise ? new Uint16Array(n * 4) : new Uint8Array(n * 4);
+    const unit = col.precise ? 65535 : 255;
+    col.groom?.forEach((values, i) => {
+      for (let c=0; c<4; c++) {
+        part.groom[4*i+c] = Math.round(unit * values[c]);
+      }
+    });
+  }
+  return part;
 }
 
 /* ---------- 1. Wolf Cut (wolf - 日系狼尾碎发) ---------- */
@@ -1755,7 +1778,7 @@ function buildAfro() {
   return [{ name: 'hair_afro', materialIndex: 0, ...finalizePart(col, { center: AFRO_CENTER, radialBlend: 0.36 }) }];
 }
 
-/* ---------- Assemble hair-v4.glb ---------- */
+/* ---------- Assemble the hair library ---------- */
 const nodes = [], meshes = [], bins = [], views = [], accessors = [];
 let bytes = 0;
 
@@ -1779,12 +1802,25 @@ function addPrimitive(part) {
     }
   }
   const posAcc = pushAccessor(part.position, N, 'VEC3', 5126, 34962, { min, max });
-  const nrmAcc = pushAccessor(part.normal, N, 'VEC3', 5126, 34962);
-  const olnAcc = pushAccessor(part._oln, N, 'VEC3', 5126, 34962);
+  // Keep positions at full precision. Directions tolerate signed bytes, with
+  // a fourth byte for glTF vertex alignment, as in the wardrobe assets.
+  function vectorAccessor(data) {
+    if (!v5) return pushAccessor(data, N, 'VEC3', 5126, 34962);
+    const packed = new Int8Array(4 * N);
+    for (let i = 0; i < N; i++) {
+      for (let c = 0; c < 3; c++) packed[4*i+c] = Math.round(data[3*i+c] * 127);
+    }
+    const acc = pushAccessor(packed, N, 'VEC3', 5120, 34962, {normalized:true});
+    views[accessors[acc].bufferView].byteStride = 4;
+    return acc;
+  }
+  const nrmAcc = vectorAccessor(part.normal);
+  const olnAcc = vectorAccessor(part._oln);
   const idxComp = part.indices instanceof Uint32Array ? 5125 : 5123;
   const idxAcc = pushAccessor(part.indices, part.indices.length, 'SCALAR', idxComp, 34963);
   return {
-    attributes: { POSITION: posAcc, NORMAL: nrmAcc, _OLN: olnAcc },
+    attributes: { POSITION: posAcc, NORMAL: nrmAcc, _OLN: olnAcc,
+      ...(part.groom && { _GROOM: pushAccessor(part.groom, N, 'VEC4', part.groom instanceof Uint16Array ? 5123 : 5121, 34962, { normalized: true }) }) },
     indices: idxAcc,
     material: part.materialIndex,
   };
@@ -1813,7 +1849,10 @@ function extractExistingStyle(nodeName) {
   return srcPrims;
 }
 
-const styleBuilds = [
+const styleBuilds = v5 ? await buildV5({
+  T, bodyGltf, skull, CRANIUM_CENTER, ease, makeRng, piecewiseLinear, anatomicalHairlineEl,
+  buildPartCollector, addScalpCap, addEllipsoid, finalizePart, sampleCurveFrames,
+}, only) : [
   ['hair_spiky', extractExistingStyle('hair_spiky')],
   ['hair_mid', extractExistingStyle('hair_mid')],
   ['hair_beanie', extractExistingStyle('hair_beanie')],
@@ -1856,8 +1895,15 @@ const materials = [
   },
 ];
 
+if (v5) {
+  for (const region of ['trim', 'patch', 'buzz', 'street', 'cloud']) {
+    materials.push({ name: region, extras: { region, toonRegion: 'hair' } });
+  }
+}
+
 const doc = {
-  asset: { version: '2.0', generator: 'Pose Studio stylized hair builder v2' },
+  asset: { version: '2.0', generator: v5 ? 'Pose Studio hair v5' : 'Pose Studio stylized hair builder v2' },
+  ...(v5 && { extensionsUsed: ['KHR_mesh_quantization'], extensionsRequired: ['KHR_mesh_quantization'] }),
   scene: 0,
   scenes: [{ name: 'Scene', nodes: nodes.map((_, i) => i) }],
   nodes,
@@ -1895,10 +1941,20 @@ parsed.scene.traverse(o => {
   const g = o.geometry;
   assert.ok(g.attributes.position && g.attributes.normal && g.attributes._oln && g.index, `Missing attrs on ${o.name}`);
   const P = g.attributes.position;
+  if (v5) {
+    assert.equal(g.attributes._groom?.count, P.count, 'Missing grooming data in ' + style);
+    assert.ok(g.index.array.every(i=>i<P.count), 'Invalid vertex index in ' + style);
+  }
   for (let i = 0; i < P.count; i++) {
     const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
     assert.ok(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z), `Non-finite vertex in ${o.name}`);
-    if (!['spiky', 'mid', 'beanie'].includes(style)) {
+    if (v5) {
+      for (const dir of [g.attributes.normal, g.attributes._oln]) {
+        const len = Math.hypot(dir.getX(i), dir.getY(i), dir.getZ(i));
+        assert.ok(Math.abs(len - 1) < .008, 'Invalid packed normal in ' + style);
+      }
+    }
+    if (v5 || !['spiky', 'mid', 'beanie'].includes(style)) {
       assert.ok(!(Math.abs(x) < 0.048 && y > 0.052 && y < 0.088 && z > 0.085),
         `Eye intrusion in ${style}: (${x.toFixed(4)}, ${y.toFixed(4)}, ${z.toFixed(4)})`);
       assert.ok(!(Math.hypot(x, z - 0.002) < 0.056 && y < 0.015),
@@ -1911,7 +1967,8 @@ parsed.scene.traverse(o => {
   foundStyles.set(style, prev);
 });
 
-assert.deepEqual([...foundStyles.keys()].sort(), ['afro', 'beanie', 'bun', 'cap', 'curly', 'dreads', 'ekko', 'mid', 'slick', 'spiky', 'wolf']);
+if (only) assert.equal(foundStyles.size, styleBuilds.length);
+else assert.deepEqual([...foundStyles.keys()].sort(), ['afro', 'beanie', 'bun', ...(v5 ? ['buzz'] : []), 'cap', 'curly', 'dreads', 'ekko', 'mid', 'slick', 'spiky', 'wolf']);
 
 fs.mkdirSync(path.dirname(outputPath), { recursive: true });
 fs.writeFileSync(outputPath, outData);

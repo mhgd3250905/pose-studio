@@ -5,12 +5,48 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <title>姿势摆放 · Pose Studio v4</title>
-<script>try{var t=localStorage.getItem('ps4-theme');document.documentElement.dataset.theme=t==='dark'?'dark':'light';}catch(e){document.documentElement.dataset.theme='light';}</script>
-<script>try{var q=new URLSearchParams(location.search).get('mobile'),p=localStorage.getItem('ps4-mobile'),m=q==='1'?1:q==='0'?0:p==='1'?1:p==='0'?0:((innerWidth<820||(matchMedia('(pointer:coarse)').matches&&innerWidth<1024))?1:0);if(m)document.documentElement.classList.add('m-on');}catch(e){}</script>
+<link rel="icon" href="./pose.svg" type="image/svg+xml">
+<script>
+  // Explicit classic URLs and existing model/share links retain their original behaviour.
+  const studioQuery = new URLSearchParams(location.search);
+  const nextStudio = studioQuery.get('studio') === 'next' ||
+    (!location.hash && [...studioQuery.keys()].every(k => k === 'mobile'));
+  const studioPrefix = nextStudio ? 'next:' : '';
+  document.documentElement.dataset.studio = nextStudio ? 'next' : 'classic';
+  if (nextStudio) {
+    document.title = 'Pose Studio V4 · 创作工作台';
+    studioQuery.set('studio', 'next');
+    history.replaceState(history.state, '', location.pathname + '?' + studioQuery + location.hash);
+    for (const file of ['body-next3.glb','../hair-v5.glb']) {
+      const asset = document.createElement('link');
+      asset.rel = 'preload'; asset.as = 'fetch'; asset.crossOrigin = 'anonymous';
+      asset.href = './model/wardrobe/' + file;
+      document.head.appendChild(asset);
+    }
+  }
+  let themePref;
+  try { themePref = localStorage.getItem(studioPrefix + 'ps4-theme'); } catch {}
+  document.documentElement.dataset.theme = themePref === 'dark' || (!themePref && nextStudio) ? 'dark' : 'light';
+</script>
+<script>try{var q=new URLSearchParams(location.search).get('mobile'),p=localStorage.getItem(studioPrefix+'ps4-mobile'),m=q==='1'?1:q==='0'?0:p==='1'?1:p==='0'?0:((innerWidth<820||(matchMedia('(pointer:coarse)').matches&&innerWidth<1024))?1:0);if(m)document.documentElement.classList.add('m-on');}catch(e){}</script>
 <link rel="stylesheet" href="./style.css">
+<script>
+  if (nextStudio) for (const file of ['studio.css','studio-mobile.css']) {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet'; link.href = './' + file;
+    document.head.appendChild(link);
+  }
+</script>
 <script src="./vendor/libs/lz-string.min.js"></script>
 <script type="importmap">
 {"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}
+</script>
+<script>
+  if (nextStudio) for (const file of ['app.js','studio.js','lib.js','wardrobe.js?v=next3','toon-r6.js','ssoutline.js']) {
+    const link = document.createElement('link');
+    link.rel = 'modulepreload'; link.href = './' + file;
+    document.head.appendChild(link);
+  }
 </script>
 </head>
 <body>
@@ -167,7 +203,7 @@
         </div>
         <div id="artBar" class="ov" title="画风、场景、换装、发型与漫画表情常驻菜单（长按任意处可拖动位置 · 双击把手复位）">
           <span class="ab-grip" id="abGrip" title="拖动控制条位置 · 双击回到顶部默认位" aria-hidden="true"><svg class="i"><use href="#i-grip"/></svg></span>
-          <button type="button" id="artPickBtn" class="art-pick" aria-haspopup="true" aria-expanded="false" title="切换 9 种美学画风">
+          <button type="button" id="artPickBtn" class="art-pick" aria-controls="artPop" aria-haspopup="menu" aria-expanded="false" title="切换美学画风">
             <i id="artDot"></i><span class="art-lbl">画风</span><b id="artCurName">平涂</b><span class="art-caret">▾</span>
           </button>
           <span class="vsep"></span>
@@ -435,5 +471,16 @@
 <script type="module" src="./app.js"></script>
 <script type="module" src="./ui.js"></script>
 <script type="module" src="./mobile.js"></script>
+<script type="module">
+  if (nextStudio) import('./studio.js');
+  else {
+    const brand = document.querySelector('#top .brand');
+    const link = document.createElement('a');
+    link.href = '?studio=next';
+    link.textContent = 'V4 工作台';
+    link.style.cssText = 'color:var(--accent-text);font-size:12px;text-decoration:none;margin-left:5px';
+    brand.append(link);
+  }
+</script>
 </body>
 </html>

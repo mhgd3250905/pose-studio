@@ -8,9 +8,9 @@
   "stageOrigin": [0, 0, 0],
   "rom": { "on": true, "profile": "guard" },
   "look": {
-    "art": "shinkai",
+    "art": "court-ink",
     "scene": "court",
-    "wardrobe": { "top": "box-tee", "bottom": "joggers", "footwear": "low-sneakers" },
+    "wardrobe": { "look": "flow-sprint" },
     "hair": { "style": "spiky", "color": "black" },
     "face": "effort"
   },
@@ -181,7 +181,7 @@
         "rightFoot": [22, 0, 0]
       },
       "hands": { "left": "open", "right": "open" },
-      "face": "focus"
+      "face": "cool"
     },
     {
       "t": 1.48,

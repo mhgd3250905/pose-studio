@@ -1,0 +1,271 @@
+// The stage, undo stack, library and mobile drawer all use the same editor instance.
+const $ = id => document.getElementById(id);
+const icon = name => {
+  const paths = {
+    palette: '<path d="M12 21a9 9 0 1 1 9-9c0 3-2.2 4.2-4.6 4.2H15c-2.5 0 .7 4.8-3 4.8Z"/><circle cx="7.3" cy="12" r=".65"/><circle cx="10" cy="7.7" r=".65"/><circle cx="15.2" cy="8" r=".65"/>',
+    pants: '<path d="M6 3h12l2 18h-6l-2-12-2 12H4zM6 6h12"/>',
+    shoe: '<path d="M3 10v7a2 2 0 0 0 2 2h15c1 0 2-3 0-5l-4-2-6-6c-1 3-4 4-7 2zm0 6h18M12 9l-2 2m5 0-2 2"/>',
+    play: '<path fill="currentColor" d="M6 4 20 12 6 20z"/>',
+    check: '<path d="m5 12 4 4 10-10"/>',
+  };
+  return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + (paths[name] || '<use href="#i-'+name+'"/>') + '</svg>';
+};
+const options = entries => entries.map(x => '<option value="'+x.id+'">'+x.name+'</option>').join('');
+const thumb = (kind, id) => '<img loading="lazy" decoding="async" draggable="false" alt="" src="./studio-previews/'+kind+'-'+id+'.webp">';
+const card = (kind,x) => `<button type="button" class="nx-card" data-kind="${kind}" data-id="${x.id}" title="${x.sub || x.name}" aria-pressed="false">
+  <span>${thumb(kind,x.id)}<i>${icon('check')}</i></span><b>${x.name}</b></button>`;
+const colors = (kind, list, custom = false) => `<div class="nx-swatches">${list.map(c => {
+  const fill = c.swatch ? 'linear-gradient(135deg,'+c.swatch[0]+' 48%,'+c.swatch[1]+' 49% 73%,'+c.swatch[2]+' 74%)' : c.base || c.hex;
+  return `<button type="button" data-kind="${kind}" data-id="${c.id}" title="${c.name}" aria-label="${c.name}" aria-pressed="false" style="--fill:${fill}"></button>`;
+}).join('')}${custom ? `<label class="nx-custom" title="自选颜色">${icon('plus')}<input type="color" data-color="${kind}" aria-label="自选颜色"></label>` : ''}</div>`;
+const slots = [['top','上衣','shirt'],['bottom','下装','pants'],['footwear','鞋子','shoe']];
+const looks = {wear:'穿搭', hair:'发型', face:'表情', art:'画风', scene:'场景'};
+const isPortrait = key => key === 'hair' || key === 'face';
+const preferred = ['court-ink','ghibli','cel-anime','indie','pen','oil-classic','arcane'];
+const rail = [
+  ['style','shirt','造型'],['art','palette','画风'],['scene','image','场景'],
+  ['pose','rig','摆姿'],['anno','note','标注'],['library','folder','作品库'],
+];
+function garmentPanel(w) {
+  if (!w) return '<p>服装资源加载失败。请检查连接后重试。</p><button data-reload>重新加载</button>';
+  const presets = w.palettes.looks.filter(x => x.id.startsWith('flow-'));
+  return `<div class="nx-subhead">推荐套装<button id="nxInspect" type="button">素体检查</button></div>
+    <div class="nx-grid nx-outfits">${presets.map(x => card('wear',x)).join('')}</div>
+    <div role="status" id="nxWearNotice" hidden></div>
+    ${slots.map(([key,name,symbol])=>{
+      const items=w.catalog.slots[key];
+      return `<div class="nx-piece"><label>${icon(symbol)}${name}
+        <select aria-label="${name}" data-garment="${key}">
+          ${options(items.filter(x=>x.fit==='next3'||x.id==='none'))}
+          <optgroup label="旧款 · 兼容穿搭">${options(items.filter(x=>!x.fit&&x.id!=='none'))}</optgroup>
+        </select></label>
+        ${colors(key,w.palettes[key],key!=='footwear')}</div>`;
+    }).join('')}`;
+}
+function buildLooks(s) {
+  const pane=document.createElement('div');
+  pane.id='studioLooks';
+  const h=s.hair,f=s.face;
+  const order = x => preferred.includes(x.id) ? preferred.indexOf(x.id) : preferred.length;
+  const grid = (kind,items,cls='') => '<div class="nx-grid '+cls+'">'+items.map(x=>card(kind,x)).join('')+'</div>';
+  pane.innerHTML = `<section data-shelf="wear">${garmentPanel(s.wardrobe)}</section>
+    <section data-shelf="hair" hidden>
+      <div class="nx-subhead">精选发型</div>${grid('hair',h.styles.filter(x=>x.featured),'nx-heads')}
+      <div class="nx-piece" id="nxHairTint"><div class="nx-subhead">发色</div>${colors('color',h.colors)}</div>
+      <div class="nx-piece" id="nxCapTint" hidden><div class="nx-subhead">配件颜色</div>${colors('cap',h.caps)}</div>
+      <details><summary>更多发型与帽子</summary>${grid('hair',h.styles.filter(x=>!x.featured))}</details>
+    </section>
+    <section data-shelf="face" hidden>${grid('face',f.presets)}
+      <div class="nx-piece">${[['eye','眼睛',f.eyes],['brow','眉毛',f.brows],['mouth','嘴巴',f.mouths]].map(([key,label,items])=>
+        `<label>${label}<select data-feature="${key}">${options(items)}</select></label>`).join('')}</div>
+    </section>
+    <section data-shelf="art" hidden>${grid('art',[...s.art.catalog].sort((a,b)=>order(a)-order(b)),'nx-tiles')}</section>
+    <section data-shelf="scene" hidden>${grid('scene',s.scene.catalog,'nx-tiles')}</section>`;
+  return pane;
+}
+function mountEditor(s) {
+  const app=$('app'), main=app.querySelector('main'), stage=$('stage');
+  const w=s.wardrobe, pane=buildLooks(s);
+  const phone=()=>document.documentElement.classList.contains('m-on');
+  let area='style', part='wear', section='wear', previousCamera=null;
+  app.querySelector('.brand .ver').textContent='V4';
+  main.insertAdjacentHTML('afterbegin',`<nav id="nxRail" aria-label="工作区">
+    ${rail.map(([id,symbol,text])=>`<button type="button" data-area="${id}" aria-pressed="false">${icon(symbol)}${text}</button>`).join('')}
+    <a href="?studio=classic" title="打开旧版工作台">${icon('history')}旧版</a></nav>
+    <aside id="nxSide">
+      <header><h2 id="nxTitle">角色造型</h2><span id="nxVersion">${w?.catalog.body==='body-next3.glb'?'Next 03':'兼容模式'}</span></header>
+      <div id="nxTabs">${['wear','hair','face'].map(k=>`<button data-part="${k}">${looks[k]}</button>`).join('')}</div>
+      <div id="nxScroll"></div>
+    </aside>`);
+  stage.insertAdjacentHTML('beforeend',`<div id="nxMedia" class="ov">
+      <button data-jump="art">${icon('palette')}<span></span></button><i></i>
+      <button data-jump="scene">${icon('image')}<span></span></button></div>
+    <div id="nxZoom" class="ov"><button id="nxIn" title="放大" aria-label="放大">${icon('plus')}</button>
+      <button id="nxFrame" title="全身取景" aria-label="全身取景">${icon('focus')}</button>
+      <button id="nxOut" title="缩小" aria-label="缩小">${icon('minus')}</button></div>`);
+  const base=$('baseRow');
+  $('baseBar').querySelector('.lab').textContent='动作';
+  base.insertAdjacentHTML('beforebegin','<button id="nxPrev" aria-label="上一组动作">'+icon('chevron-left')+'</button>');
+  base.insertAdjacentHTML('afterend','<button id="nxNext" aria-label="下一组动作">'+icon('chevron-right')+'</button>');
+  for(const b of base.querySelectorAll('[data-base]')){
+    const id=b.dataset.base;
+    const label = b.textContent;
+    b.innerHTML='<span>'+(s.PS.STATIC_IDS.includes(id)?thumb('pose',id):icon('play'))+'</span><b>'+label+'</b>';
+  }
+  const scrollBy = d => base.scrollBy({left:d*base.clientWidth*.75,behavior:'smooth'});
+  $('nxPrev').onclick=()=>scrollBy(-1);
+  $('nxNext').onclick=()=>scrollBy(1);
+  function scrollButtons(){
+    $('nxPrev').disabled = base.scrollLeft<2;
+    $('nxNext').disabled = base.scrollLeft+base.clientWidth>=base.scrollWidth-2;
+  }
+  function revealPose(){
+    if (phone()) return;
+    const active=base.querySelector('button.on');
+    if (active) active.scrollIntoView({block:'nearest',inline:'nearest'});
+  }
+  requestAnimationFrame(revealPose);
+  s.PS.on('base',()=>requestAnimationFrame(revealPose));
+  base.addEventListener('scroll',scrollButtons,{passive:true});
+  new ResizeObserver(scrollButtons).observe(base);
+  base.addEventListener('wheel',e=>{
+    if(!e.deltaX && e.deltaY && base.scrollWidth>base.clientWidth){e.preventDefault();base.scrollLeft+=e.deltaY;}
+  },{passive:false});
+  function frameHead(){
+    const T=s.mob.THREE,head=s.bones.head;
+    if(!head||!s.anim?.static) return;
+    previousCamera ??= s.camState();
+    head.updateWorldMatrix(true,false);
+    const target=head.localToWorld(new T.Vector3(0,.04,0));
+    const dir=new T.Vector3(section==='face'?.14:.56,.08,1).normalize().applyQuaternion(head.getWorldQuaternion(new T.Quaternion()));
+    const height=section==='face'?.50:.66;
+    const p=target.clone().addScaledVector(dir,height/(2*Math.tan(11*Math.PI/180)));
+    s.applyCamState({p:p.toArray(),t:target.toArray(),f:22});
+  }
+  function endPortrait(){
+    if (!previousCamera) return;
+    const camera=previousCamera; previousCamera=null;
+    s.applyCamState(camera);
+  }
+  function edit(on){
+    if(on)endPortrait();
+    s.viewOverlay.setClean(!on,{silent:true});
+    app.classList.toggle('nx-edit',on);
+  }
+  function renderSection(key) {
+    if(!Object.hasOwn(looks,key))return;
+    section=key;
+    if(!['art','scene'].includes(key))part=key;
+    const tabbed=part===key;
+    $('nxTitle').textContent=tabbed?'角色造型':key==='art'?'美术画风':'场景背景';
+    $('nxVersion').textContent=tabbed?(w?.catalog.body==='body-next3.glb'?'Next 03':'兼容模式'):
+      (key==='art'?s.art.catalog.length+' 种画风':s.scene.catalog.length+' 个场景');
+    $('nxTabs').hidden=!tabbed;
+    for(const b of $('nxTabs').children)b.setAttribute('aria-pressed',b.dataset.part===key);
+    for(const p of pane.children)p.hidden=p.dataset.shelf!==key;
+    pane.parentElement.scrollTop=0;
+    edit(false);
+    if(isPortrait(key))frameHead();else endPortrait();
+    sync();
+  }
+  function navigate(next){
+    if(phone())return;
+    area=next;
+    app.dataset.area=next;
+    if(next==='library')dispatchEvent(new Event('studio-library'));
+    if(app.classList.contains('focus'))$('focusBtn').click();
+    for(const b of $('nxRail').querySelectorAll('button'))b.setAttribute('aria-pressed',b.dataset.area===next);
+    const design=next==='style'||next==='art'||next==='scene';
+    $('nxSide').hidden=!design;
+    if(design)renderSection(next==='style'?part:next);
+    else {
+      endPortrait();
+      edit(next!=='library');
+      if(next!=='library') s.PS.showTab(next==='pose'?'joint':next==='anno'?'anno':'asset');
+    }
+  }
+  function mount(){
+    const host=phone() ? $('mStudioMount') : $('nxScroll');
+    if(!host){ $('nxScroll').append(pane); return; }
+    host.append(pane);
+    if(phone()) {
+      endPortrait();
+      dispatchEvent(new CustomEvent('studio-section',{detail:'wear'}));
+    } else navigate('style');
+  }
+  function sync(){
+    if(!pane.isConnected)return;
+    const hair=s.hair.state;
+    const outfit=w?.selection, palette=w?.colors;
+    const look=w?.palettes.looks.find(x=>slots.every(([k])=>x[k]===outfit[k] && x.colors[k]===palette[k]));
+    const active={
+      art:s.art.style,scene:s.scene.id,hair:hair.style,face:s.face.matchPreset(),
+      color:hair.color,cap:hair.cap,wear:w?.inspecting?null:look?.id,...palette,
+    };
+    for(const b of pane.querySelectorAll('[data-kind]')){
+      const pressed=String(active[b.dataset.kind]===b.dataset.id);
+      if (b.getAttribute('aria-pressed')!==pressed)b.setAttribute('aria-pressed',pressed);
+    }
+    for(const el of pane.querySelectorAll('[data-feature]'))el.value=s.face.expr[el.dataset.feature];
+    $('nxCapTint').hidden=!s.hair.hasCapColor(hair.style);
+    $('nxHairTint').hidden=hair.style==='none';
+    if(!s.hair.styles.find(x=>x.id===hair.style)?.featured)pane.querySelector('details').open=true;
+    if(w){
+      for(const el of pane.querySelectorAll('[data-garment]'))el.value=outfit[el.dataset.garment];
+      for(const el of pane.querySelectorAll('[data-color]')){
+        const key=el.dataset.color, color=palette[key];
+        el.value=w.palettes[key].find(x=>x.id===color)?.base || color;
+        el.parentElement.classList.toggle('chosen',color.startsWith('#'));
+        el.parentElement.style.setProperty('--custom',el.value);
+      }
+      $('nxInspect').textContent=w.inspecting?'恢复穿搭':'素体检查';
+      const notice=$('nxWearNotice');
+      notice.hidden=!(w.failedGarments.length||w.busy||w.inspecting);
+      notice.textContent=w.busy?'正在换装…':w.failedGarments.length?'部分衣物加载失败，点击对应款式重试。':w.inspecting?'正在检查素体，选款即可恢复穿搭。':'';
+    }
+    $('nxMedia').querySelector('[data-jump="art"] span').textContent=s.art.names[s.art.style];
+    $('nxMedia').querySelector('[data-jump="scene"] span').textContent=s.scene.names[s.scene.id];
+  }
+  let scheduled=false;
+  function queueSync(){
+    if(scheduled)return;
+    scheduled=true;requestAnimationFrame(()=>{scheduled=false;sync();});
+  }
+  async function wear(fn){
+    try{
+      if (s.PS.restoringOutfit)await s.PS.whenLookReady();
+      if(w.inspecting && await s.inspectBody(false)===false)return;
+      await fn();
+    }catch(err){s.PS.toast('换装未完成，已保留可用的衣物。');console.warn(err);}
+    finally{sync();}
+  }
+  pane.addEventListener('click',e=>{
+    const b=e.target.closest('button');if(!b)return;
+    if(b.id==='nxInspect'){s.inspectBody(!w.inspecting).then(sync);return;}
+    if(b.hasAttribute('data-reload')){location.reload();return;}
+    const {kind,id}=b.dataset;
+    if(kind==='wear')wear(()=>w.applyLook(id));
+    else if(kind==='art')s.art.set(id,{silent:true,interactive:true});
+    else if(kind==='scene')s.scene.set(id,{silent:true});
+    else if(kind==='face')s.face.setPreset(id,{silent:true});
+    else if(kind==='hair'||kind==='color'||kind==='cap')s.hair.set({[kind==='hair'?'style':kind]:id},{silent:true});
+    else if(kind)wear(()=>w.setColor(kind,id));
+  });
+  pane.addEventListener('change',e=>{
+    const {garment,feature,color}=e.target.dataset,value=e.target.value;
+    if(garment)wear(()=>w.setGarment(garment,value));
+    else if(color)wear(()=>w.setColor(color,value));
+    else if(feature)s.face.set({[feature]:value},{silent:true});
+  });
+  $('nxRail').onclick=e=>{const b=e.target.closest('button');if(b)navigate(b.dataset.area);};
+  $('nxTabs').onclick=e=>{const b=e.target.closest('button');if(b)renderSection(b.dataset.part);};
+  $('nxMedia').onclick=e=>{const b=e.target.closest('button');if(b)navigate(b.dataset.jump);};
+  $('nxIn').onclick=()=>s.cameraCtrl.zoom(1.18);
+  $('nxOut').onclick=()=>s.cameraCtrl.zoom(1/1.18);
+  $('nxFrame').onclick=()=>{previousCamera=null;s.fitView('q34');};
+  $('viewbar').addEventListener('click',e=>{if(e.target.closest('[data-view],#fitBtn'))previousCamera=null;});
+  base.addEventListener('click',e=>{if(e.target.closest('[data-base]'))endPortrait();},true);
+  $('docTitle').addEventListener('click',()=>navigate('asset'),true);
+  if($('faceBoxMore')) $('faceBoxMore').onclick=()=>{
+    if(phone()) {
+      window.__psMobile.setTab('wardrobe');
+      dispatchEvent(new CustomEvent('studio-section',{detail:'face'}));
+    } else {part='face';navigate('style');}
+  };
+  $('panelToggle').addEventListener('click',()=>navigate(area==='pose'?'style':'pose'));
+  $('libToggle').addEventListener('click',()=>navigate(area==='library'?'style':'library'));
+  $('tabs').addEventListener('click',e=>{
+    const t=e.target.closest('[data-tab]')?.dataset.tab;
+    if(t) navigate(t==='joint'?'pose':t);
+  });
+  for(const type of ['ps-art','ps-hair','ps-scene','ps-face','pose-wardrobe'])addEventListener(type,queueSync);
+  addEventListener('studio-section',e=>renderSection(e.detail));
+  addEventListener('studio-edit',e=>edit(e.detail));
+  addEventListener('studio-mobile-ready',mount);
+  s.viewOverlay.setRig(false,{silent:true,persist:false});
+  s.cameraCtrl.setPadOpen(false,{silent:true,persist:false});
+  mount();
+  app.classList.add('nx-ready');
+}
+if (window.__poseStudio?.ready) mountEditor(window.__poseStudio);
+else addEventListener('studio-ready',()=>mountEditor(window.__poseStudio),{once:true});

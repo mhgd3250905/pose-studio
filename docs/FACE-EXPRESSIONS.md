@@ -6,17 +6,14 @@
 
 ## 1. 功能简介与多端入口
 
-在保持原版 Pose Studio「豆豆眼 + 粗直眉」卡通标识感的基础上，为人体建模增加了可自由组合的 **12 种漫画眼型 × 12 种嘴型 × 5 种眉型 × 12 套快捷预设**，支持实时编辑视口与实景棚拍导出，并随 9 大美学画风自动联动配色。
+V4 默认人体为 Next 03，提供 12 套快捷表情。眼睛、嘴巴各有 12 种，眉毛有 5 种，可以独立调整。实时预览和拍照共用 [12 种画风](ART-AND-SCENES.md)。
 
-| 端 / 场景 | 操作入口 | 说明 |
-|---|---|---|
-| **桌面端顶栏浮条** | 画面上方浮条 `表情 ▾` (`#facePickBtn` / `#facePop`) | 4×3 快捷预设、4×3 眼型、4×3 嘴型、5 眉型；带即时 SVG 预览图，与画风面板互斥展开 |
-| **桌面端右侧面板** | 在人体图或画面选中 `头` 后自动展开 `#faceBox` | 提供 12 个快捷预设卡片与眼型/嘴型/眉型下拉微调，点「自定义 ▾」直达完整浮层 |
-| **实景棚拍弹窗** | 弹窗内「表情」一行 (`[data-pfe]`) | 拍照构图时直接切换 12 套表情并实时重渲高清图（`undoable: false` 不污染撤销栈） |
-| **移动端底部抽屉** | ①「工具」页签常驻 `#mFaceToolRow`<br>② 选中 `头` 时「微调」页签顶部 `#mFaceCard` | 触屏大按钮快捷预设 + 眼/嘴/眉下拉框，双方实时双向同步 |
-| **URL 参数直达** | `?expr=<预设>` / `?eye=` / `?mouth=` / `?brow=` | 可组合使用，如 `?expr=cry` 或 `?eye=glare&mouth=grit&brow=angry` |
-
----
+| 入口 | 操作 |
+|---|---|
+| V4 桌面与触屏 | 打开「造型 → 表情」，选预设或分别调眼睛、眉毛和嘴巴。静态姿势查看表情时会自动拉近镜头。 |
+| 拍照 | 通过「表情」一行预览其他预设，拍照预览不写入编辑撤销栈。 |
+| 链接 | `/?studio=next&expr=cry` 或 `/?studio=next&eye=glare&mouth=grit&brow=angry` |
+| 旧版兼容 | `/?studio=classic` 保留顶栏表情浮层、选头面板和手机工具抽屉。 |
 
 ## 2. 完整表情资产目录
 
@@ -54,10 +51,10 @@
 
 所有表情网格均在 **`head` 骨骼局部坐标系** 构造（与模型面部刚性联动），依赖 `toon-r6.js` 提供的两个前置步骤：
 
-1. `faceFix(hm, head, { hx: 0.026, y0: -0.036, y1: 0.045, f: 0.012, iters: 60 })`：抹平原始头部网格中的鼻孔/人中凹凸，生成光洁卡通脸面。
+1. 先检查 `hm.userData.faceSurface`。有专用脸面的模型直接沿用已塑形曲面。缺少该标记的旧模型才执行 `faceFix` 平滑鼻孔和人中。
 2. `headLocalProxy(hm, head)`：构建静止姿态 `head` 局部空间的代理网格，提供射线查询 `zAt(x, y)` 返回脸面表面精确 `z` 值。
 
-### 3.1 `coach-v6j.glb` 实测脸面坐标分布
+### 3.1 旧版 r3 的 `coach-v6j.glb` 坐标样本（仅供对照）
 
 | 区域 | 局部 `y` (m) | 局部 `x` (m) | 表面 `z` (`z0` / `z32`) | 说明 |
 |---|---|---|---|---|
@@ -72,16 +69,14 @@
 
 - **圆头贴面线条 (`makeConformedRibbon`)**：沿 2D 折线采样（直线也必须分段 `10~14` 段以贴合面部凸曲度，防止弦切穿进脸肉里），生成带前后双面与侧壁、6 段圆头端帽的水密 3D 网格；顶点深度取 `Math.max(zAt(edge), zAt(center)) + off`。
 - **任意参数曲面色块 (`makeConformedPatch`)**：用 `(u, v) ∈ [0,1]²` 生成前后双面+闭合边框色块，并用 **2D 有向面积判定自动统一正面朝 `+z`**（彻底消除极坐标/反向参数造成的背面剔除或黑斑）。
-- **分层深度偏移 (`off`, 单位 m)**：保证前后叠放永不 Z-fighting 闪烁：
+- **分层深度偏移 (`off`, 单位 m)**：以下是旧版分层的参考量，调整后要复测遮挡：
   - 底层色块 / 眼白 / 泪瀑 (`fill` / `inner` / `stream`)：`0.0024 ~ 0.0028`
   - 牙齿 / 撕高光 (`teeth` / `shine`)：`0.0030 ~ 0.0032`
   - 墨线描边 / 泪泡 (`ink rim` / `teary`)：`0.0034 ~ 0.0038`
   - 眉毛 (`brow`)：`0.0040`
-- **隔离机制**：所有表情网格都通过 `tagFaceMesh()` 打上 `m.userData.__face = true`、`m.raycast = () => {}`（不干扰 GPU/射线点选骨骼）、`m.frustumCulled = false`，且不加入 `ssoutline` 的 G-Buffer（避免破坏内部轮廓或给细眼线加粗糊边）。
+- `tagFaceMesh()` 用 `__face` 标识表情，避免干扰骨骼点选。厚涂油画和复古水粉在 G-Buffer 中记录可见五官的颜色和遮挡，等大笔触处理完成再合成。其他画风保持原有描边路径。见 [屏幕空间渲染](../site/ssoutline.js)。
 
----
-
-## 4. 九大美学画风四色联动（`FACE_PALETTE_BY_ART`）
+## 4. 画风配色（`FACE_PALETTE_BY_ART`）
 
 `buildFaceRig` 创建 `inkMat`（主墨线/瞳孔）、`whiteMat`（眼白/高光/牙齿）、`innerMat`（张嘴口腔）、`tearMat`（水彩/赛璐璐泪水）四份共享材质。每次 `toonCtrl.setArtStyle(artId)`（无论编辑区切换、3D 实景棚拍还是导出）都会自动同步四色，例如：
 - 透明水彩 (`watercolor`)：暖焦茶墨线 `#5a4339` + 米白棉纸高光 + 淡普蓝水痕泪；
@@ -93,24 +88,23 @@
 ## 5. 数据流、撤销重做、分享码与兼容性
 
 - **撤销 / 重做**：`app.js` 的 `getState()` / `setState()` 保存并恢复 `face: { eye, mouth, brow }`；在编辑器内切换预设或单个部位会写入撤销栈；在实景棚拍弹窗预览时传 `{ undoable: false }` 避免污染姿势编辑撤销历史；`全部复位`（`#resetAll`）会连同表情重置为 `经典`，单个复位 `头`（`#resetOne`）仅复位头骨旋转，保留当前表情。
-- **分享码 (`PS1.` / `PSA1.`)**：在 `poseObj()` 中仅当 `!isDefaultFace(faceExpr)` 时才写入轻量字段 `fe: { e, m, b }`；为默认 `经典` 表情时不写入任何新字段，保证既有分享码逐字节不变、旧版链接自动按 `经典` 打开。
+- **分享码 (`PS1.` / `PSA1.`)**：在 `poseObj()` 中仅当 `!isDefaultFace(faceExpr)` 时才写入轻量字段 `fe: { e, m, b }`；默认表情省略 `fe`。缺少该字段时按「经典」恢复。V4 分享码还可包含造型。
 - **运行时接口**：`window.__poseStudio.face`（及移动端内部桥梁 `window.__poseStudio.mob.face`）提供：
   - `expr`（只读快照）、`set(patch, opt)`、`setPreset(id, opt)`
   - `eyes` / `mouths` / `brows` / `presets` 目录与 `matchPreset()` / `svg(expr)`
-  - `available`（仅启用 `toon` 或 `wardrobe=1` 的 V5/r3 模型为 `true`；旧 `?model=r17` 为 `false`，界面会自动隐藏表情入口）
+  - `available` 表示当前模型是否已创建表情组件。V4 的 Next 03 支持表情。
   - `snap(dx, w, h)`（围绕 `head` 局部前方特写截图，供回归测试直接取图）
-- **兼容模型**：因为 `buildFaceRig` 在 `toon-r6.js` 中对通过 `head` 局部代理几何取样贴面，**默认 r3（`coach-v6j.glb`）、独立换装（`?wardrobe=1`）与 V5（`?body=v5`）均无需改动模型 GLB 即自动兼容**。
-
----
+- 旧版 r3、独立换装和 V5 仍通过局部代理贴面。
 
 ## 6. 接手扩展与验证清单
 
 ### 如何新增一种眼型 / 嘴型 / 预设
 1. 在 `site/face-expr.js` 的 `FACE_EYES` / `FACE_MOUTHS` / `FACE_PRESETS` 末尾追加定义与轻量 SVG 预览（建议保持 4 列对齐，如每组 12 或 16 项）。
 2. 在 `buildEyeSide` 或 `buildMouthGroup` 增加对应分支（复用 `makeConformedRibbon` + `sampleLine`/`sampleQuadBez`/`sampleCircle` 与 `makeConformedPatch`，务必对直线段分段并遵循 3.2 节偏移分层）。
-3. 桌面端面板、选中头卡片、棚拍弹窗、移动端双入口与分享码会**自动读取上述数组并同步渲染，无需改 `app.js` / `mobile.js` / `index.html`**。
+3. 同步检查 V4 面板、拍照和分享码。预设卡片使用 `site/studio-previews/face-<id>.webp`，重建方式见[工作台资源维护](WORKBENCH.md#资源维护)。
 
 ### 改动后的必跑验证
 1. 语法检查：`node --check site/face-expr.js` 及关联改动文件。
-2. ANGLE D3D11 + `?gldebug=1` 实机用 `window.__poseStudio.face.snap(0, 380, 380)` 与 `snap(0.55, 380, 380)` 输出**正脸 + 3/4 侧脸**特写拼图，目视核对贴合无穿模、无悬空，且 `console` 0 报错 / 0 警告。
-3. 跑通分享码 `PS1.` 往返、撤销重做、移动端 `390×844` 选头联动，最后跑一遍 `npm run test:smoke`。
+2. ANGLE D3D11 + `?studio=next&gldebug=1` 实机用 `window.__poseStudio.face.snap(0, 380, 380)` 与 `snap(0.55, 380, 380)` 输出**正脸 + 3/4 侧脸**特写拼图，目视核对贴合无穿模、无悬空，且 `console` 0 报错 / 0 警告。
+3. 跑通分享码 `PS1.` 往返、撤销重做、移动端 `390×844` 选头联动，运行 `npm run test:workbench`。
+4. 用 `node tests/next03-face.mjs site` 复查贴面，用 `npm run test:paint` 复查小尺寸五官、背面遮挡与透明度。

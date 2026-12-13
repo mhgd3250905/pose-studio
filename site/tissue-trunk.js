@@ -88,9 +88,9 @@ export function createTrunkTissue({bones,skinned,version=2,segments,watchCollar=
   }
   // Remove the elastic layer before the other contact solvers sample or
   // rewrite the surface. Save their new positions just before reapplication.
-  function prepare(beforeRestore) {
+  function prepare(beforeRestore, force = false) {
     const scapula=version===3 ? bones.torso.userData.scapula03||0 : 0;
-    needed=scapula!==lastScapula || watch.some(b=>!last.has(b) || !b.quaternion.equals(last.get(b))) ||
+    needed=force || scapula!==lastScapula || watch.some(b=>!last.has(b) || !b.quaternion.equals(last.get(b))) ||
       skinned.length!==slots.length || skinned.some((m,i)=>m!==slots[i]);
     if(!needed) return false;
     beforeRestore?.();

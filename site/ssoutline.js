@@ -4,15 +4,17 @@
  * 管线（每帧，主场景渲染时）：
  *   1) G 缓冲：只画有描边的网格（身体蒙皮网格 + 头发），输出 视空间法线 xy / 部位 id / 该点描边宽度（与外壳同一公式：屏幕比例 frac、距离开方、按部位系数），深度进 DepthTexture；
  *   2) 种子：前景像素 q 若某个 4 邻域像素 n 比「q 的切平面在 n 处的深度」更远超过阈值 thr（= 外壳后推量 olpush·z/4.95，与原描边同阈值），q 是一个轮廓种子；
- *      头发/身体交界阈值 ×0.3；法线夹角 > 95° 的折角也算；
+ *      头发/身体交界阈值 ×0.3。仅在种子处按 5×5 邻域覆盖量估计亚像素位置。
  *   3) Jump Flood：每个像素找最近的种子（log2(最大线宽) 遍，每遍 9 次取样）；
  *   4) 合成：像素 p 离最近种子 s 的距离 ≤ s 的线宽、且 p 在 s 之后（背景或更远的表面）→ 画 s 部位的描边色；外沿 1 px 线性抗锯齿；
  *      gl_FragDepth 写 s 的深度，前面若有别的物体会挡住线（与原外壳一样参与深度测试）。
- * 开销：外壳那一遍蒙皮几何换成 G 缓冲一遍（几何量相同），另加 ~8 遍全屏（每遍 ≤ 9 次取样，RGBA8）。
+ * 开销：外壳那一遍蒙皮几何换成 G 缓冲一遍，Jump Flood 每遍 9 次取样，复用两张 RGBA8。
  *   5) 辅助物（depthTest:false 材质、TransformControls 子树）放到单独图层：G 缓冲和主画面都不画，画完外沿后单独再画一遍叠在最上
  *      （2026-12-06 修旋转圆环与描边交界毛刺：根因是圆环被画进 G 缓冲；无辅助物时跳过、画面不变）。
  * 接口：installSSOutline(...) → { setEnabled(bool), enabled, info }；toon-r6 在 ?ssol=0 时不安装（回原外壳）。 */
 import * as THREE from 'three';
+import { summerField } from './art-summer.js';
+import { drawCourt } from './art-court.js';
 
 const G_VS = /* glsl */`
 attribute float olW; attribute vec4 toonW;
@@ -56,12 +58,13 @@ varying float vRestX;
 varying float vBinding;
 #endif
 uniform float uId; uniform float uHasW;
+uniform bool uPaintFace;
 varying vec3 vN; varying vec4 vW; varying float vWid;
 void main() {
   float id = uId;
   if (uHasW > 0.5) { int r = 0; float m = vW.x; if (vW.y > m) { m = vW.y; r = 1; } if (vW.z > m) { m = vW.z; r = 2; } if (vW.w > m) { m = vW.w; r = 3; } id = float(r + 1); }
   #ifdef CLOTH_BINDING
-  if (vBinding > 0.12) id = 7.0;
+  if (vBinding > 0.12) id = id == 3.0 ? 6.0 : 7.0;
   #endif
   vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
   // The blue byte stores IDs 0..7 directly. For this shirt encode a rest-space
@@ -69,17 +72,25 @@ void main() {
   #ifdef SLEEVE_OVERLAP
   id = 8.0 + 2.0 * floor(clamp(vRestX + 0.5, 0.0, 0.9999) * 124.0) + (id == 7.0 ? 1.0 : 0.0);
   #endif
-  gl_FragColor = vec4(n.xy * 0.5 + 0.5, id / 255.0, clamp(vWid, 0.0, 1.0));
+  gl_FragColor = vec4(n.xy * 0.5 + 0.5, id / 255.0, uPaintFace ? 0.0 : clamp(vWid, 0.0, 1.0));
 }`;
 const Q_VS = /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+// Tags 6 and 7 mark trouser and shirt bindings. Sleeve tags also store
+// the rest-space strip index, with their low bit reserved for the binding.
+const REGIONS = /* glsl */`
+float region(float t) { return t >= 7. ? 2. : (t == 6. ? 3. : t); }
+bool isBinding(float t) { return t == 6. || (t >= 7. && mod(t, 2.) > .5); }
+`;
 const COMMON = /* glsl */`
+${REGIONS}
+uniform float uSeedGrid;
+const float CLOTH_GAP = .028;
 uniform sampler2D tG; uniform sampler2D tD; uniform vec2 uRes; uniform mat4 uPInv; uniform float uPush;
 vec3 viewPos(vec2 px, float d) { vec4 c = vec4((px + 0.5) / uRes * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); vec4 v = uPInv * c; return v.xyz / v.w; }
 vec3 rayPt(vec2 px, float ndcZ) { vec4 v = uPInv * vec4((px + 0.5) / uRes * 2.0 - 1.0, ndcZ, 1.0); return v.xyz / v.w; }
 float dAt(vec2 px) { return texture2D(tD, (px + 0.5) / uRes).x; }
 vec4 gAt(vec2 px) { return texture2D(tG, (px + 0.5) / uRes); }
 float tag(vec4 g) { return floor(g.z * 255.0 + 0.5); }
-float region(float t) { return t < 8.0 ? t : (mod(t, 2.0) > 0.5 ? 7.0 : 2.0); }
 bool separatePanels(float a, float b) {
   // A jump of six strips (~4 cm of this garment) across a single screen
   // neighbour means different parts of the cloth overlap in this view.
@@ -92,26 +103,33 @@ const SEED_FS = /* glsl */`
 ${COMMON}
 varying vec2 vUv;
 bool disc(vec2 q, vec3 Pq, vec3 Nq, float tq, vec2 off) {
-  vec2 n = q + off; if (n.x < 0.0 || n.y < 0.0 || n.x >= uRes.x || n.y >= uRes.y) return true;
+  vec2 n = q + off; if (n.x < 0.0 || n.y < 0.0 || n.x >= uRes.x || n.y >= uRes.y) return false;
   float dn = dAt(n); if (dn >= 1.0) return true;                        // 邻居是背景 → 外轮廓
   vec3 Pn = viewPos(n, dn);
   float thr = uPush * (-Pq.z / 4.95);
   vec4 gn = gAt(n); float tn = tag(gn), idq = region(tq), idn = region(tn);
   if (separatePanels(tq, tn) && Pq.z > Pn.z) return true;
   // A fitted binding often touches the skin without a depth discontinuity.
-  if (idq == 7.0 && idn == 1.0) return true;
-  bool objEdge = (idq > 4.5 && idq < 6.5) != (idn > 4.5 && idn < 6.5);
+  if (isBinding(tq) && idn == 1.0) return true;
+  bool objEdge = (idq == 5.0) != (idn == 5.0);
+  float t2 = thr * (objEdge ? 0.3 : 1.0);
+  if (idq == 5. && idn == 5.) t2 = max(t2, .011);
+  float direct = Pq.z - Pn.z;
+  // At grazing angles a continuous sleeve can generate false seeds one
+  // texel behind the real seam. They steal its nearest pixel even when
+  // their own ink is rejected later. Keep actual panel crossings above.
+  if (idq == idn && (idq == 2. || idq == 3.) && direct < CLOTH_GAP) return false;
+  // Continuous surfaces need no ray-plane intersection or opposite sample.
+  if (direct <= t2) return false;
   // q 的切平面沿 n 的视线求交，得到「连续表面上 n 应有的深度」
   vec3 A = rayPt(n, -1.0), B = rayPt(n, 1.0), D = B - A; float den = dot(Nq, D);
   float zp = -1e9; if (abs(den) > 1e-6) { float t = dot(Nq, Pq - A) / den; zp = (A + t * D).z; }
   float gap = (abs(den) > 1e-6) ? (zp - Pn.z) : 0.0;                    // >0：n 比切平面预测更远（视空间 z 为负）
-  float direct = Pq.z - Pn.z;                                           // >0：n 比 q 本身更远
+  if (Nq.z > 0.35 && gap > t2) return true;
   // 掠射（切平面几乎平行视线）时切平面预测不可靠 → 改用二阶差分：跳变量减去 q 另一侧的坡度
   vec2 o = q - off; float dq2 = 0.0;
   if (o.x >= 0.0 && o.y >= 0.0 && o.x < uRes.x && o.y < uRes.y) { float dO = dAt(o); if (dO < 1.0) dq2 = max(0.0, viewPos(o, dO).z - Pq.z); }
-  float t2 = thr * (objEdge ? 0.3 : 1.0);
-  if (direct > t2 && ((Nq.z > 0.35 && gap > t2) || direct - dq2 > t2)) return true;
-  return false;
+  return direct - dq2 > t2;
 }
 void main() {
   vec2 q = floor(vUv * uRes); float d = dAt(q);
@@ -119,20 +137,40 @@ void main() {
   vec4 g = gAt(q); vec3 Pq = viewPos(q, d); vec3 Nq = vec3(g.xy * 2.0 - 1.0, 0.0); Nq.z = sqrt(max(0.0, 1.0 - dot(Nq.xy, Nq.xy)));
   float tq = tag(g);
   bool s = disc(q, Pq, Nq, tq, vec2(1.0, 0.0)) || disc(q, Pq, Nq, tq, vec2(-1.0, 0.0)) || disc(q, Pq, Nq, tq, vec2(0.0, 1.0)) || disc(q, Pq, Nq, tq, vec2(0.0, -1.0));
-  gl_FragColor = s ? vec4(enc16(q.x), enc16(q.y)) : vec4(1.0);
+  if (!s) { gl_FragColor = vec4(1.0); return; }
+  // Reconstruct the contour between pixels from the local foreground area.
+  // An axis-aligned edge has ten outside neighbours. Convex stair corners move
+  // inward, concave ones outward. Keep the source texel for IDs and depth.
+  float count = 0.;
+  vec2 normal = vec2(0.);
+  for (int y = -2; y <= 2; ++y) for (int x = -2; x <= 2; ++x) {
+    if (x == 0 && y == 0) continue;
+    vec2 off = vec2(float(x),float(y));
+    float t = tag(gAt(q + off));
+    if (region(tq) != region(t) || separatePanels(tq, t)) {
+      normal += off;
+      count += 1.;
+    }
+  }
+  vec2 offset = normal * inversesqrt(max(dot(normal,normal), 1.)) * clamp((10.-count)/5., -.42, .42);
+  vec2 pos = floor((q + .5 + offset) * uSeedGrid);
+  gl_FragColor = vec4(enc16(pos.x), enc16(pos.y));
 }`;
 const JFA_FS = /* glsl */`
+uniform float uSeedGrid;
 uniform sampler2D tS; uniform vec2 uRes; uniform float uStep;
 varying vec2 vUv;
-vec2 enc16(float v) { return vec2(mod(v, 256.0), floor(v / 256.0)) / 255.0; }
 float dec16(vec2 e) { return floor(e.x * 255.0 + 0.5) + 256.0 * floor(e.y * 255.0 + 0.5); }
 void main() {
-  vec2 p = floor(vUv * uRes); float best = 1e20; vec2 bs = vec2(65535.0);
+  vec2 p = floor(vUv * uRes); vec2 center = (p + .5) * uSeedGrid - .5;
+  float best = 1e20; vec4 nearest = vec4(1.0);
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
     vec2 o = p + vec2(float(i), float(j)) * uStep; if (o.x < 0.0 || o.y < 0.0 || o.x >= uRes.x || o.y >= uRes.y) continue;
-    vec4 e = texture2D(tS, (o + 0.5) / uRes); vec2 s = vec2(dec16(e.xy), dec16(e.zw)); if (s.x > 65000.0) continue;
-    vec2 dd = s - p; float l = dot(dd, dd); if (l < best) { best = l; bs = s; } }
-  gl_FragColor = bs.x > 65000.0 ? vec4(1.0) : vec4(enc16(bs.x), enc16(bs.y));
+    vec4 e = texelFetch(tS, ivec2(o), 0);
+    if (e.y == 1.0) continue; // Empty seed (65535). Valid screen coordinates are below 65280.
+    vec2 dd = vec2(dec16(e.xy), dec16(e.zw)) - center;
+    float l = dot(dd, dd); if (l < best) { best = l; nearest = e; } }
+  gl_FragColor = nearest;
 }`;
 const COMP_FS = /* glsl */`
 #ifndef ART_STYLE
@@ -146,10 +184,13 @@ float h21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx 
 float vn2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
 #endif
 void main() {
-  vec2 p = floor(vUv * uRes); vec4 e = texture2D(tS, (p + 0.5) / uRes); vec2 s = vec2(dec16(e.xy), dec16(e.zw));
-  if (s.x > 65000.0) discard;
-  float ds = dAt(s); vec4 gs = gAt(s); float w = gs.w * uWmax; float l = length(p - s);
-  float sourceTag = tag(gs), destTag = sourceTag >= 8.0 || sourceTag == 7.0 ? tag(gAt(p)) : 0.0;
+  vec2 p = floor(vUv * uRes); vec4 e = texture2D(tS, (p + 0.5) / uRes);
+  if (e.y == 1.) discard;
+  vec2 pos = (vec2(dec16(e.xy), dec16(e.zw)) + .5) / uSeedGrid;
+  vec2 s = floor(pos);
+  float ds = dAt(s); vec4 gs = gAt(s); float w = gs.w * uWmax; float l = length(p + .5 - pos);
+  float sourceTag = tag(gs), destTag = tag(gAt(p));
+  bool binding = isBinding(sourceTag);
   bool overlap = false;
   if (sourceTag >= 8.0 && destTag >= 8.0 && l < w + 1.0) {
     vec2 edge = vec2(0.0);
@@ -158,45 +199,59 @@ void main() {
       if (separatePanels(sourceTag, tag(gAt(s + off))) && ds < dAt(s + off)) edge += off;
     }
     overlap = dot(edge, edge) > 0.0;
-    if (overlap) {
-      l = length(p - s - 0.5 * normalize(edge));
-      w = max(0.83, w * 0.3);
-    }
+    if (overlap) l = length(p + .5 - pos - .5 * normalize(edge));
   }
   #if ART_STYLE > 0
     float nLine = vn2(p * 0.085);
     float nTooth = vn2(p * 0.38) * 0.65 + vn2(p * 0.95) * 0.35;
     vec3 Ns = vec3(gs.xy * 2.0 - 1.0, 0.0); Ns.z = sqrt(max(0.0, 1.0 - dot(Ns.xy, Ns.xy)));
-    float sNl = dot(Ns, normalize(uLight));
+    // The thin folded rim exposes several different normals within a pixel.
+    // Keep a single tone along the trim, with each style's own nib and texture.
+    float sNl = (binding || overlap) ? .18 : dot(Ns, normalize(uLight));
     float found = 1.0;
     #if ART_STYLE == 1
       // 1: 新海诚日漫 — 极纤细通透的剧场版彩色线稿，受光侧融进阳光泛光
       found = mix(0.88, 0.30, smoothstep(0.14, 0.76, sNl));
       w *= 0.48 * (0.82 + 0.28 * nLine) * (0.72 + 0.32 * found);
     #elif ART_STYLE == 2
-      // 2: 日系手绘插画（图3 — 纤细利落 0.3mm 暖深棕手绘针管笔线，均匀干净不臃肿）
-      found = mix(0.96, 0.80, smoothstep(0.20, 0.85, sNl));
-      w *= 0.42 * (0.86 + 0.26 * nLine) * (0.86 + 0.16 * found);
+      // A continuous, narrow warm outline with more weight in shade.
+      found = mix(.99,.79,smoothstep(.12,.85,sNl));
+      float nib = max(1.16*clamp(uRes.y/850.,.84,2.5),w*.62);
+      w = nib*(.90+.24*nLine)*found;
     #elif ART_STYLE == 3
-      // 3: 钢笔速写（图1 — 极致轻重对比：受光游丝细线，背光关键转折果断重笔顿挫！）
-      found = mix(1.0, 0.36, smoothstep(0.10, 0.74, sNl));
-      w *= 0.50 * (0.40 + 1.12 * nLine) * (0.44 + 0.68 * found);
+      found = mix(1.,.71,smoothstep(.10,.74,sNl));
+      float nib = max(1.35*clamp(uRes.y/850.,.85,2.5),w*.67);
+      w = nib*(.65+.83*nLine)*found;
     #elif ART_STYLE == 4
       // 4: 炭笔素描 — 仅背光侧极轻断续炭粉边，受光白粉面完全无黑线！
       found = mix(0.88, 0.02, smoothstep(-0.04, 0.54, sNl));
       w *= 0.42 * (0.56 + 0.72 * nLine) * (0.28 + 0.76 * found);
     #elif ART_STYLE == 7
-      // 7: 柔绘油画（上一版 r4.1 经典虚实油画描边）
-      found = mix(0.90, 0.14, smoothstep(0.08, 0.68, sNl));
-      w *= 0.58 * (0.64 + 0.66 * nLine) * (0.48 + 0.62 * found);
+      found = mix(.74,.18,smoothstep(-.05,.75,sNl));
+      w = max(.95,w*.59)*(.65+.85*nLine);
     #elif ART_STYLE == 9
-      // 9: 双城之战 — 连续利落雕塑棱角概念炭墨线（全轮廓不断点，背光折角果断加粗）
-      found = mix(1.0, 0.92, smoothstep(0.30, 0.92, sNl));
-      w *= 0.82 * (0.90 + 0.20 * nLine) * (0.86 + 0.16 * found);
+      found = mix(.98,.51,smoothstep(.10,.72,sNl));
+      w = max(1.04,w*.72)*(.77+.49*nLine)*found;
+    #elif ART_STYLE == 10
+      found = mix(.98,.78,smoothstep(.08,.84,sNl));
+      w = max(1.24*clamp(uRes.y/850.,.88,2.8),w*.63)*(.94+.13*nLine)*found;
+    #elif ART_STYLE == 11
+      found = 1.;
+      float pen = max(1.57*clamp(uRes.y/850.,.91,3.),w*.81);
+      w = pen*mix(1.08,.87,smoothstep(.1,.73,sNl));
+      if (sourceTag == 1. && destTag == 1.) w *= .55;
+    #elif ART_STYLE == 12
+      found = mix(.98,.63,smoothstep(.08,.87,sNl));
+      float nib = max(1.18*clamp(uRes.y/850.,.86,2.5),w*.60);
+      w = nib*(.65+.69*nLine)*found;
+      if (sourceTag == 1. && destTag == 1.) w *= .62;
     #else
       found = 0.0; w = 0.0;
     #endif
   #endif
+  // A sleeve crossing the torso gets one fine internal line. Apply the cap
+  // after the style's minimum nib width so it survives at every zoom level.
+  if (overlap) w = max(.84, w * .31);
   float a = clamp(w + 0.5 - l, 0.0, 1.0); if (a <= 0.0) discard;
   #if ART_STYLE == 1
     a *= found * 0.94;
@@ -210,32 +265,45 @@ void main() {
     a *= found * mix(0.48, 0.92, nTooth);
   #elif ART_STYLE == 9
     a *= found * mix(0.90, 1.0, smoothstep(0.08, 0.54, nTooth));
+  #elif ART_STYLE == 10 || ART_STYLE == 11 || ART_STYLE == 12
+    a *= found;
   #elif ART_STYLE > 0
     a = 0.0;
   #endif
   #if ART_STYLE > 0
     if (a <= 0.02) discard;
   #endif
-  if (uCore > 0.5) { if (a < 0.5) discard; a = 1.0; }
+  // Only opaque pixels may write the depth prepass. Blend the fringe once.
+  if (uCore > 0.5 && a < 1.0) discard;
   vec3 Ps = viewPos(s, ds); float thr = uPush * (-Ps.z / 4.95); vec4 c4 = uP * vec4(Ps.xy, Ps.z - thr * uPushK, 1.0);
   int id = int(region(sourceTag)); vec3 c = uCol[0];
   if (overlap) {
     float z = viewPos(p, dAt(p)).z;
     c4 = uP * vec4(Ps.xy, max(Ps.z, z) + 0.004, 1.0);
-  }
-  if (id == 7 && !overlap) {
+  } else if (id == 2 || id == 3) {
     float dest = region(destTag);
     float destZ = viewPos(p, dAt(p)).z;
-    if ((dest == 2.0 || dest == 7.0) && abs(Ps.z - destZ) < 0.035) discard;
-    if (dest == 1.0 && abs(Ps.z - destZ) < 0.006) {
-      c4 = uP * vec4(Ps.xy, destZ + 0.0001, 1.0);
+    // The same rounded surface can wind up behind its own silhouette.
+    // Keep depth breaks between folds and the separate-panel case above.
+    bool inner = false;
+    #if ART_STYLE == 0
+      // With MSAA, part of the first fabric pixel can still show skin.
+      // Include that pixel only where the rib actually meets the skin.
+      if (binding && all(equal(s, p))) {
+        inner = tag(gAt(s+vec2(1.,0.))) == 1. || tag(gAt(s-vec2(1.,0.))) == 1. ||
+                tag(gAt(s+vec2(0.,1.))) == 1. || tag(gAt(s-vec2(0.,1.))) == 1.;
+      }
+    #endif
+    if (!inner && dest == float(id) && abs(Ps.z - destZ) < (binding ? .035 : CLOTH_GAP)) discard;
+    if (inner || (binding && dest == 1. && abs(Ps.z - destZ) < .006)) {
+      c4 = uP * vec4(Ps.xy, max(Ps.z,destZ) + .001, 1.);
     }
   }
-  if (id == 2 || id == 7) c = uCol[1]; else if (id == 3) c = uCol[2]; else if (id == 4) c = uCol[3]; else if (id == 5) c = uCol[4];
+  if (id == 2) c = uCol[1]; else if (id == 3) c = uCol[2]; else if (id == 4) c = uCol[3]; else if (id == 5) c = uCol[4];
   #if ART_STYLE == 1
     c = mix(c * 1.12, vec3(0.045, 0.026, 0.11), smoothstep(0.2, 0.8, sNl) * 0.48);
   #elif ART_STYLE == 2
-    c = vec3(0.015, 0.011, 0.009);
+    c = id == 1 ? vec3(.105,.047,.043) : mix(vec3(.043,.027,.042),c,.14);
   #elif ART_STYLE == 3
     c = vec3(0.004, 0.004, 0.007);
   #elif ART_STYLE == 4
@@ -244,6 +312,12 @@ void main() {
     c = mix(c * 0.86, vec3(0.08, 0.055, 0.06), 0.32);
   #elif ART_STYLE == 9
     c = vec3(0.012, 0.009, 0.012);
+  #elif ART_STYLE == 10
+    c = id == 1 ? vec3(.127,.047,.026) : mix(vec3(.033,.035,.027),c,.15);
+  #elif ART_STYLE == 11
+    c = vec3(.007,.005,.027);
+  #elif ART_STYLE == 12
+    c = id == 1 ? vec3(.050,.021,.017) : vec3(.014,.010,.014);
   #endif
   gl_FragColor = vec4(c, a); gl_FragDepth = clamp((c4.z / c4.w) * 0.5 + 0.5, 0.0, 1.0);
   #include <colorspace_fragment>
@@ -253,6 +327,10 @@ const PAPER_FS = /* glsl */`
 #define ART_STYLE 0
 #endif
 uniform vec3 uBg; uniform float uArt; uniform vec2 uRes;
+#if ART_STYLE == 10 || ART_STYLE == 12
+uniform sampler2D uField;
+uniform vec4 uFeet[2];
+#endif
 varying vec2 vUv;
 float h21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float vn2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -264,11 +342,15 @@ void main() {
   #if ART_STYLE == 1
     c *= (0.98 + 0.04 * vn2(vUv * 3.5)) * (1.0 - dot(dv, dv) * 0.14);
   #elif ART_STYLE == 2
-    float g1 = vn2(p * 0.36) * 0.6 + vn2(p * 0.90) * 0.4;
-    c *= (0.985 + 0.028 * g1) * (1.0 - dot(dv, dv) * 0.10);
+    float wash = vn2(vUv*6.)*.08 + vn2(p*.045)*.014;
+    float sky = smoothstep(.08,1.08,vUv.y+.25*dv.x+wash);
+    c = mix(vec3(1.,.916,.784),vec3(.464,.742,.817),sky);
+    c += vec3(.085,.052,.042)*(1.-smoothstep(.07,.64,length(dv+vec2(.23,-.15))));
+    if (uBg.r < .2) c = mix(vec3(.042,.057,.104),vec3(.176,.319,.369),sky);
   #elif ART_STYLE == 3
-    float g1 = vn2(p * 0.36) * 0.6 + vn2(p * 0.92) * 0.4;
-    c *= (0.985 + 0.025 * g1) * (1.0 - dot(dv, dv) * 0.08);
+    float grain = (vn2(p*.46)+vn2(p*.85))*.5;
+    c = vec3(.976,.961,.918)*(.98+.04*grain)*(1.-dot(dv,dv)*.065);
+    if (uBg.r < .2) c *= vec3(.65,.63,.60);
   #elif ART_STYLE == 4
     float g1 = vn2(p * 0.40) * 0.56 + vn2(p * 1.02) * 0.44;
     float laid = 0.5 + 0.5 * sin(p.y * 0.95 + (g1 - 0.5) * 1.2);
@@ -281,15 +363,79 @@ void main() {
     float gesso = vn2(p * 0.045) * 0.6 + vn2(p * 0.16) * 0.4;
     c *= (0.94 + 0.08 * gesso) * (0.975 + 0.045 * weave) * (1.0 - dot(dv, dv) * 0.30);
   #elif ART_STYLE == 7
-    float weave = (sin(p.x * 1.25) * 0.5 + 0.5) * (sin(p.y * 1.25) * 0.5 + 0.5);
-    float gesso = vn2(p * 0.045) * 0.6 + vn2(p * 0.16) * 0.4;
-    c *= (0.93 + 0.09 * gesso) * (0.965 + 0.065 * weave) * (1.0 - dot(dv, dv) * 0.30);
+    // Underpainting, lighter near the key. Let the canvas show through.
+    vec2 q = vec2(dv.x+.55*dv.y,dv.y-.55*dv.x);
+    float scuff = vn2(q*vec2(6.,23.))*.48+vn2(q*vec2(16.,88.))*.36+vn2(q*vec2(48.,276.))*.16;
+    float wash = .24*vn2(dv*6.)+.26*scuff;
+    float pool = smoothstep(.13,.95,length((dv+vec2(.14,-.18))*vec2(1.15,1.))+.58*dv.x+wash);
+    c = mix(vec3(.875,.708,.491),vec3(.155,.245,.264),pool);
+    c *= (.89+.22*scuff)*vig;
+    if (uBg.r < .2) c *= vec3(.37,.45,.48);
   #elif ART_STYLE == 8
     float tooth = vn2(p * 0.40) * 0.58 + vn2(p * 1.05) * 0.42;
     c *= (0.955 + 0.08 * tooth) * vig;
   #elif ART_STYLE == 9
-    float tooth = vn2(p * 0.38) * 0.58 + vn2(p * 1.00) * 0.42;
-    c *= (0.955 + 0.075 * tooth) * (1.0 - dot(dv, dv) * 0.34);
+    vec2 q = vec2(dv.x+.62*dv.y,dv.y-.62*dv.x);
+    float dry = vn2(q*vec2(9.,87.))*.6+vn2(q*vec2(35.,316.))*.4;
+    float slant = q.x+.42*q.y+.12*dry+.05*vn2(q*8.);
+    float light = 1.-smoothstep(.10,.62,length((dv-vec2(.09,.13))*vec2(.96,1.12)));
+    float beam = 1.-smoothstep(-.33,-.04,slant);
+    c = mix(vec3(.009,.014,.035),vec3(.024,.177,.204),light+.13*dry);
+    c = mix(c,vec3(.52,.202,.078),beam*(.19+.58*vUv.y));
+    c += vec3(.17,.072,.023)*(1.-smoothstep(.0,.036,abs(slant+.22)))*dry;
+    c *= (.83+.34*dry)*vig;
+  #elif ART_STYLE == 10
+    vec2 uv = .5+dv*vec2(min(1.,.5*uRes.x/uRes.y),1.);
+    // Uneven dry-brush edges where sky, clouds and foliage meet.
+    vec2 texel = vec2(1./2048.,1./1024.);
+    vec2 q = uv / texel;
+    float water = vn2(q*.087);
+    float grain = vn2(q*.54);
+    vec2 warp = vec2(grain+water-1.,vn2(q*.19)-.5);
+    c = texture2D(uField,uv+texel*warp*2.).rgb;
+    c *= .948+.042*water+.062*grain;
+    // Two soft strokes on the grass follow the projected soles. Suppress
+    // them for raised feet, close-ups and anything above the meadow.
+    float shadow = 0.;
+    for (int i=0;i<2;i++) {
+      vec2 d = (vUv-uFeet[i].xy)*vec2(uRes.x/uRes.y,1.) / max(.001,uFeet[i].z);
+      d.x -= .17;
+      d.y -= .045;
+      float r = length(d*vec2(.84,3.7)) + .17*(water+grain-1.);
+      shadow = max(shadow,(1.-smoothstep(.55,1.22,r))*uFeet[i].w);
+    }
+    c *= 1.-shadow*vec3(.58,.41,.12);
+    if (uBg.r < .2) c *= vec3(.77,.82,.88);
+  #elif ART_STYLE == 11
+    // Cut-paper shapes and a clean sky-blue field for the cel portrait.
+    vec2 q = dv*vec2(uRes.x/uRes.y,1.);
+    float line = q.y-.42*q.x;
+    float aa = 1.45/uRes.y;
+    float sun = 1.-smoothstep(.347-aa,.347+aa,length(q-vec2(-.085,.074)));
+    c = mix(vec3(.234,.675,.938),vec3(.389,.813,1.),smoothstep(-.20,.52,q.y));
+    c = mix(c,vec3(1.,.719,.039),sun);
+    float white = 1.-smoothstep(.010-aa,.010+aa,abs(line+.266));
+    white += 1.-smoothstep(.003-aa,.003+aa,abs(line+.241));
+    c = mix(c,vec3(1.,.986,.86),clamp(white,0.,1.));
+    c = mix(c,vec3(.073,.344,.85),1.-smoothstep(-.314-aa,-.314+aa,line));
+    if (uBg.r < .2) c = mix(vec3(.029,.071,.221)+c*.21,c,sun*.77+white*.45);
+  #elif ART_STYLE == 12
+    vec2 uv = .5+dv*vec2(min(1.,.5*uRes.x/uRes.y),1.);
+    vec2 q = uv*vec2(2048.,1024.);
+    float dry = vn2(q*.47)-.5;
+    // Slight separation between the player and the spectator stands.
+    c = texture2D(uField,uv+vec2(dry*.00025,(vn2(q*.24)-.5)*.00039),1.06).rgb;
+    c = mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),.21)*(1.+dry*.032);
+    float shadow = 0.;
+    for (int i=0;i<2;i++) {
+      vec2 d = (vUv-uFeet[i].xy)*vec2(uRes.x/uRes.y,1.) / max(.001,uFeet[i].z);
+      d -= vec2(.12,.025);
+      float r = length(d*vec2(.81,4.4))+.11*dry;
+      shadow = max(shadow,((1.-smoothstep(.28,1.38,r))*.71+
+                         (1.-smoothstep(.13,.83,r))*.29)*uFeet[i].w);
+    }
+    c *= 1.-shadow*vec3(.61,.58,.47);
+    if (uBg.r < .2) c *= vec3(.72,.76,.84);
   #endif
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
@@ -297,6 +443,9 @@ void main() {
 const ART_POST_FS = /* glsl */`
 #ifndef ART_STYLE
 #define ART_STYLE 1
+#endif
+#if ART_STYLE == 2 || ART_STYLE == 3 || ART_STYLE == 7 || ART_STYLE == 9 || ART_STYLE == 10 || ART_STYLE == 11 || ART_STYLE == 12
+#define INK_POST
 #endif
 uniform sampler2D tColor;
 uniform sampler2D tG;
@@ -313,19 +462,27 @@ float plum(vec3 c) { return sqrt(max(alum(c), 0.0)); }
 vec3 asat(vec3 c, float k) { float l = alum(c); return clamp(mix(vec3(l), c, k), 0.0, 1.0); }
 vec3 safeCol(vec2 uv, vec3 fallback) {
   vec4 s = texture2D(tColor, clamp(uv, 0.0, 1.0));
-  return s.a > 0.5 ? s.rgb : fallback;
+  #ifdef INK_POST
+    return s.a > .5 ? s.rgb/s.a : fallback;
+  #else
+    return s.a > 0.5 ? s.rgb : fallback;
+  #endif
 }
-#if ART_STYLE != 6 && ART_STYLE != 7
+#if ART_STYLE != 6
 vec3 nAt(vec2 uv) {
   vec4 g = texture2D(tG, clamp(uv, 0.0, 1.0));
+  #if ART_STYLE == 8
+    // Expression pixels contain pigment in place of surface normals.
+    if (g.a > .5) return vec3(0., 0., -1.);
+  #endif
   vec3 n = vec3(g.xy * 2.0 - 1.0, 0.0);
   n.z = sqrt(max(0.0, 1.0 - dot(n.xy, n.xy)));
   return n;
 }
+${REGIONS}
 float regAt(vec2 uv) {
   float t = floor(texture2D(tG, clamp(uv, 0.0, 1.0)).z * 255.0 + 0.5);
-  float r = t < 8.0 ? t : (mod(t, 2.0) > 0.5 ? 7.0 : 2.0);
-  return r == 7.0 ? 2.0 : r;
+  return region(t);
 }
 float garmentSeam(vec2 uv, vec2 px) {
   float d0 = texture2D(tD, clamp(uv, 0.0, 1.0)).x;
@@ -354,13 +511,89 @@ vec2 interiorCrease(vec2 uv, vec2 px) {
   vec3 nL = nAt(uv - vec2(px.x, 0.0));
   vec3 nU = nAt(uv + vec2(0.0, px.y));
   vec3 nD = nAt(uv - vec2(0.0, px.y));
+  #if ART_STYLE == 8
+    if (min(min(nR.z,nL.z),min(nU.z,nD.z)) < 0.) return vec2(0.);
+  #endif
   float nGrad = length(nR - nL) + length(nU - nD);
   float valley = max(0.0, -(nR.x - nL.x) - (nU.y - nD.y));
   float crease = smoothstep(0.28, 0.88, nGrad * 0.76 + valley * 1.25);
+  if (regAt(uv) == 5.) crease *= .34;
   return vec2(crease, nGrad);
 }
 #endif
-#if ART_STYLE == 6 || ART_STYLE == 8 || ART_STYLE == 9
+#ifdef INK_POST
+// Use the inside of the silhouette as well as the outer fringe. The
+// neighbour test sees through the photo and never mistakes paper for skin.
+float outside(vec2 uv) {
+  return step(.9995,texture2D(tD,clamp(uv,0.,1.)).x);
+}
+// Resolve the ink on the inner edge and the seam together. Background has
+// tag zero. Counting neighbours gives a partial stroke at a diagonal step.
+vec2 inkEdges(vec2 uv, vec2 px) {
+  float here = regAt(uv);
+  vec2 hits = vec2(0.);
+  for (int y = -1; y <= 1; ++y) for (int x = -1; x <= 1; ++x) {
+    if (x == 0 && y == 0) continue;
+    float other = regAt(uv + vec2(float(x),float(y))*px);
+    hits += vec2(other == 0., other != 0. && other != here);
+  }
+  return smoothstep(vec2(0.), vec2(3.5), hits);
+}
+// A small, sharply offset shadow joins overlapping forms (chin, hands,
+// fringe). Use the depth difference relative to perspective depth.
+float castInk(vec2 uv,vec2 px,float here) {
+  vec2 delta = vec2(-2.6,4.0)*px;
+  float front = texture2D(tD,clamp(uv+delta,0.,1.)).x;
+  float depth = (here-front)/max(.0001,1.-here);
+  return smoothstep(.009,.018,depth);
+}
+float border(vec2 uv,vec2 px) {
+  return max(max(outside(uv+vec2(px.x,0.)),outside(uv-vec2(px.x,0.))),
+             max(outside(uv+vec2(0.,px.y)),outside(uv-vec2(0.,px.y))));
+}
+#endif
+#if ART_STYLE == 7 || ART_STYLE == 9
+// Five samples along the brush, rejecting large tonal jumps so a stroke
+// won't pull bright clothes into hair or smudge facial features.
+vec3 daub(vec3 c,vec2 delta,float tolerance) {
+  vec3 paint = c;
+  float weight = 1.;
+  for(int j=-2;j<=2;j++){
+    if(j==0) continue;
+    vec3 other = safeCol(vUv+float(j)*delta,c);
+    float w = (1.-smoothstep(.03,tolerance,length(other-c)))*(abs(j)==1?.82:.54);
+    paint += other*w;
+    weight += w;
+  }
+  return paint/weight;
+}
+#endif
+#if ART_STYLE == 6 || ART_STYLE == 8
+// In these two styles the G buffer holds depth-tested pigment wherever
+// alpha is set. Large brush strokes see only the uninterrupted base paint.
+vec4 faceTap(vec2 uv) {
+  vec4 g = texture2D(tG, uv);
+  return vec4(sqrt(g.rgb)*g.a, g.a);
+}
+vec3 paintFeatures(vec2 uv, vec2 px, vec3 paint) {
+  vec4 g = texture2D(tG,uv);
+  if (g.a == 0. && floor(g.b*255.+.5) != 1.) return paint;
+  vec2 dx = vec2(px.x, 0.), dy = vec2(0., px.y);
+  vec4 horiz = faceTap(uv+dx)+faceTap(uv-dx);
+  vec4 vert = faceTap(uv+dy)+faceTap(uv-dy);
+  if (g.a+horiz.a+vert.a == 0.) return paint;
+  vec4 pigment = vec4(sqrt(g.rgb)*g.a, g.a);
+  // Blend corners more than straight strokes in perceptual space. Keep
+  // one-pixel eyelids and the line between the teeth dark in wide shots.
+  float bend = min(length(horiz-2.*pigment),length(vert-2.*pigment));
+  float aa = mix(.14,.48,smoothstep(.08,.94,bend));
+  vec4 brush = mix(pigment, (horiz+vert)*.25, aa);
+  vec3 under = sqrt(max(paint,vec3(0.)));
+  float grain = avn2(gl_FragCoord.xy*.48);
+  float opacity = ART_STYLE == 6 ? .895+.055*grain : .935+.04*grain;
+  vec3 result = under*(1.-opacity*brush.a)+brush.rgb*opacity;
+  return result*result;
+}
 // 快速 2x2 四象限 Kuwahara（16 次采样替代 36 次，同宽大笔触、D3D11 编译提速 5 倍！）
 vec3 kuwahara(vec2 uv, vec2 px, float rad, vec3 fallback) {
   vec3 m0 = vec3(0.0), m1 = vec3(0.0), m2 = vec3(0.0), m3 = vec3(0.0);
@@ -393,9 +626,29 @@ void main() {
   vec2 px = 1.0 / max(uRes, vec2(1.0));
   vec4 base = texture2D(tColor, vUv);
   vec2 sp = gl_FragCoord.xy;
-  vec3 col = base.rgb;
+  #ifdef INK_POST
+    // The offscreen buffer contains premultiplied linear RGB.
+    vec3 col = base.rgb/max(base.a,.0001);
+    float unit = clamp(uRes.y/850.,.84,2.5);
+  #else
+    vec3 col = base.rgb;
+  #endif
   float d0 = texture2D(tD, vUv).x;
   bool onBody = d0 < 0.9995;
+  #if defined(INK_POST) && ART_STYLE != 3
+    // Subpixel coverage on the high-contrast eyes, mouth and ink details.
+    // Combine in perceptual space to preserve dark lines on light pigment.
+    if (onBody && base.a>.99) {
+      vec2 x = vec2(px.x,0.), y = vec2(0.,px.y);
+      vec3 mid = sqrt(col);
+      vec3 dx = sqrt(safeCol(vUv+x,col)) + sqrt(safeCol(vUv-x,col)) - 2.*mid;
+      vec3 dy = sqrt(safeCol(vUv+y,col)) + sqrt(safeCol(vUv-y,col)) - 2.*mid;
+      // Require a corner on both axes to keep straight strokes sharp.
+      float corner = min(length(dx),length(dy));
+      vec3 aa = mid + (dx+dy)*(.105*smoothstep(.07,.38,corner));
+      col = aa*aa;
+    }
+  #endif
 
   #if ART_STYLE == 1
     vec3 bloom = vec3(0.0);
@@ -417,70 +670,37 @@ void main() {
     col = mix(col, col * vec3(0.45, 0.38, 0.62), cr.x * 0.26);
     col = asat(col, 1.08);
   #elif ART_STYLE == 2
-    // 2: 日系手绘插画（参考图3 — 极精致手绘微颤 + 纤细深棕内部衣褶/膝肘折线 + 断续灵动起稿复线！）
-    vec2 jOff = (vec2(afbm(sp * 0.030), afbm(sp * 0.030 + vec2(9.1, 4.7))) - 0.5) * px * 0.62;
-    vec2 jUv = clamp(vUv + jOff, 0.0, 1.0);
-    col = safeCol(jUv, col);
-    vec3 espInk = vec3(0.016, 0.011, 0.009);
-    vec2 cr = interiorCrease(jUv, px * 0.92);
-    float gSeam = garmentSeam(jUv, px * 0.95);
-    float nib = avn2(sp * 0.08);
-    // 利落清晰的领口、袖口、腰线、鞋口与衣褶手绘深棕细线（还原图3清脆插画线稿！）
-    col = mix(col, espInk, clamp(cr.x * (0.72 + 0.28 * nib) * 0.82 + gSeam * (0.82 + 0.18 * nib), 0.0, 0.94));
-    // 极克制的断续手绘双线叠笔意（像图3袖口/裤脚/鞋边那几笔灵动起稿笔触）
-    float tickFlow = smoothstep(0.56, 0.88, avn2(sp * 0.022));
-    vec2 tOff = vec2(1.5, -1.2) * px + jOff * 1.2;
-    float dT0 = texture2D(tD, clamp(vUv + tOff, 0.0, 1.0)).x;
-    float dT1 = texture2D(tD, clamp(vUv + tOff + vec2(px.x * 1.15, 0.0), 0.0, 1.0)).x;
-    float dT2 = texture2D(tD, clamp(vUv + tOff + vec2(0.0, px.y * 1.15), 0.0, 1.0)).x;
-    float looseTick = ((dT0 < 0.9995) != (dT1 < 0.9995) || (dT0 < 0.9995) != (dT2 < 0.9995)) ? tickFlow : 0.0;
-    col = mix(col, espInk, looseTick * 0.36);
-  #elif ART_STYLE == 3
-    // 3: 钢笔速写（参考图1 — 2 遍松弛偏移手绘草图轮廓线 + 粗重顿挫衣褶黑线 + 溢出形体外的轻盈斜排线！）
-    vec3 jetInk = vec3(0.004, 0.004, 0.007);
-    vec3 sketchGray = vec3(0.14, 0.14, 0.16);
-    float tooth = avn2(sp * 0.44) * 0.6 + avn2(sp * 1.05) * 0.4;
-    // 1) 关键衣物结构线（V领口、袖口、腰线、裤脚）+ 内部膝肘折缝：果断漆黑顿笔强调（还原图1！）
-    vec2 cr = interiorCrease(vUv, px * 1.15);
-    float gSeam = garmentSeam(vUv, px * 1.25);
-    float nib = avn2(sp * 0.065);
-    float boldInk = clamp(cr.x * smoothstep(0.12, 0.72, nib) * 0.94 + gSeam * (0.74 + 0.26 * nib) * 0.96, 0.0, 0.98);
-    col = mix(col, jetInk, boldInk);
-    // 2) 两道松弛偏移的快速手绘草图复线（打破 3D 僵硬轮廓，还原图1灵动多遍速写线！）
-    float fl1 = smoothstep(0.20, 0.68, avn2(sp * 0.015));
-    float fl2 = smoothstep(0.24, 0.72, avn2(sp * 0.017 + vec2(11.3, 6.9)));
-    vec2 o1 = vec2(3.4, -2.6) * px + (vec2(avn2(sp * 0.036), avn2(sp * 0.036 + 15.7)) - 0.5) * px * 2.8;
-    vec2 o2 = vec2(-2.8, 2.2) * px + (vec2(avn2(sp * 0.036 + 8.3), avn2(sp * 0.036 + 27.1)) - 0.5) * px * 2.4;
-    float dA = texture2D(tD, clamp(vUv + o1, 0.0, 1.0)).x;
-    float dA1 = texture2D(tD, clamp(vUv + o1 + vec2(px.x * 1.35, 0.0), 0.0, 1.0)).x;
-    float dA2 = texture2D(tD, clamp(vUv + o1 + vec2(0.0, px.y * 1.35), 0.0, 1.0)).x;
-    float g1 = ((dA < 0.9995) != (dA1 < 0.9995) || (dA < 0.9995) != (dA2 < 0.9995)) ? fl1 : 0.0;
-    float dB = texture2D(tD, clamp(vUv + o2, 0.0, 1.0)).x;
-    float dB1 = texture2D(tD, clamp(vUv + o2 + vec2(px.x * 1.35, 0.0), 0.0, 1.0)).x;
-    float dB2 = texture2D(tD, clamp(vUv + o2 + vec2(0.0, px.y * 1.35), 0.0, 1.0)).x;
-    float g2 = ((dB < 0.9995) != (dB1 < 0.9995) || (dB < 0.9995) != (dB2 < 0.9995)) ? fl2 : 0.0;
-    vec2 crG = interiorCrease(clamp(vUv + o1, 0.0, 1.0), px * 1.15);
-    float gSeamG = garmentSeam(clamp(vUv + o1, 0.0, 1.0), px * 1.15);
-    float looseLines = clamp(g1 * 0.62 + g2 * 0.48 + (crG.x * 0.34 + gSeamG * 0.56) * fl1, 0.0, 0.88);
-    col = mix(col, sketchGray, looseLines * (0.68 + 0.32 * tooth));
-    // 3) 图1标志性「溢出轮廓的轻盈 54° 背景斜排线」+ 极轻建筑细线
-    if (!onBody && base.a > 0.98) {
-      float near1 = texture2D(tD, clamp(vUv + vec2(-12.0, 9.0) * px, 0.0, 1.0)).x;
-      float near2 = texture2D(tD, clamp(vUv + vec2(-22.0, 16.0) * px, 0.0, 1.0)).x;
-      float spillZone = ((near1 < 0.9995) ? 0.85 : 0.0) + ((near2 < 0.9995) ? 0.45 : 0.0);
-      if (spillZone > 0.01) {
-        float u = (sp.x * cos(0.94) + sp.y * sin(0.94)) / 5.4 + (avn2(sp * 0.03) - 0.5) * 0.6;
-        float hl = 1.0 - smoothstep(0.10, 0.24, abs(fract(u) - 0.5) * 2.0);
-        float mask = smoothstep(0.32, 0.76, avn2(sp * 0.018));
-        col = mix(col, vec3(0.38, 0.38, 0.42), hl * min(spillZone, 1.0) * mask * 0.55);
-      }
-      float lR = plum(safeCol(vUv + vec2(px.x, 0.0), col));
-      float lL = plum(safeCol(vUv - vec2(px.x, 0.0), col));
-      float lU = plum(safeCol(vUv + vec2(0.0, px.y), col));
-      float lD = plum(safeCol(vUv - vec2(0.0, px.y), col));
-      float bgEdge = smoothstep(0.018, 0.072, abs(lR - lL) + abs(lU - lD));
-      col = mix(col, sketchGray, bgEdge * 0.34 * (0.76 + 0.24 * tooth));
+    float nib = avn2(sp*.087);
+    if(onBody) {
+      vec3 ink = regAt(vUv)==1. ? vec3(.122,.043,.044) : vec3(.050,.030,.046);
+      vec2 contours = inkEdges(vUv,px*unit*.81);
+      float edge = contours.x, seam = contours.y;
+      float crease = interiorCrease(vUv,px*unit*.93).x;
+      float mark = max(max(.60*crease,.74*seam),edge*.79)*(.88+.15*nib);
+      float shadow = castInk(vUv,px*unit,d0);
+      col *= 1.-shadow*vec3(.16,.24,.22);
+      col = pow(mix(sqrt(col),sqrt(ink),mark),vec3(2.));
     }
+    col *= .988+.024*avn2(sp*.65);
+  #elif ART_STYLE == 3
+    float flow = avn2(sp*.067);
+    float tooth = avn2(sp*.54);
+    vec3 ink = vec3(.067,.079,.125);
+    vec3 page = sqrt(col);
+    if(onBody) {
+      vec2 contours = inkEdges(vUv,px*unit*(.72+.36*flow));
+      float edge = contours.x, seam = contours.y;
+      float crease = interiorCrease(vUv,px*unit).x;
+      float press = max(.86*edge,max(.89*seam,.91*crease));
+      press = max(press,.24*castInk(vUv,px*unit,d0));
+      page = mix(page,ink,press*(.76+.18*flow+.1*tooth));
+      // A sparse second stroke on the inside, never a duplicate silhouette.
+      vec2 offset = px*unit*vec2(-3.7+2.4*flow,1.9+1.3*flow);
+      vec2 at = vUv+offset;
+      float tick = (1.-outside(at))*border(at,px*.86*unit);
+      page = mix(page,ink,tick*smoothstep(.48,.75,flow)*.53);
+    }
+    col = page*page*(.989+.022*tooth);
   #elif ART_STYLE == 4
     // 4: 学院派色纸炭笔素描
     float tooth = avn2(sp * 0.42) * 0.56 + avn2(sp * 1.05) * 0.44;
@@ -557,6 +777,22 @@ void main() {
     float ridge = clamp((l0 - lL) * 2.8, -0.22, 0.44);
     col += vec3(1.0, 0.91, 0.72) * max(0.0, ridge) * 0.30;
     col -= vec3(0.05, 0.04, 0.08) * max(0.0, -ridge) * 0.26;
+  #elif ART_STYLE == 7
+    vec2 q = vec2(sp.x+.68*sp.y,sp.y-.68*sp.x);
+    float turn = afbm(sp*.022);
+    float bristle = avn2(q*vec2(.036,.29)+turn*2.);
+    float canvas = avn2(sp*vec2(.72,.18)) + avn2(sp*vec2(.16,.78)) - 1.;
+    vec2 stroke = vec2(.86,.97*turn+.10)*(1.+.81*bristle);
+    col = daub(col,px*unit*stroke,onBody?.39:.56);
+    if(onBody){
+      vec2 contours = inkEdges(vUv,px*unit);
+      float edge = contours.x, seam = contours.y;
+      float crease = interiorCrease(vUv,px*unit).x;
+      float mark = max(.35*crease,max(.52*seam,.39*edge));
+      col = mix(col,col*vec3(.29,.21,.30)+vec3(.028,.014,.022),mark*(.71+.61*turn));
+      col *= 1.-castInk(vUv,px*unit,d0)*vec3(.15,.18,.119);
+    }
+    col *= .955+.09*bristle+.064*canvas;
   #elif ART_STYLE == 8
     // 8: 无描边复古海报水粉
     float bX = (afbm(sp * vec2(0.016, 0.052)) - 0.5) * 2.4;
@@ -568,51 +804,105 @@ void main() {
     col = mix(col, asat(col * vec3(0.72, 0.68, 0.88), 1.24), cr.x * 0.28);
     float card = avn2(sp * 0.36) * 0.6 + avn2(sp * 0.92) * 0.4;
     col = asat(col, 1.16) * (0.96 + 0.075 * card);
-  #else
-    // 9: 双城之战 Arcane Fortiche — 雕塑棱角笔触合并 + 锐利炭墨折缝/衣褶结构线 + 电影冷暖分色对比
-    vec3 paint = kuwahara(vUv, px, onBody ? 2.15 : 3.2, col);
-    col = mix(col, paint, onBody ? 0.66 : 0.86);
-    float l0 = plum(col);
-    float lL = plum(safeCol(vUv + vec2(-1.8, 1.8) * px, col));
-    float ridge = clamp((l0 - lL) * 2.5, -0.18, 0.26);
-    col += vec3(1.0, 0.90, 0.72) * max(0.0, ridge) * 0.22;
-    col -= vec3(0.05, 0.07, 0.10) * max(0.0, -ridge) * 0.18;
-    vec2 cr = interiorCrease(vUv, px * 1.05);
-    float gSeam = garmentSeam(vUv, px * 1.00);
-    float nib = avn2(sp * 0.075);
-    vec3 arcInk = vec3(0.014, 0.011, 0.014);
-    col = mix(col, arcInk, clamp(cr.x * (0.72 + 0.24 * nib) * 0.82 + gSeam * (0.82 + 0.18 * nib) * 0.90, 0.0, 0.92));
-    float pl2 = plum(col);
-    // 轻微电影胶片 S 曲线与暗部冷青 / 亮部暖金分色
-    col = clamp(mix(col, col * col * (3.0 - 2.0 * col), 0.16), 0.0, 1.0);
-    col *= mix(vec3(0.92, 0.99, 1.05), vec3(1.05, 0.99, 0.92), smoothstep(0.22, 0.76, pl2));
-    float grain = avn2(sp * 0.36) * 0.6 + avn2(sp * 0.94) * 0.4;
-    col *= (0.978 + 0.044 * grain);
+  #elif ART_STYLE == 9
+    vec2 q = vec2(sp.x+.56*sp.y,sp.y-.56*sp.x);
+    float drag = avn2(q*vec2(.033,.18));
+    float nick = smoothstep(.23,.67,avn2(sp*.074)*.6+drag*.4);
+    col = daub(col,px*unit*vec2(1.,.55)*(.68+drag),onBody?.23:.39);
+    if(onBody){
+      float seam = inkEdges(vUv,px*unit*.85).y;
+      float crease = interiorCrease(vUv,px*unit).x;
+      float mark = max(seam*.76,crease*.71)*(.61+.39*nick);
+      col = mix(col,vec3(.016,.008,.035),mark);
+      col *= 1.-castInk(vUv,px*unit,d0)*vec3(.48,.51,.28);
+      vec2 reach = px*unit*(1.25+1.45*nick);
+      float gold = outside(vUv+vec2(-reach.x,reach.y*.84));
+      float teal = outside(vUv+vec2(reach.x,reach.y*.17))*(1.-gold);
+      col = mix(col,vec3(1.,.542,.174),gold*(.41+.50*nick));
+      col = mix(col,vec3(.053,.63,.65),teal*(.37+.48*nick));
+    }
+    col *= .93+.09*drag+.05*avn2(sp*.64);
+  #elif ART_STYLE == 10 || ART_STYLE == 11 || ART_STYLE == 12
+    if(onBody) {
+      vec2 contours = inkEdges(vUv,px*unit*.88);
+      float crease = interiorCrease(vUv,px*unit*.93).x;
+      float edge = contours.x, seam = contours.y;
+      float shadow = castInk(vUv,px*unit,d0);
+      #if ART_STYLE == 10
+        vec3 ink = regAt(vUv)==1. ? vec3(.14,.058,.037) : vec3(.031,.029,.027);
+        float mark = max(.69*seam,max(.74*edge,.42*crease));
+        col *= 1.-vec3(.155,.225,.195)*shadow;
+        col *= .985+.030*avn2(sp*.58);
+      #elif ART_STYLE == 12
+        bool skin = regAt(vUv)==1.;
+        vec3 ink = skin ? vec3(.052,.024,.019) : vec3(.018,.012,.014);
+        float nib = avn2(sp*.137);
+        float mark = max(.85*seam,max(.80*edge,crease*(skin?.18:.44)))*(.84+.16*nib);
+        col *= 1.-vec3(.29,.42,.39)*shadow;
+        col *= .986+.028*avn2(sp*.64);
+      #else
+        vec3 ink = vec3(.009,.005,.033);
+        float fold = regAt(vUv)==1. ? .47 : .79;
+        float mark = max(.82*seam,max(.88*edge,fold*crease));
+        col *= 1.-vec3(.34,.38,.21)*shadow;
+      #endif
+      vec3 pigment = mix(sqrt(col),sqrt(ink),mark);
+      col = pigment*pigment;
+    }
   #endif
 
+  #if ART_STYLE == 6 || ART_STYLE == 8
+    if (onBody) col = paintFeatures(vUv, px, col);
+  #endif
   if (base.a < 0.01) { gl_FragColor = vec4(0.0); return; }
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), base.a);
   #include <colorspace_fragment>
+  #ifdef INK_POST
+    gl_FragColor.rgb *= base.a;
+  #endif
 }`;
 
-export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [], OL2, shade, hullMeshes }) {
-  const uni = { uF: { value: OL2.frac }, uW0: { value: OL2.frac / (OL2.refP11 / (2 * OL2.refZ)) }, uK: { value: OL2.k } };
+export function installSSOutline({ renderer, scene, bones, meshes, hairMeshes = () => [], OL2, shade, hullMeshes }) {
+  // Oil and gouache have no contour pass. Their spare G-buffer width
+  // channel records coverage of the visible expression meshes instead.
+  const paintFace = { value: false };
+  const uni = { uPaintFace: paintFace, uF: { value: OL2.frac }, uW0: { value: OL2.frac / (OL2.refP11 / (2 * OL2.refZ)) }, uK: { value: OL2.k } };
   const gMat = (hasW, id, mult) => new THREE.ShaderMaterial({ name: 'ssol-g', uniforms: { ...uni, uMult: { value: mult }, uHasW: { value: hasW ? 1 : 0 }, uId: { value: id } }, vertexShader: G_VS, fragmentShader: G_FS });
   const bodyG = gMat(true, 1, 1), hairG = gMat(false, 5, OL2.hair);
+  const scalpG = gMat(false, 1, OL2.hair);
   const bindingG = gMat(true, 1, 1);
   bindingG.defines = { CLOTH_BINDING: '' };
   const sleeveG = gMat(true, 1, 1);
   sleeveG.defines = { CLOTH_BINDING: '', SLEEVE_OVERLAP: '' };
+  // Match the visible material, including the inside of rolled cuffs and hems.
+  const linedBindingG = gMat(true, 1, 1), linedSleeveG = gMat(true, 1, 1);
+  linedBindingG.defines = bindingG.defines;
+  linedSleeveG.defines = sleeveG.defines;
+  linedBindingG.side = linedSleeveG.side = THREE.DoubleSide;
   const inkCol = c => new THREE.Color(c).multiplyScalar(0.42).lerp(new THREE.Color(OL2.ink), 0.38);
   const cols = [...shade.map(inkCol), new THREE.Color(OL2.hairInk), new THREE.Color(OL2.hairInk)];
   let gRT = null, sA = null, sB = null, colorRT = null; const sz = new THREE.Vector2();
-  const mk = () => new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, generateMipmaps: false });
-  function ensure(w, h) {
-    if (gRT && gRT.width === w && gRT.height === h) return;
+  const mk = (w, h) => new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, generateMipmaps: false });
+  function ensure(w, h, useOutline, useArtPost) {
     if (!gRT) { gRT = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
-      gRT.depthTexture = new THREE.DepthTexture(w, h); gRT.depthTexture.type = THREE.UnsignedIntType; gRT.depthTexture.minFilter = gRT.depthTexture.magFilter = THREE.NearestFilter; sA = mk(); sB = mk(); }
-    gRT.setSize(w, h); sA.setSize(w, h); sB.setSize(w, h);
-    if (colorRT) colorRT.setSize(w, h);
+      gRT.depthTexture = new THREE.DepthTexture(w, h); gRT.depthTexture.type = THREE.UnsignedIntType; gRT.depthTexture.minFilter = gRT.depthTexture.magFilter = THREE.NearestFilter;
+    } else if (gRT.width !== w || gRT.height !== h) gRT.setSize(w, h);
+    // An unused seed pair or colour + depth costs another 8 bytes per pixel.
+    // Drop them before allocating the replacements, including after a resize.
+    if (!useArtPost && colorRT) {
+      artPostMat.uniforms.tColor.value = null;
+      colorRT.dispose();
+      colorRT = null;
+    }
+    if (!useOutline && sA) {
+      cu.tS.value = jfaMat.uniforms.tS.value = null;
+      sA.dispose(); sB.dispose();
+      sA = sB = null;
+    } else if (useOutline) {
+      if (!sA) { sA = mk(w, h); sB = mk(w, h); }
+      else if (sA.width !== w || sA.height !== h) { sA.setSize(w, h); sB.setSize(w, h); }
+    }
+    if (colorRT && (colorRT.width !== w || colorRT.height !== h)) colorRT.setSize(w, h);
   }
   function ensureColorRT(w, h) {
     if (!colorRT) {
@@ -622,14 +912,12 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
         type: THREE.UnsignedByteType,
         generateMipmaps: false,
       });
-    } else if (colorRT.width !== w || colorRT.height !== h) {
-      colorRT.setSize(w, h);
     }
     return colorRT;
   }
-  const common = { tG: { value: null }, tD: { value: null }, uRes: { value: new THREE.Vector2() }, uPInv: { value: new THREE.Matrix4() }, uPush: { value: OL2.push } };
+  const common = { uSeedGrid: { value: 1 }, tG: { value: null }, tD: { value: null }, uRes: { value: new THREE.Vector2() }, uPInv: { value: new THREE.Matrix4() }, uPush: { value: OL2.push } };
   const seedMat = new THREE.ShaderMaterial({ uniforms: common, vertexShader: Q_VS, fragmentShader: SEED_FS, depthTest: false, depthWrite: false });
-  const jfaMat = new THREE.ShaderMaterial({ uniforms: { tS: { value: null }, uRes: common.uRes, uStep: { value: 1 } }, vertexShader: Q_VS, fragmentShader: JFA_FS, depthTest: false, depthWrite: false });
+  const jfaMat = new THREE.ShaderMaterial({ uniforms: { tS: { value: null }, uRes: common.uRes, uSeedGrid: common.uSeedGrid, uStep: { value: 1 } }, vertexShader: Q_VS, fragmentShader: JFA_FS, depthTest: false, depthWrite: false });
   const artU = { value: 0 };
   const lightU = { value: new THREE.Vector3(-0.45, 0.75, 0.55) };
   const cu = { ...common, tS: { value: null }, uWmax: { value: 1 }, uCol: { value: cols }, uP: { value: new THREE.Matrix4() }, uPushK: { value: 0.3 }, uArt: artU, uLight: lightU };
@@ -637,7 +925,24 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
     depthTest: true, depthFunc: THREE.AlwaysDepth, depthWrite: true });   // 深度测试关掉时 GL 不写深度，所以用 Always
   const fringeMat = new THREE.ShaderMaterial({ defines: { ART_STYLE: '0' }, uniforms: { ...cu, uCore: { value: 0 } }, vertexShader: Q_VS, fragmentShader: COMP_FS,
     transparent: true, depthTest: true, depthFunc: THREE.LessEqualDepth, depthWrite: false });   // 深度测试关掉时 GL 不写深度，所以用 Always
-  const paperMat = new THREE.ShaderMaterial({ defines: { ART_STYLE: '0' }, uniforms: { uBg: { value: new THREE.Color(0xf4efe6) }, uArt: artU, uRes: common.uRes }, vertexShader: Q_VS, fragmentShader: PAPER_FS,
+  const feet = [new THREE.Vector4(), new THREE.Vector4()];
+  const sole = new THREE.Vector3();
+  function projectSole(out, bone, cam) {
+    out.w = 0;
+    if (!bone) return;
+    sole.set(0,-.07,.05).applyMatrix4(bone.matrixWorld);
+    const lift = Math.max(0,sole.y);
+    if (lift > .11) return;
+    sole.y = 0;
+    sole.applyMatrix4(cam.matrixWorldInverse);
+    if (sole.z >= -.001) return;
+    const radius = .075*cam.projectionMatrix.elements[5]/(cam.isOrthographicCamera ? 1 : -sole.z);
+    sole.applyMatrix4(cam.projectionMatrix);
+    if (sole.y > -.36 || sole.y < -1.12) return;
+    out.set(sole.x*.5+.5,sole.y*.5+.5,radius,1.-lift/.11);
+  }
+  const fields = new Map();
+  const paperMat = new THREE.ShaderMaterial({ defines: { ART_STYLE: '0' }, uniforms: { uFeet: { value: feet }, uField: { value: null }, uBg: { value: new THREE.Color(0xf4efe6) }, uArt: artU, uRes: common.uRes }, vertexShader: Q_VS, fragmentShader: PAPER_FS,
     depthTest: false, depthWrite: false });
   const artPostMat = new THREE.ShaderMaterial({
     defines: { ART_STYLE: '1' },
@@ -645,20 +950,122 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
     vertexShader: Q_VS, fragmentShader: ART_POST_FS, depthTest: false, depthWrite: false,
   });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), seedMat); quad.frustumCulled = false; const qScene = new THREE.Scene(); qScene.add(quad); const qCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  qScene.userData.__ssPost = true;
   const st = { enabled: true, frames: 0, ms: 0, art: 0, paperBg: true };
   const inner = renderer.render.bind(renderer);
   const AUX = 1 << 31;
   const noDT = m => Array.isArray(m) ? m.length > 0 && m.every(x => x && x.depthTest === false) : !!m && m.depthTest === false;
-  function isAux(o) { if (noDT(o.material)) return true; for (let a = o; a; a = a.parent) if (a.isTransformControlsRoot || a.isTransformControlsGizmo || a.isTransformControlsPlane) return true; return false; }
-  function gSet() {
-    const s = new Map();
-    for (const m of meshes) {
-      const binding = m.geometry.hasAttribute('_binding');
-      const sleeve = binding && ['box-tee', 'fitted-tee', 'fitted-long'].includes(m.userData.wardrobe?.id);
-      s.set(m, sleeve ? sleeveG : binding ? bindingG : bodyG);
+  const clearColor = new THREE.Color();
+  const G = new Map();
+  const aux = [], hidden = [], swapped = [], expression = [];
+  const preparedStyles = new Set();
+  function prepareStyle(cam, art, outline, paper, mainTgt, tgt, jobs) {
+    if (preparedStyles.has(art) || !renderer.compile) return;
+    // Submit the selected style's programs together, before the first draw
+    // waits for link results. Never compile hidden garments, hair or other styles.
+    const batch = new THREE.Group();
+    scene.traverseVisible(o => {
+      if (!o.isMesh || !o.material?.visible || !o.layers.test(cam.layers)) return;
+      if (o.material.defines?.ART_STYLE == null && !o.userData.__face) return;
+      const Mesh = o.isSkinnedMesh ? THREE.SkinnedMesh : THREE.Mesh;
+      batch.add(new Mesh(o.geometry, o.material));
+    });
+    if (!batch.children.length) return;
+    if (outline) {
+      batch.add(new THREE.Mesh(quad.geometry, fringeMat));
+      if (!art) batch.add(new THREE.Mesh(quad.geometry, compMat));
     }
-    for (const m of hairMeshes()) s.set(m, hairG);
-    return s;
+    if (paper) batch.add(new THREE.Mesh(quad.geometry, paperMat));
+    renderer.setRenderTarget(mainTgt);
+    if (jobs) jobs.push(renderer.compileAsync(batch, cam, scene));
+    else renderer.compile(batch, cam, scene);
+    if (art) {
+      renderer.setRenderTarget(tgt);
+      quad.material = artPostMat;
+      if (jobs) jobs.push(renderer.compileAsync(qScene, qCam));
+      else renderer.compile(qScene, qCam);
+    }
+    // On cold start, submit the depth/outline shaders before any of their
+    // uniforms are queried. Compile just one visible mesh per material.
+    if (!preparedStyles.size && !jobs) {
+      const depth = new THREE.Group(), distinct = new Set();
+      for (const [object, material] of G) {
+        if (distinct.has(material)) continue;
+        distinct.add(material);
+        const Mesh = object.isSkinnedMesh ? THREE.SkinnedMesh : THREE.Mesh;
+        depth.add(new Mesh(object.geometry, material));
+      }
+      if (outline) for (const m of [seedMat, jfaMat]) depth.add(new THREE.Mesh(quad.geometry, m));
+      renderer.setRenderTarget(gRT);
+      renderer.compile(depth, cam, scene);
+    }
+    preparedStyles.add(art);
+  }
+  // The UI may keep the previous frame visible during the first link of a
+  // selected style. Still renders and non-interactive calls stay synchronous.
+  st.prepareViewport = (cam, paper) => {
+    const art = Math.round(st.art);
+    if (!st.enabled || !st.frames || preparedStyles.has(art) || !renderer.compileAsync ||
+        !renderer.extensions?.has('KHR_parallel_shader_compile')) return null;
+    const target = renderer.getRenderTarget(), jobs = [];
+    if (target) return null;
+    renderer.getDrawingBufferSize(sz);
+    try {
+      const color = art ? ensureColorRT(sz.x, sz.y) : target;
+      prepareStyle(cam, art, ![5,6,8].includes(art), art && paper && st.paperBg, color, target, jobs);
+      // Never expose the compilation groups (which can reference the whole rig).
+      return jobs.length ? Promise.all(jobs).then(() => undefined) : null;
+    } finally {
+      renderer.setRenderTarget(target);
+    }
+  };
+  function prepareG() {
+    for (const m of meshes) {
+      if (!m.visible) continue;
+      if (!m.geometry.hasAttribute('_binding')) { G.set(m, bodyG); continue; }
+      const sleeve = ['box-tee', 'fitted-tee', 'fitted-long'].includes(m.userData.wardrobe?.id);
+      const lined = m.material?.side === THREE.DoubleSide;
+      if (sleeve) G.set(m, lined ? linedSleeveG : sleeveG);
+      else G.set(m, lined ? linedBindingG : bindingG);
+    }
+    for (const m of hairMeshes()) {
+      if (!m.visible) continue;
+      const r = m.userData.region;
+      // Only the short crop fades into skin. Longer locks and curls need
+      // the hair ink and the higher threshold for internal contours.
+      G.set(m, r === 'buzz' ? scalpG : hairG);
+    }
+  }
+  function prepareObject(o, inControls) {
+    // TransformControls can make hidden handles visible during updateMatrixWorld.
+    // When its root is shown, isolate the entire subtree before that update.
+    if (!o.visible && !inControls) return;
+    const controls = inControls || o.isTransformControlsRoot || o.isTransformControlsGizmo || o.isTransformControlsPlane;
+    if (o.isMesh || o.isLine || o.isPoints || o.isSprite) {
+      if (st.auxFix !== false && (controls || noDT(o.material))) {
+        aux.push(o, o.layers.mask);
+        o.layers.mask = AUX;
+      } else if (paintFace.value && o.userData.__face) {
+        // Keep the actual eye, brow and mouth materials for depth-tested RGB.
+        expression.push(o);
+      } else if (o.visible) {
+        const material = G.get(o);
+        if (material) {
+          swapped.push(o, o.material);
+          o.material = material;
+        } else {
+          hidden.push(o);
+          o.visible = false;
+        }
+      }
+    }
+    for (const child of o.children) prepareObject(child, controls);
+  }
+  function restoreG() {
+    for (let i = 0; i < swapped.length; i += 2) swapped[i].material = swapped[i + 1];
+    for (const o of hidden) o.visible = true;
+    swapped.length = hidden.length = 0;
+    G.clear();
   }
   renderer.render = function (sc, cam) {
     if (sc !== scene || !st.enabled || sc.overrideMaterial || !cam) return inner(sc, cam);
@@ -666,40 +1073,75 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
     const tgt = renderer.getRenderTarget();
     let w, h; if (tgt) { w = tgt.width; h = tgt.height; } else { renderer.getDrawingBufferSize(sz); w = sz.x; h = sz.y; }
     if (!w || !h) return inner(sc, cam);
-    const aux = [], hidden = [], swapped = [];
-    const cm = cam.layers.mask, bg = sc.background, cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha(), ac = renderer.autoClear;
+    const cm = cam.layers.mask, bg = sc.background, cc = renderer.getClearColor(clearColor), ca = renderer.getClearAlpha(), ac = renderer.autoClear;
+    const artInt = Math.round(st.art);
+    const useOutline = artInt !== 5 && artInt !== 6 && artInt !== 8;
+    const useArtPost = artInt > 0;
+    paintFace.value = artInt === 6 || artInt === 8;
     let rendered = false;
     try {
       for (const h of hullMeshes()) h.visible = false;
-      ensure(w, h);
-      if (st.auxFix !== false) sc.traverse(o => { if ((o.isMesh || o.isLine || o.isPoints || o.isSprite) && isAux(o)) { aux.push([o, o.layers.mask]); o.layers.mask = AUX; } });
+      ensure(w, h, useOutline, useArtPost);
+      const mainTgt = useArtPost ? ensureColorRT(w, h) : tgt;
+      const usePaper = bg?.isColor && useArtPost && st.paperBg;
+      prepareG();
+      prepareStyle(cam, artInt, useOutline, usePaper, mainTgt, tgt);
+      prepareObject(sc, false);
       if (aux.length) cam.layers.mask = cm & ~AUX;
       // 1) G 缓冲
-      const G = gSet();
-      sc.traverse(o => { if ((o.isMesh || o.isLine || o.isPoints || o.isSprite) && o.visible) { if (G.has(o)) { swapped.push([o, o.material]); o.material = G.get(o); } else { o.visible = false; hidden.push(o); } } });
-      sc.background = null; renderer.setClearColor(0, 0); renderer.setRenderTarget(gRT); renderer.clear(); inner(sc, cam);
-      for (const [o, m] of swapped) o.material = m; swapped.length = 0;
-      for (const o of hidden) o.visible = true; hidden.length = 0;
+      sc.background = null; renderer.setClearColor(0, 0); renderer.setRenderTarget(gRT);
+      renderer.autoClear = false;
+      renderer.clear(); inner(sc, cam);
+      restoreG();
+      // Paint the underlying skin without spreading the ink into the brush
+      // strokes. The finally block restores visibility even on draw errors.
+      for (const o of expression) o.visible = false;
       sc.background = bg; renderer.setClearColor(cc, ca);
       // 2) 种子 + 3) JFA（无描边纯绘画媒介：5 透明水彩 / 6 厚涂油画 / 8 复古水粉 直接跳过 JFA 与描边！）
-      const artInt = Math.round(st.art);
-      const useOutline = artInt !== 5 && artInt !== 6 && artInt !== 8;
-      const useArtPost = artInt > 0 && artInt !== 7;
       common.tG.value = gRT.texture; common.tD.value = gRT.depthTexture; common.uRes.value.set(w, h); common.uPInv.value.copy(cam.projectionMatrixInverse);
       const wmax = OL2.frac * 3 * h; compMat.uniforms.uWmax.value = wmax;
-      renderer.autoClear = false;
       let src = sA, dst = sB;
       if (useOutline) {
+        // Odd steps keep texel centres exact. Each axis fits in 16 bits
+        // in the existing RGBA8 pair, reserving high byte 0xff for empty.
+        const steps = Math.floor(0xff00 / Math.max(w, h));
+        common.uSeedGrid.value = Math.max(1, steps % 2 ? steps : steps - 1);
         quad.material = seedMat; renderer.setRenderTarget(sA); inner(qScene, qCam);
         let step = 1; while (step * 2 <= wmax + 1) step *= 2;
-        const steps = []; if (!st.seedOnly) { for (let s = step; s >= 1; s >>= 1) steps.push(s); steps.push(1); }
-        quad.material = jfaMat; for (const s of steps) { jfaMat.uniforms.tS.value = src.texture; jfaMat.uniforms.uStep.value = s; renderer.setRenderTarget(dst); inner(qScene, qCam); [src, dst] = [dst, src]; }
+        quad.material = jfaMat;
+        // The extra step at distance 1 fixes small holes in the nearest seed field.
+        if (!st.seedOnly) for (let s = step; s >= 0; s = s > 0 ? s >> 1 : -1) {
+          jfaMat.uniforms.tS.value = src.texture;
+          jfaMat.uniforms.uStep.value = s || 1;
+          renderer.setRenderTarget(dst); inner(qScene, qCam);
+          const temp = src; src = dst; dst = temp;
+        }
       }
       // 4) 先清屏、（绘画模式画纸纹底）、按媒介决定是否画轮廓线，再画主画面
-      const mainTgt = useArtPost ? ensureColorRT(w, h) : tgt;
       renderer.setRenderTarget(mainTgt);
       if (bg && bg.isColor) renderer.setClearColor(bg, 1); renderer.clear(); renderer.setClearColor(cc, ca);
-      if (bg && bg.isColor && artInt > 0 && st.paperBg) { paperMat.uniforms.uBg.value.copy(bg); quad.material = paperMat; inner(qScene, qCam); }
+      if (usePaper) {
+        if (artInt === 10 || artInt === 12) {
+          let field = fields.get(artInt);
+          if (!field) {
+            const canvas = artInt === 10 ? summerField() : document.createElement('canvas');
+            if (artInt === 12) {
+              canvas.width = 2048;
+              canvas.height = 1024;
+              drawCourt(canvas.getContext('2d', { alpha: false }), canvas.width, canvas.height);
+            }
+            field = new THREE.CanvasTexture(canvas);
+            field.colorSpace = THREE.SRGBColorSpace;
+            fields.set(artInt, field);
+          }
+          paperMat.uniforms.uField.value = field;
+          projectSole(feet[0], bones?.leftFoot, cam);
+          projectSole(feet[1], bones?.rightFoot, cam);
+        }
+        paperMat.uniforms.uBg.value.copy(bg);
+        quad.material = paperMat;
+        inner(qScene, qCam);
+      }
       if (useOutline) {
         cu.tS.value = src.texture; cu.uP.value.copy(cam.projectionMatrix);
         if (artInt === 0) { quad.material = compMat; inner(qScene, qCam); }
@@ -719,8 +1161,8 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
       // 5) 只画辅助物（不清屏、无背景），叠在线外沿之上
       if (aux.length) {
         cam.layers.mask = AUX; const sm = renderer.shadowMap, sa = sm.autoUpdate; sm.autoUpdate = false; sc.background = null;
-        inner(sc, cam);
-        sc.background = bgKeep; sm.autoUpdate = sa;
+        try { inner(sc, cam); }
+        finally { sc.background = bgKeep; sm.autoUpdate = sa; }
       }
       rendered = true;
     } catch (err) {
@@ -728,9 +1170,11 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
       st.enabled = false;
       for (const h of hullMeshes()) h.visible = !h.parent || h.parent.visible;
     } finally {
-      for (const [o, m] of swapped) o.material = m;
-      for (const o of hidden) o.visible = true;
-      for (const [o, m] of aux) o.layers.mask = m;
+      for (const o of expression) o.visible = true;
+      expression.length = 0;
+      restoreG();
+      for (let i = 0; i < aux.length; i += 2) aux[i].layers.mask = aux[i + 1];
+      aux.length = 0;
       cam.layers.mask = cm;
       sc.background = bg;
       renderer.autoClear = ac;
@@ -738,7 +1182,10 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
       renderer.setClearColor(cc, ca);
     }
     if (!rendered) return inner(sc, cam);
-    if (st.seedOnly) { st.dbg = { w, h, seed: new Uint8Array(w * h * 4) }; renderer.readRenderTargetPixels(sA, 0, 0, w, h, st.dbg.seed); }
+    if (st.seedOnly && useOutline) {
+      if (st.dbg?.w !== w || st.dbg.h !== h) st.dbg = { w, h, seed: new Uint8Array(w * h * 4) };
+      renderer.readRenderTargetPixels(sA, 0, 0, w, h, st.dbg.seed);
+    } else if (st.dbg) st.dbg = null;
     st.frames++; st.ms += performance.now() - t0;
   };
   return {
@@ -751,7 +1198,7 @@ export function installSSOutline({ renderer, scene, meshes, hairMeshes = () => [
       for (const m of [compMat, fringeMat, paperMat]) {
         if (m.defines?.ART_STYLE !== key) { m.defines = { ...(m.defines || {}), ART_STYLE: key }; m.needsUpdate = true; }
       }
-      if (n > 0 && n !== 7 && artPostMat.defines?.ART_STYLE !== key) {
+      if (n > 0 && artPostMat.defines?.ART_STYLE !== key) {
         artPostMat.defines = { ...(artPostMat.defines || {}), ART_STYLE: key };
         artPostMat.needsUpdate = true;
       }

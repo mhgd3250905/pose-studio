@@ -1,4 +1,5 @@
 // v4r3 界面层：提示气泡、深色主题、右侧面板 / 专注模式开关。只管外框，不碰 3D。
+import { localStorage } from './studio-state.js';
 const $ = id => document.getElementById(id);
 const app = $('app'), root = document.documentElement;
 const LS = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) { } } };

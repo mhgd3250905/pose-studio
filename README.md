@@ -1,55 +1,51 @@
-# Pose Studio 姿势摆放
+# Pose Studio V4 · 姿势摆放
 
-在浏览器里给 3D 人体模型摆姿势、对照 Breaking 定格与托马斯全旋底版、把姿势存成长期资产并导出给渲染/动画流程用的**纯静态网页工具**。three.js r170（本地 vendor），无后端、无构建步骤；数据存在浏览器本地（IndexedDB）。
+V4 是本地 `main` 的日常创作工作台。人体用 Next 03，Agent 接口用 `pose-agent@4`。项目是静态网页，three.js r170 随站点提供，无需构建。姿势和草稿保存在浏览器本地。
 
-> **交接入口（2026-12-07）**：接手本项目先读 [`docs/handoff/hark-sk/README.md`](docs/handoff/hark-sk/README.md)——范围与时间线、当前状态快照、代码架构、人体建模与关节优化（总原则、验收口径、逐关节方案）、踩坑、测试与部署、授权边界与待决事项。交接标记 tag `handoff/hark-sk-20261207`。
+| 要做的事 | 从这里开始 |
+|---|---|
+| 摆姿、换装、制作动画、导出 | [工作台操作、性能与复测](docs/WORKBENCH.md) · [本地启动](#本地运行) |
+| 交给 Agent 制作素材 | [V4 技能](skills/pose-studio/SKILL.md) · [CLI 示例](#ai-agent-调用) |
+| 调整人体与美术 | [Next 03](docs/NEXT-03.md) · [画风与场景](docs/ART-AND-SCENES.md) · [表情](docs/FACE-EXPRESSIONS.md) |
+| 核对阶段与部署 | [版本总索引](docs/VERSIONS.md) · [唯一迭代台账](docs/CHANGELOG.md) · [部署与回滚](docs/DEPLOY.md) |
+
+2026-12-13 确立 V4 本地主线，尚未部署。历史名称 `v4r6`、`r4` 和 Pages 的 `v4` 预览各自指向更早的记录。
+
+## 日常工作台
+
+首页 `/` 和 `/?studio=next` 进入新版。默认使用 Next 03 连续人体、律动训练套装、刺猬头和灌篮手绘。左边选造型、画风、场景、摆姿、标注和作品库，底部切动作。手机端用底部抽屉，横屏时在右侧。
+
+新版的 12 种画风都能搭配阳光练舞室（默认）、日落天台、街头球场或聚光舞台。拍照另可选「纯透明」。例如 `/?studio=next&art=court-ink&scene=court` 用灌篮手绘预览街头球场。详见[画风与场景](docs/ART-AND-SCENES.md)。
+
+新版的作品库、草稿、设置和备份独立存放。点左下角「旧版」或访问 `/?studio=classic` 可以继续使用原来的工作台。已有的 `?body=…`、`?anim=…` 和旧分享链接仍进入原来的页面。需要在新版指定动作时用 `/?studio=next&anim=flare-arm8legs`。
+
+大屏或高像素密度设备可以用 `/?studio=next&quality=eco` 降低预览占用。高清出图保持原尺寸。使用方法、测量条件和已知限制见[新版工作台与性能测试](docs/WORKBENCH.md)。
 
 ## 人体建模主线
 
-**Next 03 连续素体候选版** 在模型菜单选 Next 03，或直接打开 `?body=next3&inspect=1&clean=1&anim=bboy-stand`。除髋臀和腿部形变外，支持独立的肩胛滑动。选左肩胛、右肩胛、胸廓或胸椎下段，在桌面「关节」或手机「微调」中向左夹背下沉、向右展肩推高。做直臂肩胛俯卧撑时单用这条滑杆，原有弓背、挺胸仍可单独调整。支点限制与复测见 [Next 03 人体说明](docs/NEXT-03.md)。
+**Next 03 连续素体** 在新版穿搭页点「素体检查」，或用旧版检查链接 `?body=next3&inspect=1&clean=1&anim=bboy-stand`。除髋臀和腿部形变外，支持独立的肩胛滑动。选左肩胛、右肩胛、胸廓或胸椎下段，在桌面「关节」或手机「微调」中向左夹背下沉、向右展肩推高。做直臂肩胛俯卧撑时单用这条滑杆，原有弓背、挺胸仍可单独调整。支点限制与复测见 [Next 03 人体说明](docs/NEXT-03.md)。
 
-**Next 02 全身重建候选版** 可从模型菜单或 `?body=next2&inspect=1&clean=1&anim=bboy-stand` 打开。素体检查会显示完整人体，软组织贴合可独立开关。构建、B-boy 动作验收和已知问题见 [Next 02 人体说明](docs/NEXT-02.md)。[Next 01](docs/NEXT-BODY.md) 仍可通过 `?body=next` 打开。
+## 旧版兼容与历史资料
 
-默认人体是 **关节 r3（`body=v6j`）**。打开首页 `/` 即默认启用 **关节 r3 + 独立换装（`site/model/wardrobe/`）+ 运行时发型切换（`hair-v3r5.glb`）+ 9 大画风与豆豆眼表情**，保持干净 URL；加上 `?wardrobe=0` 可回退加载原版合并人体模型 `site/model/coach-v6j.glb`。
+日常制作使用 V4。为复查旧姿势保留 `/?studio=classic`，其默认人体是关节 r3（`body=v6j`）。`?body=v5` 供 V5 兼容核对。修改共享骨架或姿势格式时，复查旧分享码和导出。旧版仍可选炭笔素描、画风底图和祖安底城。
 
-V5 通过 `?body=v5` 或顶部「模型」切换，可用于旧姿势兼容核对和同姿势视觉对照。改动共用骨架或姿势格式时，复查 V5 的旧分享码与导出。
-
-线上与预览部署号见 [版本总索引](docs/VERSIONS.md)，上传和回滚见 [部署说明](docs/DEPLOY.md)。
-
-## 功能概览（r4.3）
-
-- **常驻五合一顶部造型栏**：顶部居中常驻 **画风 / 场景 / 换装 / 发型 / 表情** 五个弹窗菜单，无需拼 URL 参数即可随时切换 9 大画风、5 种实时 3D 场景、上装/下装/鞋独立穿搭（带手臂防穿贴合）、4 种发型×5 种发色×4 种毛线帽配色及 12×12×5 漫画表情。
-- **摆姿势与左侧悬浮竖版骨架图**：左侧预览区内置自然比例的 **竖版人体剪影悬浮骨架图**，支持拖拽摆放、记忆位置、双击回默认左侧位与一键收起（`M` 键）；点身体或骨架选关节（GPU 拾取 + 悬停高亮），拖彩色圆环旋转；X/Y/Z 滑条与数值框精确输入；角度吸附 1/5/15°（Shift 临时 15°）；防反折 / 严格医学 / 训练者三档生理限位开关；撤销/重做。
-- **无干扰纯净预览**：右侧工具栏新增 **操作环开关**（`H` 键，隐藏选中后的 3D 球形/XYZ 拖拽环与悬停高亮，同时保留点击选关节与滑块精调）及 **纯净预览**（`X` 键，一键隐藏操作环、骨骼点、重心面、标注与底版线，再点恢复）。
-- **镜头方向移动与平移**：右下角提供可拖拽的 **镜头移动控制盘**（↑↓←→ 上下左右连续平移、居中复位、拉远/拉近），顶栏与控制盘提供 **左键拖移镜头模式**（也可右键直接拖、按住 `空格 + 左键拖` 临时平移，或用键盘 `↑ ↓ ← →` / `+ -` 微调；手机端在底部「工具」页同步提供方向微调条与双指平移）。
-- **漫画表情**：12 套豆豆眼漫画预设（含经典、开心、大笑、酷帅、发力、俏皮、惊讶、呆萌、气鼓鼓、暴怒、委屈哭、大哭）+ 12 种眼型 / 12 种嘴型 / 5 种眉型自由组合，贴合人脸 3D 曲面水密构造并随 9 大画风自动配色；桌面顶栏、选中头骨面板、手机端及棚拍弹窗同步支持，进撤销栈与 `PS1.` 分享码，详见 [`docs/FACE-EXPRESSIONS.md`](docs/FACE-EXPRESSIONS.md)。
-- **拖手脚（IK）**、**胸背顶起/下沉 IK 联动**、**固定支撑点**（单手/多点撑地不动、身体绕它转）、**贴地**、**固定哪一侧**（转上身/转下身，Tab 或按住 Alt）。
-- **镜像**左右、单关节复制到另一侧、整条肢体复制/粘贴（跨姿势，异侧自动镜像）。
-- **读数**：肘/膝/髋/肩角度、躯干倾斜、重心（de Leva 分段质量估算）、支撑面与是否在内、触地部位。
-- **底版**：基础姿态 4 个（T 字、A 字、大字、坐姿）+ Breaking 定格 6 个（air chair A/B、三角撑、双手倒立、单手倒立、站姿）+ 托马斯全旋时间轴与关键帧；底版对照。
-- **姿势库**：保存名称/标签/备注/缩略图/参考照片，搜索、筛选、排序，历史版本（最多 30），回收站，草稿自动恢复；库文件导出/导入，可绑定自动备份文件（Chrome/Edge）。
-- **标注**：画面标签、箭头（两端钉在身体上）、关节备注；进截图、分享码与导出。
-- **参考照片**：拖入/粘贴/选文件，透明度、缩放、位移、翻转、前后图层。
-- **画风与实时 3D 实景**：**9 大美学画风**（3×3 画风画廊：原版平涂 / 新海诚日漫 / 日系手绘 / 钢笔速写 / 炭笔素描 / 透明水彩 / 厚涂油画 / 柔绘油画 / 复古水粉）+ **4 套编辑区实时 3D 物理实景**（阳光练舞室 / 日落天台 / 街头球场 / 聚光舞台，360° 背墙自动隐藏 + 高度感知接触硬化投影），详见 [`docs/ART-AND-SCENES.md`](docs/ART-AND-SCENES.md)。
-- **导出**：实景棚拍出图（4 套 3D 物理实景 + 纯透明通道 + 9 大画风同步 + 多画幅/海报脚签）、透明 PNG、六视角 PNG、多视图拼图、2D 关键点 JSON、V5 姿势 JSON、分享码/链接（`PS1.`）、资产码（`PSA1.`，「发给 Hark」）。
-- **界面**：v4r3 重设计（中性外框 + 单一橙色强调、深色主题、P/\\ 收起面板，规范见 `docs/v4/UI-REDESIGN.md`）。
-- **手机/触屏模式**（`pointer:coarse` 且宽 < 1024 或宽 < 820 自动开，`?mobile=1/0` 强制）：单指拖转、双指拧自转、按住「细」1/4 精度、拖手脚放大镜、画面左上角一键纯净预览按钮（隐藏骨骼点与选区）、底部常驻四分类抽屉（骨架 / 微调 / 工具 / 造型含换装与发型）+ 可拖拽调高分隔条、横屏两栏。
-- **兼容**：旧 PS1 / PSK1 码、`#p=` 链接、`?anim=`、`?model=r17`（r17 模型）、`?fx=0&ol=0`（v3r6b 画法）照旧可用。
-
-完整使用说明、数据格式与已知限制见 `docs/v4/RELEASE.md`；九大画风与 3D 实时场景专题说明见 [`docs/ART-AND-SCENES.md`](docs/ART-AND-SCENES.md)。
+- [Next 01](docs/NEXT-BODY.md) 和 [Next 02](docs/NEXT-02.md) 是早期人体方案。[关节 r3 手册](docs/RUNBOOK.md) 与[大文件存档](docs/ARTIFACTS.md) 只记录当时的流程和资产。
+- [2026-12-07 交接快照](docs/handoff/hark-sk/README.md)、[早期工具版说明](docs/v4/RELEASE.md) 和 [v4r3 界面设计](docs/v4/UI-REDESIGN.md) 供回查。旧快照中的部署指示、默认模型和待办按当时版本理解。
 
 ## 目录
 
 ```
 site/            应用源码，直接静态托管（上传目录）
+  studio.js（V4 工作台） studio-state.js（新版状态与兼容入口） studio*.css（工作台布局）
   index.html  app.js（主逻辑） lib.js（姿势库/草稿/备份） store.js（IndexedDB） ui.js（界面组件） mobile.js（触屏模式）
-  toon*.js（9 大美学画风着色，按 #define ART_STYLE 分治编译） face-expr.js（12×12×5 豆豆眼漫画表情 3D 构造与目录） ssoutline.js（屏幕空间描边/无描边绘画通道/G-Buffer 衣缝/画纸与笔触后期） photo-scenes.js（4 套舞者周边 3D 实时场景与接触硬化投影） fx.js（特效） style.css  seed-assets.json（种子姿势）
+  art-catalog.js（画风目录） art-media.js、art-summer.js、art-court.js、toon*.js（按固定 ART_STYLE 编号编译画风） face-expr.js（12×12×5 豆豆眼漫画表情 3D 构造与目录） ssoutline.js（屏幕空间描边/无描边绘画通道/G-Buffer 衣缝/画纸与笔触后期） photo-scenes.js（3D 实时场景与接触硬化投影） fx.js（特效） style.css  seed-assets.json（种子姿势）
   anim/          底版动画 JSON（基础姿态、托马斯全旋各版本、Breaking 定格）
-  model/         人体模型 GLB（coach-v6j 为默认 r3，coach-v3r3-wristfix 为 V5），独立换装在 wardrobe/，发型在 hair-v3r5.glb
+  model/         人体模型 GLB（新版默认 wardrobe/body-next3，旧版默认 coach-v6j，coach-v3r3-wristfix 为 V5），独立换装在 wardrobe/，发型在 hair-v5.glb
   jointfix.js wristfix-r3.js wristfix-r2.js toon-r6.js   r3 关节与手腕驱动、V5 腕修复、卡通与绘画着色
   vendor/        three.js r170 + addons、lz-string
   _headers robots.txt   noindex
-docs/            handoff/hark-sk/（交接文档入口）、ART-AND-SCENES.md（九大画风与 3D 实时实景功能说明）、FACE-EXPRESSIONS.md（豆豆眼漫画表情系统说明与接手指南）、CHANGELOG.md（唯一台账）、VERSIONS.md（版本索引 + 部署 md5 表）、DEPLOY.md（部署/校验/回滚）、RUNBOOK.md（环境、验收口径、开发流程、待决事项）、ARTIFACTS.md（Drive 大文件存档）、joint-r3/（关节优化 r3 各版本目录说明，INDEX.md）、v4/、v3r7/、v3r5/
+docs/            WORKBENCH.md（V4 工作台）、NEXT-03.md（人体）、ART-AND-SCENES.md（美术）、FACE-EXPRESSIONS.md（表情）
+                 CHANGELOG.md（唯一台账）、VERSIONS.md（版本索引与部署号）、DEPLOY.md（部署、校验、回滚）
 deploy/md5/      每次 joint 预览部署的逐文件 md5 清单
 tests/           Playwright 无头回归脚本 + fixtures/
 tools/           pose-cli.mjs（AI Agent 暖机 CLI/守护进程）、decode.mjs（分享码/资产码/库文件解码）、rest-v3.json（解码用静止骨盆位置）、pages_upload.py（旧部署脚本）
@@ -61,33 +57,31 @@ package.json     playwright、lz-string 开发依赖与脚本
 
 ## 本地运行
 
-无需构建，任选其一，然后打开 http://localhost:8000 ：
+在项目根目录运行以下命令，打开 [V4 工作台](http://127.0.0.1:8989/?studio=next)。已经启动时直接访问即可。
 
-```bash
-npx serve site -l 8000          # 或 npm start
-python3 -m http.server 8000 -d site
+```powershell
+python -m http.server 8989 --bind 127.0.0.1 --directory site
 ```
 
-注意：必须用 http 服务打开（ES 模块与 GLB 不能 file:// 直接打开）。姿势库存在**当前浏览器 + 当前网址**下，换端口/域名就是另一个库，需要「导出库文件 → 导入库文件」搬过去。
+请固定浏览器配置、主机名和端口。换成 `localhost`、换端口或切到旧版都会看到独立的作品库。迁移前先导出库文件，再在目标工作台导入。直接用 `file://` 打开无法加载模块和模型。
 
-常用 URL 参数：`?mobile=1|0`（强制手机/电脑模式）、`?clean=1`（干净启动：不弹说明、不读写本地持久化配置/关键帧，测试常用）、`?anim=flare-arm8legs`/`?anim=bboy-handstand`（指定底版）、`?model=r17`、`?fx=0&ol=0`、`?welcome=1`（再看一次新版说明）、`?body=v6j|v5|v3r3`（人体模型，默认 r3）、`?wardrobe=0`（关闭独立换装并回退合并模型）、`?hair=spiky|mid|beanie|none`、`?art=cel|shinkai|indie|pen|sketch|watercolor|oil|oil-classic|gouache`（9 大实时画风）、`?expr=<preset>` / `?eye=<id>&mouth=<id>&brow=<id>`（漫画表情）、`?scene=none|dancehall|rooftop|court|stage`（编辑区实时 3D 场景）、`?spinenorm=0`（关闭下胸椎中立化校正对照原版）、`?gldebug=1`（开启 WebGL 着色器同步编译校验）。
+备用命令 `npm start` 使用 8000 端口。若使用 [备用地址](http://127.0.0.1:8000/?studio=next)，同步设置下文的 CLI 地址。
 
-## AI Agent 调用（CLI + Skill）
+## AI Agent 调用
 
-针对 **Antigravity / Claude Code / Codex / Cursor** 等本机终端 Agent，项目内置了声明式 Agent 接口（`window.__poseStudio.agent`）、暖机渲染命令行与完整 Skill 知识包，无需模拟鼠标拖拽即可毫秒级迭代并出图：
+在项目根目录让接手的 Agent 读取 [Pose Studio V4 技能](skills/pose-studio/SKILL.md)，再运行 [命令行工具](tools/pose-cli.mjs)。CLI 直接使用新版工作台的 Next 03 人体、独立服装、发型和画风，每个任务使用单独的 `--session`。项目中的 [动作配方](skills/pose-studio/references/recipes.json)、[关节指南](skills/pose-studio/references/joint-axes.md)、[素材目录](skills/pose-studio/references/catalog.md) 和 [关键帧示例](skills/pose-studio/references/webster-flip.json) 可直接复用。
 
-- **Skill 知识包**：[`skills/pose-studio/SKILL.md`](skills/pose-studio/SKILL.md)（含 [22 关节符号轴向表](skills/pose-studio/references/joint-axes.md)、[画风/场景/换装/发型/表情目录](skills/pose-studio/references/catalog.md) 与 [8 套动作配方](skills/pose-studio/references/recipes.json)）。可将该目录复制/软链到 `~/.agents/skills/pose-studio` 或 `.claude/skills/pose-studio` 供全局触发。
-- **常驻暖机 CLI**：[`tools/pose-cli.mjs`](tools/pose-cli.mjs)（`npm run pose-cli`），首次调用自动拉起本地静态服务 + ANGLE 暖机渲染守护进程，后续 `patch` / `inspect` / `render` 毫秒级返回，并同步产出 **ROM 生理校验 + 重心体检 + 2×2 四视图自检图 + `PS1.` 分享码网页链接**。
-
-```bash
-node tools/pose-cli.mjs recipes                                              # 查看预置语义动作配方
-node tools/pose-cli.mjs schema --section summary                             # 获取全部关节/画风/场景/穿搭枚举
-node tools/pose-cli.mjs apply --recipe rooftop-wave --out out/wave.png --inspect out/wave-inspect.png --photo
-node tools/pose-cli.mjs patch patch.json --out out/wave-v2.png --photo --hires
-node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --strip out/strip.png --gif out/demo.gif --mp4 out/demo.mp4 --ratio 16:9
-node tools/pose-cli.mjs export --format share                                # 导出 PS1. 分享码（/#p=... 可在浏览器打开微调）
-node tools/pose-cli.mjs stop                                                 # 结束常驻渲染进程
+```powershell
+$env:POSE_CLI_SESSION = 'demo01'
+node tools/pose-cli.mjs schema --section summary
+node tools/pose-cli.mjs recipes
+node tools/pose-cli.mjs apply --recipe studio-stand --out out/demo01/stand.png --inspect out/demo01/check.png --spec-out out/demo01/pose.json --code-out out/demo01/pose.txt
+node tools/pose-cli.mjs render --photo --theme transparent --hires --ratio 1:1 --out out/demo01/alpha.png
+node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --strip out/demo01/strip.png
+node tools/pose-cli.mjs stop
 ```
+
+CLI 自动启动独立浏览器，渲染不占用用户的工作台页面。返回的 `webUrl` 默认指向 [本机工作台](http://127.0.0.1:8989/?studio=next)，需要对应的网页服务。使用其他端口时，传 `--web-url http://127.0.0.1:8000/` 或设置 `POSE_STUDIO_URL`。可用 `apply --code-file out/demo01/pose.txt` 在新会话恢复造型、动作及镜头。动画交接保留序列 JSON，编码 MP4 和 GIF 另需 FFmpeg。运行 `npm run test:pose-cli` 可回归验证 CLI 和动画。
 
 ## 测试
 
@@ -96,20 +90,23 @@ node tools/pose-cli.mjs stop                                                 # �
 ```bash
 npm install
 npx playwright install chromium      # Linux 缺系统库时：npx playwright install --with-deps chromium
-npm run test:smoke                   # 冒烟：打开首页、截图、确认无页面报错（几十秒）
-npm run test:quick                   # 全套但跳过滑条全扫（约 10–20 分钟）
-npm test                             # 全套回归 = bash tests/run-local.sh site tests/out
+node tests/workbench.mjs            # V4 桌面和手机视口、作品库、导出与恢复
+npm run test:edit                    # 连续编辑、裤装和衣摆接触
+npm run test:ink                     # 运动中的领口、肩部描边
+npm run test:paint                   # 油画与水粉五官、遮挡和透明度
+npm run test:pose-cli                # Agent 配方、交接和动作序列
 ```
 
-- 测试用 SwiftShader 软件 WebGL，无 GPU 的机器也能跑；一次只开一个浏览器，按顺序跑，2 核 8 GB 也够。
-- 每个脚本自己起 127.0.0.1 静态服务，端口 8960–8969（各脚本固定一个，见脚本头），跑之前别占用这些端口。
-- 结果写在 `tests/out/*.log`，逐条 `PASS`/`FAIL`，截图在对应子目录（`tests/out/` 已 gitignore）。
-- 可选环境变量见 `tests/env.example.sh`：`CHROMIUM_PATH`（用指定 Chromium）、`LD_LIBRARY_PATH`、`FONTCONFIG_FILE`（截图里中文变方块时指向含 Noto Sans SC 的字体配置）。
+本机指定 Chrome 时设置 `CHROMIUM_PATH`。浏览器测试按顺序执行。性能测试条件、实测局限和缓存复测见[工作台说明](docs/WORKBENCH.md)。
+
+### 早期兼容测试
+
+`npm run test:smoke` 为首页冒烟。`npm test` 运行原有的 Bash 回归集，`npm run test:quick` 跳过滑块全扫。V4 的专项用例需按上方命令单独执行。
 
 | 脚本 | 测什么 |
 |---|---|
 | `smoke.mjs <site> <out>` | 首页加载、`analyze()`、姿势库卡片数、报错 |
-| `full.mjs <site\|URL> <out>` | v4 全功能：姿势库、标注、导出、分享码往返 + `tools/decode.mjs`、库文件等 |
+| `full.mjs <site\|URL> <out>` | 早期工具版：姿势库、标注、导出、分享码往返 + `tools/decode.mjs`、库文件等 |
 | `side.mjs <site\|URL> <out> [1\|2]` | 固定哪一侧（转上身/转下身） |
 | `compat.mjs <out> [site]` | 旧入口：`?model=r17`、`?fx=0&ol=0`、bboy 底版 |
 | `scen.mjs <out> [site]` | 场景走查：新建三角撑 → 参考照片 → 固定右手 → 拖手脚 → 保存 → 翻库 |
@@ -136,49 +133,9 @@ npm test                             # 全套回归 = bash tests/run-local.sh si
 | `bboy`（预览） | bboy.pose-studio.pages.dev | Breaking 底版历史预览 |
 | `v3r7` 等（预览） | v3r7.pose-studio.pages.dev | 各定版固定预览 |
 
-Git 的 `main` 是 r3 建模源码主线。Cloudflare Pages 使用 Direct Upload，线上版本由最近一次上传决定。部署号见 [版本总索引](docs/VERSIONS.md)。
+Git `main` 管理源码。Pages 通过 Direct Upload 独立发布。本地保存、Git 推送和 Pages 部署分别记录。部署前按[部署说明](docs/DEPLOY.md)核对目标与授权，只上传 `site/`。凭据只通过本地环境或 CI Secrets 提供。
 
-推荐用 `tools/deploy/deploy.sh`（全流程校验，见 `docs/DEPLOY.md`）。另有两种基础方式（都只上传 `site/` 目录）：
-
-```bash
-# A. wrangler（官方 CLI）
-export CLOUDFLARE_API_TOKEN=<你的-Cloudflare-API-令牌>
-export CLOUDFLARE_ACCOUNT_ID=<你的-Cloudflare-账号-ID>
-npx wrangler pages deploy site --project-name pose-studio --branch v4
-
-# B. 本仓库脚本（Direct Upload API，只依赖 requests、blake3）
-pip install requests blake3
-export CLOUDFLARE_API_TOKEN=<你的-Cloudflare-API-令牌>
-export CF_ACCOUNT_ID=<你的-Cloudflare-账号-ID>
-python3 tools/pages_upload.py site pose-studio v4
-python3 tools/pages_upload.py site pose-studio main --i-mean-production   # 生产，须同意；不带这个参数会拒绝
-```
-
-令牌需要「Account → Cloudflare Pages → Edit」权限。**本仓库是公开仓库**：令牌、账号 ID 只放在本机环境变量或 CI Secrets 里，绝不提交（`.env`、`tests/env.sh` 已 gitignore）。部署后建议回读线上文件 md5 与本地对比。
-
-**回滚生产到 v3r7**：`git checkout v3r7-production -- site && python3 tools/pages_upload.py site pose-studio main --i-mean-production`（之后 `git checkout main -- site` 恢复工作区）。也可在 Cloudflare 后台对旧部署点 Rollback。
-
-## 版本历史摘要
-
-完整索引 `docs/VERSIONS.md`，逐轮台账 `docs/CHANGELOG.md`。文档里出现的 `<原开发沙箱>/versions/…` 是原开发环境里的冻结目录，不在本仓库；本仓库只保留两个 tag 对应的版本。
-
-| 版本 | 日期 | 要点 |
-|---|---|---|
-| r17 | 2026-11-15 | r17-real2 模型 + 托马斯全旋手臂优化（`?model=r17` 仍可看） |
-| v3r5 / v3r6b | 2026-11-15 | v3r3 模型、双腿伸直、日漫 toon、刺猬头；默认入口切新形象 |
-| v3r7 | 2026-11-16 | 日漫特效 fx.js（荧光火焰拖尾/星点/撑地圈/硬边投影）+ 粗色线描边两阶平涂 |
-| v3r8-bboy | 2026-12-02 | Breaking 定格 6 个静态底版 + 换底版栏 |
-| v4-tool | 2026-12-03 | 完善工具：姿势库、标注、参考照片、IK、支撑点、贴地、重心、导出 |
-| v4r2 | 2026-12-03 | 固定哪一侧（转上身/转下身） |
-| v4r3-ui | 2026-12-03 | 界面整体重设计 |
-| v4r4-mobile | 2026-12-03 | 手机/触屏模式 |
-| v4r5-fix | 2026-12-03 | X/Y/Z 滑块过 90° 被拦、另两轴跳 180° 修复 |
-| v4r6-jointfab | 2026-12-03 | 手机关节快捷选择悬浮按钮 + 抽屉滑条紧凑化 |
-| r3m | 2026-12-07 | 关节根治 r3 + 生理限位 + 颈/躯干/踝/前臂扭转分摊 + 屏幕空间描边（回滚点 `089ce487`） |
-| **r4** | 2026-12-10 | 手机端三分类抽屉与拖拽分隔条 + 基础姿态底版 + 防反折限位 + 胸背 IK + 初始 4 画风棚拍 — **当前生产（`ae74e1ae`）** |
-| r4.1-photo-spine | 2026-12-11 | 3D 物理实景棚拍 + 四大画风精修 + 启动显存 OOM 修复 + 下胸椎前凸中立化（`04a7d15`） |
-| **r4.2-art9-livescene** | 2026-12-11 | 9 大美学画风（3×3 画廊，含日系手绘/重做钢笔与透明水彩/双版油画、无描边绘画解放）+ 编辑区 4 套舞者周边实时 3D 实景 + D3D11 着色器分治防卡死 — 当时的源码主线 |
-| Next 03 肩胛滑动 | 2026-12-12 | 本地建模检查点 `2208089`，可独立调节肩胛并保存到姿势和关键帧。默认入口仍为 r3，未部署。 |
+历史版本、生产与回滚点统一查[版本总索引](docs/VERSIONS.md)，各轮实现与实测见[迭代台账](docs/CHANGELOG.md)。
 
 ## 坐标与分享码约定（摘要）
 

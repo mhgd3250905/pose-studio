@@ -153,5 +153,5 @@ export function createThighTwist({bones,skinned,frames,hipPlane}) {
     if(moved.length)pos.needsUpdate=true;
   }
   function setEnabled(){restore();report=stats();}
-  return {restore,update,setEnabled,get report(){return report;}};
+  return {restore,update,blendBridge,setEnabled,get report(){return report;}};
 }

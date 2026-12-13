@@ -1,15 +1,30 @@
 # Pose Studio 版本总索引
 
-唯一的版本索引。时间为中国时间（CST）。部署 id = Cloudflare Pages 部署号前 8 位（取自 Pages API 部署列表，2026-11-16 00:2x 查询）；「—」= 没有部署过。
-台账（每轮做了什么）见 `docs/CHANGELOG.md`；当前生产版说明见 `docs/v3r7/RELEASE.md`；v4 预览说明见 `docs/v4/RELEASE.md`（v4r3 界面见第九节与 `docs/v4/UI-REDESIGN.md`；v4r4 手机操作见第十节；v4r5 滑块修复见第十一节；v4r6 关节快捷选择与滑条紧凑化见第十二节）。
+本页是版本与部署号的唯一索引。各轮变更记入[迭代台账](CHANGELOG.md)。时间均为中国时间，部署号取 Pages 部署 ID 前 8 位，表内 `—` 表示该轮没有登记部署。
 
-状态：**线上** = 当前生产；**冻结** = 定版资源、不在 Pose Studio 线上；**回滚点** = 上一个生产版，回滚首选；**存档** = 曾经上线或定版、保留可回滚；**过程版** = 迭代中间稿，已被后续版本取代，只留作记录，不再部署。
+## 当前本地主线
 
-| 版本 | 日期 | 内容 | 状态 | 路径（站点目录） | 校验 | 部署 id |
+| 版本 | 日期 | 内容 | 状态 | 路径 | 校验 | 部署 ID |
 |---|---|---|---|---|---|---|
-| **Next 03 律动系列** | 2026-12-12 20:34 | 六件独立单品、三种搭配。见 [服装制作标准](NEXT-03-OUTFIT.md) 和 [台账](CHANGELOG.md) 第 60 轮。 | 用户确认，本地保存，默认仍为 r3 | `site/`，参数 `?body=next3&inspect=0` | 六件 GLB 重建结果一致，`node tests/next03-outfit.mjs` 桌面与手机视口通过。 | — |
-| **Next 03 肩胛滑动** | 2026-12-12 19:24 | 从胸背版 `c7bfe84` 增加独立肩胛控制、支撑补偿和姿势回读。见 [模型说明](NEXT-03.md) 和 [迭代台账](CHANGELOG.md) 第 59 轮。 | 本地建模检查点 `22080898e15f02a7585821f5eb755a92dcb1bd61`，默认仍为 r3 | `site/`，参数 `?body=next3` | `node tests/next03-scapula.mjs 30` 通过。旧码在 r3 和 V5 中均可读，V5 格式导出保留 20 关节。 | — |
-| **r4.10-arcane-style**（新增《双城之战》手绘厚涂画风 `arcane` + 专属 3D 实景「祖安底城 `zaun`」） | 2026-12-12 02:02 | 基于 `9b0bd35`（r4.9.1）：① `site/toon-r6.js`（`9852b468`）与 `site/face-expr.js`（`a319b8e8`）新增 `ART_STYLE == 9`（`arcane`）Fortiche 硬切块面平刷厚涂、暖赭石明暗交界、干笔阴影肌理与锐利双色电影边缘光；② `site/ssoutline.js`（`11a3438c`）新增连续雕塑棱角炭墨钩线、紧致 `2.15px` Kuwahara 笔触融合与后置衣褶结构线；③ `site/photo-scenes.js`（`95bb25df`）适配全实景双城画风并新增 **祖安底城（`zaun`）** 近景 3D 实景（铆接涂鸦铁桥、磨损涂鸦矮墙、笼式双色蒸汽工业灯与冷青/暖琥珀光束）；④ 同步 `site/app.js`（`ed970a7f`）、`site/mobile.js`（`1a9b5561`）、`site/style.css`（`485afeb4`）、`skills/pose-studio/references/catalog.md`（`8fc364e7`）、`docs/ART-AND-SCENES.md` 与 `tests/wardrobe.mjs`（`0bf38d2e`），详见 CHANGELOG #58 | **源码主线（本地提交，待用户复验确认推送）**（基于 `9b0bd35`，未推未上生产；生产现行仍为 r4 `ae74e1ae`） | 仓库 `site/` | 关键文件 md5 前 8 位：`toon-r6.js` `9852b468`、`ssoutline.js` `11a3438c`、`photo-scenes.js` `95bb25df`、`face-expr.js` `a319b8e8`、`app.js` `ed970a7f`、`mobile.js` `1a9b5561`、`style.css` `485afeb4`、`catalog.md` `8fc364e7`、`tests/wardrobe.mjs` `0bf38d2e`；ANGLE D3D11 `?gldebug=1` 0 报错/0 警告、透明 PNG `alpha=[0,0]`、`tests/wardrobe.mjs` 3/3 与 `npm run test:smoke` 通过 | —（未部署生产） |
+| **V4 创作工作台** | 2026-12-13 | [第 65 轮](CHANGELOG.md)，承接律动套装 `3dcd12d` 及第 61 至 64 轮。Next 03 人体、独立穿搭、12 种画风、4 个实景、动作编辑及 Agent 制作。 | 本地 `main`，未部署 | [工作台](WORKBENCH.md) · `/` 或 `/?studio=next` | 工作台、描边、笔触、CLI 和编辑专项见第 65 轮 | — |
+
+- **版本含义**　V4 指日常工作台。Next 03 指连续人体，Next 04 是分段髋部实验模型。`package.json` 的包版本为 `4.6.0`，Agent 接口为 `pose-agent@4`。这几项独立编号。
+- **兼容**　旧版使用 `/?studio=classic`，默认 r3。历史链接及旧库继续保留。早期工具版 `v4r6`、旧预览分支 `v4` 和本地 V4 需按入口、日期及部署号区分。
+- **部署**　[部署说明](DEPLOY.md)与本表最近一次生产记录均为 2026-12-10 的 r4（`ae74e1ae`，当时源码 `055da45`），上一个生产部署为 r3m（`089ce487`）。本次未查询线上，也未更新预览或生产。
+
+## 历史版本与部署快照
+
+各行的默认值、分支去向、校验和验收结论只对应记录当时。旧工具预览见 [v4 早期说明](v4/RELEASE.md)。原开发沙箱的冻结目录只供溯源。
+
+| 版本 | 日期 | 内容 | 当时状态 | 路径（站点目录） | 校验 | 部署 ID |
+|---|---|---|---|---|---|---|
+| **Next 03 创作工作台** | 2026-12-12 23:51 | [桌面与手机工作台、性能实测](WORKBENCH.md)，见[台账](CHANGELOG.md)第 64 轮。 | 本地工作区，旧版保留 | `site/`，新版 `?studio=next`，旧版 `?studio=classic` | 工作流、内存、播放、导出与恢复回归 | — |
+| **灌篮手绘与发型 v5** | 2026-12-12 22:54 | [灌篮手绘、刺猬头、圆寸、爆炸头](ART-AND-SCENES.md)，见 [台账](CHANGELOG.md) 第 63 轮。 | 本地工作区，未部署 | `site/`，参数 `?art=court-ink&scene=none` | `node tests/anime-styles.mjs` 和三款四视图 | — |
+| **两种动画画风** | 2026-12-12 21:45 | [吉卜力与赛璐璐](ART-AND-SCENES.md)，见 [台账](CHANGELOG.md) 第 62 轮。 | 本地工作区，原 10 种画风保留 | `site/`，参数 `?art=ghibli` 或 `?art=cel-anime` | `node tests/anime-styles.mjs` 桌面与手机视口通过 | — |
+| **画风与换装恢复** | 2026-12-12 21:12 | [四种画风](ART-AND-SCENES.md) 和衣柜重试入口，见 [台账](CHANGELOG.md) 第 61 轮。 | 本地工作区，默认模型不变 | `site/`，参数 `?body=next3&inspect=0&art=indie` | Chrome 同机位对比、透明导出、换装回归 | — |
+| **Next 03 律动系列** | 2026-12-12 20:34 | 六件独立单品、三种搭配。见 [服装制作标准](NEXT-03-OUTFIT.md) 和 [台账](CHANGELOG.md) 第 60 轮。 | 用户确认，保存于 `3dcd12d`，当时默认 r3 | `site/`，参数 `?body=next3&inspect=0` | 六件 GLB 重建结果一致，`node tests/next03-outfit.mjs` 桌面与手机视口通过。 | — |
+| **Next 03 肩胛滑动** | 2026-12-12 19:24 | 从胸背版 `c7bfe84` 增加独立肩胛控制、支撑补偿和姿势回读。见 [模型说明](NEXT-03.md) 和 [迭代台账](CHANGELOG.md) 第 59 轮。 | 本地建模检查点 `22080898e15f02a7585821f5eb755a92dcb1bd61`，当时默认 r3 | `site/`，参数 `?body=next3` | `node tests/next03-scapula.mjs 30` 通过。旧码在 r3 和 V5 中均可读，V5 格式导出保留 20 关节。 | — |
+| **r4.10-arcane-style**（新增《双城之战》手绘厚涂画风 `arcane` + 专属 3D 实景「祖安底城 `zaun`」） | 2026-12-12 02:02 | 基于 `9b0bd35`（r4.9.1）：① `site/toon-r6.js`（`9852b468`）与 `site/face-expr.js`（`a319b8e8`）新增 `ART_STYLE == 9`（`arcane`）Fortiche 硬切块面平刷厚涂、暖赭石明暗交界、干笔阴影肌理与锐利双色电影边缘光；② `site/ssoutline.js`（`11a3438c`）新增连续雕塑棱角炭墨钩线、紧致 `2.15px` Kuwahara 笔触融合与后置衣褶结构线；③ `site/photo-scenes.js`（`95bb25df`）适配全实景双城画风并新增 **祖安底城（`zaun`）** 近景 3D 实景（铆接涂鸦铁桥、磨损涂鸦矮墙、笼式双色蒸汽工业灯与冷青/暖琥珀光束）；④ 同步 `site/app.js`（`ed970a7f`）、`site/mobile.js`（`1a9b5561`）、`site/style.css`（`485afeb4`）、`skills/pose-studio/references/catalog.md`（`8fc364e7`）、`docs/ART-AND-SCENES.md` 与 `tests/wardrobe.mjs`（`0bf38d2e`），详见 CHANGELOG #58 | 历史源码阶段（基于 `9b0bd35`，当时生产为 r4 `ae74e1ae`） | 仓库 `site/` | 关键文件 md5 前 8 位：`toon-r6.js` `9852b468`、`ssoutline.js` `11a3438c`、`photo-scenes.js` `95bb25df`、`face-expr.js` `a319b8e8`、`app.js` `ed970a7f`、`mobile.js` `1a9b5561`、`style.css` `485afeb4`、`catalog.md` `8fc364e7`、`tests/wardrobe.mjs` `0bf38d2e`；ANGLE D3D11 `?gldebug=1` 0 报错/0 警告、透明 PNG `alpha=[0,0]`、`tests/wardrobe.mjs` 3/3 与 `npm run test:smoke` 通过 | —（未部署生产） |
 | r4.9.1-dreads-ekko（新增艾克侧扫脏辫 `ekko` + 散开放射双股麻花脏辫 `dreads` 重制） | 2026-12-12 01:55 | 基于 `f83e6f2`（r4.9）：① `tools/wardrobe/build-hair.mjs`（`b88ac1ee`）生成 `site/model/hair-v4.glb`（`6475c9d6`，`3,481.5 KB`）：新增《双城之战》风格 **艾克脏辫（`ekko`，观者左侧高渐退铲青与 6 缕短发柱 + 右扫大体积粗脏辫 + 2 处标志性可自定义 `发环配色` 发环）**，并以双股绞合螺旋原语 `addTwoStrandTwistLoc` 重制 **散开脏辫（`dreads`，高渐退露耳+68 缕放射炸开双股麻花辫，消除额前头带与顶洞）**；② `site/toon-r6.js`（`f69630cc`）新增哑光 `fade` 铲青材质区（联动 8 发色/9 画风）；③ 同步 `site/hair-catalog.js`（`b32410e3`，扩至 12 项 + 提亮 `silver` 银白 `#dce0e8`）、`site/mobile.js`（`19f5c235`）、`skills/pose-studio/references/catalog.md`（`58ea45f7`）与 `tests/wardrobe.mjs`（`7779082b`），详见 CHANGELOG #57 | 过程版（已被 `r4.10-arcane-style` 取代；本地提交 `9b0bd35`） | 仓库 `site/` | 关键文件 md5 前 8 位：`build-hair.mjs` `b88ac1ee`、`hair-v4.glb` `6475c9d6`、`toon-r6.js` `f69630cc`、`hair-catalog.js` `b32410e3`、`mobile.js` `19f5c235`、`catalog.md` `58ea45f7`、`tests/wardrobe.mjs` `7779082b`；多角度视觉对比两轮打磨 0 报错、`tests/wardrobe.mjs` 3/3 与 `npm run test:smoke` 通过 | —（未部署生产） |
 | r4.9-hair-redesign（全部程序化发型重制 + 新增散开脏辫 `dreads` 与爆炸头 `afro`） | 2026-12-12 00:42 | 基于 `2744908`（r4.8.1）：① 升级 `tools/wardrobe/build-hair.mjs`（`a6f4efb8`）对齐 `hair_mid` 实测低发际线与鬓角、移除齐额平切墙、采用 8 棱立体发束重制 `wolf`/`slick`/`curly`/`bun`/`cap` 并保留原 `spiky`/`mid`/`beanie`，新增 3 股拧绳 **散开脏辫（`dreads`）** 与 8 阶细分斐波那契球云 **爆炸头（`afro`）**，生成 `site/model/hair-v4.glb`（`76b688c4`，`2,731.5 KB`）；② 同步 `site/hair-catalog.js`（`67f1132c`，扩至 11 项）、`site/style.css`（`3616ea60`）、`skills/pose-studio/references/catalog.md`（`82e98574`）与 `tests/wardrobe.mjs`（`b17ab852`），详见 CHANGELOG #56 | 过程版（已被 `r4.9.1-dreads-ekko` 取代；本地提交 `f83e6f2`） | 仓库 `site/` | 关键文件 md5 前 8 位：`build-hair.mjs` `a6f4efb8`、`hair-v4.glb` `76b688c4`、`hair-catalog.js` `67f1132c`、`style.css` `3616ea60`、`catalog.md` `82e98574`、`tests/wardrobe.mjs` `b17ab852`；正/3/4/侧/背+多画风发色 QA 0 报错、`tests/wardrobe.mjs` 3/3 与 `npm run test:smoke` 通过 | —（未部署生产） |
 | r4.8.1-antclip-mask（全局常驻防穿模兜底遮罩：全槽被覆皮肤 + 裤腰/塞靴叠层动态剔除） | 2026-12-12 00:18 | 基于 `0bcbddf`（r4.8）：`site/wardrobe.js`（`8ede8551`）将 `boxTeeCoverage` 升级为 `createCoverageMasker` 并接入全三槽切换与 `coverageStats` 只读诊断，按全系上装/下装/鞋款几何与视角安全余量动态遮蔽被衣物覆盖的 `body.glb` `prim 0/1` 皮肤并按静态 `restSkinMats` 高度剔除上衣盖住的裤腰（`> 1.006–1.012`）与 `joggers + boots` 塞靴裤脚（`< 0.205`）；复用预分配索引缓冲实现零新增 GPU 显存占用，脱光或 `?bodymask=0` 即刻无损还原，详见 CHANGELOG #55 | 过程版（已被 `r4.9-hair-redesign` 取代；本地提交 `2744908`） | 仓库 `site/` | 关键文件 md5 前 8 位：`wardrobe.js` `8ede8551`、`tests/wardrobe.mjs` `7478e623`；极端扭曲/倒立/深蹲/斜视开口 QA 零穿模零漏空、`tests/wardrobe.mjs` 3/3 与 `npm run test:smoke` 通过 | —（未部署生产） |
@@ -22,7 +37,7 @@
 | r4.3-studio-agent（漫画表情 + 五合一常驻造型栏 + 悬浮竖版骨架/纯净预览/镜头平移 + 启动提速 9× + AI Agent CLI/动画/Skill） | 2026-12-11 16:45 | 基于 `37692a7`（r4.2）：① 新增 `site/face-expr.js`（`79946b17`）与 `docs/FACE-EXPRESSIONS.md`：12 眼型 × 12 嘴型 × 5 眉型 + 12 快捷豆豆眼漫画表情，贴合 `head` 曲面并随 9 大画风自动配色；② 默认保持干净 `/` URL 启用 `v6j` 独立换装与运行时发型切换，顶部五合一常驻造型栏（画风/场景/换装/发型/表情），左侧可拖拽竖版骨架图（`M`），操作环开关（`H`）、纯净预览（`X`）及右下角可拖拽镜头方向控制盘 / 左键平移开关 / 空格平移 / 键盘与手机方向微调；③ 修复 `headLocalProxy` 暴力光线投射与冗余 `computeBoundingBox`，冷启动由 62.0s 降至 6.7s（热加载 4.8s）；④ 新增 `window.__poseStudio.agent`、`site/photo-scenes.js` `stageOrigin` 固定世界舞台、`tools/pose-cli.mjs`（暖机守护进程 CLI + `animate` MP4/GIF/分步拆解图管线）与 `skills/pose-studio/` 知识包（含 8 套配方与韦伯斯特空翻序列），详见 CHANGELOG #48；模型 GLB 未改 | 过程版（已被 `r4.4-wardrobe-core` 取代；已推 GitHub `main` @ `ae3811e`） | 仓库 `site/`（`main` @ `ae3811e`） | 关键文件 md5 前 8 位：`app.js` `bbceaf59`、`face-expr.js` `79946b17`、`index.html` `04a7137c`、`jointfix.js` `e8ade166`、`mobile.js` `39d2ec8b`、`photo-scenes.js` `4e56b6b8`、`style.css` `5a2c9f70`、`toon-r6.js` `2dbf440e`、`ui.js` `d4bfb0ce`、`wardrobe-ui.js` `f9275e14`、`wardrobe.js` `b998c6b5`、`pose-cli.mjs` `34952881`；ANGLE D3D11 `?gldebug=1` 0 报错、`tests/wardrobe.mjs` 3/3、`pose-cli`+韦伯斯特空翻+`npm run test:smoke` 通过 | —（未部署生产） |
 | r4.2-art9-livescene（九大美学画风重构 + 编辑区实时 3D 物理实景 + 浏览器刷新防卡死优化） | 2026-12-11 13:45 | 基于 `04a7d15`（r4.1）：① 去掉影棚/画室与冗余远景，聚焦 4 套舞者周边 3D 实景（阳光练舞室/日落天台/街头球场/聚光舞台 + 棚拍透明）并直接集成进编辑视口（360° 背墙自动隐藏 + 节流 `256×256` 实时投影）；② 扩展并重做为 9 大美学画风（3×3 画廊：原版平涂/新海诚日漫/日系手绘/钢笔速写/炭笔素描/透明水彩/厚涂油画/柔绘油画/复古水粉），移除水墨、保留双版油画，纯绘画风格（水彩/厚油画/水粉）完全去掉卡通描边，钢笔速写/透明水彩/日系手绘按三张参考图深度重构并接入 G-Buffer 衣缝线；③ 按 `#define ART_STYLE <0..8>` 分治编译 + 默认关同步 `checkShaderErrors`（`?gldebug=1` 开启）+ 2-octave `fbm` / 16-tap Kuwahara / `UnsignedByteType` `colorRT`，彻底消除 D3D11 刷新卡死与 X3595 警告（见 CHANGELOG #47 与 `docs/ART-AND-SCENES.md`）；模型 glb 未改 | 过程版（已被 r4.3-studio-agent 取代；已推 GitHub `main` @ `37692a7`） | 仓库 `site/`（`main` @ `37692a7`） | 关键文件 md5 前 8 位：`app.js` `aa14fb4b`、`index.html` `c4d320fd`、`mobile.js` `d139670e`、`photo-scenes.js` `9f2d8513`、`ssoutline.js` `ee0b02bf`、`style.css` `9275c1d9`、`toon-r6.js` `062cf4b7`；ANGLE D3D11 `?gldebug=1` 9 画风 0 错误/0 警告、`npm run test:smoke` 通过 | —（未部署生产） |
 | r4.1-photo-spine（画风精修 + 3D 物理实景棚拍 + 启动 OOM 修复 + 下胸椎中立化） | 2026-12-11 10:30 | 基于 `cb7ad2d`（r3 人体主线，含手部/前脚掌/多点支撑/独立换装）+ 四大画风着色器与描边精修 + 新增 `photo-scenes.js` 6 套 3D 物理实景与高度感知接触硬化投影 + 默认入口 `root.visible=false` 启动 OOM 修复 + `jointfix.js` 下胸椎/腰胸交界 `C²` 中立化校正（见 CHANGELOG #46）；模型 glb 未改 | 过程版（已被 r4.2-art9-livescene 取代；已推 GitHub `main` @ `04a7d15`） | 仓库 `site/`（`main` @ `04a7d15`） | 关键文件 md5 前 8 位：`app.js` `8f0dba62`、`jointfix.js` `5b966f50`、`toon-r6.js` `2bfb3d1f`、`ssoutline.js` `35e9c831`、`photo-scenes.js` `f2920b75`、`mobile.js` `65e32f2d`、`style.css` `3e524243`；`tests/crossbody.mjs` 通过 | —（未部署生产） |
-| **r4**（开哥本机：手机端重构 + 基础底版 + 棚拍 + 防反折限位 + 画风切换 + 胸背 IK） | 2026-12-10 | model-joint-r3-m3 + 50960b0 + 055da45（见 CHANGELOG #44）；模型 glb 不变 | **生产现行**（2026-12-10 开哥放行，生产部署 ae74e1ae；main = 055da45，无 tag） | 仓库 `site/`（main @ 055da45） | `deploy/md5/ae74e1ae-r4-prod.MD5SUMS`（71 行含 _headers；线上回读 70/70 × 3） | 生产 **ae74e1ae** |
+| **r4**（开哥本机：手机端重构 + 基础底版 + 棚拍 + 防反折限位 + 画风切换 + 胸背 IK） | 2026-12-10 | model-joint-r3-m3 + 50960b0 + 055da45（见 CHANGELOG #44）；模型 glb 不变 | **最近登记的生产部署**（2026-12-10 放行，部署 ae74e1ae，当时 main = 055da45，无 tag） | 仓库 `site/`（main @ 055da45） | `deploy/md5/ae74e1ae-r4-prod.MD5SUMS`（71 行含 _headers；线上回读 70/70 × 3） | 生产 **ae74e1ae** |
 | **model-joint-r3-m3**（生理限位 + 扭转分摊 nt1/nt2/st1/at1/ft1b） | 2026-12-07 01:33 | model-joint-r3-rom + nt2（jointtwist-neck.js 9313e2b4，mode cap2）+ at1（新增 jointtwist-limb.js d70dbde2，jointfix.js 3c536ed8）+ ft1b（wristfix-r3.js 83569503）+ 模型 coach-v6j.glb 9d2e74db（只改 JSON extras，BIN 同 st1）；版本串 r3a+nt1+st1+nt2+at1+ft1b | **回滚点**（2026-12-07 23:36 至 2026-12-10 生产 089ce487；joint 预览仍是 c887cb34） | 仓库 `site/`（分支 model-joint-r1 @ f491ecf）；来源 `versions/model-joint-r3-2026-12-04/merge-r3/snap/site-final/` | `deploy/md5/c887cb34-r3m.MD5SUMS`（67 行含 _headers；线上回读 66/66 × 2） | 预览 joint **c887cb34**；生产 **089ce487** |
 | model-joint-r3-rom（生理限位 + 颈 nt1 + 躯干 st1） | 2026-12-06 23:14 | model-joint-r3-nt1 + 新增 rom.js 8fbea001（生理限位）+ app.js 839bdda7 / index.html / style.css / mobile.js 接入 + 躯干 st1（jointtwist-spine.js a538c284，jointfix.js 71466642，glb b4f8812f） | 过程版（已被 model-joint-r3-m3 取代） | `versions/model-joint-r3-2026-12-04/rom-r2/snap/site-final/`（未单独入库） | 原沙箱 `rom-r2/snap/site-final.MD5SUMS`（66 行）、`rom-r2/qa/deploy/deploy-MD5SUMS` | 预览 joint 84d2f2eb |
 | model-joint-r3-nt1（颈扭转分摊 nt1） | 2026-12-06 20:21 | model-joint-r3-ols4c + 新增 jointtwist-neck.js fdee5fb9（nt1）+ jointfix.js dbd4ff32 + glb b7226d33（JSON extras.neckTwist） | 过程版（已被 model-joint-r3-rom 取代） | `versions/model-joint-r3-2026-12-04/neck-yaw/site-nt/`（未单独入库） | 原沙箱 `neck-yaw/deploy-MD5SUMS` | 预览 joint d735c8d7 |
@@ -44,13 +59,13 @@
 | v4r2 | 2026-12-03 07:1x | v4-tool + 固定哪一侧「转上身/转下身」（躯干链、骨盆、颈头、四肢均可反向；Tab / 按住 Alt；会动一侧黄色高亮）；只改 app.js/index.html/style.css | 过程版（已被 v4r3-ui 取代；分支 v4 现指 4b4c91cc） | `versions/v4r2-2026-12-03/site/` | `versions/v4r2-2026-12-03/MD5SUMS`（47 个文件） | 预览 v4 **92e5c6b2** |
 | v4-tool | 2026-12-03 00:1x | v3r8-bboy + 完善工具：姿势库（IndexedDB，名称/标签/备注/缩略图/历史版本/回收站/草稿自动恢复/库文件导出导入/自动备份文件）、标注（标签/箭头/关节备注）、参考照片、拖手脚 IK、固定支撑点、贴地、重心与支撑面、角度读数、相机预设/正交、吸附、悬停高亮、肢体复制粘贴、底版对照、导出（透明 PNG/多视图拼图/2D 关键点/V5 JSON/发给 Hark PSA1）；新增 lib.js/store.js/seed-assets.json；decode.mjs 兼容扩展 | 过程版（已被 v4r2 取代；分支 v4 现指 92e5c6b2） | `versions/v4-tool-2026-12-02/site/` | `versions/v4-tool-2026-12-02/MD5SUMS`（47 个文件，含 _headers） | 预览 v4 **58292ba4**（b075ebf0 → cca17322 → 9d3140d7 → 58292ba4） |
 | **v3r8-bboy** | 2026-12-02 22:4x | v3r7-final + Breaking 定格 6 个静态底版（air chair A/三角撑/air chair B/双手倒立/单手倒立/站姿，V5 第 0 帧 1:1 拷贝）+ 换底版栏 + decode.mjs 读 PSK1 | **预览**（分支 bboy，未上生产） | `versions/v3r8-bboy-2026-12-02/site/` | `versions/v3r8-bboy-2026-12-02/MD5SUMS` | 预览 bboy 5539574c（首发 09150f2e） |
-| **v5** | 2026-11-18 11:xx | **V5 建模** = v3r7 画法（toon 两阶平涂+粗色线描边、fx 特效、刺猬头、托马斯 flare-arm8legs）+ v3r8b 腕部修复（coach-v3r3-wristfix.glb 每侧 6 扭转骨+2 腕辅助骨、wristfix-r2.js 运行时驱动、toon-r6.js）；新增托马斯腕辅助骨逐帧烘焙 JSON。对应 3D-Pose-Hub codex/v5-toon-render @659cc7a（PR #44，2026-11-18 14:2x 合入 main 94ff057，tag body-v5-accepted-20261118）；线上 pack r2-v18 三渠道（dev/beta/stable）已切，开哥 Hip 真机验收通过；托马斯成片在渲染机 runs/2026-11-17_v5r2_40105eb；Flare 交付包 handoff/flare-v5-2026-11-18/ | **已验收上线**（Hub 渲染与 Flare 用；Pose Studio 线上仍 v3r7，未部署）；回滚点 v3r7-final | `versions/v5-2026-11-18/`（demo.html 可直接跑，非站点） | `versions/v5-2026-11-18/MD5SUMS`（16 个文件） | — |
-| **v3r7-final** | 2026-11-16 00:15 | v3r6b + 日漫特效 fx.js（荧光火焰拖尾/星点/撑地圈/硬边投影）+ toon-r5.js r4 画法（粗色线描边、两阶平涂、无 rim）。= v3r7-fx-r4 逐字节相同 | **线上**（2026-11-16 起） | `versions/v3r7-final-2026-11-16/site/` | `versions/v3r7-final-2026-11-16/MD5SUMS`（38 个文件，含 vendor） | 生产 dda405b3；预览 v3r7 6bb33044 |
+| **v5** | 2026-11-18 11:xx | **V5 建模** = v3r7 画法（toon 两阶平涂+粗色线描边、fx 特效、刺猬头、托马斯 flare-arm8legs）+ v3r8b 腕部修复（coach-v3r3-wristfix.glb 每侧 6 扭转骨+2 腕辅助骨、wristfix-r2.js 运行时驱动、toon-r6.js）；新增托马斯腕辅助骨逐帧烘焙 JSON。对应 3D-Pose-Hub codex/v5-toon-render @659cc7a（PR #44，2026-11-18 14:2x 合入 main 94ff057，tag body-v5-accepted-20261118）；线上 pack r2-v18 三渠道（dev/beta/stable）已切，开哥 Hip 真机验收通过；托马斯成片在渲染机 runs/2026-11-17_v5r2_40105eb；Flare 交付包 handoff/flare-v5-2026-11-18/ | **已验收上线**（Hub 渲染与 Flare 用；当时 Pose Studio 线上仍为 v3r7，未部署）；回滚点 v3r7-final | `versions/v5-2026-11-18/`（demo.html 可直接跑，非站点） | `versions/v5-2026-11-18/MD5SUMS`（16 个文件） | — |
+| **v3r7-final** | 2026-11-16 00:15 | v3r6b + 日漫特效 fx.js（荧光火焰拖尾/星点/撑地圈/硬边投影）+ toon-r5.js r4 画法（粗色线描边、两阶平涂、无 rim）。= v3r7-fx-r4 逐字节相同 | **历史生产**（2026-11-16 上线） | `versions/v3r7-final-2026-11-16/site/` | `versions/v3r7-final-2026-11-16/MD5SUMS`（38 个文件，含 vendor） | 生产 dda405b3；预览 v3r7 6bb33044 |
 | v3r7-fx-r4 | 2026-11-15 23:58 | r3 + toon-r5 去 rim/第三阶深影，两阶平涂 + 平滑明暗法线 | 过程版 → 定稿为 v3r7-final | `v3r7-fx-r4/site/` | 与 v3r7-final MD5SUMS 相同 | — |
 | v3r7-fx-r3 | 2026-11-15 23:5x | r2 + 刀光改淡荧光火焰（预乘+加色），星点/接触圈柔光化 | 过程版，已被 v3r7 取代 | `v3r7-fx-r3/site/` | 无（fx.js d0ccc9f1） | — |
 | v3r7-fx-r2 | 2026-11-15 23:18 | 拖尾按旧 3D-Body fx.js 逻辑移植 + 三阶硬边；toon 粗色线描边 + 三阶明暗 + 逆光边 | 过程版，已被 v3r7 取代 | `v3r7-fx-r2/site/` | 无（fx.js 6aa77316） | — |
 | v3r7-fx（r1） | 2026-11-15 22:2x | 第一版 fx.js：刀光+速度线、四角星、冲击波、两阶投影（含 fxlines 等参数，后续已删） | 过程版，已被 v3r7 取代 | `v3r7-fx/site/` | 无（fx.js 3b90ab9c） | — |
-| v3r6b | 2026-11-15 20:18 | v3r6-default + 「复制链接」保留 URL 参数 | **回滚点**（v3r7 上线前的生产） | `versions/v3r6b-2026-11-15/` | `versions/v3r6b-MD5SUMS` | 生产 dfc56ba8 |
+| v3r6b | 2026-11-15 20:18 | v3r6-default + 「复制链接」保留 URL 参数 | 历史回滚点（v3r7 上线前的生产） | `versions/v3r6b-2026-11-15/` | `versions/v3r6b-MD5SUMS` | 生产 dfc56ba8 |
 | v3r6-default | 2026-11-15 20:03 | v3r5-final + 默认入口切新形象（v3r3+toon+flare-arm8legs+spiky） | 存档（被 v3r6b 取代） | `versions/v3r6-default-2026-11-15/` | `versions/v3r6-default-MD5SUMS` | 生产 126f246f；预览 v3r6 73f1dd1e |
 | v3r5-final | 2026-11-15 19:46 | v3r3 模型、双腿伸直、toon-r3/r4/r5、hair-v3r5 并入线上；默认入口仍 r17 | 存档 | `versions/v3r5-final-2026-11-15/` | `versions/v3r5-final-MD5SUMS` | 生产 65caa40e |
 | v3r5-hair | 2026-11-15 19:35 | 发型 360° 精修（hair-v3r5.glb、toon-r5.js） | 过程版，已并入 v3r5-final | `v3r5-hair/site/` | 无 | 预览 v3r5-hair eb8d3f41 |
@@ -59,11 +74,11 @@
 | prod-r17-before-v3r5 | 2026-11-15 01:58 | r17 定版：r17-real2 模型 + flare-arm8 手臂优化 | 存档（回滚到 r17 用） | `versions/prod-r17-before-v3r5/` | 无 MD5SUMS；app.js a98818de… | 生产 09d06f8f |
 | pose-studio/site（工作副本） | 2026-11-15 11:4x 后未再更新 | r17 + v3 预览分支早期改动（app.js b5dd1a05，与任何生产版都不同） | 废弃，仅工具链历史引用；不要部署 | `pose-studio/site/` | — | （v3 预览分支早期部署的来源，部署 id 不逐一对应） |
 
-路径均相对 `<原开发沙箱>/`。
+以 `versions/` 开头的历史路径相对 `<原开发沙箱>/`。以 `site/` 开头的路径相对本仓库。
 
 ## 回滚
-回滚属于生产部署，须先经开哥同意。步骤：先 `md5sum -c` 核对目标目录，再
-`python3 tools/pages_upload.py <站点目录> pose-studio main --i-mean-production`，部署后回读线上 app.js md5。
+
+先确认获准回滚的目标部署，按[部署与回滚说明](DEPLOY.md)执行并回读。以下为早期沙箱归档的校验信息。
 
 | 回到 | 站点目录 | app.js md5 |
 |---|---|---|
@@ -71,7 +86,7 @@
 | v3r5-final（默认 r17） | `versions/v3r5-final-2026-11-15` | 9756ee0304a0c4721b42ac9f823ce5d3 |
 | r17 | `versions/prod-r17-before-v3r5` | a98818defb5cc80dc53ff515372ba602 |
 
-不回滚也能临时看旧画法：`?fx=0&ol=0` 与 v3r6b 默认画面逐像素相同；`?model=r17` 与 r17 相同。
+旧版对照可用 `/?studio=classic&fx=0&ol=0` 或 `/?studio=classic&model=r17`。这些参数只切换兼容模式。
 （原此处的 a5f2 补记行已并入上方总表 model-joint-r3-a5f2 一行。）
 
 ## joint 预览部署 md5 表（deploy/md5/）
@@ -80,7 +95,7 @@
 
 | 部署 | 版本 | 清单行数 | coach-v6j.glb | jointfix.js | ssoutline.js | app.js | 清单 |
 |---|---|---|---|---|---|---|---|
-| **c887cb34** | r3m（现行） | 67 | 9d2e74db | 3c536ed8 | 342219c7 | 839bdda7 | `c887cb34-r3m.MD5SUMS` |
+| **c887cb34** | r3m（该阶段预览） | 67 | 9d2e74db | 3c536ed8 | 342219c7 | 839bdda7 | `c887cb34-r3m.MD5SUMS` |
 | 84d2f2eb | rom | 66 | b4f8812f | 71466642 | 342219c7 | 839bdda7 | 未入库（原沙箱 `rom-r2/snap/site-final.MD5SUMS`） |
 | d735c8d7 | nt1 | 63 | b7226d33 | dbd4ff32 | 342219c7 | b41acd84 | 未入库（原沙箱 `neck-yaw/deploy-MD5SUMS`） |
 | d9275ad2 | ols4c | 62 | 2fb5df84 | d118a071 | 342219c7 | b41acd84 | `d9275ad2-ol-s4c.MD5SUMS` |

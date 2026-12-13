@@ -10,7 +10,8 @@
  *   node tools/pose-cli.mjs patch [delta.json | - | --json '{...}'] [--out out.png] [--inspect sheet.png] [...]
  *   node tools/pose-cli.mjs inspect [--out sheet.png]
  *   node tools/pose-cli.mjs render --out out.png [--mode photo|view|inspect|sheet] [...]
- *   node tools/pose-cli.mjs export [--format share|asset|v5|kp2d|spec] [--out file] [--name 标题]
+ *   node tools/pose-cli.mjs animate sequence.json [--strip strip.png] [--mp4 video.mp4] [--gif loop.gif]
+ *   node tools/pose-cli.mjs export [--format share|asset|kp2d|spec] [--out file] [--name 标题]
  *   node tools/pose-cli.mjs stop
  */
 
@@ -28,7 +29,16 @@ const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 const SITE_DIR = path.join(ROOT, 'site');
 const RECIPES_PATH = path.join(ROOT, 'skills', 'pose-studio', 'references', 'recipes.json');
-const STATE_FILE = path.join(os.tmpdir(), 'pose-studio-agent-daemon.json');
+const WORKBENCH = { studio: 'next', body: 'next3', inspect: '0' };
+const WEB_BASE = process.env.POSE_STUDIO_URL || 'http://127.0.0.1:8989/';
+// Each repo and named batch owns its browser, even when several Agents render at once.
+let session, STATE_FILE;
+function selectSession(name) {
+  if (typeof name !== 'string' || !name.trim()) throw new Error('--session 需要任务名');
+  session = name;
+  const scope = crypto.createHash('sha256').update(JSON.stringify([ROOT, session])).digest('hex').slice(0,24);
+  STATE_FILE = path.join(os.tmpdir(), 'pose-studio-v4-' + scope + '.json');
+}
 const IDLE_MS = Math.max(30000, Number(process.env.POSE_CLI_IDLE_MS || 15 * 60 * 1000));
 
 const MIME = {
@@ -38,6 +48,7 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.glb': 'model/gltf-binary',
+  '.bin': 'application/octet-stream',
   '.wasm': 'application/wasm',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -54,7 +65,7 @@ function startStaticServer() {
         let rel = decodeURIComponent(u.pathname);
         if (rel === '/' || rel === '') rel = '/index.html';
         const fp = path.resolve(SITE_DIR, '.' + rel);
-        if (!fp.startsWith(SITE_DIR)) { res.writeHead(403); res.end('Forbidden'); return; }
+        if (fp !== SITE_DIR && !fp.startsWith(SITE_DIR + path.sep)) { res.writeHead(403); res.end('Forbidden'); return; }
         let target = fp;
         if (fs.existsSync(target) && fs.statSync(target).isDirectory()) target = path.join(target, 'index.html');
         if (!fs.existsSync(target) || !fs.statSync(target).isFile()) { res.writeHead(404); res.end('Not Found'); return; }
@@ -89,13 +100,22 @@ async function openBrowserPage(staticPort) {
   for (const mode of attempts) {
     let browser = null;
     try {
-      browser = await chromium.launch({ headless: true, args: mode.args });
+      browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || undefined, args: mode.args });
       const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
       const page = await ctx.newPage();
       const pageErrors = [];
       page.on('pageerror', e => pageErrors.push(e.message));
-      await page.goto(`http://127.0.0.1:${staticPort}/?clean=1`, { waitUntil: 'domcontentloaded', timeout: 45000 });
-      await page.waitForFunction(() => !!window.__poseStudio?.ready && !!window.__poseStudio?.agent, null, { timeout: 45000 });
+      const query = new URLSearchParams({ ...WORKBENCH, anim:'bboy-stand', clean:'1', mobile:'0' });
+      await page.goto(`http://127.0.0.1:${staticPort}/?${query}`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+      await page.waitForFunction(() => window.__poseStudio?.ready && window.__poseStudio.agent && window.__ssOutline?.frames, null, { timeout: 45000 });
+      const ok = await page.evaluate(() => {
+        const s = window.__poseStudio, w = s.wardrobe, d = s.agent.describe();
+        return d.version === 'pose-agent@4' && d.studio === 'next' && d.body === 'next3' &&
+          w?.catalog.body === 'body-next3.glb' && !w.inspecting && !w.failedGarments.length &&
+          w.selection.top === 'fitted-tee' && w.selection.bottom === 'loose-pants' && w.selection.footwear === 'flow-shoes' &&
+          d.hair.available && d.face.available && !window.__ssOutline.lastErr;
+      });
+      if (!ok || pageErrors.length) throw new Error('V4 工作台或 Next 03 资源加载失败。' + pageErrors.join(' '));
       return { browser, page, glMode: mode.name, pageErrors };
     } catch (err) {
       lastErr = err;
@@ -128,10 +148,10 @@ async function execRpcAction(page, method, params = {}) {
       return await page.evaluate(({ format, name }) => {
         const ps = window.__poseStudio;
         if (format === 'asset') return { format, value: ps.assetCode({ name: name || '' }) };
-        if (format === 'v5') return { format, value: ps.v5Pose({ name: name || '' }) };
         if (format === 'kp2d') return { format, value: ps.keypoints2D() };
         if (format === 'spec') return { format, value: ps.agent.inspect().spec };
-        return { format: 'share', value: ps.exportCode() };
+        if (format === 'share') return { format, value: ps.exportCode() };
+        throw new Error('未知导出格式 ' + format + '，可选 share、asset、spec、kp2d');
       }, params);
     default:
       throw new Error(`未知 RPC 方法: ${method}`);
@@ -201,7 +221,9 @@ async function runDaemon() {
     if (req.method === 'POST' && u.pathname === '/rpc') {
       try {
         const body = await readJson(req);
-        const result = await (busyChain = busyChain.then(() => execRpcAction(page, body.method, body.params)));
+        const task = busyChain.then(() => execRpcAction(page, body.method, body.params));
+        busyChain = task.catch(() => {}); // One rejected spec must not poison the next job.
+        const result = await task;
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: true, result }));
       } catch (err) {
@@ -219,7 +241,8 @@ async function runDaemon() {
     rpcSrv.listen(0, '127.0.0.1', resolve);
   });
   const port = rpcSrv.address().port;
-  fs.writeFileSync(STATE_FILE, JSON.stringify({ pid: process.pid, port, token, staticPort, glMode, startedAt }, null, 2));
+  fs.writeFileSync(STATE_FILE, JSON.stringify({ pid: process.pid, port, token, staticPort, glMode, startedAt }, null, 2), {mode:0o600});
+  if (process.connected) process.disconnect();
 
   process.on('SIGINT', cleanup);
   process.on('SIGTERM', cleanup);
@@ -290,21 +313,24 @@ async function ensureDaemon() {
   let exitedEarly = null;
   const child = spawn(process.execPath, [__filename, '__daemon'], {
     cwd: ROOT,
+    env: { ...process.env, POSE_CLI_SESSION: session },
     detached: true,
-    stdio: 'ignore',
+    stdio: ['ignore','ignore','ignore','ipc'],
     windowsHide: true,
   });
-  child.once('exit', code => { exitedEarly = code ?? 1; });
+  child.on('message', message => { if (message.error) exitedEarly = message.error; });
+  child.once('exit', code => { exitedEarly ??= code ?? 1; });
+  child.channel.unref();
   child.unref();
 
-  const deadline = Date.now() + 60000;
+  const deadline = Date.now() + 120000;
   while (Date.now() < deadline) {
-    if (exitedEarly != null) throw new Error(`渲染守护进程提前退出（exit ${exitedEarly}）`);
+    if (exitedEarly != null) throw new Error(`渲染进程未就绪，${exitedEarly}`);
     const st = await probeDaemon();
     if (st) return st;
     await new Promise(r => setTimeout(r, 120));
   }
-  throw new Error('等待渲染守护进程就绪超时（60s）');
+  throw new Error('等待渲染进程就绪超时（120s）');
 }
 
 function parseCliArgs(argv) {
@@ -316,23 +342,36 @@ function parseCliArgs(argv) {
     'json', 'recipe', 'out', 'inspect', 'mode', 'ratio', 'theme', 'art',
     'title', 'view', 'w', 'h', 'section', 'format', 'name', 'code-out', 'web-url',
     'gif', 'mp4', 'strip', 'frames-dir', 'fps', 'hold-start', 'hold-end', 'cols',
+    'session', 'spec-out', 'code-file',
   ]);
+  const SWITCHES = new Set(['photo','hires','keep-cam','no-frame','keep-frame','transparent','anno','no-daemon','help']);
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === '-' || !a.startsWith('--')) { pos.push(a); continue; }
     const eq = a.indexOf('=');
-    if (eq > 0) {
-      flags[a.slice(2, eq)] = a.slice(eq + 1);
-      continue;
-    }
-    const key = a.slice(2);
+    const key = a.slice(2, eq > 0 ? eq : undefined);
     if (VALUE_FLAGS.has(key)) {
-      if (i + 1 >= args.length) throw new Error(`参数 --${key} 缺少取值`);
-      flags[key] = args[++i];
-    } else {
+      const value = eq > 0 ? a.slice(eq + 1) : args[++i];
+      if (!value || value.startsWith('--')) throw new Error(`参数 --${key} 缺少取值`);
+      flags[key] = value;
+    } else if (SWITCHES.has(key) && eq < 0) {
       flags[key] = true;
-    }
+    } else throw new Error(`未知参数 ${a}，可运行 help 查看`);
   }
+  for (const key of ['w','h','cols']) {
+    if (key in flags && (!Number.isSafeInteger(+flags[key]) || +flags[key] < 1)) throw new Error('--'+key+' 需要正整数');
+  }
+  if (flags.mode && !['view','photo','inspect','sheet'].includes(flags.mode)) throw new Error('--mode 可用 view、photo、inspect、sheet');
+  if (flags['keep-frame'] && flags['no-frame']) throw new Error('不能同时使用 --keep-frame 和 --no-frame');
+  if (pos.length > 1 || (pos.length && flags.json)) throw new Error('请只传入一份 JSON，使用文件、- 或 --json');
+  if (pos.length && !['apply','patch','animate'].includes(cmd)) throw new Error('此命令不需要文件参数');
+  if (flags.ratio && !['3:4','1:1','16:9'].includes(flags.ratio)) throw new Error('--ratio 可用 3:4、1:1、16:9');
+  if (flags['code-file'] && !['apply','patch'].includes(cmd)) throw new Error('--code-file 只用于 apply 或 patch');
+  if (flags.recipe && !['apply','patch'].includes(cmd)) throw new Error('--recipe 只用于 apply 或 patch');
+  if (cmd === 'animate' && flags.out) throw new Error('animate 请指定 --strip、--frames-dir、--gif 或 --mp4');
+  if (cmd === 'animate' && ['inspect','sheet'].includes(flags.mode)) throw new Error('动画请用 photo 或 view 模式，分步图使用 --strip');
+  if (cmd === 'animate' && flags.view) throw new Error('动画机位请写在序列 camera 中，整段共用');
+  if (cmd === 'export' && flags.format && !['spec','asset','share','kp2d'].includes(flags.format)) throw new Error('--format 可用 share、asset、spec、kp2d');
   return { cmd, pos, flags };
 }
 
@@ -343,20 +382,19 @@ function loadRecipesFile() {
 }
 
 function mergeSpec(baseSpec, patchSpec) {
-  if (!patchSpec) return structuredClone(baseSpec || {});
-  const out = structuredClone(baseSpec || {});
-  for (const [k, v] of Object.entries(patchSpec)) {
-    if (['pose', 'poseDelta', 'hands', 'look', 'camera', 'rom', 'ik'].includes(k) && v && typeof v === 'object' && !Array.isArray(v)) {
-      out[k] = { ...(out[k] || {}), ...v };
-      if (k === 'look' && v.wardrobe && typeof v.wardrobe === 'object') {
-        out.look.wardrobe = { ...(out.look.wardrobe || {}), ...v.wardrobe };
-      }
-      if (k === 'look' && v.hair && typeof v.hair === 'object') {
-        out.look.hair = { ...(out.look.hair || {}), ...v.hair };
-      }
-    } else {
-      out[k] = v;
-    }
+  const object = x => x && typeof x === 'object' && !Array.isArray(x);
+  if (!object(patchSpec)) throw new Error('动作需要 JSON 对象');
+  if (!object(baseSpec)) return patchSpec;
+  const out = { ...baseSpec, ...patchSpec };
+  for (const key of ['pose','poseDelta','hands','look','camera','rom','ik']) {
+    if (object(patchSpec[key])) out[key] = { ...baseSpec[key], ...patchSpec[key] };
+  }
+  const look = patchSpec.look, prev = baseSpec.look;
+  if (object(look?.hair)) out.look.hair = { ...prev?.hair, ...look.hair };
+  if (object(look?.wardrobe)) {
+    const w = look.wardrobe, old = w.look ? {} : prev?.wardrobe;
+    out.look.wardrobe = { ...old, ...w };
+    if (object(w.colors)) out.look.wardrobe.colors = { ...old?.colors, ...w.colors };
   }
   return out;
 }
@@ -370,14 +408,27 @@ function readInputSpec(pos, flags) {
     if (!recipeMeta) throw new Error(`未找到动作配方: ${flags.recipe}（可用 recipes 命令查看列表）`);
     baseSpec = recipeMeta.spec || {};
   }
-  let overrideSpec = null;
+  let overrideSpec = {};
   if (flags.json) {
     overrideSpec = JSON.parse(String(flags.json).replace(/^\uFEFF/, ''));
   } else if (pos[0]) {
     const raw = pos[0] === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(path.resolve(pos[0]), 'utf8');
     overrideSpec = JSON.parse(raw.replace(/^\uFEFF/, ''));
   }
+  if (flags['code-file']) {
+    if (baseSpec || overrideSpec?.code) throw new Error('--code-file 与配方或 spec.code 不能并用');
+    overrideSpec.code = fs.readFileSync(path.resolve(flags['code-file']), 'utf8').trim();
+    if (!overrideSpec.code) throw new Error('分享码文件为空');
+  }
   const merged = mergeSpec(baseSpec, overrideSpec);
+  // Overrides on an authoring command must survive into the share code and
+  // inspection sheet. Alpha is an output property, never a live scene.
+  if (flags.art || (flags.theme && flags.theme !== 'transparent')) {
+    merged.look ??= {};
+    if (flags.art) merged.look.art = flags.art;
+    if (flags.theme && flags.theme !== 'transparent') merged.look.scene = flags.theme;
+  }
+  if (flags.view) merged.camera = { view: flags.view };
   return { spec: merged, recipeMeta };
 }
 
@@ -393,8 +444,8 @@ function writePngFromDataUrl(outPath, dataUrl) {
 function buildRenderOptions(flags, recipeMeta = null, defaultMode = null) {
   const mode = flags.mode || (flags.photo ? 'photo' : (defaultMode || 'view'));
   const opts = { mode };
-  if (flags.theme) opts.theme = flags.theme;
-  else if (recipeMeta?.photo?.theme && mode === 'photo') opts.theme = recipeMeta.photo.theme;
+  if (flags.transparent && mode === 'photo') opts.theme = 'transparent';
+  else if (flags.theme) opts.theme = flags.theme;
   if (flags.ratio) opts.ratio = flags.ratio;
   else if (recipeMeta?.photo?.ratio && mode === 'photo') opts.ratio = recipeMeta.photo.ratio;
   if (flags.art) opts.art = flags.art;
@@ -406,6 +457,7 @@ function buildRenderOptions(flags, recipeMeta = null, defaultMode = null) {
   if (flags.hires) opts.hiRes = true;
   if (flags['keep-cam']) opts.keepCam = true;
   if (flags['no-frame']) opts.frame = false;
+  else if (flags['keep-frame'] || flags.title) opts.frame = true;
   if (flags.transparent) opts.transparent = true;
   if (flags.anno) opts.anno = true;
   return opts;
@@ -413,10 +465,12 @@ function buildRenderOptions(flags, recipeMeta = null, defaultMode = null) {
 
 function summarizeSchema(desc, section = 'summary') {
   if (section === 'all') return desc;
-  if (section === 'joints') return { coordinateSystem: desc.coordinateSystem, joints: desc.joints, hands: desc.hands };
+  if (!['summary','look','bases','joints'].includes(section)) throw new Error('--section 可用 summary、joints、bases、look、all');
+  if (section === 'joints') return { coordinateSystem: desc.coordinateSystem, joints: desc.joints, hands: desc.hands, ik: desc.ik, romProfiles: desc.romProfiles };
   if (section === 'bases') return { bases: desc.bases, views: desc.views };
   if (section === 'look') {
     return {
+      defaults: desc.defaults.look,
       art: desc.art,
       scenes: desc.scenes,
       photoThemes: desc.photoThemes,
@@ -428,6 +482,7 @@ function summarizeSchema(desc, section = 'summary') {
   }
   return {
     version: desc.version,
+    studio: desc.studio, body: desc.body, defaults: desc.defaults, ik: desc.ik,
     coordinateSystem: desc.coordinateSystem,
     bases: desc.bases.map(b => `${b.id}(${b.name})`),
     joints: desc.joints.map(j => ({ id: j.id, name: j.name, axes: j.axes, hinge: j.hinge || undefined })),
@@ -437,7 +492,8 @@ function summarizeSchema(desc, section = 'summary') {
     photoThemes: desc.photoThemes.map(t => `${t.id}(${t.name})`),
     photoRatios: desc.photoRatios,
     wardrobe: desc.wardrobe.available ? Object.fromEntries(Object.entries(desc.wardrobe.slots).map(([k, list]) => [k, list.map(i => `${i.id}(${i.name})`)])) : false,
-    hair: { styles: desc.hair.styles.map(s => s.id), colors: desc.hair.colors.map(c => c.id), caps: desc.hair.caps.map(c => c.id) },
+    outfits: desc.wardrobe.palettes.looks.map(({id,name}) => ({id,name})),
+    hair: { styles: desc.hair.styles.map(s => s.id), colors: desc.hair.colors.map(c => c.id) },
     facePresets: desc.face.presets.map(p => `${p.id}(${p.name})`),
     views: desc.views,
     romProfiles: desc.romProfiles,
@@ -445,58 +501,60 @@ function summarizeSchema(desc, section = 'summary') {
 }
 
 function printHelp() {
-  console.log(`Pose Studio Agent CLI (tools/pose-cli.mjs)
+  console.log(`Pose Studio V4 · Next 03   node tools/pose-cli.mjs <命令> [选项]
 
-用法:
-  node tools/pose-cli.mjs <command> [options]
+  recipes                       列出配方
+  schema [--section summary|joints|bases|look|all]   查询工作台当前目录
+  apply [spec.json|-]           使用新版默认值，可加 --recipe ID 或 --code-file 文件
+  patch [delta.json|-]          微调同一会话的造型和姿势（也支持 --json）
+  inspect [--out 四视图.png]    检查角度、姿势、触地、重心、造型
+  render --out 图.png           导出当前姿势，--mode view|photo|inspect|sheet
+  export --format share|asset|spec|kp2d [--out 文件] [--name 标题]
+  animate 序列.json             --strip 图.png [--cols N] --mp4 文件 --gif 文件
+                                --frames-dir 目录 --fps 8..60 --hold-start N --hold-end N
+  status | stop                 查看或停止指定的后台会话
 
-命令:
-  status                    查看暖机渲染守护进程状态
-  schema [--section ...]    输出模型关节/画风/场景/换装/发型/表情目录 (summary|joints|bases|look|all)
-  recipes                   列出预置语义动作配方 (skills/pose-studio/references/recipes.json)
-  apply [spec.json|-]       重置并应用声明式动作/造型/场景剧本 (--recipe <id> / --json '{...}')
-  patch [delta.json|-]      在当前姿态基础上增量微调（极快热更新）
-  inspect [--out sheet.png] 返回当前解剖/重心体检并可选导出 2x2 自检拼图
-  render --out out.png      导出图片 (--mode photo|view|inspect|sheet)
-  animate <seq.json>        加载多关键帧序列并渲染分步图解/GIF/MP4 (--strip/--gif/--mp4)
-  export [--format ...]     导出结果 (share|asset|v5|kp2d|spec)
-  stop                      关闭常驻渲染守护进程
+  --session 任务名              多个 Agent 分开制作，默认读取 POSE_CLI_SESSION 或 default
+  --no-daemon                   独立运行一次，不保留现场
+  --out 图.png --inspect 四视图.png --code-out 分享码.txt --spec-out 复用.json  (apply/patch)
+  --photo --theme dancehall|rooftop|court|stage|transparent
+  --art 画风ID --ratio 3:4|1:1|16:9 --hires --keep-cam --no-frame|--keep-frame --title 标题
+  --view front|right|back|left|top|q34|video --w 宽 --h 高 --transparent --anno  (view)
+  --web-url 工作台地址          网页链接前缀，默认 ${WEB_BASE}
+  --json JSON对象               也可将 UTF-8 文件路径或 - 传给 apply、patch、animate
+  动画需要序列 JSON。MP4 和 GIF 需要 ffmpeg。静态图与分步图不需要 ffmpeg。
 
-常用渲染参数:
-  --out <file.png>          输出图片路径
-  --inspect <sheet.png>     同步输出 2x2 多角度自检拼图（AI 视觉检查用）
-  --photo                   等价于 --mode photo（默认使用当前/配方场景与 3:4 构图）
-  --mode <mode>             photo | view | inspect | sheet
-  --theme <id>              dancehall | rooftop | court | stage | transparent | none
-  --ratio <r>               3:4 | 1:1 | 16:9
-  --title <text>            棚拍海报底部标题
-  --hires                   高分辨率出图（如 1440x1920）
-  --keep-cam                棚拍按当前相机机位与构图裁切（默认开）
-  --no-frame                关闭棚拍底部海报脚签
-  --code-out <file.txt>     保存 PS1. 分享码到文件
-  --web-url <url>           网页交付链接前缀，默认 http://localhost:8000
-  --no-daemon               单次临时起浏览器运行（不复用守护进程）`);
+  node tools/pose-cli.mjs apply --recipe studio-stand --out out/stand.png --inspect out/check.png
+  node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --strip out/flip.png`);
 }
 
 async function runWithBackend(flags, fn) {
   if (flags['no-daemon']) {
     const { server: staticSrv, port: staticPort } = await startStaticServer();
-    const { browser, page, glMode } = await openBrowserPage(staticPort);
+    let browser;
     try {
+      const opened = await openBrowserPage(staticPort);
+      browser = opened.browser;
+      const { page, glMode } = opened;
       const rpc = (method, params) => execRpcAction(page, method, params);
       return await fn(rpc, { glMode, daemon: false });
     } finally {
-      try { await browser.close(); } catch {}
+      try { await browser?.close(); } catch {}
       try { staticSrv.close(); } catch {}
     }
   }
   const st = await ensureDaemon();
-  const rpc = async (method, params) => (await httpJson(st.port, st.token, 'POST', '/rpc', { method, params })).result;
+  const rpc = async (method, params) => (await httpJson(st.port, st.token, 'POST', '/rpc', { method, params }, method==='renderSequenceStrip' ? 180000 : 60000)).result;
   return await fn(rpc, { glMode: st.glMode, pid: st.pid, daemon: true });
 }
 
 function summarizeReport(report, webBaseUrl) {
-  const baseUrl = (webBaseUrl || 'http://localhost:8000').replace(/\/+$/, '');
+  const url = new URL(webBaseUrl || WEB_BASE);
+  if (!['http:', 'https:'].includes(url.protocol)) throw new Error('工作台地址需要 http 或 https');
+  // Keep the public host/subdirectory, never leak the daemon's temporary port.
+  const target = new URL(report.previewUrl);
+  url.search = target.search;
+  url.hash = target.hash;
   return {
     base: report.base,
     baseName: report.baseName,
@@ -504,22 +562,27 @@ function summarizeReport(report, webBaseUrl) {
     analysis: report.analysis,
     moved: report.moved,
     hands: report.hands,
+    scapula03: report.scapula03,
+    camera: report.camera,
+    pelvisOffset: report.pelvisOffset,
     look: report.look,
     ...(report.warnings ? { warnings: report.warnings } : {}),
     shareCode: report.shareCode,
-    webUrl: report.previewHash ? `${baseUrl}/${report.previewHash}` : null,
+    webUrl: url.href,
   };
 }
 
 async function main() {
   if (process.argv[2] === '__daemon') {
+    selectSession(process.env.POSE_CLI_SESSION);
     await runDaemon();
     return;
   }
 
   const t0 = Date.now();
   const { cmd, pos, flags } = parseCliArgs(process.argv);
-  if (cmd === 'help' || cmd === '--help' || cmd === '-h') {
+  selectSession(flags.session || process.env.POSE_CLI_SESSION || 'default');
+  if (flags.help || cmd === 'help' || cmd === '--help' || cmd === '-h') {
     printHelp();
     return;
   }
@@ -547,6 +610,7 @@ async function main() {
     console.log(JSON.stringify({
       ok: true,
       running: true,
+      ...WORKBENCH, session,
       pid: st.pid,
       port: st.port,
       glMode: st.glMode,
@@ -569,6 +633,8 @@ async function main() {
     return;
   }
 
+  if (!['schema','apply','patch','inspect','render','animate','export'].includes(cmd)) throw new Error('未知命令 ' + cmd + '，请查看 help');
+  const backendInfo = { studio: WORKBENCH.studio, body: WORKBENCH.body, session: flags['no-daemon'] ? null : session };
   const out = await runWithBackend(flags, async (rpc, backend) => {
     if (cmd === 'schema') {
       const desc = await rpc('describe', {});
@@ -588,14 +654,21 @@ async function main() {
     if (cmd === 'apply' || cmd === 'patch') {
       const { spec, recipeMeta } = readInputSpec(pos, flags);
       const report = await rpc('applySpec', { spec, reset: cmd === 'apply' });
+      const options = buildRenderOptions(flags, recipeMeta, 'photo');
       const outputs = [];
       if (flags.out) {
-        const rendered = await rpc('render', { options: buildRenderOptions(flags, recipeMeta, flags.photo ? 'photo' : 'photo') });
+        const rendered = await rpc('render', { options });
         outputs.push({ kind: rendered.mode, path: writePngFromDataUrl(flags.out, rendered.dataUrl), width: rendered.width, height: rendered.height });
       }
       if (flags.inspect) {
-        const sheet = await rpc('render', { options: { mode: 'inspect', title: flags.title || recipeMeta?.title || undefined } });
+        const sheet = await rpc('render', { options: { mode: 'inspect', preview: options, title: flags.title || recipeMeta?.title || undefined } });
         outputs.push({ kind: 'inspect', path: writePngFromDataUrl(flags.inspect, sheet.dataUrl), width: sheet.width, height: sheet.height });
+      }
+      if (flags['spec-out']) {
+        const abs = path.resolve(flags['spec-out']);
+        fs.mkdirSync(path.dirname(abs), { recursive: true });
+        fs.writeFileSync(abs, JSON.stringify(report.spec, null, 2) + '\n', 'utf8');
+        outputs.push({ kind: 'spec', path: abs });
       }
       if (flags['code-out'] && report.shareCode) {
         const abs = path.resolve(flags['code-out']);
@@ -626,19 +699,19 @@ async function main() {
       if (flags['hold-start'] != null) loadOpts.holdStartFrames = Number(flags['hold-start']);
       if (flags['hold-end'] != null) loadOpts.holdEndFrames = Number(flags['hold-end']);
 
+      if (flags.art || (flags.theme && flags.theme !== 'transparent')) {
+        seqRaw.look ??= {};
+        if (flags.art) seqRaw.look.art = flags.art;
+        if (flags.theme && flags.theme !== 'transparent') seqRaw.look.scene = flags.theme;
+      }
       const seqInfo = await rpc('loadSequence', { seq: seqRaw, opts: loadOpts });
       const outputs = [];
       const baseOpts = buildRenderOptions(flags, null, 'photo');
+      baseOpts.frame = !!flags['keep-frame'];
 
       if (flags.strip) {
         const strip = await rpc('renderSequenceStrip', {
-          opts: {
-            mode: baseOpts.mode,
-            theme: baseOpts.theme,
-            art: baseOpts.art,
-            title: baseOpts.title,
-            cols: flags.cols ? Number(flags.cols) : undefined,
-          },
+          opts: { ...baseOpts, cols: flags.cols ? Number(flags.cols) : undefined },
         });
         outputs.push({ kind: 'strip', path: writePngFromDataUrl(flags.strip, strip.dataUrl), width: strip.width, height: strip.height });
       }
@@ -647,12 +720,15 @@ async function main() {
         const keepFrames = !!flags['frames-dir'];
         const fDir = keepFrames ? path.resolve(flags['frames-dir']) : fs.mkdtempSync(path.join(os.tmpdir(), 'pose-seq-'));
         fs.mkdirSync(fDir, { recursive: true });
+        if (keepFrames && fs.readdirSync(fDir).some(name => /^frame_\d+\.png$/i.test(name))) {
+          throw new Error('--frames-dir 已有输出帧，请指定新的目录以免混入或覆盖上一批素材');
+        }
         try {
           let frameW = 0, frameH = 0;
           for (let i = 0; i < seqInfo.totalFrames; i++) {
             const fr = await rpc('renderSequenceFrame', {
               frameIdx: i,
-              opts: { ...baseOpts, frame: !flags['no-frame'] && !!flags['keep-frame'] },
+              opts: baseOpts,
             });
             frameW = fr.width; frameH = fr.height;
             const fp = path.join(fDir, `frame_${String(i).padStart(4, '0')}.png`);
@@ -670,8 +746,9 @@ async function main() {
           if (flags.mp4) {
             const mp4Out = path.resolve(flags.mp4);
             fs.mkdirSync(path.dirname(mp4Out), { recursive: true });
-            runFfmpeg(['-y', '-framerate', String(seqInfo.fps), '-i', pat, '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '19', '-movflags', '+faststart', mp4Out]);
-            outputs.push({ kind: 'mp4', path: mp4Out, width: frameW, height: frameH, fps: seqInfo.fps, bytes: fs.statSync(mp4Out).size });
+            const width = frameW + frameW % 2, height = frameH + frameH % 2;
+            runFfmpeg(['-y', '-framerate', String(seqInfo.fps), '-i', pat, '-vf', `pad=${width}:${height}`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '19', '-movflags', '+faststart', mp4Out]);
+            outputs.push({ kind: 'mp4', path: mp4Out, width, height, fps: seqInfo.fps, bytes: fs.statSync(mp4Out).size });
           }
           if (flags.gif) {
             const gifOut = path.resolve(flags.gif);
@@ -705,10 +782,11 @@ async function main() {
     throw new Error(`未知命令: ${cmd}（运行 node tools/pose-cli.mjs help 查看用法）`);
   });
 
-  console.log(JSON.stringify({ ok: true, elapsedMs: Date.now() - t0, ...out }, null, 2));
+  console.log(JSON.stringify({ ok: true, elapsedMs: Date.now() - t0, ...backendInfo, ...out }, null, 2));
 }
 
 main().catch(err => {
+  if (process.connected) process.send({error:String(err?.message || err)});
   console.error(JSON.stringify({ ok: false, error: String(err?.message || err) }, null, 2));
   process.exit(1);
 });

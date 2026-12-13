@@ -1,9 +1,16 @@
 /* photo-scenes.js：舞者专属 3D 物理场景与接触硬化投影引擎（同时支持实时编辑视口 & 高清棚拍导出）
- * - 4 套专注舞者周边的 3D 实景：阳光练舞室 / 日落天台 / 街头球场 / 聚光舞台（+ 纯透明导出）
+ * - V4 提供阳光练舞室、日落天台、街头球场、聚光舞台和透明导出，经典版另保留画风底图和祖安底城。
  * - 去掉繁杂远景，全部视觉精度聚焦舞者脚下与身旁 2~3.5m 核心区域
  * - 实时编辑模式：固定世界坐标不晕镜头、相机绕到墙后自动隐藏背墙不挡视线、256×256 阴影按需脏标记+节流刷新（转视角 0 开销）
- * - 高清拍照模式：512×512 高度感知接触硬化投影 + 同相机 3D 渲染 + 9 种美术风格统一着色器与画纸后期 */
+ * - 高清拍照模式：512×512 高度感知接触硬化投影 + 同相机 3D 渲染 + 各画风统一着色器与画纸后期 */
 import * as THREE from 'three';
+import { isNextStudio } from './studio-state.js';
+
+// Classic keeps its original backdrops. The renderer also uses 'none'
+// internally to suspend the stage for transparent and multi-view exports.
+export function isRetiredScene(id) {
+  return isNextStudio && (id === 'none' || id === 'zaun');
+}
 
 export const PHOTO_SCENES = [
   {
@@ -90,10 +97,14 @@ export const PHOTO_SCENES = [
     id: 'transparent', name: '纯透明', short: '透明', sceneIdx: -1, dark: false,
     sw: 'conic-gradient(#d8d5cf 25%,#f7f6f3 0 50%,#d8d5cf 0 75%,#f7f6f3 0) 0 0/12px 12px',
   },
-];
+  {
+    id: 'none', name: '画风底图', short: '底图', sceneIdx: -2, dark: false,
+    sw: 'linear-gradient(155deg,#78bce5,#f9f4d4 63%,#91b258 66%)',
+  },
+].filter(s => !isRetiredScene(s.id));
 
 export const LIVE_SCENES = [
-  { id: 'none', name: '极简', short: '极简' },
+  ...(!isNextStudio ? [{ id: 'none', name: '极简', short: '极简' }] : []),
   ...PHOTO_SCENES.filter(s => s.sceneIdx >= 0),
 ];
 
@@ -149,10 +160,13 @@ vec3 stylizeEnv(vec3 col, vec2 paintUv, float distFade, float shAmt, float isDar
     vec3 coolLift = mix(vec3(0.78, 0.88, 1.22), vec3(1.10, 1.02, 0.92), smoothstep(0.35, 0.86, pLum));
     return clamp(col * coolLift, 0.0, 1.0);
   #elif ART_STYLE == 2
-    // 2: 日系手绘插画（参考图3 — 清透温润奶白画纸 + 克制淡雅插画背景 + 极简手绘接地线条）
-    vec3 cream = isDark > 0.5 ? vec3(0.065, 0.068, 0.095) : vec3(0.962, 0.928, 0.868);
-    vec3 muted = esat(col, 0.52) * vec3(1.03, 1.00, 0.96);
-    vec3 res = mix(cream, muted, isDark > 0.5 ? 0.76 : mix(0.40, 0.10, distFade));
+    // Cool, airy mid-tones and warm light. Leave room for the dark outline.
+    float shade = smoothstep(.46,.92,pLum);
+    vec3 wash = mix(vec3(.48,.655,.765),vec3(.985,.93,.821),shade);
+    vec3 pastel = esat(col,.96)*vec3(1.03,1.01,1.);
+    vec3 res = mix(wash,pastel,.67-.32*distFade);
+    if(isDark>.5) res = mix(vec3(.039,.043,.11),pastel,.73);
+    res *= .979+.038*efbm2(paintUv*vec2(2.,6.));
     if (shAmt > 0.01) {
       float flatSh = smoothstep(0.12, 0.45, shAmt);
       res = mix(res, res * vec3(0.80, 0.78, 0.85), flatSh * 0.48);
@@ -163,24 +177,22 @@ vec3 stylizeEnv(vec3 col, vec2 paintUv, float distFade, float shAmt, float isDar
     }
     return clamp(res, 0.0, 1.0);
   #elif ART_STYLE == 3
-    // 3: 钢笔速写（参考图1 — 极致洁净纯白素描纸 + 有机松弛收锋的手绘落地斜排线！）
-    float grain = evn2(sp * 0.36) * 0.6 + evn2(sp * 0.92) * 0.4;
-    float wob = (efbm2(paintUv * 2.2) - 0.5) * 1.45;
-    vec3 paper = vec3(0.985, 0.982, 0.974) * (0.988 + 0.022 * grain);
-    vec3 ink = vec3(0.016, 0.016, 0.022);
-    vec3 lightStroke = vec3(0.16, 0.16, 0.18);
-    if (isDark > 0.5) {
-      float spotLit = smoothstep(0.24, 0.58, pLum);
-      float h1 = ehatch(sp, 0.91, 5.8, wob, 0.16);
-      vec3 noir = mix(vec3(0.012, 0.012, 0.018), paper, spotLit);
-      noir = mix(noir, lightStroke, shAmt * h1 * 0.85);
-      return clamp(noir, 0.0, 1.0);
-    }
-    // 纯净白纸速写本：只保留极淡的建筑结构线暗示，绝不发灰
-    float archContrast = smoothstep(0.18, 0.90, pLum);
-    vec3 res = mix(paper * 0.84, paper, mix(0.72, 1.0, archContrast));
-    res = mix(res, paper, distFade * 0.88);
-    // 舞者落地投影：图1滑板底部同款松弛斜横扫线（集中在脚下接地处自然散开，绝不拉成整齐斑马光束！）
+    // Architecture stays lighter than the figure. Broken hatching follows
+    // dark surfaces, with small pen accents at colour boundaries.
+    float grain = evn2(sp*.54);
+    float dry = efbm2(paintUv*2.9);
+    float wob = (dry-.5)*.64;
+    vec3 paper = vec3(.976,.961,.918)*(.98+.04*grain);
+    vec3 ink = vec3(.009,.012,.022);
+    vec3 lightStroke = vec3(.092,.096,.14);
+    float weight = 1.-smoothstep(.20,.945,pLum);
+    float fill = smoothstep(.05,.70,weight);
+    float stroke = ehatch(sp,.94,6.2,wob,.175)*fill*smoothstep(.18,.68,dry);
+    float crossH = ehatch(sp,-.36,8.5,-wob,.14)*smoothstep(.62,.97,weight);
+    float edge = smoothstep(.042,.21,fwidth(pLum));
+    float mark = .15*weight+.53*stroke+.37*crossH+.52*edge;
+    vec3 res = mix(paper,ink,min(.83,mark*(1.-.45*distFade)));
+    if(isDark>.5) res = mix(res,lightStroke,.47*smoothstep(.49,.94,weight+dry*.13));
     if (shAmt > 0.01) {
       float rag = efbm2(paintUv * 2.8 + vec2(4.2, 7.8));
       float breakN = evn2(paintUv * 5.2 + vec2(1.7, 9.3));
@@ -248,22 +260,16 @@ vec3 stylizeEnv(vec3 col, vec2 paintUv, float distFade, float shAmt, float isDar
     col *= 0.974 + 0.050 * weave;
     return clamp(col, 0.0, 1.0);
   #elif ART_STYLE == 7
-    // 7: 柔绘油画（上一版 r4.1 经典细腻油画）
-    vec2 q = paintUv * 1.9;
-    vec2 fl = vec2(evn2(q * 0.52), evn2(q * 0.52 + vec2(9.1, 4.3))) - 0.5;
-    float d1 = evn2((q + fl * 1.2) * vec2(0.95, 3.3));
-    float d2 = evn2((q - fl * 0.95) * vec2(2.9, 1.05) + vec2(3.1, 7.2));
-    float dab = mix(d1, d2, 0.48);
-    col = esat(col, 1.12);
-    col *= mix(vec3(0.92, 0.96, 1.07), vec3(1.08, 1.00, 0.90), d2);
-    col *= (0.90 + 0.20 * dab);
-    float jx = (evn2(sp * 0.09) - 0.5) * 1.8;
-    float jy = (evn2(sp * 0.09 + 19.3) - 0.5) * 1.8;
-    float wx = 0.5 + 0.5 * sin((sp.x + jx) * 1.05);
-    float wy = 0.5 + 0.5 * sin((sp.y + jy) * 1.05);
-    float weave = mix(wx, wy, 0.5) * 0.55 + (wx * wy) * 0.45;
-    col *= 0.980 + 0.038 * weave;
-    return clamp(col, 0.0, 1.0);
+    // Cool the deep tones and bring distant structures into the sky colour.
+    vec2 q = vec2(paintUv.x+.48*paintUv.y,paintUv.y-.48*paintUv.x);
+    float wash = efbm2(q*vec2(2.4,7.3));
+    float dab = evn2(q*vec2(8.5,35.)+wash*2.);
+    float value = smoothstep(.13,.9,pLum+.16*(wash-.5));
+    vec3 ground = mix(vec3(.165,.188,.256),vec3(.89,.671,.52),value);
+    col = esat(col,.82)*mix(vec3(.89,.93,1.08),vec3(.99,.90,.85),value);
+    col = mix(col,ground,isDark>.5?.12:.25+.18*distFade);
+    col *= .86+.18*wash+.10*dab;
+    return clamp(col,0.,1.);
   #elif ART_STYLE == 8
     // 8: 复古海报水粉（无描边）
     float dryH = efbm2(paintUv * vec2(0.95, 5.8));
@@ -279,24 +285,52 @@ vec3 stylizeEnv(vec3 col, vec2 paintUv, float distFade, float shAmt, float isDar
     }
     col *= mix(0.88, 1.12, mix(dryH, brush, 0.50)) * (0.94 + 0.11 * dryV) * (0.95 + 0.095 * card);
     return clamp(col, 0.0, 1.0);
-  #else
-    // 9: 双城之战 Arcane Fortiche 手绘场景雾面厚涂（粗犷块面平刷笔触 + 冷青暖琥珀电影影调 + 雕塑落地影）
-    vec2 q = paintUv * 1.15;
-    vec2 fl = vec2(evn2(q * 0.46), evn2(q * 0.46 + vec2(9.7, 4.1))) - 0.5;
-    float d1 = evn2((q + fl * 1.35) * vec2(0.88, 2.65));
-    float d2 = evn2((q - fl * 1.05) * vec2(2.6, 0.88) + vec2(3.7, 8.1));
-    float rawDab = mix(d1, d2, 0.46);
-    float knife = floor(rawDab * 3.5 + 0.5) / 3.5;
-    float dab = mix(rawDab, knife, 0.60);
-    float tooth = evn2(sp * 0.36) * 0.58 + evn2(sp * 0.94) * 0.42;
-    col = esat(col, isDark > 0.5 ? 1.08 : 0.84);
-    col *= mix(vec3(0.72, 0.88, 1.06), vec3(1.12, 0.97, 0.84), smoothstep(0.20, 0.78, pLum));
-    if (shAmt > 0.01) {
-      float shEdge = smoothstep(0.08, 0.40, shAmt + (d1 - 0.5) * 0.16);
-      col = mix(col, col * (isDark > 0.5 ? vec3(0.36, 0.48, 0.56) : vec3(0.56, 0.60, 0.70)), shEdge * 0.52);
+  #elif ART_STYLE == 9
+    // Layered angular marks, muted behind the brighter subject.
+    vec2 q = vec2(paintUv.x+.64*paintUv.y,paintUv.y-.64*paintUv.x);
+    float under = efbm2(q*vec2(1.3,3.6));
+    float knife = floor(evn2(q*vec2(3.4,18.)+under)*5.)*.25;
+    float tooth = evn2(q*vec2(12.,73.)+under);
+    float value = smoothstep(.22,.74,pLum);
+    vec3 grade = mix(vec3(.48,.76,.985),vec3(1.07,.91,.75),value);
+    col = esat(col,1.06)*grade+vec3(.009,.006,.023);
+    if (isDark>.5) col *= vec3(.61,.66,.80);
+    if (shAmt > .01) {
+      float shadow = smoothstep(.08,.42,shAmt+(under-.5)*.19);
+      col *= mix(vec3(1.),vec3(.36,.41,.63),shadow);
     }
-    col *= (0.80 + 0.36 * dab) * (0.96 + 0.07 * tooth);
-    return clamp(col, 0.0, 1.0);
+    col *= .68+.32*under+.24*knife+.08*tooth;
+    return clamp(col,0.,1.0);
+  #elif ART_STYLE == 10
+    // Thin washes on the scenery, with a cooler contact shadow.
+    vec2 q = vec2(paintUv.x+.4*paintUv.y,paintUv.y-.15*paintUv.x);
+    float wash = efbm2(q*vec2(3.1,7.2));
+    float grain = evn2(sp*.56);
+    float sun = smoothstep(.31,.88,pLum+.073*(wash-.5));
+    vec3 under = mix(vec3(.115,.21,.25),vec3(.997,.923,.705),sun);
+    vec3 paint = esat(col,1.12)*mix(vec3(.79,.94,1.),vec3(1.04,1.,.92),sun);
+    paint = mix(paint,under,isDark>.5?.064:.12+.11*distFade);
+    float contact = smoothstep(.08,.43,shAmt+.04*(wash-.5));
+    paint *= 1.-contact*vec3(.37,.30,.17);
+    paint *= .931+.096*wash+.042*grain;
+    return clamp(paint,0.,1.);
+  #elif ART_STYLE == 12
+    // Preserve the perspective lines of the current set. Recede distant
+    // surfaces into a warm paper white and mute saturated scenery.
+    float grain = evn2(sp*.61)-.5;
+    float wash = efbm2(paintUv*vec2(10.,5.))-.5;
+    vec3 ground = esat(col,.76)*vec3(1.02,.959,.901);
+    ground = mix(ground,vec3(.82,.795,.766),(.054+.22*distFade)*(1.-.81*isDark));
+    ground *= 1.-smoothstep(.055,.35,shAmt+.051*wash)*vec3(.48,.41,.32);
+    return clamp(ground*(1.+.085*wash+.055*grain),0.,1.);
+  #elif ART_STYLE == 11
+    // Group broad planes by value while keeping the floor markings and sky.
+    float steps = floor(pLum*6.+.5)/6.;
+    vec3 paint = esat(col,1.18)*mix(vec3(.63,.73,1.08),vec3(1.10,1.01,.92),smoothstep(.25,.8,pLum));
+    paint *= mix(1.,(steps+.06)/(pLum+.06),.52);
+    float shadow = .35*smoothstep(.10,.15,shAmt)+.65*smoothstep(.29,.34,shAmt);
+    paint *= 1.-shadow*vec3(.64,.57,.31);
+    return clamp(paint,0.,1.);
   #endif
   #endif
 }
@@ -331,11 +365,11 @@ varying vec3 vWorldPos;
 ${ENV_NOISE_GLSL}
 
 float shadowHeightAt(vec2 uv) {
-  vec2 cuv = clamp(uv, 0.002, 0.998);
-  float a = texture2D(tShadow, cuv).a;
-  float d = texture2D(tShadowD, cuv).x;
-  if (uv.x <= 0.002 || uv.x >= 0.998 || uv.y <= 0.002 || uv.y >= 0.998 || a < 0.15 || d >= 0.9999) return -1.0;
-  vec4 c = uShadowVPInv * vec4(cuv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+  if (uv.x <= 0.002 || uv.x >= 0.998 || uv.y <= 0.002 || uv.y >= 0.998) return -1.0;
+  if (texture2D(tShadow, uv).a < 0.15) return -1.0;
+  float d = texture2D(tShadowD, uv).x;
+  if (d >= 0.9999) return -1.0;
+  vec4 c = uShadowVPInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
   vec3 wp = c.xyz / max(abs(c.w), 1e-5);
   return max(0.0, wp.y);
 }
@@ -346,6 +380,7 @@ vec2 evalPhysicalShadow(vec3 worldPos) {
   vec2 uv = (sc.xy / max(abs(sc.w), 1e-5)) * 0.5 + 0.5;
   float edge = smoothstep(0.0, 0.07, uv.x) * smoothstep(1.0, 0.93, uv.x)
              * smoothstep(0.0, 0.07, uv.y) * smoothstep(1.0, 0.93, uv.y);
+  if (edge <= 0.0) return vec2(0.0);
 
   float hSum = 0.0, hCnt = 0.0, hMin = 10.0;
   for (int k = 0; k < 8; k++) {
@@ -527,12 +562,12 @@ void main() {
   // 叠加物理接触硬化阴影（钢笔/炭笔/写意水彩在 stylizeEnv 里直接绘制专属媒介落地影）
   vec2 sh = evalPhysicalShadow(vWorldPos);
   float shAmt = clamp(sh.x * uShadowStr + sh.y * uContactStr * (1.0 - sh.x * 0.35), 0.0, 0.86);
-  #if ART_STYLE == 0 || ART_STYLE == 1 || ART_STYLE >= 6
+  #if ART_STYLE == 0 || ART_STYLE == 1 || (ART_STYLE >= 6 && ART_STYLE <= 8)
     vec3 shadowed = mix(col * mix(vec3(1.0), uShadowCol * 1.55, 0.75), uShadowCol, isDark > 0.5 ? 0.62 : 0.36);
     col = mix(col, shadowed, shAmt);
   #endif
 
-  // 远处边界在风格化之前平滑溶入天穹地平线色（保证全 10 种画风地平线 100% 无缝衔接！）
+  // 风格化前将远处地面溶入天穹的地平线色。
   float farFade = uScene > 2.5 ? smoothstep(2.5, 6.8, r) : smoothstep(4.6, 12.5, r);
   vec3 mist = uScene < 0.5 ? vec3(0.93, 0.90, 0.85)
             : uScene < 1.5 ? vec3(0.99, 0.76, 0.54)
@@ -850,7 +885,15 @@ export function createPhotoSceneEngine({ renderer, scene }) {
 
   const groups = {};
   const backWalls = {};
-  const addPropGroup = id => { const g = new THREE.Group(); g.visible = false; stageGroup.add(g); groups[id] = g; return g; };
+  const addPropGroup = id => (groups[id] = new THREE.Group());
+  // A hidden group would still update all of its matrices on every scene pass.
+  let activeProps = null;
+  function showProps(next) {
+    if (activeProps === next) return;
+    if (activeProps) stageGroup.remove(activeProps);
+    if (next) stageGroup.add(next);
+    activeProps = next;
+  }
 
   // A. 阳光练舞室（舞者身后 3.0m 处的近景落地镜壁 + 木质踢脚线 + 练舞把杆；无远景杂物）
   {
@@ -929,7 +972,7 @@ export function createPhotoSceneEngine({ renderer, scene }) {
   }
 
   // E. 祖安底城（专注舞者身后 2.95m 处的涂鸦水泥铁桥矮墙 + 铆接钢架 + 笼式海克斯/暖琥珀工业灯柱与双色迷雾光束）
-  {
+  if (PHOTO_SCENE_MAP.zaun) {
     const g = addPropGroup('zaun');
     const concM = mkArchMat('#2c3a40', '#121b20', { kind: 5, dark: 1 });
     const ironM = mkArchMat('#463c37', '#1e1a1a', { dark: 1 });
@@ -1033,7 +1076,10 @@ export function createPhotoSceneEngine({ renderer, scene }) {
         const n1 = vn(x * 0.14, y * 0.14) * 0.58 + vn(x * 0.36, y * 0.36) * 0.42;
         const v = 244 + (n1 - 0.5) * 20;
         r = v + 2; gr = v; bl = v - 3; a = dark ? 18 : 48;
-      } else if (artStyle === 'oil' || artStyle === 'oil-classic') {
+      } else if (artStyle === 'oil-classic') {
+        const v = 243 + (vn(x*.16,y*.72)+vn(x*.63,y*.18)-1)*13;
+        r = v + 2; gr = v; bl = v - 3; a = dark ? 10 : 20;
+      } else if (artStyle === 'oil') {
         const jx = (vn(x * 0.08, y * 0.08) - 0.5) * 1.8;
         const jy = (vn(x * 0.08 + 13, y * 0.08 + 7) - 0.5) * 1.8;
         const wx = 0.5 + 0.5 * Math.sin((x + jx) * 1.05);
@@ -1064,7 +1110,7 @@ export function createPhotoSceneEngine({ renderer, scene }) {
   const _wLight = new THREE.Vector3(), _vLight = new THREE.Vector3(), _vUp = new THREE.Vector3();
   const _rotInv = new THREE.Matrix3(), _yAxis = new THREE.Vector3(0, 1, 0);
   const _sCam = new THREE.OrthographicCamera(-2.5, 2.5, 2.5, -2.5, 0.2, 18.0);
-  const _prevCC = new THREE.Color();
+  const _prevCC = new THREE.Color(), _sLight = new THREE.Vector3();
 
   function syncLighting(cfg, yaw, cam, toonCtrl) {
     _wLight.set(...cfg.lightLocal).normalize().applyAxisAngle(_yAxis, yaw);
@@ -1090,7 +1136,7 @@ export function createPhotoSceneEngine({ renderer, scene }) {
     const halfS = Math.max(2.3, Math.min(4.2, radius * 1.85));
     _sCam.left = -halfS; _sCam.right = halfS; _sCam.top = halfS; _sCam.bottom = -halfS;
     _sCam.updateProjectionMatrix();
-    const sLight = worldLight.clone();
+    const sLight = _sLight.copy(worldLight);
     if (sLight.y < 0.34) { sLight.y = 0.34; sLight.normalize(); }
     const focusY = Math.max(0.35, center.y * 0.7);
     _sCam.position.set(center.x + sLight.x * 7.5, focusY + sLight.y * 7.5, center.z + sLight.z * 7.5);
@@ -1103,24 +1149,28 @@ export function createPhotoSceneEngine({ renderer, scene }) {
     const prevTgt = renderer.getRenderTarget();
     renderer.getClearColor(_prevCC);
     const prevCA = renderer.getClearAlpha();
+    const prevAutoClear = renderer.autoClear;
     const prevVis = stageGroup.visible;
     const prevOL = toonCtrl?.outlineMode?.() === 'ss' ? window.__ssOutline?.enabled : null;
     const restoreAux = hideAux ? hideAux() : null;
-    if (prevOL) toonCtrl?.setOutline?.(false);
-
-    stageGroup.visible = false;
-    scene.background = null;
-    renderer.setClearColor(0, 0);
-    renderer.setRenderTarget(rt);
-    renderer.clear();
-    renderer.render(scene, _sCam);
-
-    renderer.setRenderTarget(prevTgt);
-    renderer.setClearColor(_prevCC, prevCA);
-    scene.background = prevBg;
-    if (prevOL) toonCtrl?.setOutline?.(true);
-    restoreAux?.();
-    stageGroup.visible = prevVis;
+    try {
+      if (prevOL) toonCtrl?.setOutline?.(false);
+      stageGroup.visible = false;
+      scene.background = null;
+      renderer.setClearColor(0, 0);
+      renderer.setRenderTarget(rt);
+      renderer.autoClear = false;
+      renderer.clear();
+      renderer.render(scene, _sCam);
+    } finally {
+      renderer.autoClear = prevAutoClear;
+      renderer.setRenderTarget(prevTgt);
+      renderer.setClearColor(_prevCC, prevCA);
+      scene.background = prevBg;
+      stageGroup.visible = prevVis;
+      if (prevOL) toonCtrl?.setOutline?.(true);
+      restoreAux?.();
+    }
 
     floorMat.uniforms.tShadow.value = rt.texture;
     floorMat.uniforms.tShadowD.value = rt.depthTexture;
@@ -1130,23 +1180,29 @@ export function createPhotoSceneEngine({ renderer, scene }) {
   /* ---------- 实时编辑视口模式（零负担按需刷新阴影 + 360° 固定世界防挡墙） ---------- */
   let liveId = 'none';
   let liveShadowDirty = true;
-  let liveLastShadowMs = 0;
+  let liveLastShadowMs = -Infinity;
+  let stageConfig = null;
+
+  function configureStage(cfg) {
+    if (stageConfig === cfg) return;
+    stageConfig = cfg;
+    sceneU.value = cfg.sceneIdx;
+    shadowColU.value.set(...cfg.shadowCol);
+    shadowStrU.value = cfg.shadowStr;
+    contactStrU.value = cfg.contactStr;
+  }
 
   function setLiveScene(id, { toonCtrl } = {}) {
     const next = (id && PHOTO_SCENE_MAP[id] && PHOTO_SCENE_MAP[id].sceneIdx >= 0) ? id : 'none';
     liveId = next;
-    liveShadowDirty = true;
+    markLiveShadowDirty(true);
     if (liveId === 'none') {
       stageGroup.visible = false;
       if (stageGroup.parent === scene) scene.remove(stageGroup);
       toonCtrl?.setSceneLighting?.(null);
       return liveId;
     }
-    const cfg = PHOTO_SCENE_MAP[liveId];
-    sceneU.value = cfg.sceneIdx;
-    shadowColU.value.set(...cfg.shadowCol);
-    shadowStrU.value = cfg.shadowStr;
-    contactStrU.value = cfg.contactStr;
+    configureStage(PHOTO_SCENE_MAP[liveId]);
     if (stageGroup.parent !== scene) scene.add(stageGroup);
     stageGroup.visible = true;
     return liveId;
@@ -1154,16 +1210,16 @@ export function createPhotoSceneEngine({ renderer, scene }) {
 
   function markLiveShadowDirty(immediate = false) {
     liveShadowDirty = true;
-    if (immediate) liveLastShadowMs = 0;
+    if (immediate) liveLastShadowMs = -Infinity;
   }
 
   /**
    * 每帧在主编辑渲染前调用（仅在 liveId !== 'none' 时有极轻计算）：
-   * - 固定世界坐标，舞者偏离中心较远时才跟随，转相机绝不晕镜头
+   * - 新版固定场景原点，人物包围盒只控制阴影取景
    * - 相机绕到近景背墙后方时自动隐藏背墙（360° 自由观察永不遮挡）
    * - 人物静止只转镜头时 0 次阴影重算；编辑拖动时节流 110ms 刷新 256×256 轻量阴影
    */
-  function updateLive({ cam, artIdx, center, radius = 1.1, toonCtrl, hideAux, supressed = false }) {
+  function updateLive({ cam, artIdx, center, radius = 1.1, stageOrigin, toonCtrl, hideAux, supressed = false }) {
     if (liveId === 'none' || supressed) {
       if (stageGroup.visible) {
         stageGroup.visible = false;
@@ -1174,26 +1230,19 @@ export function createPhotoSceneEngine({ renderer, scene }) {
     const cfg = PHOTO_SCENE_MAP[liveId];
     if (!cfg) return false;
     setEnvArt(artIdx);
-    sceneU.value = cfg.sceneIdx;
-    shadowColU.value.set(...cfg.shadowCol);
-    shadowStrU.value = cfg.shadowStr;
-    contactStrU.value = cfg.contactStr;
+    configureStage(cfg);
 
     if (stageGroup.parent !== scene) scene.add(stageGroup);
     stageGroup.visible = true;
-    // 固定世界朝向（yaw=0），锚定到舞者地面中心
-    stageGroup.position.set(center.x, 0, center.z);
+    stageGroup.position.set(stageOrigin?.[0] ?? center.x, 0, stageOrigin?.[2] ?? center.z);
     stageGroup.rotation.set(0, 0, 0);
 
     // 相机绕到近景背墙后面时自动隐去背墙与地板截断，360° 永不挡镜头
-    const relCamZ = cam.position.z - center.z;
+    const relCamZ = cam.position.z - stageGroup.position.z;
     const bw = backWalls[liveId];
     const showWall = !bw || relCamZ > bw.zLimit;
     backWallU.value = showWall ? 1 : 0;
-    for (const [id, grp] of Object.entries(groups)) {
-      grp.visible = (id === liveId) && (id !== liveId || showWall || !bw);
-    }
-    stageGroup.updateMatrixWorld(true);
+    showProps(showWall ? groups[liveId] : null);
 
     const wLight = syncLighting(cfg, 0, cam, toonCtrl);
     const now = performance.now();
@@ -1217,12 +1266,13 @@ export function createPhotoSceneEngine({ renderer, scene }) {
     const prevBW = backWallU.value;
     const prevHasShadow = hasShadowU.value;
     const prevArtIdx = artU.value;
+    const prevProps = activeProps;
+    const prevConfig = stageConfig;
+    const prevVP = shadowVP.clone(), prevInv = shadowVPInv.clone();
+    const prevShadow = floorMat.uniforms.tShadow.value, prevDepth = floorMat.uniforms.tShadowD.value;
 
     setEnvArt(artIdx);
-    sceneU.value = cfg.sceneIdx;
-    shadowColU.value.set(...cfg.shadowCol);
-    shadowStrU.value = cfg.shadowStr;
-    contactStrU.value = cfg.contactStr;
+    configureStage(cfg);
 
     // 拍照时若选择「当前机位」且正处于该实时场景，保留编辑世界朝向；否则自动朝向相机呈现最佳构图
     let yaw = 0;
@@ -1241,19 +1291,29 @@ export function createPhotoSceneEngine({ renderer, scene }) {
     const relCamZ = keepWorld ? (cam.position.z - oz) : 10;
     const showWall = !bw || relCamZ > bw.zLimit;
     backWallU.value = showWall ? 1 : 0;
-    for (const [id, grp] of Object.entries(groups)) grp.visible = (id === sceneId) && (showWall || !bw);
-    stageGroup.updateMatrixWorld(true);
-
-    const wLight = syncLighting(cfg, yaw, cam, toonCtrl);
-    if (shadow) {
-      renderShadowMap({ worldLight: wLight, center, radius, hiRes: true, toonCtrl });
-    } else {
-      hasShadowU.value = 0;
+    showProps(showWall ? groups[sceneId] : null);
+    try {
+      const wLight = syncLighting(cfg, yaw, cam, toonCtrl);
+      if (shadow) {
+        renderShadowMap({ worldLight: wLight, center, radius, hiRes: true, toonCtrl });
+      } else {
+        hasShadowU.value = 0;
+      }
+      if (stageGroup.parent !== scene) scene.add(stageGroup);
+      return restore;
+    } catch (error) {
+      restore();
+      throw error;
     }
-    if (stageGroup.parent !== scene) scene.add(stageGroup);
 
-    return function restore() {
+    function restore() {
       setEnvArt(prevArtIdx);
+      if (prevConfig) configureStage(prevConfig);
+      showProps(prevProps);
+      shadowVP.copy(prevVP);
+      shadowVPInv.copy(prevInv);
+      floorMat.uniforms.tShadow.value = prevShadow;
+      floorMat.uniforms.tShadowD.value = prevDepth;
       stageGroup.position.copy(prevPos);
       stageGroup.rotation.set(0, prevRotY, 0);
       backWallU.value = prevBW;
@@ -1264,10 +1324,9 @@ export function createPhotoSceneEngine({ renderer, scene }) {
         toonCtrl?.setSceneLighting?.(null);
       } else {
         stageGroup.visible = prevStageVis;
-        liveShadowDirty = true;
-        liveLastShadowMs = 0;
+        markLiveShadowDirty(true);
       }
-    };
+    }
   }
 
   function postFinish(g, w, renH, { sceneId, artStyle }) {
@@ -1286,29 +1345,7 @@ export function createPhotoSceneEngine({ renderer, scene }) {
       g.fillStyle = flare;
       g.fillRect(0, 0, w, renH);
       g.restore();
-    } else if (artStyle === 'arcane') {
-      const tex = getPaperPattern(artStyle, cfg.dark);
-      g.save();
-      g.globalCompositeOperation = cfg.dark ? 'soft-light' : 'multiply';
-      g.fillStyle = g.createPattern(tex, 'repeat');
-      g.fillRect(0, 0, w, renH);
-      g.restore();
-      if (cfg.dark) {
-        g.save();
-        g.globalCompositeOperation = 'screen';
-        const gR = g.createRadialGradient(w * 0.84, renH * 0.28, 0, w * 0.84, renH * 0.28, Math.max(w, renH) * 0.55);
-        gR.addColorStop(0, 'rgba(44,230,200,0.16)');
-        gR.addColorStop(1, 'rgba(0,0,0,0)');
-        g.fillStyle = gR;
-        g.fillRect(0, 0, w, renH);
-        const gL = g.createRadialGradient(w * 0.16, renH * 0.24, 0, w * 0.16, renH * 0.24, Math.max(w, renH) * 0.52);
-        gL.addColorStop(0, 'rgba(242,156,78,0.14)');
-        gL.addColorStop(1, 'rgba(0,0,0,0)');
-        g.fillStyle = gL;
-        g.fillRect(0, 0, w, renH);
-        g.restore();
-      }
-    } else if (artStyle !== 'cel') {
+    } else if (artStyle !== 'cel' && artStyle !== 'ghibli' && artStyle !== 'cel-anime' && artStyle !== 'court-ink') {
       const tex = getPaperPattern(artStyle, cfg.dark);
       g.save();
       g.globalCompositeOperation = cfg.dark ? 'soft-light' : 'multiply';

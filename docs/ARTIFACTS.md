@@ -1,7 +1,8 @@
 # ARTIFACTS：不入库的大文件与 Google Drive 存档
 
-仓库只放已部署站点需要的文件（`site/`，含现行 `site/model/coach-v6j.glb` 9d2e74db（c887cb34））、脚本、参数和文档。
-中间候选 glb、候选站点目录、qa 截图、扫描原始数据（json/bin）、快照 tar.gz 都放在 Google Drive「项目交接 / Pose Studio」。
+本页记录历史归档位置。旧版 r3 的 `site/model/coach-v6j.glb` 对应当时的 joint 预览 `c887cb34`。当时的候选模型、站点快照、截图和扫描数据归档在 Google Drive「项目交接 / Pose Studio」。本页不代表 V4 已上传或已部署。
+
+V4 的站点资产随 `site/` 管理。工作台测试输出保留在本地，见[资源维护](WORKBENCH.md#资源维护)。
 
 ## 关节优化 r3 存档包（2026-12-06）
 
@@ -113,7 +114,7 @@ pose-studio-joint-r3-artifacts-20261206/
 | `spine-twist/` | 79 MB | st1 glb `st1/coach-v6j.glb`（b4f8812f）、`site-st/`、`site-base/`、`snap/st1.tar.gz`、`out/`（sns111/s276/tw 扫描）、`qa/` |
 | `rom-r2/` | 81 MB | 84d2f2eb 部署快照 `snap/site-final/` + `site-final.MD5SUMS`、`qa/axis/` 114 张方向小图、`qa/final2/`、`qa/tests-final/` 测试日志与截图、`qa/deploy/`、过程脚本 `work/` |
 | `twist-audit/` | 51 MB | nt2 glb `nt2/coach-v6j.glb`（ef06d3e0）、`site-nt2/`、体检数据 `out/base.json`、`out/audit-table.md`、`out/nkchg-*.json`、截图 `qa/` |
-| `twist-fix2/` | 105 MB | at1 glb（7840d330）、ft1b glb（9d2e74db = 现行）、失败记录 `ft1a/`、`site-at1/`、`site-ft1a/`、`site-ft1b/`、扫描 `out/`（leg/arm/torso/sh 系列）、截图 `qa/`、页面 = CPU `qa/pagecheck-*.txt` |
+| `twist-fix2/` | 105 MB | at1 glb（7840d330）、ft1b glb（9d2e74db，r3m 归档版本）、失败记录 `ft1a/`、`site-at1/`、`site-ft1a/`、`site-ft1b/`、扫描 `out/`（leg/arm/torso/sh 系列）、截图 `qa/`、页面 = CPU `qa/pagecheck-*.txt` |
 | `merge-r3/` | 52 MB | c887cb34 部署快照 `snap/site-final/` + `site-final.MD5SUMS`、测试日志与截图 `qa/tests/`、页面 = CPU `qa/pagecheck/`、回读 `qa/deploy/`（joint 别名与 c887cb34 两份 deploy-MD5SUMS） |
 
 - 现行站点文件（含 glb 9d2e74db）已在仓库 `site/`，可直接重新部署；各候选 glb 都能用入库的 builder 重放（`nt-build.mjs`、`st-build.mjs`、`nt2-build.mjs`、`tf2-build.mjs`，两次 md5 相同）。

@@ -90,13 +90,23 @@ function dqOf(M, out) { const e = M.elements; const s = Math.hypot(e[0], e[1], e
   out.d = [0.5 * (t[0] * w + t[1] * z - t[2] * y), 0.5 * (-t[0] * z + t[1] * w + t[2] * x), 0.5 * (t[0] * y - t[1] * x + t[2] * w), -0.5 * (t[0] * x + t[1] * y + t[2] * z)]; out.s = s; return out; }
 function cpuPatch(mesh) {
   const g = mesh.geometry, A = g.attributes.dqsW; if (!A || mesh.__jfCpu) return; mesh.__jfCpu = true;
-  const orig = mesh.applyBoneTransform.bind(mesh); const tmp = [{}, {}, {}, {}];
+  const orig = mesh.applyBoneTransform.bind(mesh);
+  // Contact solvers sample many points on the same bones. Cache only the
+  // conversion to a dual quaternion, local to this mesh. Recheck the actual
+  // transform even within a single solve (helpers and proxies can move).
+  const joints = [];
+  let skeleton = mesh.skeleton;
   mesh.applyBoneTransform = function (index, vector) {
     const k = A.getX(index); if (!(k > 0)) return orig(index, vector);
+    if (skeleton !== this.skeleton) { skeleton = this.skeleton; joints.length = 0; }
     _p.copy(vector).applyMatrix4(this.bindMatrix); orig(index, _l.copy(vector));
     _si.fromBufferAttribute(g.attributes.skinIndex, index); _sw.fromBufferAttribute(g.attributes.skinWeight, index);
     const br = [0, 0, 0, 0], bd = [0, 0, 0, 0]; let r0 = null, s = 1;
-    for (let i = 0; i < 4; i++) { const w = _sw.getComponent(i); const b = _si.getComponent(i); _m.multiplyMatrices(this.skeleton.bones[b].matrixWorld, this.skeleton.boneInverses[b]); const Q = dqOf(_m, tmp[i]);
+    for (let i = 0; i < 4; i++) {
+      const w = _sw.getComponent(i), b = _si.getComponent(i);
+      _m.multiplyMatrices(skeleton.bones[b].matrixWorld, skeleton.boneInverses[b]);
+      const Q = joints[b] ??= { matrix: new THREE.Matrix4() };
+      if (!Q.r || !Q.matrix.equals(_m)) dqOf(Q.matrix.copy(_m), Q);
       if (!r0) { r0 = Q.r; s = Q.s; } const sg = (r0[0] * Q.r[0] + r0[1] * Q.r[1] + r0[2] * Q.r[2] + r0[3] * Q.r[3]) < 0 ? -w : w; for (let e = 0; e < 4; e++) { br[e] += sg * Q.r[e]; bd[e] += sg * Q.d[e]; } }
     const bl = Math.hypot(...br); for (let e = 0; e < 4; e++) { br[e] /= bl; bd[e] /= bl; }
     _p.multiplyScalar(s).applyQuaternion(_q.set(br[0], br[1], br[2], br[3]));
@@ -568,7 +578,11 @@ export function installJointFix({ bones, renderer, skinned, json, meshCorrective
     corrUpdate(scene);
     afterPose?.();
   }
-  renderer.render = function (scene, camera) { pose(scene); return render(scene, camera); };
+  renderer.render = function (scene, camera) {
+    // Jump flood and colour grading use a full-screen quad without a rig.
+    if (!scene.userData?.__ssPost) pose(scene);
+    return render(scene, camera);
+  };
   update(); corrUpdate(null);
   const info = { version: cfg.version, backArch: BA_LIST.length ? { meshes: BA_LIST.length, verts: BA_LIST.reduce((a, b) => a + b.touched, 0), state: () => ({ ...baState }), setBias: v => { baState.bias = Math.max(-0.3, Math.min(1.3, Number(v) || 0)); } } : null, limbTwist: LTC ? { skeletons: ltSk, share: LTC.share, rho: LTC.rho, phiDeg: () => Object.fromEntries(LTC.pairs.map((p, k) => [p.dst, +(ltPhi[k] * 180 / Math.PI).toFixed(2)])) } : null, spineTwist: STC ? { skeletons: stSk, share: STC.share, phiDeg: () => stPhi.map(v => +(v * 180 / Math.PI).toFixed(2)) } : null, neckTwist: NT ? { skeletons: ntSk, share: NT.share, mode: NT.mode || 'lin', phiDeg: () => +(ntPhi * 180 / Math.PI).toFixed(2) } : null, helpers: H.length, dqsVerts: nDq, segments: cfg.segments, corr: CORR ? { targets: CORR.n, meshes: CORR.meshes.size } : null, corrE: (g => g ? { targets: g.n, meshes: g.meshes.size } : null)(CG.find(g => g.C === cfg.corrE)), corrK: (g => g ? { targets: g.n, meshes: g.meshes.size, base: g.base } : null)(CG.find(g => g.C === cfg.corrK)), corrA: (g => g ? { targets: g.n, meshes: g.meshes.size, base: g.base } : null)(CG.find(g => g.C === cfg.corrA)), corrS: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrS)), corrS3: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrS3)), corrP: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrP)), corrW: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrW)), corrHS: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrHS)), corrSL: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrSL)), corrST: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrST)), corrSA: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrSA)), corrSF: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrSF)) };
   const upd = () => pose(null); // CPU sampling, contact and drawing use the same surface.

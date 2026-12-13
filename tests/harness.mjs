@@ -3,7 +3,7 @@
 // 也可用环境变量 CHROMIUM_PATH 指定一个 Chromium 可执行文件。
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
 import { chromium } from 'playwright';
-const CT = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', glb: 'model/gltf-binary', json: 'application/json', png: 'image/png', txt: 'text/plain' };
+const CT = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', glb: 'model/gltf-binary', json: 'application/json', png: 'image/png', webp: 'image/webp', svg: 'image/svg+xml', bin: 'application/octet-stream', txt: 'text/plain' };
 export async function serve(root, port = 8960) {
   root = path.resolve(root);
   const srv = http.createServer((req, res) => { let u = decodeURIComponent(req.url.split('?')[0].split('#')[0]); if (u.endsWith('/')) u += 'index.html'; const f = path.join(root, u);

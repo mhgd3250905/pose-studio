@@ -1,0 +1,149 @@
+/* Loaded only by the Next workspace. Keep the classic layout intact. */
+:root {
+  --nx-bg:var(--bg); --nx-surface:var(--surface); --nx-line:var(--border);
+  --nx-accent:var(--accent); --nx-pitch:var(--surface-2);
+  --nx-side:clamp(305px,24vw,364px); --nx-pad:clamp(15px,1.45vw,24px);
+}
+:root[data-theme=dark] {
+  --bg:#141519; --surface:#1d1f25; --surface-2:#25282f; --surface-3:#30343e;
+  --border:#33363e; --border-2:#424651; --text:#f4f5f8; --text-2:#bec1cb; --text-3:#9298a6;
+  --accent:#ff704c; --accent-text:#ff916f; --accent-soft:#ff775324;
+}
+#app :is(#artBar,#artPop,#scenePop,#hairPop,#facePop,#wardrobePop,#bodyBtn,#panelToggle,#libToggle,#hint) { display:none!important }
+#app:not(.nx-ready) :is(#viewbar,#baseBar,#timeline,#toolbar,#dispbar,#sideTg,#rigFloat,#camPad,#hud) { visibility:hidden }
+#app #loading { background:var(--surface-2);color:var(--text-2) }
+#app #loading .spin { border-top-color:var(--accent) }
+#app #top { height:58px;padding:0 18px;box-shadow:none;gap:12px }
+#top .brand { font-size:17px;font-weight:700;letter-spacing:-.55px }
+#top .brand .logo { width:31px;height:31px;background:url('./pose.svg') center/contain;box-shadow:none }
+#top .brand .ver { font-size:10px;color:var(--accent-text);background:var(--accent-soft);padding:4px 6px;letter-spacing:.065em }
+#app #docName { font-size:13px;max-width:14vw }
+#app #saveBtn { height:34px;padding:0 17px;border-radius:9px }
+#app #backupChip { border:none }
+#top .tools { gap:6px }
+#app #nxRail,#nxSide { display:flex;flex:none;flex-direction:column;border-right:1px solid var(--border) }
+#app #nxRail { width:74px;padding:16px 8px 10px;background:var(--bg);gap:6px }
+#nxRail button,#nxRail a { display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:12px;color:var(--text-2);height:61px;text-decoration:none;background:none;border:0;border-radius:11px;box-shadow:none;line-height:1.2 }
+#nxRail a { margin-top:auto;color:var(--text-3) }
+#nxRail button:hover,#nxRail a:hover { background:var(--surface-2);color:var(--text) }
+#nxRail .i { width:22px;height:22px;stroke-width:1.68 }
+#nxRail button:nth-child(3) { margin-bottom:13px;position:relative }
+#nxRail button:nth-child(3)::after { content:'';position:absolute;width:29px;height:1px;background:var(--border);bottom:-10px }
+#nxRail button[aria-pressed=true] { color:var(--accent-text);background:var(--accent-soft);font-weight:650 }
+#nxSide { width:var(--nx-side);min-height:0;background:var(--surface) }
+#nxSide header { display:flex;align-items:center;justify-content:space-between;padding:24px var(--nx-pad) 18px }
+#nxSide h2 { font-size:18px;font-weight:650;margin:0;line-height:1.25 }
+#nxVersion { font-size:11px;letter-spacing:.03em;font-weight:550;color:var(--text-2);background:var(--surface-2);padding:3px 8px;border-radius:6px }
+#nxTabs { display:grid;grid-template-columns:repeat(3,1fr);margin:0 var(--nx-pad) 18px;padding:4px;gap:3px;background:var(--bg);border-radius:10px }
+#nxTabs button { border:none;background:none;box-shadow:none;color:var(--text-2);height:31px;border-radius:7px }
+#nxTabs button[aria-pressed=true] { background:var(--surface-3);color:var(--text);font-weight:650;box-shadow:0 1px 3px #0001 }
+#nxScroll { flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:2px var(--nx-pad) 22px }
+#studioLooks { flex:none;min-width:0;color:var(--text);font-size:13px }
+#studioLooks section { margin:0;padding:0 }
+#studioLooks p,#nxWearNotice { font-size:12px;color:var(--text-3);line-height:1.65;margin:12px 0 0 }
+#nxWearNotice { color:var(--accent-text) }
+.nx-subhead { display:flex;align-items:center;justify-content:space-between;min-height:24px;font-size:13px;font-weight:650;margin-bottom:11px }
+#nxInspect { height:24px;padding:0;background:none;box-shadow:none;border:none;font-size:12px;color:var(--text-3) }
+#nxInspect:hover { color:var(--accent-text) }
+.nx-grid { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px 10px }
+.nx-grid:is(.nx-heads,.nx-tiles) { grid-template-columns:repeat(2,minmax(0,1fr)) }
+button.nx-card { height:auto;min-width:0;background:none;border:none;box-shadow:none;padding:0;gap:8px;display:flex;flex-direction:column;color:var(--text-2) }
+button.nx-card span { position:relative;display:block;width:100%;aspect-ratio:1;border-radius:10px;overflow:hidden;background:#e7ded5;outline:2px solid transparent;outline-offset:-2px;transition:outline-color .14s }
+.nx-heads .nx-card span { aspect-ratio:1.18 }
+.nx-outfits .nx-card span { aspect-ratio:.67;background:linear-gradient(155deg,#f6e9dc,#d1c2b4) }
+.nx-grid:not(.nx-tiles) .nx-card:nth-child(3n+2) span { background:linear-gradient(155deg,#e0efe3,#a9c2b8) }
+.nx-grid:not(.nx-tiles) .nx-card:nth-child(3n) span { background:linear-gradient(155deg,#e4edf8,#abbad0) }
+.nx-tiles .nx-card span { aspect-ratio:1.5 }
+[data-shelf=scene] .nx-card span { aspect-ratio:1.68 }
+.nx-card img { width:100%;height:100%;display:block;object-fit:cover }
+.nx-heads .nx-card img { object-fit:contain }
+.nx-card b { font-weight:500;overflow:hidden;max-width:100%;text-overflow:ellipsis;padding:1px 0;font-size:12px;line-height:1.26 }
+.nx-card:hover span { outline-color:var(--text-3) }
+.nx-card i { display:none;position:absolute;right:5px;top:5px;border-radius:50%;background:var(--accent);color:#fff;width:18px;height:18px;place-items:center }
+.nx-card i .i { width:14px;height:14px;stroke-width:3 }
+.nx-card[aria-pressed=true] span { outline-color:var(--accent) }
+.nx-card[aria-pressed=true] b { color:var(--accent-text);font-weight:650 }
+.nx-card[aria-pressed=true] i { display:grid }
+.nx-piece,#studioLooks details { margin-top:20px;padding-top:19px;border-top:1px solid var(--border) }
+#studioLooks summary { cursor:pointer;font-size:13px;color:var(--text-2);margin-bottom:14px }
+.nx-piece>label { display:flex;align-items:center;gap:8px;font-weight:650;line-height:1.3 }
+.nx-piece>label+label { margin-top:10px }
+.nx-piece>label .i { color:var(--text-2);width:18px;height:18px }
+.nx-piece select { width:60%;height:34px;margin-left:auto;padding-left:12px;font-weight:500;background-color:var(--surface-2);border:1px solid var(--border);border-radius:8px;font-size:13px;cursor:pointer }
+.nx-swatches { margin:14px 0 2px;display:flex;flex-wrap:wrap;align-items:center;gap:10px 7px;padding:2px }
+.nx-swatches button,.nx-swatches label { display:grid;place-items:center;border:1px solid #8b8b8b55;padding:0;flex:none;box-shadow:none;height:clamp(15px,1.34vw,21px);width:auto;aspect-ratio:1;border-radius:50%;background:var(--fill);cursor:pointer }
+.nx-swatches>*:hover { outline:1px solid var(--text-3);outline-offset:2px }
+.nx-swatches button[aria-pressed=true],.nx-swatches .chosen { outline:2px solid var(--accent);outline-offset:2px }
+.nx-swatches button[style*="gradient"],[data-shelf=hair] .nx-swatches button { height:26px }
+.nx-swatches .nx-custom { position:relative;background:conic-gradient(#f48068,#ffe891,#88ce95,#88b5fc,#bb97ed,#f48068);color:#252525;overflow:hidden }
+.nx-custom .i { width:13px;height:13px;stroke-width:2.5 }
+.nx-custom.chosen { background:var(--custom) }
+.nx-custom input { position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer }
+#stage[aria-busy=true]::after { content:'正在准备画风…';position:absolute;z-index:10;left:50%;bottom:12%;transform:translateX(-50%);font-size:13px;padding:9px 16px;border-radius:18px;color:var(--text);background:var(--overlay);pointer-events:none;animation:nx-in .1s .12s both }
+@keyframes nx-in { from { opacity:0 } to { opacity:1 } }
+#nxMedia { top:16px;left:16px;display:flex;align-items:center;padding:3px }
+#nxMedia button { font-size:12px;height:29px }
+#nxMedia>i { width:1px;height:15px;background:var(--border-2) }
+#nxZoom { position:absolute;right:16px;bottom:16px;display:grid;padding:4px;gap:3px }
+#nxZoom button { height:32px;width:32px;padding:0 }
+#nxZoom .i { height:18px;width:18px }
+#app:not(.nx-edit) :is(#toolbar,#sideTg,#hud,#dispbar,#rigFloat,#camPad,#hoverTip),
+#app.nx-edit :is(#nxMedia,#nxZoom),#app.focus :is(#nxSide,#nxRail,#nxMedia,#nxZoom,#baseBar),
+html.m-on #app :is(#nxSide,#nxRail,#nxMedia,#nxZoom) { display:none!important }
+html:not(.m-on) #app #lib,html:not(.m-on) #app #panel { display:none;order:-1;width:var(--nx-side);border:0;border-right:1px solid var(--border) }
+html:not(.m-on) #app #nxRail { order:-2 }
+html:not(.m-on) #app[data-area=library]:not(.focus) #lib,
+html:not(.m-on) #app:is([data-area=pose],[data-area=asset],[data-area=anno]):not(.focus) #panel { display:flex }
+html:not(.m-on) #app:not(.nx-edit) #viewbar { top:auto;bottom:16px;left:16px;transform:none;max-width:calc(100% - 88px);overflow-x:auto;scrollbar-width:none }
+html:not(.m-on) #app #viewbar button { flex:none }
+html:not(.m-on) #app #baseBar { height:112px;padding:0 12px;gap:5px;color:var(--text-2);overflow:hidden }
+#app #baseBar .lab { color:var(--text-2);font-size:13px;margin:0 4px }
+#app #baseBar>button { flex:none;width:24px;height:60px;padding:0;border:none;background:transparent;color:var(--text-2);box-shadow:none }
+#app #baseRow { flex:1;gap:9px;background:none;box-shadow:none;overflow-x:auto;padding:3px 0;overscroll-behavior-x:contain }
+#app #baseRow button { flex:1 0 76px;max-width:128px;display:flex;height:84px;gap:5px;padding:0 0 4px;flex-direction:column;border-radius:9px;overflow:hidden;background:var(--surface-2);border:1px solid var(--border);box-shadow:none }
+#baseRow button span { flex:1;min-height:0;width:100%;display:grid;place-items:center;background:#d8d9de }
+#baseRow button span img { height:58px;max-width:100%;object-fit:contain }
+#baseRow button[data-base=flare-arm8legs] span { background:var(--accent-soft);color:var(--accent) }
+#baseRow button b { font-size:11.5px;font-weight:500;line-height:14px }
+#app #baseRow button:hover { border-color:var(--text-3) }
+#app #baseRow button.on { border-color:var(--accent);color:var(--accent-text);background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent) }
+#baseRow button.on span { background:#ffe2cd }
+#app #baseRow .bsep,#app #editInfo { display:none }
+@media(max-width:1230px) {
+  #app #top { gap:7px;padding:0 10px }
+  #top .tools { gap:2px }
+  #app #top .tsep,#app #backupChip span { display:none }
+  #app #top button.gb { padding-inline:7px }
+  #app #top .lbl { display:none }
+  #app #nxRail { width:62px;padding-inline:5px }
+  #nxRail button,#nxRail a { height:54px }
+  #app #nxMedia { left:10px;top:10px }
+  #app #viewbar .tg span { display:none }
+}
+@media(max-width:970px) {
+  :root { --nx-side:280px; --nx-pad:13px }
+  #app #top .ver,#app #backupChip,#app #top .caret,#app #baseBar .lab { display:none }
+  #app #top .brand { font-size:14px }
+  #app #stage #viewbar { max-width:calc(100% - 74px);left:8px;transform:none;overflow:auto }
+  #app #stage #viewbar button { padding-inline:5px }
+}
+@media(max-height:805px) {
+  #nxSide header { padding-block:16px 12px }
+  #nxTabs { margin-bottom:12px }
+  .nx-piece { margin-top:14px;padding-top:14px }
+  .nx-swatches { margin-top:9px }
+  html:not(.m-on) #app #baseBar { height:92px }
+  #app #baseRow button { height:74px }
+  #baseRow button span img { height:49px }
+}
+html.m-on #mStudioMount { padding:12px 14px 20px }
+html.m-on .nx-swatches button,html.m-on .nx-swatches label { height:26px }
+html.m-on .nx-swatches { gap:13px 11px }
+html.m-on .nx-outfits .nx-card span { aspect-ratio:.82 }
+html.m-on .nx-outfits img { object-fit:contain }
+html.m-on .nx-piece { margin-top:14px;padding-top:14px }
+html.m-on .nx-piece select { height:40px;font-size:14px }
+html.m-on .nx-subhead { margin-bottom:7px }
+html.m-on .nx-heads { grid-template-columns:repeat(4,minmax(0,1fr)) }
+html.m-on .nx-heads .nx-card span { aspect-ratio:1 }
+html.m-on [data-shelf=face] .nx-grid { grid-template-columns:repeat(4,minmax(0,1fr)) }

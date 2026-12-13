@@ -1,64 +1,65 @@
-# Joint Axes, Euler Signs & Framing Guide
+# V4 工作台 · Next 03 关节与构图
 
-## Coordinate System & Euler Order
-- **World axes**: `+X` = model's left (viewer's left when facing back; viewer's **right** when model faces front!), `+Y` = up, `+Z` = front (character faces `+Z`). Units = meters.
-- **Joint rotation**: Local Euler **`XYZ`** (`THREE.Euler(rx, ry, rz, 'XYZ')`), measured in **degrees**, relative to **T-pose (`0, 0, 0`)**.
-- **Left vs Right Mirror Rule**: For mirrored limb joints (`rightScapula`, `rightUpperArm`, `rightForearm`, `rightHand`, `rightThigh`, `rightShin`, `rightFoot`), **X keeps the same sign** as `left*`, while **Y and Z flip sign** (`[x, -y, -z]`).
+从 [studio-stand 配方](recipes.json) 开始，先摆大关节，再改手腕、手型和表情。用 `node tools/pose-cli.mjs schema --section joints` 核对当前关节 ID。
 
----
+## 坐标与镜像
 
-## Crucial Rule When Starting From `bboy-stand` (Lowered Arms)
-Because rotation order is intrinsic `XYZ` (`Rx * Ry * Rz`):
-- In **T-pose** (`z = 0`), the arm points out along `±X`: `Ry` swings the arm forward/back horizontally, `Rx` twists the arm, and `Rz` lifts/lowers it.
-- In **`bboy-stand`** (`leftUpperArm.z = -78°`, `rightUpperArm.z = +78°`), the arm already hangs down along `-Y`! Once `z ≈ ±78°`:
-  - **`Rx < 0` swings BOTH left and right arms FORWARD (`+Z`)** (pointing/waving/punching in front of the chest)!
-  - **`Rx > 0` swings the lowered arm BACKWARD (`-Z`)**.
-  - **`Rz` closer to `0°`** raises the arm **out to the side** (e.g., `z = -25°` left / `+25°` right = high lateral raise; `z = +40°` left / `-40°` right = raised overhead!).
-  - **`Ry`** twists around the vertical/hanging axis (`leftUpperArm` / `rightUpperArm` yaw).
+人物面朝 `+Z`，`+Y` 向上，`+X` 是人物自己的左侧，在正面镜头中位于画面右边。位移用米。`pelvisOffset` 相对静止骨盆，手脚 IK 目标用世界坐标。
 
-Tip: For raising a hand **forward-and-up** (like waving or saluting), combine **`Rx` negative (`-70` to `-115`)** with moderate **`Rz` toward `0` or overhead**! Always check `inspect.png` to confirm the exact 3D silhouette.
+`pose` 写相对父骨的局部欧拉角 `[x, y, z]`，顺序为 `XYZ`，单位为度。T 姿为零角。只改一个轴可以写 `"pose": { "leftShin": { "x": 30 } }`。在现有角度上再屈膝 5° 用 `"poseDelta": { "leftShin": [5, 0, 0] }`。
 
----
+左右肢体镜像时保留 X，反转 Y、Z。例如左肘 `[0, -80, 0]` 对应右肘 `[0, 80, 0]`。`"mirror": "lr"` 会交换并镜像成对关节，同时交换手型。骨盆、躯干、头颈和根位移仍需单独调整。
 
-## Complete 22-Joint Signed Axis Reference
+## 22 个关节的方向
 
-### Trunk & Head
-| Joint ID | Name | `[+X / -X]` | `[+Y / -Y]` | `[+Z / -Z]` | Physiological Range (`guard` / `strict` ref) |
-|---|---|---|---|---|---|
-| `pelvis` | 骨盆（整体） | 前倾(+) / 后仰(-) | 左转(+) / 右转(-) | 右侧倾(+) / 左侧倾(-) | unlimited (root) |
-| `spineLower` | 腰椎 | 前屈(+) / 后伸(-) | 左转(+) / 右转(-) | 右侧屈(+) / 左侧屈(-) | X `[-30,50]`, Y `[-30,30]`, Z `[-25,25]` |
-| `spineUpper` | 胸椎下段 | 前屈(+) / 后伸(-) | 左转(+) / 右转(-) | 右侧屈(+) / 左侧屈(-) | X `[-20,35]`, Y `[-30,30]`, Z `[-20,20]` |
-| `torso` | 胸廓 | 前屈(+) / 后伸(-) | 左转(+) / 右转(-) | 右侧屈(+) / 左侧屈(-) | X `[-20,30]`, Y `[-25,25]`, Z `[-20,20]` |
-| `neck` | 颈 | 低头(+) / 仰头(-) | 左转(+) / 右转(-) | 右侧歪(+) / 左侧歪(-) | X `[-45,50]`, Y `[-60,60]`, Z `[-35,35]` |
-| `head` | 头 | 点头(+) / 仰(-) | 左转(+) / 右转(-) | 右侧歪(+) / 左侧歪(-) | X `[-30,30]`, Y `[-30,30]`, Z `[-20,20]` |
+下表每格按 **正角 / 负角** 排列，以 T 姿附近单轴转动为准。左、右均指人物自身。
 
-### Arms (Note Y & Z Mirroring!)
-| Joint ID | Name | `[+X / -X]` | `[+Y / -Y]` | `[+Z / -Z]` | Reference Limits |
-|---|---|---|---|---|---|
-| `leftScapula` | 左肩胛 | 轴转 | 前伸(-) / 后缩(+) | 耸肩(+) / 下沉(-) | X `[-15,15]`, Y `[-25,20]`, Z `[-15,30]` |
-| `rightScapula` | 右肩胛 | 轴转 | 前伸(+) / 后缩(-) | 耸肩(-) / 下沉(+) | X `[-15,15]`, Y `[-20,25]`, Z `[-30,15]` |
-| `leftUpperArm` | 左肩 | 内旋(+) / 外旋(-) *(z=0时)* | 前屈(-) / 后伸(+) | 上举(+) / 放下(-) | X `[-90,90]`, Y `[-135,50]`, Z `[-100,100]` |
-| `rightUpperArm` | 右肩 | 内旋(+) / 外旋(-) *(z=0时)* | 前屈(+) / 后伸(-) | 上举(-) / 放下(+) | X `[-90,90]`, Y `[-50,135]`, Z `[-100,100]` |
-| `leftForearm` | 左肘 | 旋前(+) / 旋后(-) | **屈肘(-)** / 过伸(+) | 侧偏 | X `[-90,90]`, Y `[-150,0]`, Z `[-10,10]` |
-| `rightForearm` | 右肘 | 旋前(+) / 旋后(-) | **屈肘(+)** / 过伸(-) | 侧偏 | X `[-90,90]`, Y `[0,150]`, Z `[-10,10]` |
-| `leftHand` | 左腕/手 | 旋前(+) / 旋后(-) | 尺偏(+) / 桡偏(-) | 背伸(+) / 掌屈(-) | X `[-25,25]`, Y `[-35,30]`, Z `[-75,75]` |
-| `rightHand` | 右腕/手 | 旋前(+) / 旋后(-) | 尺偏(-) / 桡偏(+) | 背伸(-) / 掌屈(+) | X `[-25,25]`, Y `[-30,35]`, Z `[-75,75]` |
+| 关节 ID | X | Y | Z |
+|---|---|---|---|
+| `pelvis` | 前倾 / 后仰 | 左转 / 右转 | 右倾 / 左倾 |
+| `spineLower`、`spineUpper`、`torso` | 前屈 / 后伸 | 左转 / 右转 | 右侧屈 / 左侧屈 |
+| `neck`、`head` | 低头 / 仰头 | 左转 / 右转 | 右歪 / 左歪 |
+| `leftScapula` | 轴转 | 后缩 / 前伸 | 耸肩 / 下沉 |
+| `rightScapula` | 轴转 | 前伸 / 后缩 | 下沉 / 耸肩 |
+| `leftUpperArm` | 内旋 / 外旋 | 后伸 / 前屈 | 上举 / 下放 |
+| `rightUpperArm` | 内旋 / 外旋 | 前屈 / 后伸 | 下放 / 上举 |
+| `leftForearm` | 旋前 / 旋后 | 过伸 / 屈肘 | 侧偏 |
+| `rightForearm` | 旋前 / 旋后 | 屈肘 / 过伸 | 侧偏 |
+| `leftHand` | 旋前 / 旋后 | 尺偏 / 桡偏 | 背伸 / 掌屈 |
+| `rightHand` | 旋前 / 旋后 | 桡偏 / 尺偏 | 掌屈 / 背伸 |
+| `leftThigh` | 后伸 / 屈髋 | 外旋 / 内旋 | 外展 / 内收 |
+| `rightThigh` | 后伸 / 屈髋 | 内旋 / 外旋 | 内收 / 外展 |
+| `leftShin` | 屈膝 / 过伸 | 外旋 / 内旋 | 外翻 / 内翻 |
+| `rightShin` | 屈膝 / 过伸 | 内旋 / 外旋 | 内翻 / 外翻 |
+| `leftFoot` | 跖屈 / 背屈 | 外展 / 内收 | 外翻 / 内翻 |
+| `rightFoot` | 跖屈 / 背屈 | 内收 / 外展 | 内翻 / 外翻 |
+| `leftToe`、`rightToe` | 下扣 / 上翘 | 固定 | 固定 |
 
-### Legs & Feet
-| Joint ID | Name | `[+X / -X]` | `[+Y / -Y]` | `[+Z / -Z]` | Reference Limits |
-|---|---|---|---|---|---|
-| `leftThigh` | 左髋 | **屈髋(-)** / 后伸(+) | 外旋(+) / 内旋(-) | 外展(+) / 内收(-) | X `[-125,30]`, Y `[-40,45]`, Z `[-30,50]` |
-| `rightThigh` | 右髋 | **屈髋(-)** / 后伸(+) | 外旋(-) / 内旋(+) | 外展(-) / 内收(+) | X `[-125,30]`, Y `[-45,40]`, Z `[-50,30]` |
-| `leftShin` | 左膝 | **屈膝(+)** / 反折(-) | 外旋(+) / 内旋(-) | 外翻(+) / 内翻(-) | X `[0,150]`, Y `[-10,10]`, Z `[-5,5]` |
-| `rightShin` | 右膝 | **屈膝(+)** / 反折(-) | 外旋(-) / 内旋(+) | 外翻(-) / 内翻(+) | X `[0,150]`, Y `[-10,10]`, Z `[-5,5]` |
-| `leftFoot` | 左踝 | 背屈(-) / 跖屈(+) | 外展(+) / 内收(-) | 外翻(+) / 内翻(-) | X `[-25,50]`, Y `[-30,30]`, Z `[-25,25]` |
-| `rightFoot` | 右踝 | 背屈(-) / 跖屈(+) | 外展(-) / 内收(+) | 外翻(-) / 内翻(-) | X `[-25,50]`, Y `[-30,30]`, Z `[-25,25]` |
-| `leftToe` / `rightToe` | 前脚掌 | **上翘(-) / 下扣(+)** *(hinge: X only)* | — | — | X `[-45,25]` |
+### 从中立站姿抬手
 
----
+`bboy-stand` 的左、右上臂 Z 分别约为 −78°、+78°，双肘已微屈约 8°。上臂下垂时，两侧的 X 负角都会让手臂向前摆，正角向后摆。向侧面抬臂时，把 Z 往 0° 调。比如从站姿把右臂向前抬，再屈肘，可以先试以下片段。
 
-## Quick Camera Framing Cheatsheet
-- **Full-body 3/4 dynamic**: `camera: { view: "q34" }`
-- **Hero low-angle** (looks taller / dramatic): `camera: { view: "q34", orbit: [10, -14], zoom: 1.1 }`
-- **Upper-body portrait** (shows comic facial expression clearly): `camera: { view: "front", orbit: [-18, 4], pan: [0, 0.22], zoom: 1.75 }`
-- **Grounded wide stance / Breaking freeze**: `camera: { view: "video", orbit: [0, 4], zoom: 1.05 }`
+```json
+{
+  "base": "bboy-stand",
+  "pose": {
+    "rightUpperArm": [-60, 0, 78],
+    "rightForearm": [0, 55, 0]
+  },
+  "hands": { "right": "open" }
+}
+```
+
+直臂支撑时可用 `ik.scapula03` 调整两侧肩胛。传入 −1 到 +1 的有符号目标值，−1 为收拢下沉，0 为中立，+1 为推起展开。先单独调整这个值，再看侧视图里的手掌和肘部。
+
+## 限位与接地
+
+默认选 `"rom": { "on": true, "profile": "guard" }`。另有 `trainer` 和 `normal`。工作台按关节摆动、扭转和相邻关节的姿态联动判定。例如 `guard` 下头与颈合计扭转上限为 105°，前脚掌仅可绕 X 转动，范围为 −90° 至 +40°。不要把各轴单独能达到的极限直接叠加。
+
+`ground: true` 通过上下移动骨盆，让身体最低采样点接触地面。检查 `analysis.contacts` 和四视图，确认实际支撑点符合动作设计。手型 `support` 只改变手指形状。静态看 `rom.overCount`，动画逐关键帧看 `romOverCount`，还要检查帧间是否滑步、穿地或穿衣。
+
+## 镜头与关键帧
+
+- **手机竖版全身**用 `--photo --ratio 3:4`。机位 `video` 读取底版镜头，`front` 看正面，`q34` 从斜上方看。默认棚拍会按画幅重新取景。
+- **半身肖像**可从 `"camera": { "view": "front", "orbit": [-18, 4], "pan": [0, 0.2], "zoom": 1.65 }` 开始，棚拍加 `--keep-cam` 保留平移和缩放。`orbit` 的第二项为仰角增量，负值降低相机。`pan` 的第二项为正时镜头向上移动。检查最终画幅的发顶和手指边缘。
+- **连续动作**参考 [Webster 空翻](webster-flip.json)。固定 `camera.state` 和 `stageOrigin`。每个关键帧从各自底版重新摆姿，写全该帧需要的改动。起跳与落地帧设 `ground: true`，腾空帧用 `pelvisOffset` 控制高度。目标帧的 `ease` 和 `arcY` 作用于进入该帧的区间。大角度翻转拆成多个小于 180° 的转动，避免四元数沿反方向插值。

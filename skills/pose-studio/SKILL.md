@@ -1,104 +1,73 @@
 ---
 name: pose-studio
-description: Drive Pose Studio (local 3D human posing, anime/oil/watercolor/sketch rendering, live 3D scenes, wardrobe, hair, comic expressions, and studio poster export) from terminal-capable AI Agents. Use this skill whenever the user asks an AI Agent to create, adjust, pose, style, photograph, or render a 3D human character, Breaking freeze, action pose, expression, outfit, or scene in Pose Studio, or wants share codes / PNG outputs / multi-angle visual checks via CLI.
+description: 用 3D-Pose-Studio 的 Pose Studio V4 工作台和 pose-cli 制作或接手 Next 03 人体姿势、运动动作、Breaking 定格、角色换装、卡通插画、透明 PNG、分解图及关键帧动画。适用于从配方、JSON、PS1 或 PSA1 继续编辑和检查多视角结果，导出 MP4、GIF、序列帧或可回到工作台的分享链接。
 ---
 
-# Pose Studio Agent Skill
+# Pose Studio V4
 
-Use `tools/pose-cli.mjs` inside `e:\AII-3D\3D-Pose-Studio` (or repo root) to compose 3D human poses, outfits, hair, comic expressions, art styles, 3D scenes, and camera framing declaratively—then visually inspect a 2×2 multi-angle check sheet and iterate in ~200–400ms via the warm daemon before delivering final high-res posters and clickable web links.
+在含 `tools/pose-cli.mjs`、`site/` 和 `skills/pose-studio/` 的 **3D-Pose-Studio 项目根目录**执行。直接用 CLI 操作工作台，无需在画布上模拟拖拽。项目副本中的技能和 CLI 一起更新，复制本文件到其他机器时仍需完整项目。
 
-**Do NOT simulate mouse drags on canvas via Playwright** to move joints unless explicitly testing browser UI. Always use the declarative `apply` / `patch` CLI workflow.
+## 第一次接手
 
----
+1. 先设独立会话名。PowerShell 示例见下方，其他终端也可在每条命令后加同一个 `--session wave01`。并行任务各用不同的会话名，连续修改按顺序执行。一次性任务可用 `--no-daemon`。
+2. 查询 schema，核对 `schema.version = pose-agent@4`、`studio = next`、`body = next3`。CLI 自动启动独立渲染页，使用开着换装的 Next 03。用 `recipes` 选最接近的动作。
+3. 接手已有工作时优先用原始 JSON 或 `--code-file` 恢复，避免直接覆盖前一位 Agent 的输出。用 `status` 查看当前会话，只有在确认对应项目时才直接 `patch`。
 
-## Core Workflow (4 Steps)
-
-### 1. Discover Bases, Recipes & Live Schema
-Run once when starting a session or checking exact enum IDs:
-
-```bash
-node tools/pose-cli.mjs recipes
+```powershell
+$env:POSE_CLI_SESSION = 'wave01'
 node tools/pose-cli.mjs schema --section summary
+node tools/pose-cli.mjs recipes
+node tools/pose-cli.mjs apply --recipe rooftop-wave --out out/wave01/preview.png --inspect out/wave01/check.png --spec-out out/wave01/pose.json --code-out out/wave01/pose.txt
 ```
 
-- Start from the closest built-in recipe (`--recipe <id>`) or static base (`bboy-stand`, `base-sit`, `base-tpose`, `base-apose`, `base-star`, `bboy-airchair-a`, `bboy-sanjiaocheng`, `bboy-airchair-b`, `bboy-handstand`, `bboy-onehand`).
-- Read [references/joint-axes.md](references/joint-axes.md) before authoring custom joint rotations (especially left/right sign mirroring and `XYZ` Euler behavior when arms are lowered).
-- Read [references/catalog.md](references/catalog.md) for all 9 art styles, 5 scenes, garments, hair, faces, and hand presets.
+- `apply` 每次从确定的底版、造型、限位和相机开始。空输入使用 `bboy-stand`、律动训练套装、黑色刺猬头、灌篮手绘和阳光练舞室。`apply --recipe studio-stand` 适合从标准站姿开始。
+- `patch` 保留未提及的内容。若需要在另一会话接着做，运行 `node tools/pose-cli.mjs apply out/wave01/pose.json` 或 `node tools/pose-cli.mjs apply --code-file out/wave01/pose.txt`。分享码可以是 PS1、PSA1 或含码的网页链接。精确保留标注用码，改数值用 JSON。
+- JSON 文件使用 UTF-8。复杂输入首选文件或标准输入 `-`。把一个 JSON 文件放在 `--recipe ID` 旁边可覆盖配方中的字段。
 
-### 2. Apply Initial Declarative Spec + Generate 2×2 Inspect Sheet
-On Windows PowerShell or bash, write complex JSON specs to a temporary/scratch file (avoids shell quote escaping issues), or pass `--recipe <id>` with a small `--json` override:
+## 制作姿势和素材
 
-```bash
-node tools/pose-cli.mjs apply pose-spec.json --out out/preview.png --inspect out/inspect.png --photo
+从[动作配方](references/recipes.json)取 `spec` 或自行创建。下面的示例可存为 `out/wave01/change.json`，在招手姿势上调整头部、穿搭和表情。
+
+```json
+{
+  "poseDelta": { "head": [0, -8, 3] },
+  "look": {
+    "art": "cel-anime",
+    "wardrobe": { "look": "flow-sprint", "colors": { "top": "cobalt" } },
+    "hair": { "style": "buzz", "color": "black" },
+    "face": "smile"
+  },
+  "ground": true
+}
 ```
 
-Key Spec Fields (`apply` resets to base first; `patch` modifies incrementally without resetting):
-- `base`: Static base ID (`"bboy-stand"`, `"base-sit"`, etc.) — or `code` (`"PS1...."`) to start from an existing share code.
-- `pose`: `{ "<jointId>": [rx, ry, rz] }` or partial `{ "<jointId>": { "x": ..., "y": ... } }` in **local Euler `XYZ` degrees**.
-- `poseDelta`: `{ "<jointId>": [dx, dy, dz] }` relative degree tweaks (great with `patch`).
-- `ik`: `{ "leftHand": [x,y,z], "rightHand": [x,y,z], "leftFoot": [x,y,z], "rightFoot": [x,y,z], "torsoDelta": -1..1 }`.
-  - On a page loaded with `?body=next3`, the browser Agent also accepts `ik.scapula03`. This absolute value ranges from `-1` (squeeze and lower) through `0` (neutral) to `1` (spread and push up). For a straight-arm scapular push-up, use it on its own. The CLI starts with the default r3 model, where this field has no effect.
-- `pelvisOffset` / `pelvisOffsetDelta`: `[dx, dy, dz]` meters relative to rest pelvis.
-- `hands`: `{ "left": "open|relaxed|support|fist", "right": "..." }`.
-- `ground`: `true` snaps lowest sampled body point cleanly to `y = 0`.
-- `rom`: `{ "on": true, "profile": "guard|strict|athlete" }` (keep `on: true` so joints stay anatomically natural).
-- `look`:
-  - `art`: `"cel" | "shinkai" | "indie" | "pen" | "sketch" | "watercolor" | "oil" | "oil-classic" | "gouache"`
-  - `scene`: `"none" | "dancehall" | "rooftop" | "court" | "stage"`
-  - `wardrobe`: `{ "top": "tee|tank|sweatshirt|box-tee|none", "bottom": "joggers|shorts|wide-pants|barrel-pants|none", "footwear": "low-sneakers|none" }`
-  - `hair`: `{ "style": "spiky|mid|beanie|none", "color": "black|brown|silver|navy|wine", "cap": "red|charcoal|navy|khaki" }`
-  - `face`: preset ID string (`"classic" | "smile" | "laugh" | "cool" | "effort" | "wink" | "surprise" | "blank" | "pout" | "furious" | "sob" | "cry"`) OR `{ "eye", "mouth", "brow" }`.
-- `camera`: `{ "view": "front|back|left|right|top|q34|video", "orbit": [dAzimuthDeg, dElevDeg], "pan": [dx, dy], "zoom": factor, "ortho": false }`.
-
-### 3. Inspect Both Numbers & 2×2 Multi-Angle Image
-Always inspect BOTH the JSON output AND the 2×2 `inspect.png` image before finalizing:
-1. **Check JSON telemetry**:
-   - `rom.overCount === 0` (no broken elbows/knees or hyper-twisted joints).
-   - `analysis.floating === false` (grounded poses touch the floor cleanly, `minY_cm ≈ 0`).
-   - `analysis.insideSupport` (grounded poses look balanced unless intentionally mid-leap/dynamic).
-2. **Inspect `out/inspect.png` visually** (`read_file`):
-   - View 1 checks actual rendered framing, lighting, face expression, and art style.
-   - Views 2–4 (`front`, `right`, `back`) expose depth errors that look fine from one angle (e.g. hand clipping torso, arm swinging backward instead of forward, stiff symmetrical spine, feet floating or crossing).
-
-### 4. Fast Warm Patch + Final Hires Poster & Web Handoff
-Adjust via `patch` (typically `< 400ms` once daemon is warm):
-
-```bash
-node tools/pose-cli.mjs patch patch.json --inspect out/inspect2.png --out out/final.png --photo --hires --ratio 3:4 --title "日落天台"
+```powershell
+node tools/pose-cli.mjs patch out/wave01/change.json --inspect out/wave01/check2.png --out out/wave01/final.png --hires --no-frame --spec-out out/wave01/final.json --code-out out/wave01/final.txt
+node tools/pose-cli.mjs render --photo --theme transparent --ratio 1:1 --hires --out out/wave01/cutout.png
+node tools/pose-cli.mjs export --format asset --name 招手 --out out/wave01/asset.txt
 ```
 
-Deliver to the user:
-- Final PNG path (`--out`),
-- Summary of pose/style/diagnosis,
-- Interactive handoff link (`webUrl`, e.g., `http://localhost:8000/#p=PS1....`) printed in CLI output so the user can open and tweak it directly in the browser UI.
+- 写关节前查看[关节方向和构图](references/joint-axes.md)。局部角度为 XYZ 度数，`pose` 赋值，`poseDelta` 增量。骨盆位移和手脚 IK 用米。直臂肩胛控制使用 `ik.scapula03`。导出的顶层 `scapula03` 配合已求解关节直接回放，重新用 IK 创作时去掉该字段。
+- 选衣服、发型、表情、画风或背景看[新版目录](references/catalog.md)，精确枚举来自 `schema --section look`。造型写入 `look` 便于下一次复用。
+- `look.scene` 可选 `dancehall`（默认）、`rooftop`、`court`、`stage`。拍照时 `--theme` 可指定这四个场景，另可用 `--theme transparent` 导出透明图。
+- 先看 JSON 的 `rom.overCount`、`analysis.contacts`、`minY_cm`、`insideSupport`，再实际打开四视图和成片，检查穿插、裁切、支撑手脚和镜头。腾空与动态偏重心按动作意图判断。贴地只校正高度。
+- `apply/patch --out` 默认拍照，画幅可选 `3:4`、`1:1`、`16:9`。拍照默认自动适配全身，保留镜头平移和缩放用 `--keep-cam`。无脚签用 `--no-frame`，海报用 `--keep-frame --title 标题`。单独 `render` 默认是视图，带背景需加 `--photo`。六视图拼图用 `--mode sheet`。
 
-When finished with a batch of tasks, optionally clean up the background Chromium daemon:
-```bash
-node tools/pose-cli.mjs stop
+## 关键帧动画
+
+以[空翻序列](references/webster-flip.json)为模板。先看分步图和每帧诊断，确认动作方向、支撑点和完整画幅后再编码。交接时保留序列 JSON，静态分享码只保存单个姿势。
+
+```powershell
+node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --strip out/flip01/check.png --ratio 16:9
+node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --mp4 out/flip01/demo.mp4 --gif out/flip01/demo.gif --ratio 16:9
 ```
 
----
+- 顶层指定 `base`、`look`、`rom`、`camera.state`、`stageOrigin`、`fps`、`duration` 和 `keyframes`。机位与服装整段共用。每个关键帧从底版独立求解，写全需要的修改，可单独设 `face`、`hands`。
+- `t` 用秒且不重复。使用 `linear/in/out/inout` 控制进入目标帧的速度。相邻两帧都设 `ground: true` 时，中间帧重新贴地。目标帧的 `arcY` 额外增加抛物线高度。连续翻转分段，每段小于 180°。
+- 检查每个关键帧的 `romOverCount` 和触地状态，并抽看插值帧。总帧数为 `max(2, round(duration × fps) + 1)` 加首尾定帧，编码时长用 `totalFrames / fps`。帧率 8 至 60。透明序列用 `--theme transparent --frames-dir out/flip01/frames`，选无历史帧的新目录。H.264 MP4 不保留透明度。
 
-## Authoring Tips for Natural Poses
-- **Break symmetry**: Add subtle contrapposto—rotate `spineLower`/`spineUpper` `4°–12°`, counter-turn `head` `-8°–15°`, shift weight slightly with asymmetric knees/arms.
-- **Avoid T-pose stiffness**: From `base-tpose`, lower arms first (`leftUpperArm` `z: -72`, `rightUpperArm` `z: 72`) or start from `bboy-stand`.
-- **Keep elbows & knees natural**: Both knees flex with `+X` (`leftShin`/`rightShin` `[30..135, 0, 0]`). Left elbow flexes with `-Y`; right elbow flexes with `+Y`.
-- **Camera framing**: `camera.view: "q34"` gives dynamic 3/4 depth; adjust `camera.pan: [0, 0.08]` + `zoom: 1.25` for upper-body/portrait shots, and use `--keep-cam` when rendering `--photo` so your exact framing is preserved.
+## 交接与运行环境
 
----
-
-## Multi-Keyframe Animation Workflow (`animate`)
-
-For flips, kicks, Breaking transitions, or action demonstrations:
-1. Author a sequence JSON (`fps`, `duration`, `stageOrigin: [0,0,0]`, fixed world `camera.state`, global `look`, and `keyframes` with `t`, `label`, `pelvisOffset`, `pose`, `hands`, `ground`, `ease`, optional `arcY`).
-   - Keep root `pelvis` angle steps `< 150°` between consecutive keyframes (e.g., `12 → 28 → 82 → 168 → 252 → 332 → 380 → 360`) so shortest-arc SLERP spins cleanly across 360°.
-   - Mark takeoff & landing keyframes `"ground": true` so `minY = 0` automatically; omit `ground` on airborne keyframes and set `pelvisOffset: [x, y, z]`.
-2. Render a labeled multi-phase **breakdown strip** first (`--strip`) to inspect all phases + per-keyframe `romOverCount` in one image:
-   ```bash
-   node tools/pose-cli.mjs animate seq.json --strip out/strip.png --ratio 16:9
-   ```
-3. Once every keyframe looks clean and ROM-valid, generate smooth interpolated **MP4 / GIF + breakdown strip** (requires `ffmpeg` on PATH):
-   ```bash
-   node tools/pose-cli.mjs animate seq.json --strip out/strip.png --gif out/demo.gif --mp4 out/demo.mp4 --ratio 16:9
-   ```
-   Reference example: [references/webster-flip.json](references/webster-flip.json).
+- 给出实际成品路径和可编辑源文件。静态姿势另附 `webUrl`。链接默认指向本机 `http://127.0.0.1:8989/`，保留 `studio=next` 和整个 `#p=` 片段。先确认网页服务可访问。已有其他服务时用 `--web-url` 或 `POSE_STUDIO_URL`，同机无服务可运行 `python -m http.server 8989 --bind 127.0.0.1 --directory site`。跨机器交付用项目文件和码，不能把本机链接当公网链接。
+- Node.js 18+ 与项目 Playwright 为必需依赖。缺依赖时在项目根目录运行 `npm install`，浏览器缺失时运行 `npx playwright install chromium` 或设置 `CHROMIUM_PATH` 指向本机 Chrome。MP4/GIF 需要 PATH 中的 FFmpeg。渲染页与用户工作台独立。
+- `node tools/pose-cli.mjs help` 查看参数。`export --format spec|share|asset|kp2d` 分别导出可编辑 JSON、分享码、资产码或 2D 关键点。结束前保存，再运行 `node tools/pose-cli.mjs stop` 停止自己的会话。默认空闲 15 分钟后退出。

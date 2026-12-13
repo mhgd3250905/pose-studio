@@ -102,7 +102,7 @@ try{
     }
     assert.equal(fix.surface,'loft-v1');
     const r=await page.evaluate(checkAttachments);
-    assert.deepEqual([r.panels,r.presets,r.hair],[29,12,12]);
+    assert.deepEqual([r.panels,r.presets,r.hair],[29,12,13]);
     for(const pair of [r.rest,r.turned,r.restored])for(const mm of pair)assert.ok(Math.abs(mm-2)<.01,'Eye clearance '+mm+' mm');
     console.log(r);
   }
