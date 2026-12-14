@@ -1,8 +1,8 @@
 // Pose Studio v4：浏览器本地数据库（IndexedDB）封装。
 // 库：pose-studio-v4；表 assets（姿势资产，主键 id）、kv（草稿、设置、备份状态、备份文件句柄等）。
 // 数据只存在「本浏览器 + 本网址」；换浏览器/换网址要用库文件导出→导入。
-import { isNextStudio } from './studio-state.js';
-const DB_NAME = isNextStudio ? 'next:pose-studio-v4' : 'pose-studio-v4', DB_VER = 1;
+import { prefix } from './studio-state.js';
+const DB_NAME = prefix + 'pose-studio-v4', DB_VER = 1;
 let dbp = null;
 function open() {
   if (dbp) return dbp;

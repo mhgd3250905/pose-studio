@@ -9,15 +9,38 @@
 <script>
   // Explicit classic URLs and existing model/share links retain their original behaviour.
   const studioQuery = new URLSearchParams(location.search);
-  const nextStudio = studioQuery.get('studio') === 'next' ||
+  const online = window.__STUDIO_ONLINE__;
+  const nextStudio = !!online || studioQuery.get('studio') === 'next' ||
     (!location.hash && [...studioQuery.keys()].every(k => k === 'mobile'));
-  const studioPrefix = nextStudio ? 'next:' : '';
+  const studioPrefix = online ? 'online:' + encodeURIComponent(online.region) + ':' + encodeURIComponent(online.userId) + ':next:' : nextStudio ? 'next:' : '';
+  if (online) {
+    document.documentElement.dataset.onlinePrefix = studioPrefix;
+    // Listen during model loading too. The mounted editor will take over
+    // this same channel to preserve pending changes before locking.
+    if ('BroadcastChannel' in window) {
+      const channel = new BroadcastChannel('pose-studio-session');
+      window.__studioSessionChannel = channel;
+      channel.onmessage = event => {
+        if (event.data !== 'changed') return;
+        document.documentElement.hidden = true;
+        location.replace('/#studio');
+      };
+    }
+    // Only the saved revision may select a native animation for an existing project.
+    if (!online.staticOnly && online.nativeTimeline) studioQuery.set('anim','flare-arm8legs');
+    else if (studioQuery.has('project')) studioQuery.delete('anim');
+  }
   document.documentElement.dataset.studio = nextStudio ? 'next' : 'classic';
   if (nextStudio) {
-    document.title = 'Pose Studio V4 · 创作工作台';
+    document.title = document.documentElement.lang==='en' ? 'Pose Studio V4 · Editor' : 'Pose Studio V4 · 创作工作台';
     studioQuery.set('studio', 'next');
     history.replaceState(history.state, '', location.pathname + '?' + studioQuery + location.hash);
-    for (const file of ['body-next3.glb','../hair-v5.glb']) {
+    if (online) {
+      // Keep the early request, but make its stream available to the meter.
+      online.bodyRequest = fetch('./model/wardrobe/body-next3.bin');
+      online.bodyRequest.catch(()=>{}); // The loader reports failures when it attaches.
+    }
+    for (const file of online ? [] : ['body-next3.glb','../hair-v5.glb']) {
       const asset = document.createElement('link');
       asset.rel = 'preload'; asset.as = 'fetch'; asset.crossOrigin = 'anonymous';
       asset.href = './model/wardrobe/' + file;

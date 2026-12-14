@@ -1,6 +1,10 @@
 # Pose Studio V4 · 姿势摆放
 
-V4 是本地 `main` 的日常创作工作台。人体用 Next 03，Agent 接口用 `pose-agent@4`。项目是静态网页，three.js r170 随站点提供，无需构建。姿势和草稿保存在浏览器本地。
+**上海私有工作室**　仅限站主。授权电脑双击「Pose Studio 上海工作室」或 [Open-Pose-Studio-CN.cmd](Open-Pose-Studio-CN.cmd)，登录后点「云保存」。本轮试用截止北京时间 **2026-12-15 22:30**，到期停服并保留作品，不自动续期。没有公共网址，海外暂停。详见[连接、使用和停用说明](docs/STUDIO-DEPLOY.md)。
+
+**本机邀请版**　可在独立试验库中体验中英文、静态帧编辑和发布。受邀账号可编辑和查看三维作品，游客只能看已发布的图片。参见[本机试用和旧作品导入](docs/STUDIO-LOCAL.md)及[推进计划、费用边界和验收记录](docs/STUDIO-ONLINE.md)。上海试用期间关闭邀请和游客访问。
+
+**离线 V4 工作台**　日常创作继续使用本地 `main` 的静态网页。人体用 Next 03，Agent 接口用 `pose-agent@4`，three.js r170 随站点提供，无需构建。原浏览器里的姿势和草稿不会自动上传。
 
 | 要做的事 | 从这里开始 |
 |---|---|
@@ -38,7 +42,9 @@ V4 是本地 `main` 的日常创作工作台。人体用 Next 03，Agent 接口�
 ## 目录
 
 ```
-site/            应用源码，直接静态托管（上传目录）
+online/          区域服务、账号、私有工程、管理记录、流量保护和网页入口
+deploy/studio/   私有版打包、验包、受限服务和电脑连接工具
+site/            离线应用和在线编辑器共用资源。静态托管只用于原静态站
   studio.js（V4 工作台） studio-state.js（新版状态与兼容入口） studio*.css（工作台布局）
   index.html  app.js（主逻辑） lib.js（姿势库/草稿/备份） store.js（IndexedDB） ui.js（界面组件） mobile.js（触屏模式）
   art-catalog.js（画风目录） art-media.js、art-summer.js、art-court.js、toon*.js（按固定 ART_STYLE 编号编译画风） face-expr.js（12×12×5 豆豆眼漫画表情 3D 构造与目录） ssoutline.js（屏幕空间描边/无描边绘画通道/G-Buffer 衣缝/画纸与笔触后期） photo-scenes.js（3D 实时场景与接触硬化投影） fx.js（特效） style.css  seed-assets.json（种子姿势）
@@ -88,7 +94,7 @@ CLI 自动启动独立浏览器，渲染不占用用户的工作台页面。返�
 
 ## 测试
 
-需要 Node 18+、Playwright（锁 1.48.2）与它的 Chromium：
+在线版使用 Node 24，测试与启动命令见[本机试用](docs/STUDIO-LOCAL.md)。以下为原离线版测试，需要 Node 18+、Playwright（锁 1.48.2）与它的 Chromium：
 
 ```bash
 npm install

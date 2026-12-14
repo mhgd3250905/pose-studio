@@ -204,6 +204,49 @@ html.m-on[data-studio="next"] #timeline .tl-row { gap: 3px; }
 html.m-on[data-studio="next"] #timeline .tl-row button { min-width: 30px; padding-inline: 5px; }
 html.m-on[data-studio="next"] #tlSpeed { width: 60px; }
 
+/* Online projects have one account name and one primary save action.
+   Keep local pose metadata accessible in the menu. */
+html.m-on[data-online-prefix] {
+  --ms-drawer: calc(min(42dvh, 34dvh + 106px) + env(safe-area-inset-bottom));
+}
+html.m-on[data-online-prefix] #cloudBar {
+  padding: calc(5px + env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) 5px max(10px,env(safe-area-inset-left));
+  gap: 8px;
+}
+html.m-on[data-online-prefix] #cloudBar small { display:none }
+html.m-on[data-online-prefix] #cloudBar :is(input,button) { height:38px }
+html.m-on[data-online-prefix] #cloudBar input { flex:1; font-size:16px }
+html.m-on[data-online-prefix] #cloudBar a { display:flex;align-items:center;min-height:38px }
+html.m-on[data-online-prefix] #mTop {
+  padding-block: 0;
+  height: auto;
+  min-height: 44px;
+}
+html.m-on[data-online-prefix] #mTop:has(#cloudStatus) #mDoc { display:none }
+html.m-on[data-online-prefix] #mTop #cloudStatus {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-2);
+  line-height: 1.35;
+  max-height: 4.05em;
+  overflow: auto;
+  touch-action: pan-y;
+}
+html.m-on[data-online-prefix] #mTop #mSave {
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding-inline: 9px;
+  font-size: 13px;
+}
+html.m-on[data-online-prefix] #mTop #mSave .i { display:none }
+html.m-on[data-online-prefix] #stage:not(.m-clean-preview) #mViews {
+  max-height: calc(100% - 68px);
+}
+@media (max-width: 430px), (orientation:landscape) and (max-width:740px) {
+  html.m-on[data-online-prefix] #mMode button { padding-inline: 9px;min-width:44px }
+  html.m-on[data-online-prefix] #mMode .i { display:none }
+}
 @media (orientation: portrait) {
   html.m-on[data-studio="next"] #app:not(.m-collapsed) #mDrawer[data-pane="wardrobe"]:not(.resizing) {
     min-height: var(--ms-drawer);

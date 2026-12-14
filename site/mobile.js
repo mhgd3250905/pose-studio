@@ -8,6 +8,7 @@ import { hasWardrobeEntry, mountWardrobe } from './wardrobe-ui.js';
 import { localStorage, isNextStudio } from './studio-state.js';
 
 const QS = new URLSearchParams(location.search);
+const online = !!window.__STUDIO_ONLINE__;
 const root = document.documentElement, app = document.getElementById('app');
 const $ = id => document.getElementById(id);
 const LS = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { } } };
@@ -39,7 +40,7 @@ function buildDom(wardrobe, hasHair, artCatalog) {
     <button id="mUndo" class="mb" aria-label="撤销" disabled>${ICO('undo')}</button>
     <button id="mRedo" class="mb" aria-label="重做" disabled>${ICO('redo')}</button>
     <button id="mShareBtn" class="mb" aria-label="分享码">${ICO('qr')}</button>
-    <button id="mSave" class="m-prim" aria-label="保存">${ICO('save')}<span>保存</span></button>
+    <button id="mSave" class="m-prim" aria-label="${online ? '存本机姿势库' : '保存'}">${ICO('save')}<span>${online ? '存本机' : '保存'}</span></button>
   </header>`), main);
   const stage = $('stage');
   stage.append(el(`<div id="mViews" class="m-ui m-ov">
@@ -209,7 +210,7 @@ function buildDom(wardrobe, hasHair, artCatalog) {
       </div>
       <div class="m-lh" id="mBodyTitle" hidden>人体模型</div><div class="m-list" id="mBodyList"></div>
       <div class="m-lh">基础人体姿态</div><div class="m-list" id="mNewBaseList"></div>
-      <div class="m-lh">Breaking 定格与动画</div><div class="m-list" id="mNewBboyList"></div>
+      <div class="m-lh">Breaking 定格${window.__STUDIO_ONLINE__?.staticOnly ? '' : '与动画'}</div><div class="m-list" id="mNewBboyList"></div>
       <div class="m-lh">拍照与导出</div>
       <div class="m-list">
         <button data-mm2="photo">${ICO('camera')}<span><b>实景棚拍出图</b><small>4 大舞者 3D 实景、物理投影、画风与海报脚签</small></span></button>
@@ -784,7 +785,7 @@ async function loadText(text) {
   text = (text || '').trim(); if (!text) { M.toast('没有内容'); return false; }
   try {
     const r = await M.loadCode(text);
-    if (r.kind === 'asset') { PS.lib?.adoptImported(r.meta); M.toast(`已载入「${r.meta.name || '未命名'}」，点保存即可存进姿势库`); }
+    if (r.kind === 'asset') { PS.lib?.adoptImported(r.meta); M.toast(`已载入「${r.meta.name || '未命名'}」，点${online ? '存本机' : '保存'}即可存进姿势库`); }
     else if (r.kind === 'project') M.toast(r.msg); else M.toast('姿势已载入');
     closeSheets(); deselect(); return true;
   } catch (e) { M.toast('载入失败：' + (e.message || e)); return false; }
@@ -804,7 +805,7 @@ ${isNextStudio ? '<li>在「造型」里选穿搭、发型、表情、画风和�
 <li><b>转上身 / 转下身</b>：抽屉顶上的开关，和电脑版一样（黄色 = 会动的一侧）。</li>
 <li><b>拖手脚</b>：画面左下切到「拖手脚」，按住手/脚下方一点拖；真正的拖点在手指上方约 2 cm（十字），左上角放大镜看手指下面。</li>
 <li><b>看</b>：点空白处取消选中；没选中时单指拖 = 转视角，双指捏 = 缩放，双指一起移 = 平移；${isNextStudio ? '左侧' : '顶上'} 正/侧/俯/3/4 一键视角；底部「工具」里也可点按或长按方向键微调镜头上下左右移动。</li>
-<li><b>工具与布局</b>：底部「工具」菜单提供拍照、贴地、镜像、重置、固定支撑点、生理限位与分享码互传；按住底部菜单顶部的分界横条可上下拖拽，自由调整画面与菜单比例；顶栏「保存」存进姿势库。</li></ul>`;
+<li><b>工具与布局</b>：底部「工具」菜单提供拍照、贴地、镜像、重置、固定支撑点、生理限位与分享码互传。按住底部菜单顶部的分界横条可上下拖拽，自由调整画面与菜单比例。${online ? '「云保存」把工程存入当前账号，「存本机」只存到此浏览器的姿势库。' : '顶栏「保存」存进姿势库。'}</li></ul>`;
   M.dialog({ title: '手机操作', body: d, buttons: [{ label: '好', primary: true }] });
 }
 
@@ -831,7 +832,7 @@ window.__psMobile = {
   get on() { return MOB.on; }, set(v) { LS.set('ps4-mobile', v ? '1' : '0'); apply(!!v); if (M) M.toast(v ? '已切到手机操作模式' : '已切到电脑版界面'); }, auto() { LS.set('ps4-mobile', null); apply(want()); },
   state: () => ({ on: MOB.on, sel: MOB.sel, fine: MOB.fine || MOB.fineLatch, gesture: G?.k || null, tool: M?.tool, drawer: MOB.drawer, tab: MOB.tab }),
   pickAt: (x, y) => pickAt(x, y), select: (id, opt) => selectM(id, { buzz: false, ...opt }), deselect, setFine: v => { MOB.fineLatch = !!v; sync(); }, setTab, copyCode, loadText, openSheet, closeSheets, IK_OFF,
-  ikCursor: () => ik?.cur || null,
+  ikCursor: () => ik?.cur || null, fitMobile,
 };
 
 /* ---------- 启动 ---------- */
@@ -839,10 +840,11 @@ apply(want());
 let rz = 0, lastOri = null; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (forced() == null) apply(autoWant()); const o = innerWidth > innerHeight; if (MOB.on && !o) applySavedDrawerH(); if (MOB.on && M && lastOri !== null && o !== lastOri) refit(); lastOri = o; }, 200); });
 function drawerBounds() {
   const topH = $('mTop')?.getBoundingClientRect().height || 52;
-  const avail = Math.max(320, innerHeight - topH);
+  const avail = Math.max(320, (online ? app.clientHeight : innerHeight) - topH);
   if (isNextStudio) {
     const safe = parseFloat(getComputedStyle($('mDrawer')).paddingBottom) || 0;
-    return { avail, colH: 62 + safe, minH: Math.ceil(innerHeight * .34 + 106 + safe), maxH: Math.round(avail * .72) };
+    const minH = online ? Math.min(innerHeight * .42, innerHeight * .34 + 106) : innerHeight * .34 + 106;
+    return { avail, colH: 62 + safe, minH: Math.ceil(minH + safe), maxH: Math.round(avail * .72) };
   }
   return { avail, colH: 62, minH: Math.min(220, Math.round(avail * 0.28)), maxH: Math.round(avail * 0.72) };
 }
@@ -863,7 +865,9 @@ function fitMobile(view) {
   if (isNextStudio) M.zoomCamera(.93);
 }
 function refit() {
-  if (!MOB.on || !M || !M.bones.pelvis) return;
+  // Layout changes must never replace a saved project camera. New online
+  // projects fit once, before the editor starts observing changes.
+  if (online || !MOB.on || !M || !M.bones.pelvis) return;
   dispatchEvent(new Event('resize'));
   requestAnimationFrame(() => { if (MOB.on && !M.handShapes.panel?.active) fitMobile(); });
 }

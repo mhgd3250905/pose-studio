@@ -1,12 +1,26 @@
 // The two workspaces share an origin, but never a draft, reload handoff or
 // backup handle. Resolve the native storage lazily (blocked in some browsers).
 export const isNextStudio = typeof document !== 'undefined' && document.documentElement.dataset.studio === 'next';
-const prefix = isNextStudio ? 'next:' : '';
+const onlinePrefix = isNextStudio && document.documentElement.dataset.onlinePrefix;
+export const prefix = onlinePrefix || (isNextStudio ? 'next:' : '');
+// Online documents have their own full-project recovery records. Never seed
+// a new project from an unrelated pose, reload handoff or cached costume.
+const transient = /^(?:ps4-(?:draft|pending|wardrobe(?:-colors)?|hair|art-style|live-scene)$|ps-keys-)/;
 function scopedStorage(name) {
+  const memory = new Map();
   return {
-    getItem(key) { return globalThis[name].getItem(prefix + key); },
-    setItem(key, value) { globalThis[name].setItem(prefix + key, value); },
-    removeItem(key) { globalThis[name].removeItem(prefix + key); },
+    getItem(key) {
+      if (onlinePrefix && transient.test(key)) return memory.get(key) ?? null;
+      return globalThis[name].getItem(prefix + key);
+    },
+    setItem(key, value) {
+      if (onlinePrefix && transient.test(key)) memory.set(key, value);
+      else globalThis[name].setItem(prefix + key, value);
+    },
+    removeItem(key) {
+      if (onlinePrefix && transient.test(key)) memory.delete(key);
+      else globalThis[name].removeItem(prefix + key);
+    },
   };
 }
 export const localStorage = scopedStorage('localStorage');

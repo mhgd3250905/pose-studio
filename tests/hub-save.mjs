@@ -73,7 +73,7 @@ try {
     assert.ok(await p.evaluate(()=>hubDialog.scrollWidth<=hubDialog.clientWidth));
     if(phone){
       await click('#hubFetch'); await wait('已读取云端');
-      await click('#hubList article:last-child button');
+      await click('#hubList article:last-child button:has-text("打开")');
       await p.waitForSelector('#hubDialog',{state:'hidden'});
       assert.equal(await p.evaluate(()=>__poseStudio.agent.inspect().hands.left),'fist');
     }else{
@@ -81,6 +81,15 @@ try {
       await p.fill('#hubTags','手型,  手型，训练');
       cancel=true;
       await click('#hubPublish'); await wait('已取消公开发布');
+      const pendingDownload=p.waitForEvent('download');
+      await click('#hubList button:has-text("下载静态文件")');
+      const download=await pendingDownload;
+      const {readFile}=await import('node:fs/promises');
+      const exported=JSON.parse(await readFile(await download.path(),'utf8'));
+      assert.deepEqual(Object.keys(exported).sort(),['format','name','payload','type']);
+      assert.equal(exported.payload.hands.left,'fist');
+      assert.doesNotMatch(JSON.stringify(exported),/secret-note|thumb|nonce|shareCode/);
+      assert.equal(requests.length,0);
       cancel=false;
       await click('#hubList button:has-text("公开发布")');await wait('未确认同步');
       assert.equal(requests.length,0);
@@ -137,7 +146,7 @@ try {
         return a.inspect().spec;
       });
       await click('#hubSave');
-      await click('#hubList article:last-child button');
+      await click('#hubList article:last-child button:has-text("打开")');
       await p.waitForSelector('#hubDialog',{state:'hidden'});
       const restored=await p.evaluate(()=>__poseStudio.agent.inspect().spec);
       assert.equal(restored.hands.left,'fist');

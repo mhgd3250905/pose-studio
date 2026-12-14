@@ -30,7 +30,7 @@ const PAL = {
   base: ['#f7d9c4', '#3f6fd8', '#2b2f45', '#f3f1ee'],   // 皮肤 上衣 裤 鞋
   shade: ['#d99a8e', '#2a3f8f', '#1a1c2e', '#b9b3c4'],
 };
-const QS = new URLSearchParams(location.search);
+const QS = new URLSearchParams(globalThis.document?.documentElement.dataset.viewer === 'true' ? '' : location.search);
 // 配色预设：[皮肤, 上衣, 裤, 鞋] + 袜（袜原与鞋同色；袜是独立 primitive，单独给材质）+ 帽色
 const OUTFITS = {
   default: { base: PAL.base, shade: PAL.shade, sock: null, cap: ['#d8343a', '#8e1d2c'] },
@@ -891,14 +891,14 @@ function headLocalProxy(mesh, head) {   // 静止姿势、head 局部坐标的 2
 }
 
 /* ---------- 入口 ---------- */
-export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, camera }) {
+export function applyToon({ scene, root, bones, skinned, grid, floor, renderer, camera, hairAsset = HAIR_ASSET, hairByStyle = false, onHairLoaded }) {
   root.updateMatrixWorld(true);
   const info = { prims: [], counts: [0, 0, 0, 0] };
   scene.background = new THREE.Color(BG);
   if (grid) grid.removeFromParent();
   if (floor) floor.material = new THREE.MeshBasicMaterial({ color: 0xe6dccd, transparent: true, opacity: .6 });
   const head = bones.head;
-  const hairGlbP = head ? new GLTFLoader().loadAsync(HAIR_ASSET) : null;
+  const hairGlbP = head && !hairByStyle && hairAsset ? new GLTFLoader().loadAsync(hairAsset) : null;
   // primitive 编号按 glb 顺序（three 拆成同名多网格，按遍历顺序）
   const meshes = skinned.slice();
   const pIdx = new Map(meshes.map((m, i) => [m, i]));
@@ -1162,12 +1162,50 @@ function syncOutlineColors() {
     cap: /^[0-9a-f]{6}$/i.test(QS.get('cap') || '') ? '#' + QS.get('cap') : (CAPC[QS.get('cap')] ? QS.get('cap') : 'red'),
   };
   let hairRuntime = null;
-  if (head) info.hairReady = loadHair(head, info, OF, envU, artMats, () => curHair, () => olOn, () => ss, hairGlbP).then(rt => {
-    hairRuntime = rt;
-    rt.grp.traverse(o => { if (o.userData.__outline) outlines.add(o); });
+  const makeHair = () => createHair(head, info, OF, envU, artMats, curHair, () => olOn, () => ss, outlines);
+  if (hairGlbP) info.hairReady = hairGlbP.then(gltf => {
+    hairRuntime = makeHair();
+    hairRuntime.add(gltf);
     hairRuntime.apply(curHair);
-    return rt.out;
+    return hairRuntime.out;
   });
+  // Only the static editor fetches one GLB at a time. All cuts reuse one
+  // material set and one head group, just like the offline bundle.
+  const cuts = new Map();
+  let supersedeHair;
+  function selectHair() {
+    const { style } = curHair;
+    info.hairFailed = false;
+    supersedeHair?.();
+    supersedeHair = null;
+    hairRuntime ??= makeHair();
+    if (style === 'none' || hairRuntime.has(style)) {
+      hairRuntime.apply(curHair);
+      info.hairReady = Promise.resolve(hairRuntime.out);
+      return;
+    }
+    if (!cuts.has(style)) {
+      const load = new GLTFLoader().loadAsync('./hair/' + style + '.glb').then(gltf => {
+        hairRuntime.add(gltf);
+        if (!hairRuntime.has(style)) throw new Error('Missing hair mesh');
+      }).finally(() => cuts.delete(style));
+      cuts.set(style, load);
+    }
+    // Wake an existing waiter immediately when a slower request is superseded.
+    const changed = new Promise(resolve => { supersedeHair = resolve; });
+    const pending = Promise.race([cuts.get(style), changed]).then(() => {
+      if (pending !== info.hairReady) return;
+      hairRuntime.apply(curHair);
+      onHairLoaded?.();
+      return hairRuntime.out;
+    }, cause => {
+      if (pending === info.hairReady) info.hairFailed = true;
+      throw new Error('发型资源未完整载入，请重新选择或刷新重试', { cause });
+    });
+    info.hairReady = pending;
+    // UI selection is synchronous. Readiness checks report the failure.
+    pending.catch(() => {});
+  }
   // r3 · D：屏幕空间描边（默认）；?ssol=0 回反向外壳。setOutline(false) = 完全不画描边（扫描用），true = 按当前模式画
   const hulls = () => outlines;
   const hairMeshes = () => hairRuntime?.grp.children || [];
@@ -1246,7 +1284,8 @@ function syncOutlineColors() {
       color: HAIRC[patch?.color] ? patch.color : curHair.color,
       cap: patch?.cap ? patch.cap : curHair.cap,
     };
-    hairRuntime?.apply(curHair);
+    if (hairByStyle) selectHair();
+    else hairRuntime?.apply(curHair);
     info.hair = curHair.style;
     return { ...curHair };
   };
@@ -1448,15 +1487,13 @@ void main() { gl_Position = ol2Clip(modelViewMatrix * vec4(position, 1.0), norma
 const hairOlVS = /* glsl */`
 attribute vec3 _oln;
 void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position + normalize(_oln) * ${HAIR_LINE_W.toFixed(4)}, 1.0); }`;
-async function loadHair(head, info, OF, envU, artMats, getInitHair, isOlOn, getSS, hairGlbP) {
-  const gltf = await (hairGlbP || new GLTFLoader().loadAsync(HAIR_ASSET));
+function createHair(head, info, OF, envU, artMats, init, isOlOn, getSS, outlines) {
   const resolveCap = cap => {
     if (CAPC[cap]) return CAPC[cap];
     const h = String(cap || '').replace(/^#/, '');
     if (/^[0-9a-f]{6}$/i.test(h)) return ['#' + h, '#' + new THREE.Color('#' + h).multiplyScalar(0.55).getHexString()];
     return OF.cap || CAPC.red;
   };
-  const init = getInitHair ? getInitHair() : { style: HAIR, color: 'black', cap: 'red' };
   const hc = HAIRC[init.color] || HAIRC.black;
   const capC = resolveCap(init.cap);
   const resolveFade = c => {
@@ -1495,7 +1532,7 @@ async function loadHair(head, info, OF, envU, artMats, getInitHair, isOlOn, getS
   const grp = new THREE.Group(); grp.name = 'hair-root'; grp.userData.__hair = true;
   const groups = Object.fromEntries(HAIR_STYLES.filter(s => s.id !== 'none').map(s => [s.id, []]));
   const out = { style: init.style, meshes: [] };
-  gltf.scene.traverse(o => {
+  const add = gltf => gltf.scene.traverse(o => {
     if (!o.isMesh) return;
     const style = (o.parent && o.parent.name.startsWith('hair_') ? o.parent.name : o.name).replace(/^hair_/, '').replace(/_\d+$/, '');
     if (!groups[style]) return;
@@ -1504,6 +1541,8 @@ async function loadHair(head, info, OF, envU, artMats, getInitHair, isOlOn, getS
     m.name = o.name; m.userData.region = region; m.userData.hairStyle = style; m.frustumCulled = false; m.raycast = () => { };
     const ol = new THREE.Mesh(o.geometry, olMat);
     ol.userData.__outline = true; ol.frustumCulled = false; ol.renderOrder = -1; ol.raycast = () => { };
+    m.visible = ol.visible = false;
+    outlines.add(ol);
     m.add(ol); grp.add(m);
     groups[style].push({ mesh: m, ol, region, meta: { name: o.name, region, style, verts: o.geometry.attributes.position.count, tris: o.geometry.index.count / 3 } });
   });
@@ -1541,8 +1580,7 @@ async function loadHair(head, info, OF, envU, artMats, getInitHair, isOlOn, getS
     grp.name = 'hair-' + s;
     info.hair = s;
   };
-  apply(init);
   head.add(grp);   // 几何已是 head 局部坐标（静止时 head 无旋转），随头骨刚性运动
   info.hairInfo = out;
-  return { out, apply, grp, mats };
+  return { out, apply, grp, mats, add, has: style => !!groups[style]?.length };
 }

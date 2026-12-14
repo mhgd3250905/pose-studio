@@ -65,7 +65,7 @@ function buildLooks(s) {
   return pane;
 }
 function mountEditor(s) {
-  mountHubSave(s);
+  if (!window.__STUDIO_ONLINE__) mountHubSave(s);
   const app=$('app'), main=app.querySelector('main'), stage=$('stage');
   const w=s.wardrobe, pane=buildLooks(s);
   const phone=()=>document.documentElement.classList.contains('m-on');
@@ -268,6 +268,21 @@ function mountEditor(s) {
   s.cameraCtrl.setPadOpen(false,{silent:true,persist:false});
   mount();
   app.classList.add('nx-ready');
+  if (window.__STUDIO_ONLINE__) {
+    app.inert = true;
+    app.addEventListener('click',event=>{
+      if (event.target.closest('#mViews button,#mCamFit')) endPortrait();
+    },true);
+    const projectCamera = () => previousCamera ?? s.handShapes.savedCamera ?? s.camState();
+    window.__studioLoad?.stage('editor');
+    import('./online-project.js').then(m => m.mountOnlineProject(s,projectCamera)).catch(err => {
+      window.__studioLoad?.fail(err);
+      const link = document.createElement('a');
+      link.href = '/#studio';
+      link.textContent = document.documentElement.lang==='en' ? 'Unable to open the project. Return to My Studio.' : '在线工程加载失败，返回工作室 · ' + err.message;
+      document.body.prepend(link);
+    });
+  }
 }
 if (window.__poseStudio?.ready) mountEditor(window.__poseStudio);
 else addEventListener('studio-ready',()=>mountEditor(window.__poseStudio),{once:true});

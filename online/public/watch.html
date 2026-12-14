@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN" data-studio="next" data-viewer="true" data-online-prefix="viewer:">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>{{PREVIEW}} · Pose Studio</title>
+  <link rel="stylesheet" href="/watch.css">
+  <script type="importmap">VIEWER_IMPORTS</script>
+  <script type="module" src="/watch.js"></script>
+</head>
+<body>
+  <header>
+    <a href="/">‹ {{GALLERY}}</a>
+    <h1 id="name">{{PREVIEW}}</h1>
+    <div class="tools"><span id="meta"></span><button id="language" type="button">{{SWITCH}}</button></div>
+  </header>
+  <main>
+    <canvas id="stage" aria-label="三维作品，拖动旋转视角，滚轮或双指缩放"></canvas>
+    <div id="notice" role="status">
+      <img id="poster" hidden alt="作品封面">
+      <p id="message">{{START}}</p>
+      <div id="studioBoot" hidden>
+        <div class="bootReadout"><strong id="bootLabel"></strong><span id="bootPercent"></span></div>
+        <progress id="bootProgress" max="100" aria-labelledby="bootLabel"></progress>
+        <div id="bootDetail"></div>
+      </div>
+      <button id="retry" hidden>重新加载</button>
+    </div>
+    <aside id="view" hidden>
+      <div class="legend"><span>左侧</span><span>右侧</span></div>
+      <div class="camera">
+        <button id="out" aria-label="缩小">−</button>
+        <button id="in" aria-label="放大">＋</button>
+        <button id="reset">视角复位</button>
+      </div>
+      <p>拖动旋转 · 双指或滚轮缩放</p>
+    </aside>
+  </main>
+</body>
+</html>

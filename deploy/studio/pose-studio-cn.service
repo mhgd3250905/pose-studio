@@ -1,0 +1,36 @@
+[Unit]
+Description=Pose Studio CN owner pilot
+After=network.target
+
+[Service]
+Type=exec
+User=pose-studio-cn
+Group=pose-studio-cn
+WorkingDirectory=/opt/pose-studio
+ExecStart=/opt/pose-studio/runtime/bin/node --max-old-space-size=192 /opt/pose-studio/deploy/studio/release.mjs serve cn
+Restart=no
+UMask=0077
+Nice=10
+CPUWeight=20
+CPUQuota=50%
+MemoryHigh=384M
+MemoryMax=512M
+MemorySwapMax=0
+TasksMax=48
+LimitNOFILE=512
+LimitCORE=0
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/pose-studio/out/studio-data/cn
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1/32
+SocketBindDeny=any
+SocketBindAllow=ipv4:tcp:8971

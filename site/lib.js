@@ -7,9 +7,14 @@ const $ = id => document.getElementById(id);
 const ICO = n => `<svg class="i"><use href="#i-${n}"/></svg>`;   // v4r3 内联图标（index.html 里的 symbol）
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = t => { if (!t) return '—'; const d = new Date(t), p = n => String(n).padStart(2, '0'), now = new Date(); const day = d.toDateString() === now.toDateString() ? '今天' : `${d.getMonth() + 1}/${d.getDate()}`; return `${day} ${p(d.getHours())}:${p(d.getMinutes())}`; };
-const fmtFull = t => t ? new Date(t).toLocaleString('zh-CN', { hour12: false }) : '—';
+const fmtFull = t => t ? new Date(t).toLocaleString(document.documentElement.lang || 'zh-CN', { hour12: false }) : '—';
 const parseTags = s => [...new Set(String(s || '').split(/[,，、;；\n]+/).map(x => x.trim()).filter(Boolean))];
 const MAX_VERSIONS = 30;
+const STATIC_ONLY = !!window.__STUDIO_ONLINE__?.staticOnly;
+let englishLabel = label => label;
+const useEnglish = () => STATIC_ONLY && document.documentElement.lang === 'en';
+const copyName = name => name + (useEnglish() ? ' Copy' : ' 副本');
+const supportedAsset = a => !STATIC_ONLY || ((!a.base || PS.STATIC_IDS.includes(a.base)) && PS.canRender(a.code));
 
 let PS, assets = [], trashMode = false, tagFilter = '', lastList = [];
 const doc = { id: null, name: '', tags: [], note: '', created: null, savedSig: null, savedMeta: null };
@@ -26,7 +31,8 @@ export function meta() { return { name: doc.name, tags: doc.tags.slice(), note: 
 function updateDocUI() {
   $('docName').textContent = doc.name || '未命名姿势';
   $('docName').classList.toggle('muted', !doc.name);
-  const d = isDirty(); $('docDirty').hidden = !d; document.title = (d ? '● ' : '') + (doc.name || '未命名姿势') + ' · Pose Studio';
+  const d = isDirty(); $('docDirty').hidden = !d;
+  document.title = (d ? '● ' : '') + (doc.name || (document.documentElement.lang==='en' ? 'Untitled pose' : '未命名姿势')) + ' · Pose Studio';
   if (document.activeElement !== $('metaName')) $('metaName').value = doc.name;
   if (document.activeElement !== $('metaTags')) $('metaTags').value = doc.tags.join(', ');
   if (document.activeElement !== $('metaNote')) $('metaNote').value = doc.note;
@@ -110,11 +116,11 @@ function metaForm(def) {
   f.get = () => ({ name: n.value.trim(), tags: parseTags(t.value), note: no.value });
   return f;
 }
-const defName = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${PS.baseName} ${d.getMonth() + 1}-${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+const defName = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${useEnglish() ? englishLabel(PS.baseName) : PS.baseName} ${d.getMonth() + 1}-${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`; };
 export function saveAs({ fromSave } = {}) {
   if (!dbOk) { noDb(); return; }
   return new Promise(res => {
-    const f = metaForm({ name: doc.name ? (fromSave ? doc.name : doc.name + ' 副本') : defName(), tags: doc.tags.length ? doc.tags : guessTags(), note: doc.note });
+    const f = metaForm({ name: doc.name ? (fromSave ? doc.name : copyName(doc.name)) : defName(), tags: doc.tags.length ? doc.tags : guessTags(), note: doc.note });
     PS.dialog({
       title: fromSave ? '保存到姿势库' : '另存为新姿势', desc: '保存后会出现在左边的姿势库里，以后随时打开继续改。', body: f, onClose: () => res(false),
       buttons: [{ label: '取消', fn: () => res(false) }, { label: '保存', primary: true, fn: async () => {
@@ -127,7 +133,7 @@ export function saveAs({ fromSave } = {}) {
     });
   });
 }
-function guessTags() { return PS.base.startsWith('base-') || PS.base === 'bboy-stand' ? ['基础姿态'] : PS.base.startsWith('bboy') ? ['breaking'] : PS.base.startsWith('flare') ? ['托马斯'] : []; }
+function guessTags() { return PS.base.startsWith('base-') || PS.base === 'bboy-stand' ? [useEnglish() ? 'Basic pose' : '基础姿态'] : PS.base.startsWith('bboy') ? ['breaking'] : PS.base.startsWith('flare') ? ['托马斯'] : []; }
 async function confirmLeave(what) {
   if (!isDirty()) return true;
   return new Promise(res => PS.dialog({
@@ -136,6 +142,7 @@ async function confirmLeave(what) {
   }));
 }
 export async function newDoc(baseId) {
+  if (STATIC_ONLY && !PS.STATIC_IDS.includes(baseId)) return PS.toast('在线版仅支持静态姿势');
   if (!await confirmLeave('新建')) return;
   doc.id = null; doc.name = ''; doc.tags = []; doc.note = ''; doc.created = null; PS.setRef(null, { silent: true });
   if (PS.STATIC_IDS.includes(baseId) && PS.isStatic) { PS.changeBase(baseId, { fresh: true, silent: true }); PS.fitView('video'); markSaved(); PS.toast(`新姿势：从底版「${PS.BASE_NAME[baseId]}」开始`); }
@@ -153,7 +160,8 @@ export function adoptImported(m) { doc.id = null; doc.name = m.name || ''; doc.t
 async function reload() { try { assets = await store.all(); } catch (e) { assets = []; } renderLib(); updateDocUI(); }
 function allTags() { const c = {}; for (const a of assets) if (!a.deleted) for (const t of a.tags || []) c[t] = (c[t] || 0) + 1; return Object.keys(c).sort((a, b) => c[b] - c[a] || a.localeCompare(b)); }
 function renderLib() {
-  const live = assets.filter(a => !a.deleted), dead = assets.filter(a => a.deleted);
+  const visible = assets.filter(supportedAsset);
+  const live = visible.filter(a => !a.deleted), dead = visible.filter(a => a.deleted);
   $('libCount').textContent = trashMode ? `${dead.length} 个` : `${live.length} 个`; const h = document.querySelector('#lib .ph-row h3'); if (h) h.textContent = trashMode ? '回收站' : '姿势库';
   $('libTrash').innerHTML = trashMode ? `${ICO('chevron-left')}<span>返回姿势库</span>` : `${ICO('trash')}<span>回收站${dead.length ? ' ' + dead.length : ''}</span>`; $('libTrash').classList.toggle('on', trashMode); $('libTrash').title = trashMode ? '回到姿势库' : '已删除的姿势，可以恢复'; delete $('libTrash').dataset.tip;
   document.getElementById('lib').classList.toggle('trash', trashMode);
@@ -161,14 +169,14 @@ function renderLib() {
   const tb = $('libTags'); tb.innerHTML = '';
   if (!trashMode) for (const t of allTags().slice(0, 18)) { const b = document.createElement('button'); b.className = 'chip' + (t === tagFilter ? ' on' : ''); b.textContent = t; b.onclick = () => { tagFilter = tagFilter === t ? '' : t; renderLib(); }; tb.appendChild(b); }
   const q = $('libQ').value.trim().toLowerCase();
-  let list = (trashMode ? dead : live).filter(a => (!q || [a.name, (a.tags || []).join(' '), a.note, PS.BASE_NAME[a.base]].join(' ').toLowerCase().includes(q)) && (!tagFilter || trashMode || (a.tags || []).includes(tagFilter)) && (!bs.value || a.base === bs.value));
+  let list = (trashMode ? dead : live).filter(a => (!q || [a.name, (a.tags || []).join(' '), a.note, PS.BASE_NAME[a.base], STATIC_ONLY ? englishLabel(PS.BASE_NAME[a.base]) : ''].join(' ').toLowerCase().includes(q)) && (!tagFilter || trashMode || (a.tags || []).includes(tagFilter)) && (!bs.value || a.base === bs.value));
   const s = $('libSort').value; list.sort(s === 'name' ? (a, b) => a.name.localeCompare(b.name, 'zh') : s === 'new' ? (a, b) => b.created - a.created : (a, b) => (trashMode ? b.deleted - a.deleted : b.updated - a.updated));
   lastList = list.slice(); const g = $('libGrid'); g.innerHTML = '';
   if (!list.length) { g.innerHTML = trashMode ? `<div class="empty"><span class="ei">${ICO('trash')}</span><b>回收站是空的</b>删除的姿势会先放在这里，<br>随时可以恢复。</div>` : live.length ? `<div class="empty"><span class="ei">${ICO('search')}</span><b>没有符合条件的姿势</b>换个关键词，或清掉标签/底版筛选。</div>` : `<div class="empty"><span class="ei">${ICO('folder')}</span><b>还没有保存的姿势</b>摆好后按 <kbd>Ctrl</kbd>+<kbd>S</kbd> 或点右上角「保存」。</div>`; }
   for (const a of list) {
     const c = document.createElement('div'); c.className = 'card' + (a.id === doc.id ? ' cur' : ''); c.dataset.id = a.id; c.title = `${a.name}\n${(a.tags || []).join('、')}\n${a.note || ''}`.trim();
     c.innerHTML = `<div class="th">${a.thumb ? `<img loading="lazy" decoding="async" src="${a.thumb}" alt="">` : `<span class="muted small">${PS.canRender(a.code) && !a.noThumb ? '生成缩略图…' : '打开后生成缩略图'}</span>`}${a.versions?.length ? `<em title="历史版本数">${a.versions.length + 1} 版</em>` : ''}${a.ref ? '<em class="ph" title="带参考照片"><svg viewBox="0 0 24 24" class="ico"><rect x="3" y="6" width="18" height="13" rx="2"/><circle cx="12" cy="12.5" r="3.5"/></svg></em>' : ''}</div>
-      <div class="nm">${esc(a.name)}</div><div class="mt">${esc((a.tags || []).join(' · ') || PS.BASE_NAME[a.base] || a.base)}</div><div class="mt">${trashMode ? '删除于 ' + fmt(a.deleted) : fmt(a.updated)}</div>
+      <div class="nm">${esc(a.name)}</div><div class="mt"${STATIC_ONLY && a.tags?.length ? ' translate="no"' : ''}>${esc((a.tags || []).join(' · ') || PS.BASE_NAME[a.base] || a.base)}</div><div class="mt">${trashMode ? '删除于 ' + fmt(a.deleted) : fmt(a.updated)}</div>
       <button class="more" title="更多操作" aria-label="更多操作">${ICO('more')}</button>`;
     c.onclick = e => { if (e.target.closest('.more')) return; if (trashMode) cardMenu(a, c.querySelector('.more')); else openAsset(a); };
     c.querySelector('.more').onclick = e => { e.stopPropagation(); cardMenu(a, e.currentTarget); };
@@ -199,7 +207,7 @@ async function openAsset(a, { force } = {}) {
   } catch (e) { PS.dialog({ title: '打不开这个姿势', desc: e.message }); }
 }
 async function duplicate(a) {
-  const now = Date.now(), b = { ...structuredClone(a), id: uid(), name: a.name + ' 副本', created: now, updated: now, versions: [] };
+  const now = Date.now(), b = { ...structuredClone(a), id: uid(), name: copyName(a.name), created: now, updated: now, versions: [] };
   await store.put(b); await reload(); bump(); PS.toast(`已复制为「${b.name}」`, { label: '打开', fn: () => openAsset(b) });
 }
 function editInfo(a) {
@@ -233,12 +241,12 @@ function purgeAsset(a) {
 function renderVersions(a) {
   const box = $('verList'); if (!box) return;
   if (!a) { box.innerHTML = '<div class="muted small">保存进姿势库后，这里会列出历史版本。</div>'; return; }
-  const vs = a.versions || [];
+  const vs = (a.versions || []).filter(supportedAsset);
   box.innerHTML = '';
   const row = (v, i) => { const d = document.createElement('div'); d.className = 'ver';
     d.innerHTML = `<div class="vt">${v.vthumb ? `<img src="${v.vthumb}" alt="">` : ''}</div><div class="vi"><b>${i < 0 ? '当前保存版' : '第 ' + (vs.length - i) + ' 版'}</b><span class="muted small">${fmtFull(v.t)}</span></div>`;
     if (i >= 0) { const b1 = document.createElement('button'); b1.className = 'small'; b1.textContent = '载入'; b1.title = '把这一版载入编辑区（当前改动可撤销找回；保存后成为最新版）'; b1.onclick = async () => { await PS.loadCode(v.code); PS.toast(`已载入第 ${vs.length - i} 版，保存后它就成为最新版`); };
-      const b2 = document.createElement('button'); b2.className = 'small'; b2.textContent = '另存'; b2.title = '把这一版另存为一个新姿势'; b2.onclick = async () => { const now = Date.now(), n = { id: uid(), name: `${a.name}（第 ${vs.length - i} 版）`, tags: a.tags, note: a.note, base: a.base, code: v.code, created: now, updated: now, versions: [], thumb: null, vthumb: v.vthumb }; await store.put(n); await reload(); bump(); PS.toast(`已另存为「${n.name}」`); };
+      const b2 = document.createElement('button'); b2.className = 'small'; b2.textContent = '另存'; b2.title = '把这一版另存为一个新姿势'; b2.onclick = async () => { const now = Date.now(), n = { id: uid(), name: useEnglish() ? `${a.name} (Version ${vs.length - i})` : `${a.name}（第 ${vs.length - i} 版）`, tags: a.tags, note: a.note, base: a.base, code: v.code, created: now, updated: now, versions: [], thumb: null, vthumb: v.vthumb }; await store.put(n); await reload(); bump(); PS.toast(`已另存为「${n.name}」`); };
       const bx = document.createElement('div'); bx.className = 'row gap'; bx.append(b1, b2); d.append(bx); }
     box.appendChild(d); };
   row({ t: a.updated, vthumb: a.vthumb }, -1); vs.forEach(row);
@@ -284,7 +292,7 @@ async function importLibraryText(text) {
   if (!list) throw new Error('不是 Pose Studio 姿势库文件（format 应为 pose-studio-library@1）');
   let add = 0, upd = 0, skip = 0; const out = [];
   for (const x of list) {
-    if (!x || !x.code || !/^PS1\./.test(x.code)) { skip++; continue; }
+    if (!x || !x.code || !/^PS1\./.test(x.code) || !supportedAsset(x)) { skip++; continue; }
     const id = x.id || uid(), cur = assets.find(a => a.id === id);
     if (!cur) { out.push({ versions: [], tags: [], note: '', ...x, id, created: x.created || Date.now(), updated: x.updated || Date.now() }); add++; }
     else if ((x.updated || 0) > (cur.updated || 0)) { const seen = new Set((x.versions || []).map(v => v.t + v.code)); const vs = [...(x.versions || []), ...(cur.versions || []).filter(v => !seen.has(v.t + v.code))].sort((a, b) => b.t - a.t).slice(0, MAX_VERSIONS); out.push({ ...x, id, versions: vs }); upd++; }
@@ -292,7 +300,7 @@ async function importLibraryText(text) {
   }
   if (out.length) await store.putMany(out);
   await reload(); if (out.length) bump();
-  return `导入完成：新增 ${add} 个，更新 ${upd} 个，跳过 ${skip} 个（已有且不比现在新）`;
+  return `导入完成：新增 ${add} 个，更新 ${upd} 个，跳过 ${skip} 个${STATIC_ONLY ? '（不支持或已有更新版本）' : '（已有且不比现在新）'}`;
 }
 $('libExport').onclick = exportLibrary;
 $('libImport').onclick = () => $('libFile').click();
@@ -323,7 +331,7 @@ async function backupDialog() {
   const live = assets.filter(a => !a.deleted).length, canFile = 'showSaveFilePicker' in window;
   const d = document.createElement('div'); d.className = 'backup';
   d.innerHTML = `<p><b>姿势库存在哪：</b>这个浏览器的本地数据库（${esc(location.host)}）。现在有 <b>${live}</b> 个姿势${assets.length - live ? `、回收站 ${assets.length - live} 个` : ''}${est?.usage ? `，约占 ${(est.usage / 1048576).toFixed(1)} MB` : ''}。</p>
-<p class="muted small">它不在云端：换电脑、换浏览器、清浏览器数据，或换网址（比如预览网址换成正式网址 pose.uuugk.win）都看不到。所以请定期导出备份，或者绑定一个备份文件让它自动写。目前 Cloudflare 令牌没有 KV/D1/R2 权限，做不了云同步（详见版本说明）。</p>
+<p class="muted small">${STATIC_ONLY ? '本机姿势库只保存在当前浏览器，请定期导出。要在其他设备继续编辑，请用顶部「云保存」将工程保存到当前账号。' : '它不在云端：换电脑、换浏览器、清浏览器数据，或换网址（比如预览网址换成正式网址 pose.uuugk.win）都看不到。所以请定期导出备份，或者绑定一个备份文件让它自动写。目前 Cloudflare 令牌没有 KV/D1/R2 权限，做不了云同步（详见版本说明）。'}</p>
 <ul class="small"><li>浏览器持久保存：${persisted ? '<b class="ok">已开启</b>（浏览器空间紧张时也不会自动清掉）' : '<b class="warn">未开启</b>（第一次保存时会申请）'}</li>
 <li>上次导出备份：${backup.t ? fmtFull(backup.t) : '从没导出过'}${backup.n ? `，之后又有 <b class="warn">${backup.n}</b> 处改动` : ''}</li>
 <li>自动备份文件：${fileHandle ? `「${esc(fileHandle.name)}」${filePerm === 'granted' ? '（已授权，' + (backup.fileT ? '上次写入 ' + fmtFull(backup.fileT) : '等待写入') + '）' : '（<b class="warn">需要重新授权</b>，点下面「立即写入备份文件」）'}` : canFile ? '未绑定' : '此浏览器不支持（请用 Chrome / Edge 桌面版），用「导出库文件」代替'}</li></ul>`;
@@ -342,13 +350,16 @@ matchMedia('(max-width: 760px)').addEventListener('change', e => { if (e.matches
 
 /* ---------- 初始化 ---------- */
 export async function initLibrary(api, restored) {
+  if (STATIC_ONLY) englishLabel = (await import('./online-language.js')).word;
   PS = api; PS.lib = { save, saveAs, newDoc, meta, adoptImported, openRel, open: openAsset, reload, isDirty, get doc() { return { ...doc }; }, exportLibrary, importLibraryText, libraryJSON, bindFile, writeFile };
   const pref = localStorage.getItem('ps4-lib'); setLibOpen(innerWidth < 760 ? false : pref ? pref === '1' : innerWidth >= 1200);
   dbOk = await store.ok();
   if (dbOk) {
     try { backup = { ...backup, ...(await store.kvGet('backup') || {}) }; } catch (e) { }
     try { fileHandle = await store.kvGet('fileHandle') || null; if (fileHandle) filePerm = await fileHandle.queryPermission({ mode: 'readwrite' }); } catch (e) { fileHandle = null; }
-    try { if (!(await store.kvGet('seeded-v1'))) { const r = await fetch('./seed-assets.json'); if (r.ok) { const s = await r.json(); const have = new Set((await store.all()).map(a => a.id)); await store.putMany(s.assets.filter(a => !have.has(a.id))); } await store.kvSet('seeded-v1', Date.now()); } } catch (e) { console.error('seed failed', e); }
+    if (!STATIC_ONLY) {
+      try { if (!(await store.kvGet('seeded-v1'))) { const r = await fetch('./seed-assets.json'); if (r.ok) { const s = await r.json(); const have = new Set((await store.all()).map(a => a.id)); await store.putMany(s.assets.filter(a => !have.has(a.id))); } await store.kvSet('seeded-v1', Date.now()); } } catch (e) { console.error('seed failed', e); }
+    }
   }
   await reload();
   addEventListener('focus', () => { if (dbOk) reload(); });   // 另一个标签页存过东西时，回到这里刷新列表

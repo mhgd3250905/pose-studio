@@ -13,6 +13,34 @@
 #app:not(.nx-ready) :is(#viewbar,#baseBar,#timeline,#toolbar,#dispbar,#sideTg,#rigFloat,#camPad,#hud) { visibility:hidden }
 #app #loading { background:var(--surface-2);color:var(--text-2) }
 #app #loading .spin { border-top-color:var(--accent) }
+#studioBoot::backdrop { background:var(--bg) }
+#studioBoot {
+  margin:auto;padding:0;border:none;width:min(430px,calc(100vw - 44px));max-width:none;
+  max-height:calc(100dvh - 24px);overflow:auto;background:transparent;color:var(--text);
+  font:14px/1.5 var(--font);text-align:left;
+}
+#studioBoot .bootShell { padding:8px 4px }
+.bootBrand,.bootReadout,.bootActions { display:flex;align-items:center;justify-content:space-between;gap:12px }
+#studioBoot .bootBrand { justify-content:flex-start;font-weight:720;font-size:23px;letter-spacing:-.8px;margin-bottom:38px }
+#studioBoot .bootReadout { align-items:baseline;font-size:16px }
+#studioBoot #bootLabel { font-weight:600;outline:none }
+#studioBoot #bootPercent { font:600 19px var(--mono);color:var(--accent-text);font-variant-numeric:tabular-nums }
+#bootProgress { display:block;margin:12px 0;width:100%;height:7px;background:var(--border-2);border:none;border-radius:10px;overflow:hidden;appearance:none;accent-color:var(--accent) }
+#bootProgress::-webkit-progress-bar { background:var(--border-2) }
+#bootProgress::-webkit-progress-value { background:var(--accent);border-radius:10px }
+#bootProgress::-moz-progress-bar { background:var(--accent);border-radius:10px }
+#studioBoot #bootDetail { min-height:24px;color:var(--text-2);font-size:13px;font-variant-numeric:tabular-nums }
+#studioBoot .bootActions { margin-top:28px;padding-top:16px;border-top:1px solid var(--border);font-size:13px }
+#studioBoot a { color:var(--text-2);text-decoration:none }
+#studioBoot a:hover { color:var(--text);text-decoration:underline }
+#studioBoot button { height:auto;min-height:36px;border-radius:9px;padding:6px 14px;border:1px solid var(--border-2);background:var(--surface);color:var(--text);font:inherit;cursor:pointer }
+#studioBoot button:hover { border-color:var(--accent) }
+#studioBoot #bootRetry { background:var(--accent);color:#151515;font-weight:600;border:none }
+#studioBoot [hidden] { display:none!important }
+@media(max-height:400px) {
+  #studioBoot .bootBrand { margin-bottom:14px }
+  #studioBoot .bootActions { margin-top:12px;padding-top:10px }
+}
 #app #top { height:58px;padding:0 18px;box-shadow:none;gap:12px }
 #top .brand { font-size:17px;font-weight:700;letter-spacing:-.55px }
 #top .brand .logo { width:31px;height:31px;background:url('./pose.svg') center/contain;box-shadow:none }
@@ -101,6 +129,7 @@ html:not(.m-on) #app #baseBar { height:112px;padding:0 12px;gap:5px;color:var(--
 #app #baseBar>button { flex:none;width:24px;height:60px;padding:0;border:none;background:transparent;color:var(--text-2);box-shadow:none }
 #app #baseRow { flex:1;gap:9px;background:none;box-shadow:none;overflow-x:auto;padding:3px 0;overscroll-behavior-x:contain }
 #app #baseRow button { flex:1 0 76px;max-width:128px;display:flex;height:84px;gap:5px;padding:0 0 4px;flex-direction:column;border-radius:9px;overflow:hidden;background:var(--surface-2);border:1px solid var(--border);box-shadow:none }
+html[lang=en] #app #baseRow button { flex-basis:101px }
 #baseRow button span { flex:1;min-height:0;width:100%;display:grid;place-items:center;background:#d8d9de }
 #baseRow button span img { height:58px;max-width:100%;object-fit:contain }
 #baseRow button[data-base=flare-arm8legs] span { background:var(--accent-soft);color:var(--accent) }
@@ -176,4 +205,55 @@ html.m-on [data-shelf=face] .nx-grid { grid-template-columns:repeat(4,minmax(0,1
   .hub-columns { grid-template-columns:100% }
   #hubDialog :is(button,input,select) { min-height:40px }
   #hubList { max-height:none }
+}
+
+/* The cloud project is distinct from poses in the browser library. */
+html[data-online-prefix] body { display:flex;flex-direction:column }
+html[data-online-prefix] #app { flex:1;min-height:0;height:auto }
+html[data-online-prefix] :is(#nxRail a,#mClassic) { display:none!important }
+#cloudBar { display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:6px 14px;background:var(--surface-2);border-bottom:1px solid var(--border) }
+#cloudBar a { color:var(--accent-text);font-weight:600;text-decoration:none }
+#cloudBar small { margin-left:auto;color:var(--text-2) }
+#cloudName { width:min(28vw,260px);min-width:0;height:32px }
+#cloudSave { height:32px }
+#cloudBar #language,#importPanel #language { width:auto;min-width:38px;height:32px;flex:none;padding:0 8px }
+html[lang=en] #cloudBar { flex-wrap:nowrap }
+html[lang=en] #cloudBar small { min-width:0 }
+html[lang=en] #cloudBar a,html[lang=en] #cloudSave { white-space:nowrap;flex:none }
+html[lang=en] #importPanel :is(button,select) { height:auto;min-height:38px;white-space:normal }
+html[lang=en] #importPanel header strong { font-size:17px }
+html[lang=en] #importPanel footer { flex-wrap:wrap }
+html[lang=en] #importPanel #importName { flex:1 1 175px }
+html[lang=en] .nx-card b { white-space:normal;overflow-wrap:anywhere }
+html[lang=en] #nxRail button { padding-inline:2px }
+#cloudStatus { overflow-wrap:anywhere;font-size:12px }
+html[lang=en] #stage[aria-busy=true]::after { content:'Preparing style…' }
+#importPanel { position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:var(--bg);overflow:auto;padding:16px }
+#importPanel section { box-sizing:border-box;width:min(740px,100%);min-width:0;padding:clamp(16px,3vw,32px);background:var(--surface);border:1px solid var(--border);border-radius:18px }
+#importPanel :is(header,footer) { display:flex;align-items:center;justify-content:space-between;gap:10px }
+#importPanel strong { font-size:21px }
+#importPanel a { color:var(--accent-text) }
+#importPanel p { color:var(--text-2);overflow-wrap:anywhere;line-height:1.55 }
+#importPanel .importColumns { display:grid;grid-template-columns:1fr 1fr;gap:18px }
+#importPanel .importColumns div { min-width:0;display:grid;gap:10px;align-content:center }
+#importPanel :is(input,select,button) { height:38px;width:100%;min-width:0;box-sizing:border-box }
+#importPanel #importFile { margin-top:8px }
+#importPanel #importSave { width:auto;flex:none }
+#importPanel figure { margin:0;display:grid;place-items:center;min-height:200px;background:var(--surface-2);color:var(--text-2);border-radius:12px;overflow:hidden }
+#importPanel img { width:100%;object-fit:contain;max-height:32vh }
+#importPanel img:not([hidden]) + figcaption { display:none }
+@media(max-width:620px) {
+  #importPanel .importColumns { grid-template-columns:100%;gap:10px }
+  #importPanel figure { min-height:112px }
+  #importPanel img { max-height:24vh }
+}
+@media(max-width:800px) {
+  #cloudBar { padding:calc(4px + env(safe-area-inset-top)) 8px 4px;gap:4px 8px }
+  #cloudBar small { display:none }
+  #cloudName { flex:1 }
+  #cloudStatus { width:100% }
+  html[lang=en] #cloudBar { flex-wrap:wrap }
+  html[lang=en] #cloudSave { padding-inline:6px;font-size:12px }
+  html[lang=en] #cloudBar a { font-size:13px }
+  html[lang=en] #cloudBar #language { padding-inline:4px }
 }

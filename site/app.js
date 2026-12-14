@@ -136,6 +136,7 @@ const FLEX_AX = { leftForearm: [0, -1, 0], rightForearm: [0, 1, 0], leftShin: [1
 const limbOf = id => (id === 'torso' || id === 'spineUpper') ? 'torso' : (Object.keys(IKCH).find(e => IKCH[e].includes(id)) || null);
 
 /* ---------- 底版 ---------- */
+const STATIC_ONLY = !!window.__STUDIO_ONLINE__?.staticOnly;
 const BASES = [
   ['base-tpose', 'T 字形', 'base', '双臂平展标准初始姿'],
   ['base-apose', 'A 字形', 'base', '双臂斜下、双腿微开'],
@@ -148,10 +149,16 @@ const BASES = [
   ['bboy-handstand', '双手倒立', 'bboy', 'Breaking 定格底版'],
   ['bboy-onehand', '单手倒立', 'bboy', 'Breaking 定格底版'],
   ['flare-arm8legs', '托马斯全旋', 'anim', '162 帧动画（会刷新页面）'],
-];
+].filter(([, , group]) => !STATIC_ONLY || group !== 'anim');
 const isStaticId = id => id.startsWith('bboy-') || id.startsWith('base-');
 const BASE_NAME = Object.fromEntries(BASES.map(([id, lab]) => [id, lab]));
 const STATIC_IDS = BASES.filter(b => isStaticId(b[0])).map(b => b[0]);
+if (STATIC_ONLY && QS.has('anim') && !STATIC_IDS.includes(QS.get('anim'))) {
+  QS.delete('anim');
+  const url = new URL(location.href);
+  url.searchParams.delete('anim');
+  history.replaceState(history.state, '', url);
+}
 const BODY_DEFAULT = 'v6j';   // 主线人体为关节 r3；V5 对照用 ?body=v5 或界面「模型」按钮
 const BODIES = { v6j: { glb: 'coach-v6j', wf: true, wa: true, jf: true, name: '关节优化 r3' }, v5: { glb: 'coach-v3r3-wristfix', wf: true, name: 'V5' }, v3r3: { glb: 'coach-v3r3', name: 'v3r3（v3r7 线上）' } };
 const RAW_BODY = (RAW_MODEL === 'v6j' || RAW_MODEL === 'v5') ? RAW_MODEL : QS.get('body');
@@ -161,6 +168,7 @@ const previewName = id => 'Next 0' + previewVersions[id];
 const BODY = MODEL === 'v3r3' ? (previewBodies.includes(RAW_BODY) ? 'v6j' : BODIES[RAW_BODY] ? RAW_BODY : BODY_DEFAULT) : null;
 const BODY_CFG = BODY ? BODIES[BODY] : {};
 let ANIM_NAME = (QS.get('anim') || (IS_R17 ? 'flare' : isNextStudio ? savedStudioBase() || 'bboy-stand' : 'bboy-airchair-a')).replace(/[^a-z0-9-]/g, '');
+if (STATIC_ONLY && !STATIC_IDS.includes(ANIM_NAME)) ANIM_NAME = 'bboy-stand';
 const animUrl = id => MODEL ? fetch('./anim/' + id + '-' + MODEL + '.json').then(r => r.ok ? r : fetch('./anim/' + id + '.json')) : fetch('./anim/' + id + '.json');
 const animCache = {};
 const fetchAnim = id => animCache[id] ??= animUrl(id).then(r => r.ok ? r.json() : null).catch(() => null);
@@ -175,6 +183,7 @@ const ecoPreview = isNextStudio && QS.get('quality') === 'eco';
 const fastEdits = isNextStudio && QS.get('quality') !== 'full';
 const liveStageOrigin = isNextStudio ? [0, 0, 0] : null;
 function showWebGLRecovery(message) {
+  window.__studioLoad?.finish();
   const loading = $('loading');
   if (loading) loading.hidden = true;
   let host = $('webglRecovery');
@@ -185,7 +194,11 @@ function showWebGLRecovery(message) {
   }
   host.hidden = false;
   if (isNextStudio) {
-    host.innerHTML = `<div class="webgl-rec-card"><strong>${message}</strong>
+    host.innerHTML = document.documentElement.lang==='en' ? `<div class="webgl-rec-card"><strong>3D preview unavailable</strong>
+      <p>Try a lower preview resolution. Your outfit, library and export size will stay the same.</p>
+      <button type="button" id="webglEcoBtn" class="primary">Use lightweight preview</button>
+      <button type="button" id="webglReloadBtn">Reload</button></div>` :
+    `<div class="webgl-rec-card"><strong>${message}</strong>
       <p>可降低预览分辨率再试。角色造型、作品库和导出尺寸都会保留。</p>
       <button type="button" id="webglEcoBtn" class="primary">使用轻量预览</button>
       <button type="button" id="webglReloadBtn">重新加载</button></div>`;
@@ -666,6 +679,7 @@ function syncHairUI() {
   }
 }
 function setHairStyle(patch, { silent = false } = {}) {
+  const retry = STATIC_ONLY && toonCtrl?.hairFailed && patch?.style === hairState.style;
   hairState = {
     style: HAIR_STYLES.some(x => x.id === patch?.style) ? patch.style : hairState.style,
     color: HAIR_COLORS.some(x => x.id === patch?.color) ? patch.color : hairState.color,
@@ -677,6 +691,8 @@ function setHairStyle(patch, { silent = false } = {}) {
   syncHairUI();
   if (QS.get('clean') !== '1') { try { localStorage.setItem(HAIR_STORE, JSON.stringify(hairState)); } catch {} }
   dispatchEvent(new Event('ps-hair'));
+  // A retry has the same look signature, so it won't trigger onLookChange.
+  if (retry) emit('change');
   if (!silent) {
     const sMeta = HAIR_STYLES.find(x => x.id === hairState.style);
     toast('发型：' + (sMeta?.name || hairState.style));
@@ -892,6 +908,7 @@ const handShapes = {
   get available() { return handBindings.length > 0; },
   get pose() { return { left:currentHand('left'),right:currentHand('right') }; },
   get panel() { return fingerPanel; },
+  get savedCamera() { return fingerFocus?.savedCamera; },
   get fingers() { return fingerRig ? readFingers() : null; },
   set: chooseHandPose,
 };
@@ -958,7 +975,22 @@ async function initModel(gltf, apparel) {
     } catch (e) { console.error('jointfix failed', e); }
   }
   let toon = null;
-  if (TOON || wardrobe) { try { const { applyToon } = await import((MODEL === 'v3r3') ? (BODY_CFG.wf ? './toon-r6.js' : './toon-r5.js') : './toon.js'); toon = applyToon({ scene, root, bones, skinned, grid, floor, renderer, camera }); toonCtrl = toon; if (wardrobe) toon.setWardrobeColors?.(wardrobe.colors); if (toon.hairReady) { try { await toon.hairReady; } catch (e) { console.error('hair failed', e); } } toon.setHair?.(hairState); syncHairUI(); window.__toonInfo = { counts: toon.counts, prims: toon.prims, outlines: toon.outlines, hair: toon.hair, outfit: toon.outfit, hairInfo: toon.hairInfo, toonN: toon.toonN, faceFix: toon.faceFix }; if (toon.outlineReady) window.__toonInfo.outline = await toon.outlineReady; window.__setOutline = toon.setOutline; setArtStyle(artStyle, { silent: true }); toon.setFaceExpr?.(faceExpr); syncFaceUI(); } catch (e) { console.error('toon skin failed', e); } }
+  if (TOON || wardrobe) { try {
+    const { applyToon } = await import((MODEL === 'v3r3') ? (BODY_CFG.wf ? './toon-r6.js' : './toon-r5.js') : './toon.js');
+    toon = applyToon({ scene, root, bones, skinned, grid, floor, renderer, camera,
+      hairByStyle: STATIC_ONLY,
+      onHairLoaded() { photoEngine?.markLiveShadowDirty(true); invalidateStage(); },
+    });
+    toonCtrl = toon;
+    if (wardrobe) toon.setWardrobeColors?.(wardrobe.colors);
+    if (toon.hairReady) { try { await toon.hairReady; } catch (e) { console.error('hair failed', e); } }
+    // Let the cloud project or local draft choose its first cut.
+    if (!STATIC_ONLY) toon.setHair?.(hairState);
+    syncHairUI();
+    window.__toonInfo = { counts: toon.counts, prims: toon.prims, outlines: toon.outlines, hair: STATIC_ONLY ? hairState.style : toon.hair, outfit: toon.outfit, get hairInfo() { return toon.hairInfo; }, toonN: toon.toonN, faceFix: toon.faceFix };
+    if (toon.outlineReady) window.__toonInfo.outline = await toon.outlineReady;
+    window.__setOutline = toon.setOutline; setArtStyle(artStyle, { silent: true }); toon.setFaceExpr?.(faceExpr); syncFaceUI();
+  } catch (e) { console.error('toon skin failed', e); } }
   if ($('facePickBtn')) $('facePickBtn').hidden = !toonCtrl?.face;
   const fs = document.querySelector('#artBar [data-sep="face"]'); if (fs) fs.hidden = !toonCtrl?.face;
   if ($('hairPickBtn')) $('hairPickBtn').hidden = !toonCtrl?.setHair;
@@ -1025,14 +1057,15 @@ async function initModel(gltf, apparel) {
   }
   if (fingerRig) { restoreHandPose(); initFingerEditor(); }
   setBaseRest();
-  await animP; anim = await animP; await staticP;
+  anim = await animP; await staticP;
+  if (STATIC_ONLY && (!anim?.static || anim.count !== 1)) throw new Error('静态底版加载失败');
   buildBaseBar(); buildNewMenu();
   buildTimeline();
   if (toon && anim && !anim.static && QS.get('fx') !== '0') { try { const { applyFx } = await import('./fx.js'); window.__fxInfo = applyFx({ scene, root, bones, skinned, renderer, anim, getFrame: () => curFrame, getFrames: () => curFrames(), jointIds: JOINTS.map(j => j.id) }); } catch (e) { console.error('fx failed', e); } }
   if (wardrobe) apparel.applyCoverage();
   if (wardrobe && nextBody && inspectOnLoad) inspectBody(true);
   root.visible = true;
-  if (isNextStudio) $('loading').lastChild.textContent = '正在准备画面…';
+  if (isNextStudio) $('loading').lastChild.textContent = document.documentElement.lang==='en' ? 'Preparing scene…' : '正在准备画面…';
   else $('loading').remove();
   floor.userData.light = [floor.material.color.getHex(), floor.material.opacity]; applySceneTheme(); applyRefLayer();
   buildJointList();
@@ -1122,6 +1155,7 @@ async function loadModel() {
       });
     } catch (error) {
       console.warn('wardrobe load failed', error);
+      if (STATIC_ONLY) throw error; // Never substitute an older rig for an online project.
       wardrobeError = nextBody ? 'Next 候选模型加载失败，已回退到原版 r3' : '换装资源暂时无法加载，已显示原版人体';
       window.dispatchEvent(new CustomEvent('pose-wardrobe', { detail: { error: wardrobeError } }));
     }
@@ -1135,8 +1169,9 @@ async function loadModel() {
   if (wardrobeRequested) window.dispatchEvent(new CustomEvent('pose-wardrobe', { detail: { error: wardrobeError } }));
 }
 loadModel().catch(err => {
+  window.__studioLoad?.fail(err);
   const loading = $('loading');
-  if (loading) loading.textContent = '模型加载失败：' + err.message;
+  if (loading) loading.textContent = document.documentElement.lang==='en' ? 'Could not load the model. Reload to try again.' : '模型加载失败：' + err.message;
   console.error('model setup failed', err);
 });
 
@@ -1502,6 +1537,7 @@ function getState(authored = false) {
   };
 }
 function setState(s, { preview = false } = {}) {
+  checkStill(s);
   armContact?.reset();
   for (const k in eulC) delete eulC[k];   // v4r5：整姿势替换后欧拉缓存作废
   if (s.b && s.b !== ANIM_NAME && staticCache[s.b] && anim?.static) switchBaseSync(s.b, { keepPose: true, preview });
@@ -2088,8 +2124,8 @@ function sampleBody(drawn = false) {
   }
   return { pos: pos.subarray(0, k * 3), jid: jid.subarray(0, k), n: k };
 }
-function groundNow(silent) {
-  const S = sampleBody(); if (!S.n) return null;
+function groundNow(silent, S = sampleBody()) {
+  if (!S.n) return null;
   let minY = Infinity; for (let i = 0; i < S.n; i++) minY = Math.min(minY, S.pos[i * 3 + 1]);
   const P = bones.pelvis, w = P.getWorldPosition(new V3()); w.y -= minY; P.position.copy(P.parent.worldToLocal(w));
   if (!silent) scheduleAnalysis(true);
@@ -2671,7 +2707,7 @@ function renderNotes() {
   const al = $('arrowList'); al.innerHTML = '';
   arrows.forEach((a, i) => {
     a.el.innerHTML = `<i>➚</i>`; a.el.append(a.t);
-    const li = document.createElement('li'); const tx = document.createElement('span'); tx.className = 'tx'; tx.textContent = a.t || '（无文字）'; tx.title = '点击修改'; li.append(tx);
+    const li = document.createElement('li'); const tx = document.createElement('span'); tx.className = 'tx'; if (STATIC_ONLY && !a.t) tx.dataset.empty = ''; tx.textContent = a.t || '（无文字）'; tx.title = '点击修改'; li.append(tx);
     tx.onclick = () => editText('修改箭头说明', a.t, t => { if (t === a.t) return; pushUndo(); a.t = t; renderNotes(); updateArrows(); emit('change'); });
     const s = document.createElement('span'); s.className = 'muted small'; s.textContent = ` ${J[a.a.b]?.s} → ${J[a.z.b]?.s}`; li.append(s);
     const del = document.createElement('button'); del.className = 'del'; del.textContent = '删除';
@@ -2748,7 +2784,13 @@ addEventListener('paste', e => { if (['INPUT', 'TEXTAREA'].includes(e.target.tag
 
 /* ---------- 视角 ---------- */
 const VIEW_DIR = { front: [0, 0, 1], back: [0, 0, -1], left: [1, 0, 0], right: [-1, 0, 0], top: [0, 1, 0.0001], q34: [-0.62, 0.42, 0.66] };
-const VIEW_NAME = { front: '正面', back: '背面', left: '左侧', right: '右侧', top: '俯视', q34: '3/4', video: '视频机位' };
+const VIEW_NAME = { front: '正面', back: '背面', left: '左侧', right: '右侧', top: '俯视', q34: '3/4', video: STATIC_ONLY ? '底版视角' : '视频机位' };
+if (STATIC_ONLY) {
+  const preset = document.querySelector('[data-view="video"]');
+  preset.textContent = '底版';
+  preset.title = VIEW_NAME.video;
+  $('timeline').replaceChildren();
+}
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => fitView(b.dataset.view));
 function bodyBox() {
   const P = jointPts(), box = new THREE.Box3(); for (const v of Object.values(P)) box.expandByPoint(v);
@@ -3049,7 +3091,17 @@ function restoreLook(look) {
 }
 async function whenLookReady() {
   await agentWorld.ready();
-  while (restoringLook || wardrobe?.busy) {
+  for (;;) {
+    if (!restoringLook && !wardrobe?.busy) {
+      if (!STATIC_ONLY) return;
+      if (!toonCtrl?.setHair) throw new Error('发型资源未完整载入，请重新选择或刷新重试');
+      if (!toonCtrl.hairReady) toonCtrl.setHair(hairState);
+      const pending = toonCtrl.hairReady;
+      try { await pending; }
+      catch (error) { if (pending === toonCtrl.hairReady) throw error; }
+      if (pending === toonCtrl.hairReady && !restoringLook && !wardrobe?.busy) return;
+      continue;
+    }
     if (restoringLook) await lookReady;
     else await new Promise(resolve => addEventListener('pose-wardrobe', resolve, { once: true }));
   }
@@ -3087,13 +3139,29 @@ function shareLink(code = exportCode()) {
   url.hash = 'p=' + code;
   return url.href;
 }
+function checkStill(o) {
+  if (!STATIC_ONLY) return;
+  if ([o.a, o.b, o.base].some(id => id != null && !STATIC_IDS.includes(id)) ||
+      (o.f != null && o.f !== 0) || o.sequence || o.timeline || o.keyframes || o.cameraTrack || o.cameras) {
+    throw new Error('在线版仅支持静态姿势');
+  }
+}
 function parseCode(code) {
+  const result = decodeCode(code);
+  if (STATIC_ONLY) {
+    if (result.kind === 'project') throw new Error('在线版仅支持静态姿势');
+    if (result.meta) checkStill(result.meta);
+    checkStill(result.pose);
+  }
+  return result;
+}
+function decodeCode(code) {
   code = String(code).trim().replace(/^.*#p=/, '').replace(/\s+/g, '');
   try { code = decodeURIComponent(code); } catch (e) { }
   const m = code.match(/(PSA1\.|PS1\.|PSK1\.)[A-Za-z0-9+\-$_]+/); if (m) code = m[0];
   if (code.startsWith(ASSET_PREFIX)) { const o = JSON.parse(LZString.decompressFromEncodedURIComponent(code.slice(ASSET_PREFIX.length)) || 'null'); if (!o || o.v !== 1 || !o.pose) throw new Error('资产码无法解析'); return { kind: 'asset', meta: o, pose: o.pose }; }
   if (code.startsWith(PROJ_PREFIX)) return { kind: 'project', code };
-  if (!code.startsWith(CODE_PREFIX)) throw new Error('不是有效的分享码（应以 PS1. / PSA1. / PSK1. 开头）');
+  if (!code.startsWith(CODE_PREFIX)) throw new Error(STATIC_ONLY ? '请使用静态姿势分享码（PS1. 或 PSA1.）' : '不是有效的分享码（应以 PS1. / PSA1. / PSK1. 开头）');
   const json = LZString.decompressFromEncodedURIComponent(code.slice(CODE_PREFIX.length)); if (!json) throw new Error('分享码解压失败');
   const o = JSON.parse(json); if (o.v !== 1) throw new Error('不支持的分享码版本');
   return { kind: 'pose', pose: o };
@@ -3119,6 +3187,7 @@ async function loadCode(code, { undoable = true, pend = {} } = {}) {
 }
 function exportFromObj(o) { return CODE_PREFIX + LZString.compressToEncodedURIComponent(JSON.stringify(o)); }
 function importObj(o, undoable = true, { preview = false, worldReady = false } = {}) {
+  checkStill(o);
   if (fingerRig && o.fingers !== undefined) Fingers.checkFingers(o.fingers);
   if (!preview) fingerPanel?.close();
   if (undoable) pushUndo();
@@ -3213,10 +3282,14 @@ if (!isNextStudio && BODY && $('bodyBtn')) {
   }
 }
 function reloadWithBase(b, pend) {
+  if (STATIC_ONLY && !STATIC_IDS.includes(b)) throw new Error('在线版仅支持静态姿势');
   if (isNextStudio) pend = { ...pend, anim: b, look: currentLook() };
   sessionStorage.setItem('ps4-pending', JSON.stringify(pend || {}));
   emit('beforeReload');
-  const q = new URLSearchParams(location.search); q.set('anim', b); location.href = location.pathname + '?' + q.toString();
+  const q = new URLSearchParams(location.search);
+  // Moving between a static base and the native timeline starts a new project.
+  if (window.__STUDIO_ONLINE__) { q.delete('project'); q.delete('version'); }
+  q.set('anim', b); location.href = location.pathname + '?' + q.toString();
 }
 
 /* ---------- 底版切换 ---------- */
@@ -3232,6 +3305,7 @@ function switchBaseSync(id, { keepPose, preview = false } = {}) {
   return true;
 }
 function changeBase(id, { fresh, silent } = {}) {   // 用户点底版：换成该底版原样（可撤销）
+  if (STATIC_ONLY && !STATIC_IDS.includes(id)) return false;
   if (id === ANIM_NAME && !fresh) { fitView('video'); return; }
   if (staticCache[id] && anim?.static) {
     pushUndo(); switchBaseSync(id); clearNotes(); clearArrows(); jc = {}; renderJc();
@@ -3265,7 +3339,7 @@ function updateBaseBar() {
 function buildNewMenu() {
   const m = $('newMenu'); m.innerHTML = '';
   const list = IS_V3 ? BASES : BASES.filter(x => !isStaticId(x[0]));
-  const groups = [['基础人体姿态', list.filter(x => x[2] === 'base')], ['Breaking 定格与动画', list.filter(x => x[2] !== 'base')]];
+  const groups = [['基础人体姿态', list.filter(x => x[2] === 'base')], [STATIC_ONLY ? 'Breaking 定格' : 'Breaking 定格与动画', list.filter(x => x[2] !== 'base')]];
   for (const [gh, items] of groups) {
     if (!items.length) continue;
     const h = document.createElement('div'); h.className = 'mh'; h.textContent = gh; m.appendChild(h);
@@ -3702,7 +3776,7 @@ async function doExport(k) {
   else if (k === 'hark') { const t = harkText(meta); openModal('发给 Hark', '已复制到剪贴板，直接粘贴到和 Hark 的对话里。资产码里有完整姿势、名称、标签、备注和标注。', t, '', null); copy(t, '已复制，粘贴给 Hark 即可'); }
 }
 $('photoBtn').onclick = () => openPhotoStudio();
-$('importBtn').onclick = () => openModal('导入', '粘贴分享码（PS1.）、资产码（PSA1.）、托马斯工程码（PSK1.）或带 #p= 的链接。', '', 'PS1.… / PSA1.… / 链接', text => {
+$('importBtn').onclick = () => openModal('导入', STATIC_ONLY ? '粘贴静态姿势分享码（PS1.）、资产码（PSA1.）或带 #p= 的链接。' : '粘贴分享码（PS1.）、资产码（PSA1.）、托马斯工程码（PSK1.）或带 #p= 的链接。', '', 'PS1.… / PSA1.… / 链接', text => {
   loadCode(text).then(r => {
     if (r.kind === 'asset') { PS.lib?.adoptImported(r.meta); toast(`已载入「${r.meta.name || '未命名'}」，点保存即可存进姿势库`); }
     else if (r.kind === 'project') toast(r.msg);
@@ -3730,14 +3804,14 @@ function showHelp() {
 <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>撤销</td></tr><tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td><td>重做（也可 Ctrl+Y）</td></tr>
 <tr><td><kbd>L</kbd></td><td>${isNextStudio ? '切换作品库' : '显示/收起姿势库'}</td></tr><tr><td><kbd>P</kbd></td><td>${isNextStudio ? '切换摆姿面板' : '显示/收起右侧面板'}</td></tr><tr><td><kbd>\\</kbd></td><td>专注模式（收起两侧，只留画面）</td></tr><tr><td><kbd>PgUp</kbd> <kbd>PgDn</kbd></td><td>打开库里上一个/下一个姿势</td></tr><tr><td><kbd>?</kbd></td><td>本说明</td></tr><tr><td><kbd>Esc</kbd></td><td>取消标注 / 关闭弹窗</td></tr></table></div>
 <div><h4>工具</h4><table><tr><td><kbd>R</kbd></td><td>旋转关节</td></tr><tr><td><kbd>I</kbd></td><td>拖手脚（IK）</td></tr><tr><td><kbd>T</kbd></td><td>平移身体</td></tr><tr><td><kbd>N</kbd></td><td>加标签</td></tr><tr><td><kbd>A</kbd></td><td>加箭头</td></tr><tr><td><kbd>G</kbd></td><td>贴地</td></tr><tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>上一个/下一个关节</td></tr><tr><td><kbd>Backspace</kbd></td><td>复位选中关节</td></tr><tr><td>按住 <kbd>Shift</kbd> 拖圆环</td><td>每次跳 15°（拖箭头每次 1 cm）</td></tr><tr><td><kbd>Tab</kbd></td><td>转上身 ⇄ 转下身（固定哪一侧）</td></tr><tr><td>按住 <kbd>Alt</kbd> 拖圆环</td><td>临时反过来（松开恢复）</td></tr></table></div>
-<div><h4>视角与预览</h4><table><tr><td><kbd>1</kbd>–<kbd>6</kbd></td><td>正 / 背 / 左 / 右 / 俯 / 3/4</td></tr><tr><td><kbd>7</kbd></td><td>视频机位</td></tr><tr><td><kbd>F</kbd></td><td>对准（自动取景）</td></tr><tr><td><kbd>O</kbd></td><td>正交 / 透视</td></tr><tr><td><kbd>H</kbd></td><td>显示/隐藏 3D 操作环</td></tr><tr><td><kbd>X</kbd></td><td>纯净预览（隐藏辅助线/点）</td></tr><tr><td><kbd>M</kbd></td><td>显示/收起悬浮骨架图</td></tr><tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd></td><td>镜头上/下/左/右平移（按住 <kbd>Shift</kbd> 细调）</td></tr><tr><td><kbd>+</kbd> / <kbd>-</kbd></td><td>镜头拉近 / 拉远</td></tr><tr><td>按住 <kbd>空格</kbd> + 左键拖</td><td>临时左键平移镜头（松开恢复）</td></tr><tr><td><kbd>B</kbd></td><td>重心与支撑面</td></tr><tr><td><kbd>V</kbd></td><td>底版对照（细线）</td></tr><tr><td>鼠标</td><td>左键拖空白处转视角 · 右键（或「平移」模式左键）平移 · 滚轮缩放</td></tr></table>
-<h4>托马斯底版</h4><table><tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>上一帧/下一帧</td></tr><tr><td><kbd>空格</kbd></td><td>播放/暂停</td></tr><tr><td><kbd>K</kbd></td><td>存为关键帧</td></tr></table>
+<div><h4>视角与预览</h4><table><tr><td><kbd>1</kbd>–<kbd>6</kbd></td><td>正 / 背 / 左 / 右 / 俯 / 3/4</td></tr><tr><td><kbd>7</kbd></td><td>${VIEW_NAME.video}</td></tr><tr><td><kbd>F</kbd></td><td>对准（自动取景）</td></tr><tr><td><kbd>O</kbd></td><td>正交 / 透视</td></tr><tr><td><kbd>H</kbd></td><td>显示/隐藏 3D 操作环</td></tr><tr><td><kbd>X</kbd></td><td>纯净预览（隐藏辅助线/点）</td></tr><tr><td><kbd>M</kbd></td><td>显示/收起悬浮骨架图</td></tr><tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd></td><td>镜头上/下/左/右平移（按住 <kbd>Shift</kbd> 细调）</td></tr><tr><td><kbd>+</kbd> / <kbd>-</kbd></td><td>镜头拉近 / 拉远</td></tr><tr><td>按住 <kbd>空格</kbd> + 左键拖</td><td>临时左键平移镜头（松开恢复）</td></tr><tr><td><kbd>B</kbd></td><td>重心与支撑面</td></tr><tr><td><kbd>V</kbd></td><td>底版对照（细线）</td></tr><tr><td>鼠标</td><td>左键拖空白处转视角 · 右键（或「平移」模式左键）平移 · 滚轮缩放</td></tr></table>
+${STATIC_ONLY ? '' : '<h4>托马斯底版</h4><table><tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>上一帧/下一帧</td></tr><tr><td><kbd>空格</kbd></td><td>播放/暂停</td></tr><tr><td><kbd>K</kbd></td><td>存为关键帧</td></tr></table>'}
 </div></div><div class="tips"><h4>小技巧</h4><ul><li>照片可以直接拖进画面，或复制后 Ctrl+V。</li><li>单手撑地的定格：先在「关节」页把支撑手设为「固定支撑点」，再转躯干和腿，手不会离地。</li><li>手脚位置不对时用「拖手脚」，比一个个转关节快。</li><li>想上身不动、只摆下身（骨盆+双腿）：选骨盆或腰椎，点画面左上「转下身」（或按 Tab），再拖圆环。膝/肘同理：选膝盖切「转身体」，脚不动、身体绕膝转。</li><li>姿势库存在本浏览器里，记得偶尔点顶栏的备份状态做备份。</li><li>顶栏月亮/太阳按钮切换深色/浅色界面（导出图片和缩略图始终是暖白底）。</li></ul></div>`;
   const bt = [{ label: '好', primary: true }];
   if (isNextStudio) {
     d.querySelector('.tips').innerHTML = `<h4>V4 工作台</h4><ul>
       <li>在「造型」换装、选发型和表情，在「画风」和「场景」调整画面。</li>
-      <li>进入「摆姿」后点选关节，或用「拖手脚」调整姿势。切换到托马斯全旋前请先保存。</li>
+      <li>进入「摆姿」后点选关节，或用「拖手脚」调整姿势。${STATIC_ONLY ? '' : '切换到托马斯全旋前请先保存。'}</li>
       <li>选中手腕，点「编辑手指」拉近镜头。上下拖动指节点，或在面板中调整角度。点「返回」恢复原视角。</li>
       <li>作品保存在当前浏览器和网址下。旧版作品可通过库文件或分享码导入。</li>
       <li>「拍照」可选实景或纯透明背景。顶栏的备份按钮可导出作品库。</li></ul>`;
@@ -3831,6 +3905,7 @@ if (isNextStudio) {
   document.addEventListener('visibilitychange', invalidateStage);
 }
 renderer.setAnimationLoop(ts => {
+  if (onlineBaking) return;
   // Compiling the empty stage would mark the requested art as ready before the model is visible.
   if (isNextStudio && (!window.__poseStudio?.ready || artPending || contextLost)) return;
   if (isNextStudio && !MOBH.on && document.documentElement.classList.contains('m-on')) return;
@@ -4169,7 +4244,7 @@ function agentDescribe() {
       axes: j.ax, limits: j.lim || null, currentDeg: bones[j.id] ? jointEuler(j.id).map(x => +x.toFixed(1)) : [0, 0, 0],
     })),
     hands: { sides: HAND_SIDES, presets: HAND_PRESETS },
-    ...(isNextStudio ? { world:worldSchema, cameraTrack:cameraTrackSchema,
+    ...(isNextStudio ? { world:worldSchema, ...(!STATIC_ONLY ? { cameraTrack:cameraTrackSchema } : {}),
       camera:{position:'world XYZ metres',target:'world XYZ metres',fov:'vertical degrees',focus:'joint name or object id',operations:['view','state','ortho','fit','orbit','pan','zoom']} } : {}),
     ...(fingerRig ? { fingers:{limits:Fingers.limits, units:'degrees', axes:['base','middle','tip','spread','opposition (thumb only)']} } : {}),
     art: ART_CATALOG.map(({ id, short, name, sub }) => ({ id, short, name, sub })),
@@ -4183,22 +4258,22 @@ function agentDescribe() {
     romProfiles: ROMJ.PROFILES,
   };
 }
-function agentInspect() {
+function agentInspect(keySamples = null, onlineKey = false) {
   armContact?.update();
   if (bones.pelvis) bones.pelvis.updateWorldMatrix(true, true);
-  const a = analyze();
+  const a = keySamples ? analyzeSamples(keySamples) : analyze();
   const over = romOverList();
   const joints = {}, moved = [], sparsePose = {};
   for (const j of JOINTS) {
-    const e = bones[j.id] ? jointEuler(j.id).map(x => +x.toFixed(1)) : [0, 0, 0];
+    const e = bones[j.id] ? jointEuler(j.id).map(x => onlineKey ? r4(x) : +x.toFixed(1)) : [0, 0, 0];
     joints[j.id] = e;
-    if (bones[j.id] && isMoved(j.id)) {
+    if (bones[j.id] && (onlineKey || isMoved(j.id))) {
       moved.push(j.id);
       sparsePose[j.id] = e;
     }
   }
-  const pOff = bones.pelvis ? bones.pelvis.position.clone().sub(pelvisRest).toArray().map(r4) : [0, 0, 0];
-  const shareCode = ready ? exportCode() : '';
+  const pOff = bones.pelvis ? bones.pelvis.position.clone().sub(pelvisRest).toArray().map(v=>onlineKey?v:r4(v)) : [0, 0, 0];
+  const shareCode = ready && !onlineKey ? exportCode() : '';
   const look = {
     art: artStyle,
     scene: liveScene,
@@ -4273,7 +4348,9 @@ function mergeDeltaInput(val) {
 // Resolve a complete outfit before making any changes. The drawer also exposes
 // historical items, but new Agent jobs should only select the verified cuts.
 function agentOutfit(input) {
-  const { slots, palettes } = agentWardrobe();
+  // A saved online project can use any built-in item from the drawer.
+  const { slots, palettes } = window.__STUDIO_ONLINE__ ?
+    { slots:wardrobe.catalog.slots, palettes:wardrobe.palettes } : agentWardrobe();
   const preset = input.look && palettes.looks.find(x => x.id === input.look);
   if (input.look && !preset) throw new Error('未知套装 look.wardrobe.look: ' + input.look);
   const result = { colors: {} };
@@ -4363,7 +4440,7 @@ function checkAgentSpec(spec) {
   fields('look.wardrobe', L.wardrobe, ['look','top','bottom','footwear','colors','topColor','bottomColor','footwearColor']);
   fields('look.wardrobe.colors', L.wardrobe?.colors, ['top','bottom','footwear']);
   fields('look.hair', L.hair, ['style','color','cap']);
-  choice('look.hair.style', L.hair?.style, HAIR_STYLES.filter(x=>x.featured).map(x=>x.id));
+  choice('look.hair.style', L.hair?.style, HAIR_STYLES.filter(x=>x.featured || window.__STUDIO_ONLINE__).map(x=>x.id));
   choice('look.hair.color', L.hair?.color, HAIR_COLORS.map(x=>x.id));
   if (typeof L.face === 'string') choice('look.face', L.face, FACE_PRESETS.map(x=>x.id));
   else if (L.face != null) {
@@ -4376,6 +4453,9 @@ function checkAgentSpec(spec) {
 }
 async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}) {
   if (!ready || !bones.pelvis) throw new Error('模型尚未就绪');
+  checkStill(spec);
+  const onlineKey = poseOnly && !!window.__STUDIO_ONLINE__;
+  let keySamples;
   const warnings = [];
   const fresh = isNextStudio && reset && !poseOnly;
   let outfit;
@@ -4416,7 +4496,8 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
       if (spec.world!==undefined) await agentWorld.load(spec.world,true);
     } else if (reset) {
       if (spec.base) {
-        if (staticCache[spec.base] && anim?.static) switchBaseSync(spec.base, { keepPose: false });
+        if (onlineKey && spec.base===ANIM_NAME) applyBase();
+        else if (staticCache[spec.base] && anim?.static) switchBaseSync(spec.base, { keepPose: false });
         else warnings.push(`未知或非静态底版: ${spec.base}`);
       }
       if (!spec.base && anim?.static) applyBase();
@@ -4553,7 +4634,13 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
       }
     }
 
-    if (spec.ground) groundNow(true);
+    if (spec.ground && onlineKey) {
+      // Grounding only translates the sampled mesh in world Y. Reuse those
+      // exact vertices for diagnostics instead of skinning the full body twice.
+      keySamples=sampleBody();
+      const dy=groundNow(true,keySamples);
+      if (dy) for (let i=1;i<keySamples.pos.length;i+=3) keySamples.pos[i]-=dy;
+    } else if (spec.ground) groundNow(true);
     if (fresh && !spec.code) {
       setOrtho(false, true);
       persp.fov = 35;
@@ -4596,10 +4683,12 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
   }
   armContact?.update();
   bones.pelvis.updateWorldMatrix(true, true);
-  photoEngine?.markLiveShadowDirty(true);
-  refreshUI();
-  scheduleAnalysis(true);
-  const res = agentInspect();
+  if (!onlineKey) {
+    photoEngine?.markLiveShadowDirty(true);
+    refreshUI();
+    scheduleAnalysis(true);
+  }
+  const res = agentInspect(keySamples,onlineKey);
   if (warnings.length) res.warnings = warnings;
   return res;
 }
@@ -4697,7 +4786,31 @@ function agentRender(opts = {}) {
     return { mode: opts.mode || 'view', width: cv.width, height: cv.height, dataUrl: cv.toDataURL('image/png') };
   } finally { cv.width = cv.height = 1; }
 }
-let _agentSeq = null;
+let _agentSeq = null, onlineBaking = false;
+async function loadOnlineSequence(seq,opts) {
+  if (onlineBaking) throw Error('请等待当前动作处理完成');
+  if (!(seq?.keyframes?.length>=100)) return agentLoadSequence(seq,opts);
+  const previous = {seq:_agentSeq,state:getState(true),camera:camState(),romProf,romHam,romTable};
+  let loaded=false;
+  onlineBaking=true;
+  emit('sequenceProgress',0,seq.keyframes.length);
+  try {
+    const result=await agentLoadSequence(seq,opts);
+    loaded=true;
+    return result;
+  } catch (error) {
+    _agentSeq=previous.seq;
+    ({romProf,romHam,romTable}=previous);
+    setState(previous.state);
+    applyCamState(previous.camera);
+    await whenLookReady();
+    throw error;
+  } finally {
+    onlineBaking=false;
+    emit('sequenceProgress',null,null,loaded);
+    invalidateStage();
+  }
+}
 function easeSegment(t, kind = 'linear') {
   const u = Math.max(0, Math.min(1, t));
   if (kind === 'in') return u * u;
@@ -4705,16 +4818,49 @@ function easeSegment(t, kind = 'linear') {
   if (kind === 'inout') return u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
   return u;
 }
+// Full online keys are already grounded and constrained. Replaying their
+// stored angles through the editing constraints again would move the pose.
+function restoredKey(spec,face,rom,report) {
+  checkAgentSpec({...spec,look:{face},rom});
+  const q={};
+  for (const {id} of JOINTS) {
+    const v=spec.pose?.[id];
+    if (!Array.isArray(v) || v.length!==3 || !v.every(Number.isFinite))
+      throw Error('缺少完整关键帧角度 '+id);
+    q[id]=new THREE.Quaternion().setFromEuler(new THREE.Euler(v[0]*R,v[1]*R,v[2]*R,'XYZ'));
+  }
+  if (!spec.pelvisOffset || !spec.base || !Array.isArray(report?.over) || !report.analysis)
+    throw Error('已保存的关键帧不完整');
+  const hands={left:'open',right:'open',...spec.hands};
+  const fingers=Object.fromEntries(HAND_SIDES.map(side=>[side,spec.fingers?.[side]??Fingers.poses[hands[side]]]));
+  return {base:spec.base,q,p:new V3().fromArray(spec.pelvisOffset).add(pelvisRest),
+    scapula03:glideValue(spec.scapula03),hands,fingers:spec.fingers,face:normalizeFace(face),
+    diag:{spec:{...spec,rom},fingers,rom:{over:report.over,overCount:report.over.length},analysis:report.analysis}};
+}
 async function agentLoadSequence(seq = {}, opts = {}) {
   if (!ready || !bones.pelvis) throw new Error('模型尚未就绪');
   if (!anim?.static) throw new Error('制作关键帧动画需要先打开静态底版');
   const kfsIn = Array.isArray(seq?.keyframes) ? seq.keyframes : [];
   if (!kfsIn.length) throw new Error('动作序列缺少 keyframes 数组');
+  // Older render jobs store one camera state per key, where t is the
+  // target vector. Move timing and target into the normal track schema.
+  if (window.__STUDIO_ONLINE__ && seq.cameraTrack===undefined && seq.cameras!==undefined) {
+    if (!Array.isArray(seq.cameras) || seq.cameras.length!==kfsIn.length)
+      throw Error('逐帧镜头数量与动作关键帧不匹配');
+    const keys=seq.cameras.map((c,i)=>{
+      if (!c || !Array.isArray(c.p) || !Array.isArray(c.t) || !Number.isFinite(c.f))
+        throw Error('第 '+(i+1)+' 帧镜头信息不完整');
+      const t=kfsIn[i]?.t ?? i/Math.max(1,kfsIn.length-1)*(seq.duration??1.6);
+      return {t,p:c.p,target:c.t,f:c.f};
+    });
+    seq={...seq,cameraTrack:{keys}};
+  }
   const fps = opts.fps ?? seq.fps ?? 24;
   const holdStartFrames = opts.holdStartFrames ?? seq.holdStartFrames ?? 0;
   const holdEndFrames = opts.holdEndFrames ?? seq.holdEndFrames ?? 0;
   const stageOrigin = seq.world?.origin ?? seq.stageOrigin ?? [0, 0, 0];
-  if (!Number.isFinite(fps) || fps < 8 || fps > 60) throw new Error('fps 必须在 8 到 60 之间');
+  const maxFps = window.__STUDIO_ONLINE__ ? 120 : 60;
+  if (!Number.isFinite(fps) || fps < 8 || fps > maxFps) throw new Error('fps 必须在 8 到 ' + maxFps + ' 之间');
   if (![holdStartFrames, holdEndFrames].every(n => Number.isSafeInteger(n) && n >= 0)) {
     throw new Error('holdStartFrames 和 holdEndFrames 必须是非负整数');
   }
@@ -4755,11 +4901,22 @@ async function agentLoadSequence(seq = {}, opts = {}) {
     {start:t0,end:tEnd,joints:JOINTS.map(j=>j.id)});
   const globalFace = { ...faceExpr };
   const baked = [];
+  let lastYield=performance.now();
   for (const { index, t, label, ease, arcY, face, spec } of frames) {
+    if (onlineBaking && performance.now()-lastYield>400) {
+      emit('sequenceProgress',baked.length,frames.length);
+      await new Promise(resolve=>setTimeout(resolve,0));
+      lastYield=performance.now();
+    }
     const expr = face && typeof face === 'object' && !Array.isArray(face)
       ? { ...globalFace, ...face } : (face ?? globalFace);
     let diag;
     try {
+      if (window.__STUDIO_ONLINE__ && opts.restoreSnapshot && seq.solvedVersion===1) {
+        baked.push({index,t,label,ease,arcY,ground:!!spec.ground,
+          ...restoredKey(spec,expr,seq.rom,seq.reports?.[index])});
+        continue;
+      }
       diag = await agentApplySpec({ ...spec, base: spec.base ?? initial.base, look: { face: expr } },
         { reset: true, poseOnly: true });
     } catch (error) {
@@ -4790,7 +4947,14 @@ async function agentLoadSequence(seq = {}, opts = {}) {
     look: initial.look,
     keyframes: baked,
   };
+  if (window.__STUDIO_ONLINE__ && totalFrames <= 3600) {
+    // Use the same ground, arm-contact and timing solver as the editor.
+    // Bake once before the first frame, never seek during an autosave.
+    const { bakePreview } = await import('./online-preview.js');
+    _agentSeq.preview = bakePreview(_agentSeq, bones, agentSampleSequenceTime, viewChannels);
+  }
   agentSampleSequenceTime(t0);
+  if (window.__STUDIO_ONLINE__) refreshUI();
 
   return {
     title: _agentSeq.title,
@@ -4822,6 +4986,60 @@ async function agentLoadSequence(seq = {}, opts = {}) {
     })),
   };
 }
+// Standard export substitutes a paper backdrop and re-fits the camera.
+// A gallery cover should preserve the live scene and the author's framing.
+function galleryCover() {
+  const source = renderer.domElement;
+  if (ref?.url || !source.width || !source.height || renderer.getContext().isContextLost())
+    throw new Error('当前画面无法生成封面');
+  const restore = hideLiveAux();
+  try {
+    camera.updateMatrixWorld();
+    drawViewport();
+    const result = document.createElement('canvas');
+    const scale = Math.min(448/source.width, 336/source.height, 1);
+    result.width = Math.max(1, Math.round(source.width*scale));
+    result.height = Math.max(1, Math.round(source.height*scale));
+    const ctx = result.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(source, 0, 0, result.width, result.height);
+    return result.toDataURL('image/jpeg', .77);
+  } finally {
+    restore();
+    invalidateStage();
+  }
+}
+// Keep editable timeline keys separate from the resolved frames used to watch.
+function captureTimeline() {
+  const {p,q,f}=getState(true);
+  return {base:ANIM_NAME,keys:structuredClone(keys),blendR,linkGap,showEdited,p,q,f};
+}
+async function restoreTimeline({timeline:t,look,world,rom,camera,hands,fingers,scapula03}) {
+  if (!anim || anim.static || t.base!==ANIM_NAME || !t.keys ||
+      ![4,8,12,20,30].includes(t.blendR) || ![12,24,40,80].includes(t.linkGap))
+    throw Error('时间轴底版或过渡设置不匹配');
+  const frame = n=>Number.isInteger(n) && n>=0 && n<anim.count;
+  const vector = (v,n)=>Array.isArray(v) && v.length===n && v.every(Number.isFinite);
+  const rotations = q=>q && Object.entries(q).every(([id,v])=>Object.hasOwn(bones,id) && vector(v,4));
+  if ((t.f!==null && !frame(t.f)) || !vector(t.p,3) || !rotations(t.q) ||
+      Object.entries(t.keys).some(([i,k])=>!frame(+i) || String(+i)!==i ||
+        !rotations(k?.q) || (k.p!=null && !vector(k.p,3)) ||
+        (k.scapula03!=null && !Number.isFinite(k.scapula03))))
+    throw Error('时间轴关键帧不完整');
+  const result=await agentApplySpec({look,world,rom,camera},{reset:false});
+  keys=structuredClone(t.keys);
+  blendR=t.blendR; linkGap=t.linkGap; showEdited=!!t.showEdited;
+  $('kfR').value=blendR; $('kfG').value=linkGap;
+  romFramesDirty=true;
+  recompute();
+  setState({p:t.p,q:t.q,f:t.f,hands,fingers,face:look.face,scapula03},{preview:true});
+  updateKeyUI();
+  return result;
+}
+function viewChannels() {
+  return {hands:{...handPose}, fingers:readFingers(), face:{...faceExpr},
+    camera:camState(), scapula03:scapulaValue()};
+}
 function agentSampleSequenceTime(timeVal) {
   if (!_agentSeq) throw new Error('尚未加载动作序列');
   const kfs = _agentSeq.keyframes;
@@ -4833,7 +5051,9 @@ function agentSampleSequenceTime(timeVal) {
       if (timeVal >= kfs[i].t && timeVal <= kfs[i + 1].t) { a = kfs[i]; b = kfs[i + 1]; break; }
     }
   }
-  const u = a === b ? 0 : easeSegment((timeVal - a.t) / (b.t - a.t), b.ease);
+  // Frame time computed from duration can miss an exact key by a few ulps.
+  const u = a === b || Math.abs(timeVal-a.t)<1e-10 ? 0 :
+    Math.abs(timeVal-b.t)<1e-10 ? 1 : easeSegment((timeVal - a.t) / (b.t - a.t), b.ease);
   const activeKf = u < 0.5 ? a : b;
   if (activeKf.base !== ANIM_NAME) switchBaseSync(activeKf.base, { keepPose: true });
   for (const id in eulC) delete eulC[id];
@@ -4956,7 +5176,7 @@ function drawSequenceStrip(S, opts) {
   g.fillText(maxOver ? `关键帧关节超限，最多 ${maxOver} 项` : `${kfs.length} 个关键帧均无关节超限`, PAD, fy, W - 2 * PAD);
   return { width: W, height: H, dataUrl: c.toDataURL('image/png') };
 }
-window.__poseStudio = { ready: false, PS, setOutline: v => window.__setOutline?.(v), get outlineMode() { return window.__toonInfo?.outline || 'hull'; }, body: BODY, switchBody, setInv: v => setInv(!!v), get inv() { return invOn(); }, movingSet: id => [...movingSet(id)], get gizmoAxis() { return gizmo.axis; }, get gizmoTarget() { return gizmo.object === sideProxy ? 'proxy' : gizmo.object?.name; }, sideProxy, wq: id => wq(id).toArray(), get keys() { return keys; }, setKeys(k) { keys = k; recompute(); }, useEdited(v) { setShowEdited(v); }, bones, exportCode, importCode, loadCode, getState, setState, setJointEuler, jointEuler, select, goFrame, limbAngles: () => limbAngles(), setCam, get frame() { return curFrame; }, get anim() { return anim; }, get edFrames() { return edFrames; },
+window.__poseStudio = { ready: false, PS, setOutline: v => window.__setOutline?.(v), get outlineMode() { return window.__toonInfo?.outline || 'hull'; }, body: BODY, switchBody, setInv: v => setInv(!!v), get inv() { return invOn(); }, movingSet: id => [...movingSet(id)], get gizmoAxis() { return gizmo.axis; }, get gizmoTarget() { return gizmo.object === sideProxy ? 'proxy' : gizmo.object?.name; }, sideProxy, wq: id => wq(id).toArray(), get keys() { return keys; }, ...(STATIC_ONLY ? {} : { setKeys(k) { keys = k; recompute(); }, useEdited(v) { setShowEdited(v); } }), bones, exportCode, importCode, loadCode, getState, setState, setJointEuler, jointEuler, select, ...(STATIC_ONLY ? {} : { goFrame }), limbAngles: () => limbAngles(), setCam, get frame() { return curFrame; }, get anim() { return anim; }, get edFrames() { return edFrames; },
   setTool, solveIK, get ikTarget() { return ikTarget; }, setIkEnd, ikBegin, analyze, groundNow, setOrtho, fitView, gpuPick, pinSet(v) { $('pinSel').value = v; $('pinSel').onchange({ target: $('pinSel') }); }, beginEdit, endEdit, pinFix, addNote, addArrow, get notes() { return notes; }, get arrows() { return arrows; }, get jc() { return jc; }, setJc(id, t) { jc[id] = t; renderJc(); refreshUI(); }, renderView, contactSheet, keypoints2D, v5Pose, harkText, assetCode, get ref() { return ref; }, setRef, wp: id => wp(id).toArray(), pinPoint: () => pin ? pinWorld().toArray() : null, get camera() { return camera; }, mirror, switchBaseSync, changeBase, snapDeg: v => { $('snapSel').value = String(v); $('snapSel').onchange({ target: $('snapSel') }); }, applyCamState, camState,
   rom: { ROMJ, get on() { return limitsOn; }, get temp() { return romTemp; }, get pref() { return romPref; }, get prof() { return romProf; }, get ham() { return romHam; }, get table() { return romTable; },
     over: () => romOverList(), check: () => ROMJ.checkPose(poseQ(), romTable), set: (on, user = true) => setLimits(!!on, { user }), setTable: setRomTable, applyLimit, ranges: id => romRanges(id, jointEuler(id)), get frames() { return window.__romFrames || null; } },
@@ -4997,31 +5217,42 @@ window.__poseStudio = { ready: false, PS, setOutline: v => window.__setOutline?.
   },
   photo: { render: renderPhoto, open: openPhotoStudio, scenes: PHOTO_SCENES, opt: photoOpt },
   agent: {
-    // Export resolved frames, never the original input (which can contain
-    // unrelated metadata) or just the differences against a local animation.
-    hubMotion() {
-      if (!anim.static) {
-        const frames=curFrames(), fps=anim.fps;
-        return { fps, duration:(frames.length-1)/fps, rom:{on:false},
-          keyframes:frames.map((fr,i)=>({ t:i/fps,
-            pelvisOffset:new V3().fromArray(fr.p).sub(pelvisRest).toArray(),
-            pose:Object.fromEntries(JOINTS.map(({id})=>{
-              const q=new THREE.Quaternion().fromArray(fr.q[id] || [0,0,0,1]).normalize();
-              const e=new THREE.Euler().setFromQuaternion(q);
-              return [id,[e.x,e.y,e.z].map(v=>r4(v/R))];
-            })), scapula03:glideValue(fr.scapula03), hands:{...handPose}, ...fingerState() })) };
-      }
-      if (!_agentSeq) return null;
-      const { fps,duration,holdStartFrames,holdEndFrames,keyframes,sourceTrack,sourceCamera }=_agentSeq;
-      return { fps,duration,holdStartFrames,holdEndFrames,rom:keyframes[0].diag.spec.rom,
-        ...(sourceTrack ? { cameraTrack:structuredClone(sourceTrack), camera:{state:sourceCamera} } : {}),
-        keyframes:keyframes.map(({diag,t,ease,arcY,face,ground})=>{
-          const {base,pose,pelvisOffset,scapula03,hands,fingers}=diag.spec;
-          return {t,ease,arcY,face,ground,base,pose,pelvisOffset,scapula03,hands,fingers};
-        }) };
-    },
-    sampleTime(t) { agentSampleSequenceTime(t); refreshUI(); invalidateStage(); },
-    clearSequence() { _agentSeq=null; },
+    // Online preview reads resolved transforms without seeking or mutating the stage.
+    ...(window.__STUDIO_ONLINE__ ? { viewChannels, galleryCover } : {}),
+    ...(STATIC_ONLY ? {} : {
+      ...(window.__STUDIO_ONLINE__ ? { captureTimeline, restoreTimeline, previewSource: () => anim.static ? _agentSeq :
+        { frames:curFrames(), fps:anim.fps } } : {}),
+      // Export resolved frames, never the original input (which can contain
+      // unrelated metadata) or just the differences against a local animation.
+      hubMotion({snapshot=false}={}) {
+        if (!anim.static) {
+          const frames=curFrames(), fps=anim.fps;
+          return { fps, duration:(frames.length-1)/fps, rom:{on:false},
+            keyframes:frames.map((fr,i)=>({ t:i/fps,
+              pelvisOffset:new V3().fromArray(fr.p).sub(pelvisRest).toArray(),
+              pose:Object.fromEntries(JOINTS.map(({id})=>{
+                const q=new THREE.Quaternion().fromArray(fr.q[id] || [0,0,0,1]).normalize();
+                const e=new THREE.Euler().setFromQuaternion(q);
+                return [id,[e.x,e.y,e.z].map(v=>r4(v/R))];
+              })), scapula03:glideValue(fr.scapula03), hands:{...handPose}, ...fingerState() })) };
+        }
+        if (!_agentSeq) return null;
+        const { fps,duration,holdStartFrames,holdEndFrames,keyframes,sourceTrack,sourceCamera }=_agentSeq;
+        return { fps,duration,holdStartFrames,holdEndFrames,rom:keyframes[0].diag.spec.rom,
+          ...(snapshot && window.__STUDIO_ONLINE__ ? {solvedVersion:1,
+            reports:keyframes.map(({diag})=>({over:diag.rom.over,analysis:diag.analysis}))} : {}),
+          ...(sourceTrack ? { cameraTrack:structuredClone(sourceTrack), camera:{state:sourceCamera} } : {}),
+          keyframes:keyframes.map(({diag,t,ease,arcY,face,ground})=>{
+            const {base,pose,pelvisOffset,scapula03,hands,fingers}=diag.spec;
+            return {t,ease,arcY,face,ground,base,pose,pelvisOffset,scapula03,hands,fingers};
+          }) };
+      },
+      sampleTime(t) { agentSampleSequenceTime(t); refreshUI(); invalidateStage(); },
+      clearSequence() { _agentSeq=null; },
+      loadSequence: window.__STUDIO_ONLINE__ ? loadOnlineSequence : agentLoadSequence,
+      renderSequenceFrame: agentRenderSequenceFrame,
+      renderSequenceStrip: agentRenderSequenceStrip,
+    }),
     replaceWorld: spec => agentWorld.load(spec ?? null),
     pause,
     describe: agentDescribe,
@@ -5029,9 +5260,6 @@ window.__poseStudio = { ready: false, PS, setOutline: v => window.__setOutline?.
     applySpec: agentApplySpec,
     patchSpec: (delta = {}) => agentApplySpec(delta, { reset: false }),
     render: agentRender,
-    loadSequence: agentLoadSequence,
-    renderSequenceFrame: agentRenderSequenceFrame,
-    renderSequenceStrip: agentRenderSequenceStrip,
     orbitCamera,
   },
   handShapes,

@@ -1,6 +1,7 @@
 // One immutable revision per key, in a separate namespace from drafts and
 // libraryJSON(). Nothing leaves this browser until the author explicitly asks.
 import { store, uid } from './store.js';
+import { isStillProject } from './static-project.js';
 
 const kinds = {
   pose: ['当前姿势', 'apply', '当前帧的身体和双手，不含造型、场景和机位'],
@@ -65,6 +66,36 @@ export function captureHubItem(type, snapshot, motion, objectId) {
     case 'project': return {...pose,look,world,camera,...(motion ? {sequence:motion} : {})};
     default: throw new Error('不支持该类型');
   }
+}
+
+export async function restoreProject(agent, payload) {
+  if (window.__STUDIO_ONLINE__?.staticOnly && !isStillProject(payload)) throw new Error('在线版仅支持静态工程');
+  const {sequence,...spec} = payload;
+  if (sequence) {
+    const seq = {look:spec.look,world:spec.world,camera:spec.camera,...sequence};
+    await agent.loadSequence(seq,{restoreSnapshot:!!window.__STUDIO_ONLINE__});
+    showTimeline(agent,seq);
+  } else {
+    agent.clearSequence?.();
+    document.getElementById('hubTimeline')?.remove();
+  }
+  return agent.applySpec(spec);
+}
+
+function showTimeline(agent, seq) {
+  document.getElementById('hubTimeline')?.remove();
+  const bar = el('div',''), control = el('input',''), close = el('button','结束预览');
+  bar.id = 'hubTimeline';
+  control.type = 'range';
+  control.min = seq.keyframes[0].t;
+  control.max = seq.keyframes.length > 1 ? seq.keyframes.at(-1).t : +control.min + seq.duration;
+  control.step = 'any';
+  control.value = control.min;
+  control.setAttribute('aria-label','浏览 Hub 动画');
+  control.oninput = () => agent.sampleTime(+control.value);
+  close.onclick = () => { bar.remove(); agent.clearSequence(); if (window.__STUDIO_ONLINE__) window.__poseStudio.PS.emit('change'); };
+  bar.append(control,close);
+  document.getElementById('stage').append(bar);
 }
 
 async function api(path, body) {
@@ -175,6 +206,16 @@ export function mountHubSave(s) {
       const open = el('button','打开');
       open.onclick = () => run(()=>restore(row));
       info.append(open);
+      if (['pose','project'].includes(row.type) && (!row.local || isStillProject(row.payload))) {
+        const download = el('button','下载静态文件');
+        download.onclick = () => run(async()=>{
+          const {type,format,name,payload} = await readItem(row);
+          if (!isStillProject(payload)) throw new Error('该版本包含动画，不能作为静态工程下载');
+          PS.downloadText('pose-studio-'+PS.safeName(name)+'.json',JSON.stringify({type,format,name,payload}));
+          status('已下载静态文件，可在在线工作室中导入');
+        });
+        info.append(download);
+      }
       if (!row.version) {
         const retry = el('button','公开发布');
         retry.onclick = () => run(()=>publish(row));
@@ -232,8 +273,9 @@ export function mountHubSave(s) {
     status('已读取云端 · '+remote.length+' 个版本');
   });
 
+  const readItem = item => item.local ? item : api('assets/'+encodeURIComponent(item.id)+'/'+encodeURIComponent(item.version));
   async function restore(item) {
-    const row = item.local ? item : await api('assets/'+encodeURIComponent(item.id)+'/'+encodeURIComponent(item.version));
+    const row = await readItem(item);
     const { type,payload } = row;
     if (!Object.hasOwn(kinds,type) || kinds[type][1] !== row.format) throw new Error('版本格式不兼容');
     if (!PS.isStatic && ['pose','animation','project','camera-track'].includes(type))
@@ -250,20 +292,21 @@ export function mountHubSave(s) {
     }
     PS.pushUndo();
     const {sequence,...spec} = payload;
-    if (type === 'animation' || type === 'camera-track' || sequence) {
+    if (type === 'project') {
+      await restoreProject(agent, payload);
+    } else if (type === 'animation' || type === 'camera-track') {
       const current = agent.inspect().spec;
       const {look,world,camera,rom,...pose} = current;
       const seq = type === 'camera-track' ?
         {look,world,rom,...payload,keyframes:[{...pose,t:payload.start || 0}]} :
-        sequence ? {look:spec.look,world:spec.world,camera:spec.camera,...sequence} :
           {look,world,camera,...payload};
       await agent.loadSequence(seq);
-      showTimeline(seq);
-    } else if (type === 'pose' || type === 'project') {
+      showTimeline(agent,seq);
+    } else if (type === 'pose') {
       // A pose replaces the body and hands alone. Reset the base so old
       // joint edits cannot leak into it, preserving the user's set and camera.
       const {look,world,camera} = agent.inspect().spec;
-      await agent.applySpec(type === 'pose' ? {...spec,look,world,camera} : spec);
+      await agent.applySpec({...spec,look,world,camera});
       agent.clearSequence();
       document.getElementById('hubTimeline')?.remove();
     } else if (type === 'world') {
@@ -272,7 +315,6 @@ export function mountHubSave(s) {
     } else {
       await agent.patchSpec(payload);
     }
-    if (sequence) await agent.applySpec(spec);
     if (['pose','animation','project'].includes(type)) {
       PS.setRef(null,{silent:true});
       PS.lib.adoptImported(row);
@@ -282,22 +324,6 @@ export function mountHubSave(s) {
     dialog.close();
     if (document.documentElement.classList.contains('m-on')) document.querySelector('#lib .m-close')?.click();
     PS.toast('已打开「'+row.name+'」');
-  }
-
-  function showTimeline(seq) {
-    document.getElementById('hubTimeline')?.remove();
-    const bar = el('div',''), control = el('input',''), close = el('button','结束预览');
-    bar.id = 'hubTimeline';
-    control.type = 'range';
-    control.min = seq.keyframes[0].t;
-    control.max = seq.keyframes.length > 1 ? seq.keyframes.at(-1).t : +control.min + seq.duration;
-    control.step = 'any';
-    control.value = control.min;
-    control.setAttribute('aria-label','浏览 Hub 动画');
-    control.oninput = () => agent.sampleTime(+control.value);
-    close.onclick = () => { bar.remove(); agent.clearSequence(); };
-    bar.append(control,close);
-    document.getElementById('stage').append(bar);
   }
 
   entry.onclick = () => run(async()=>{

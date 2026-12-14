@@ -39,6 +39,14 @@ function garmentUrl(catalog, entry) {
 
 async function fetchGarment(catalog, entry, retry = false, signal) {
   const url = garmentUrl(catalog, entry);
+  if (catalog.transfer) {
+    const [res,codec]=await Promise.all([
+      fetch(url.replace(/\.glb$/,'.bin'),{cache:retry?'reload':'default',signal}),
+      import('./body-transfer.js'),
+    ]);
+    if (!res.ok) throw new Error('HTTP '+res.status);
+    return codec.restoreBody(await res.arrayBuffer(),true);
+  }
   const res = await fetch(url, { cache: retry ? 'reload' : 'default', signal });
   // A partial preview may have the body before all four cuts are available.
   if (entry.fit !== 'next3' && url !== assetUrl(entry.file) &&
@@ -49,7 +57,7 @@ async function fetchGarment(catalog, entry, retry = false, signal) {
   return res.arrayBuffer();
 }
 
-function readCatalog(raw) {
+function readCatalog(raw,transfer) {
   const body = typeof raw?.body === 'string' ? raw.body : raw?.body?.file;
   assetUrl(body);
   const choices = {}, defaults = {};
@@ -74,7 +82,7 @@ function readCatalog(raw) {
     defaults[slot] = selected;
     choices[slot] = Object.freeze([...choices[slot], none]);
   }
-  return Object.freeze({ body, slots: Object.freeze(choices), defaults: Object.freeze(defaults) });
+  return Object.freeze({ body, slots: Object.freeze(choices), defaults: Object.freeze(defaults), transfer });
 }
 
 function skinnedMeshes(root) {
@@ -173,8 +181,8 @@ function specFor(map, fallback, id) {
 
 // Masks skin triangles deeply covered by active garments plus buried waistband/boot-cuff
 // bottom overlaps via reusable index buffers (0 extra GPU allocation per switch, ?bodymask=0 disables).
-function createCoverageMasker(body, meshes, variants) {
-  const enabled = new URLSearchParams(location.search).get('bodymask') !== '0';
+function createCoverageMasker(body, meshes, variants, fixed = false) {
+  const enabled = fixed || new URLSearchParams(location.search).get('bodymask') !== '0';
   const p = new Vector3();
   const bodyParts = [];
   const sk = meshes[0]?.skeleton;
@@ -774,37 +782,48 @@ function makeWardrobe({ catalog, selection, colors, variants, failures, body, li
   });
 }
 
-export async function prepareWardrobe({ loader, nextBody, inspectOnLoad, onChange, onGarmentLoaded, onGarmentUnloaded, onColorChange }) {
+export async function prepareWardrobe({ loader, nextBody, inspectOnLoad, onChange, onGarmentLoaded, onGarmentUnloaded, onColorChange, fixedOutfit }) {
   const response = await fetch(catalogUrl, { cache: 'no-cache' });
   if (!response.ok) throw new Error('暂时无法读取换装目录');
   const raw = await response.json();
-  const catalog = readCatalog(nextBody ? { ...raw, body: nextAssets[nextBody] } : raw);
+  const transfer = nextBody === 'next3' && !!(window.__STUDIO_ONLINE__ || fixedOutfit);
+  const catalog = readCatalog(nextBody ? { ...raw, body: nextAssets[nextBody] } : raw,transfer);
 
-  const query = new URLSearchParams(location.search);
-  const selection = { ...catalog.defaults, ...readStored(catalog, WARDROBE_STORE) };
-  for (const slot of Object.keys(slots)) {
-    const qVal = query.get(slot);
-    if (qVal && hasOption(catalog, slot, qVal)) selection[slot] = qVal;
-  }
-
-  const colors = { ...DEFAULT_WARDROBE_COLORS, ...readStored(catalog, WARDROBE_COLOR_STORE) };
+  // A published outfit is complete. Never merge it with local choices or URL overrides.
+  const query = fixedOutfit ? null : new URLSearchParams(location.search);
+  const opening=transfer && window.__STUDIO_ONLINE__?.initialOutfit;
+  const selection = { ...catalog.defaults, ...(!fixedOutfit && readStored(catalog, WARDROBE_STORE)) };
+  const colors = { ...DEFAULT_WARDROBE_COLORS, ...(!fixedOutfit && readStored(catalog, WARDROBE_COLOR_STORE)) };
   for (const [slot, qKey] of [['top', 'topc'], ['bottom', 'botc'], ['footwear', 'shoec']]) {
-    const qVal = query.get(qKey);
-    if (qVal && isValidSlotColor(slot, qVal)) colors[slot] = normalizeSlotColor(slot, qVal);
+    const id = fixedOutfit ? fixedOutfit[slot] : opening?.[slot] ?? query.get(slot);
+    const color = fixedOutfit ? fixedOutfit.colors?.[slot] : query.get(qKey);
+    if (hasOption(catalog, slot, id)) selection[slot] = id;
+    else if (fixedOutfit) throw new Error('展示服装不在目录中');
+    if (isValidSlotColor(slot, color)) colors[slot] = normalizeSlotColor(slot, color);
+    else if (fixedOutfit) throw new Error('展示服装配色无效');
   }
 
-  const deferInitial = nextBody === 'next4' || ((nextBody === 'next2' || nextBody === 'next3') && inspectOnLoad);
+  const deferInitial = !fixedOutfit && (nextBody === 'next4' || ((nextBody === 'next2' || nextBody === 'next3') && inspectOnLoad));
   const initialRequests = deferInitial ? [] : Object.keys(slots).map(slot => {
     const id = selection[slot];
     const entry = catalog.slots[slot].find(e => e.id === id);
     return entry?.file ? { slot, entry } : null;
   }).filter(Boolean);
 
+  const loading=transfer ? (await import('./body-transfer.js')).startLoading() : null;
+  loading?.outfit(initialRequests.length);
+  const bodyRequest=loading?.body;
+  if (loading) delete loading.body;
   const [bodyBuf, apparelBufs] = await Promise.all([
-    fetchBuffer(assetUrl(catalog.body)),
-    Promise.allSettled(initialRequests.map(({ entry }) => fetchGarment(catalog, entry))),
+    transfer ? bodyRequest ?? loading.read(fetch(new URL('body-next3.bin',catalogUrl))) : fetchBuffer(assetUrl(catalog.body)),
+    Promise.allSettled(initialRequests.map(async ({ entry }) => {
+      const data=await fetchGarment(catalog,entry);
+      loading?.piece();
+      return data;
+    })),
   ]);
 
+  loading?.stage('scene');
   const body = await loader.parseAsync(bodyBuf, '');
 
   const baseMeshes = skinnedMeshes(body.scene);
@@ -817,7 +836,7 @@ export async function prepareWardrobe({ loader, nextBody, inspectOnLoad, onChang
   if (!liveMesh || baseMeshes.some(mesh => mesh.skeleton !== liveMesh.skeleton)) throw new Error('完整人体必须使用同一副骨架');
 
   const variants = Object.fromEntries(Object.keys(slots).map(slot => [slot, new Map([[none.id, []]])]));
-  const cache = isNextStudio && nextBody === 'next3' ? createGarmentCache() : null;
+  const cache = !fixedOutfit && isNextStudio && nextBody === 'next3' ? createGarmentCache() : null;
   const meshCorrectives = new Map(), failures = new Map(), initialMeshes = [];
   for (const [i, result] of apparelBufs.entries()) {
     const { slot, entry } = initialRequests[i];
@@ -828,6 +847,7 @@ export async function prepareWardrobe({ loader, nextBody, inspectOnLoad, onChang
       initialMeshes.push(...bound);
       variants[slot].set(entry.id, bound);
     } catch (error) {
+      if (fixedOutfit) throw error;
       // One missing GLB must not disable the entire wardrobe or change the
       // selected body. Do not overwrite the saved outfit on a failed load.
       console.warn('Initial garment unavailable', entry.id, error);
@@ -836,8 +856,9 @@ export async function prepareWardrobe({ loader, nextBody, inspectOnLoad, onChang
     }
   }
 
-  const coverage = createCoverageMasker(body, baseMeshes, variants);
+  const coverage = createCoverageMasker(body, baseMeshes, variants, !!fixedOutfit);
   if (initialMeshes.length) body.scene.add(...initialMeshes);
+  if (fixedOutfit) return { body, colors, meshCorrectives, applyCoverage: () => coverage.apply(selection) };
   const controller = makeWardrobe({
     catalog,
     selection,

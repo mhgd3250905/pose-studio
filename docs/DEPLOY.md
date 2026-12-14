@@ -1,6 +1,8 @@
 # 部署（Cloudflare Pages）
 
-V4 当前为本地源码阶段。Pages 的 `v4` 分支名沿用自早期预览，不能据此判断部署内容。发布状态按[版本总索引](VERSIONS.md)中的部署号核对。
+本页仅用于静态站。上海站主私有试用使用独立服务和 SSH 连接，操作及截止时间见[上海部署记录](STUDIO-DEPLOY.md)。不要用下文的 Pages 上传或回滚步骤处理账号、作品库和私有服务。
+
+V4 工作台尚未发布到 Pages。Pages 的 `v4` 分支名沿用自早期预览，不能据此判断部署内容。发布状态按[版本总索引](VERSIONS.md)中的部署号核对。
 
 站点是纯静态目录 `site/`，用 Cloudflare Pages「Direct Upload」部署，不需要 wrangler。工具在 `tools/deploy/`：
 

@@ -1,0 +1,41 @@
+<dialog id="studioBoot" translate="no" aria-labelledby="bootLabel">
+  <div class="bootShell">
+    <div class="bootBrand"><img src="./pose.svg" width="38" height="38" alt="">Pose Studio</div>
+    <div class="bootReadout">
+      <strong id="bootLabel" role="status" tabindex="-1" autofocus>{{START}}</strong>
+      <span id="bootPercent"></span>
+    </div>
+    <progress id="bootProgress" max="100" aria-labelledby="bootLabel"></progress>
+    <div id="bootDetail"></div>
+    <button type="button" id="bootRetry" hidden>{{RETRY}}</button>
+    <div class="bootActions">
+      <a href="/#studio" id="bootBack">{{BACK}}</a>
+      <button type="button" id="bootLanguage">{{SWITCH}}</button>
+    </div>
+  </div>
+</dialog>
+<script>
+  {
+    const panel=document.getElementById('studioBoot');
+    const retry=document.getElementById('bootRetry');
+    panel.showModal();
+    panel.oncancel=e=>e.preventDefault();
+    retry.onclick=()=>location.reload();
+    function unavailable() {
+      if (!panel.isConnected) return;
+      if (window.__studioLoad) return window.__studioLoad.fail();
+      document.getElementById('bootLabel').textContent=document.documentElement.lang==='en'
+        ? 'Could not load the editor. Check your connection.' : '编辑器加载失败，请检查网络。';
+      document.getElementById('bootProgress').hidden=true;
+      document.getElementById('bootLanguage').hidden=true;
+      retry.hidden=false;
+    }
+    // A missing entry module otherwise prevents the application from reporting its own error.
+    function scriptError(e) {
+      if (e.target?.matches?.('script[type="module"][src]')) unavailable();
+    }
+    window.addEventListener('error',scriptError,true);
+    panel.onclose=()=>window.removeEventListener('error',scriptError,true);
+    import('./body-transfer.js').then(m=>m.startLoading()).catch(unavailable);
+  }
+</script>

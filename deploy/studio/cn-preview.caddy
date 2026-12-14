@@ -1,0 +1,26 @@
+# Local rehearsal only. Do not load into the live gateway.
+https://studio.uglyk.site:18971 {
+	bind 127.0.0.1
+	tls test.crt test.key
+	route {
+		@wrong expression `{http.request.tls.server_name} != "studio.uglyk.site" || {http.request.hostport} != "studio.uglyk.site"`
+		respond @wrong 421
+		@outside not remote_ip 127.0.0.1
+		respond @outside 403
+		request_body {
+			max_size 8388608
+		}
+		reverse_proxy 127.0.0.1:8971 {
+			# Queue parallel module requests below the application's 24-connection limit.
+			transport http {
+				max_conns_per_host 16
+			}
+			header_up Host studio.uglyk.site
+			header_up X-Forwarded-Proto https
+			header_up -Forwarded
+			header_up -X-Forwarded-Host
+			header_up -X-Forwarded-For
+			header_up -X-Real-IP
+		}
+	}
+}

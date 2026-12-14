@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>{{GALLERY}} · Pose Studio</title>
+  <link rel="stylesheet" href="/portal.css">
+  <script defer src="/portal.js"></script>
+</head>
+<body>
+<header>
+  <div class="wrap top">
+    <a class="brand" href="#gallery">
+      <svg viewBox="0 0 40 40" aria-hidden="true">
+        <rect width="40" height="40" rx="12" fill="#ff704c"/>
+        <circle cx="24" cy="9" r="3.4" fill="#fff"/>
+        <path d="M7 16l11 1 6-1 8-7M22 16l-6 9-9 5m9-5 9-2 5 8" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      </svg>Pose Studio
+    </a>
+    <nav aria-label="{{NAV}}">
+      <a href="#gallery">{{GALLERY}}</a>
+      <a href="#studio">{{STUDIO}}</a>
+      <a href="#admin" id="manage" hidden>{{ADMIN}}</a>
+      <a href="/?lang={{TO}}" id="language" lang="{{SWITCH_LANG}}">{{SWITCH}}</a>
+    </nav>
+    <div class="actions" id="account"></div>
+  </div>
+</header>
+<main class="wrap">
+  <div class="hero">
+    <div class="intro">
+      <div class="eyebrow" id="label">POSE GALLERY</div>
+      <h1>{{GALLERY}}</h1>
+      <p id="hint">{{HINT}}</p>
+    </div>
+    <svg class="art" viewBox="0 0 620 248" fill="none" aria-hidden="true">
+      <defs>
+        <pattern id="dots" width="21" height="21" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#454751"/></pattern>
+        <linearGradient id="sun" x2="0" y2="1"><stop stop-color="#ff825d"/><stop offset="1" stop-color="#e64c31"/></linearGradient>
+      </defs>
+      <path fill="url(#dots)" d="M0 0h620v211H0z"/>
+      <circle cx="334" cy="114" r="94" fill="url(#sun)"/>
+      <g stroke="#cfcad1" opacity=".48">
+        <path d="M23 164Q308-87 591 133" stroke-dasharray="3 6"/>
+        <path d="M28 218H597M334 6v217M208 109h247" opacity=".5"/>
+        <path d="M142 144q132 80 342-49M146 150q137 81 330-47" opacity=".65"/>
+      </g>
+      <!-- Preparation -->
+      <g fill="#8e929f">
+        <path d="M111 119Q79 117 60 143L36 150l11 1 24-4 26-13zM98 152q-9 12-5 19l-22 18-24 22-12-3 10 10h8l31-19 34-34z" fill="#565a66"/>
+        <ellipse cx="144" cy="113" rx="9" ry="12" transform="rotate(30 144 113)"/>
+        <path d="M135 119l-4 9-8 3-17 28-17-8q7-19 18-28 8-7 19-3z"/>
+        <path d="M116 127q7-10 13-1l10 22 21 13 8 9-14-5-23-9zM92 149l16-2 31 19q5 3 2 11l-11 34 16 6h-25l4-38-30-12q-9-6-3-18"/>
+      </g>
+      <!-- Flight -->
+      <g fill="#202128">
+        <path d="M322 85l-44 17-38-5-16 3 14 4 43 8 46-11zM303 123l-38 33-46 12-19-3 8 7-8 7 24-2 49-8 45-28z"/>
+        <ellipse cx="355" cy="62" rx="10.8" ry="13.6" transform="rotate(24 355 62)"/>
+      </g>
+      <g fill="#fff4e9">
+        <path d="M350 74l-9-6-9 11q-21 5-23 22l-12 22 19 10 13-21q18-10 17-28z"/>
+        <path d="M334 80l26-10 23-21 24-21 7-14 2 11 6-1-10 10-21 25q-10 16-43 34z"/>
+        <path d="M300 116l23 6 49-9q8-1 14 5l37 35 22 10-22 1-49-31-56 10q-27 2-18-27"/>
+        <path d="M311 87l-37-31-33-6-15-7 10 1-2-5 13 5 32 3 46 31z"/>
+      </g>
+      <path fill="#ead4c8" d="M299 120l29-9-7 11-15 7 44-8-38 16z"/>
+      <!-- Landing -->
+      <g fill="#b7bac6">
+        <path d="M531 130l-27-14-29-25-9-12 4 14 26 30 29 19zM538 157l18 24-5 30-7 6h19l5-41-14-29z" fill="#636773"/>
+        <ellipse cx="559" cy="108" rx="9" ry="12" transform="rotate(23 559 108)"/>
+        <path d="M557 118l-7 11 3 25-20 8-7-32q-1-12 19-10l5-6zM538 125l37 6 21-17 9-4-8 13-20 18-37-5z"/>
+        <path d="M534 150l-32 22-32 33-16 3 18 7 37-30 39-18 2-15z"/>
+      </g>
+    </svg>
+    <div id="tools" class="actions"></div>
+  </div>
+  <div id="content" aria-live="polite">{{LOADING}}</div>
+  <noscript><span lang="zh-CN">请启用 JavaScript 查看作品。</span><span lang="en">Enable JavaScript to view the gallery.</span></noscript>
+</main>
+<footer class="wrap"><span>Pose Studio</span><span id="region"></span></footer>
+<dialog id="modal" aria-labelledby="title">
+  <div class="row"><h2 id="title"></h2><button class="close" aria-label="{{CLOSE}}">×</button></div>
+  <div id="panel"></div>
+  <p id="error" role="alert"></p>
+</dialog>
+<div role="status" id="toast" hidden></div>
+</body>
+</html>

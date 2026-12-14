@@ -5,6 +5,9 @@
   "description": "Pose Studio 姿势摆放：浏览器里给 3D 人体模型摆姿势的静态网页工具",
   "type": "module",
   "scripts": {
+    "online": "node online/local.mjs",
+    "build:online": "node online/precompress.mjs",
+    "test:online": "node tests/view-assets.mjs && node tests/view-style.mjs && node tests/online-identity.mjs && node tests/online-traffic.mjs && node tests/online-assets.mjs && node tests/online-clothes.mjs && node tests/online-api.mjs && node tests/online-local.mjs && node tests/online-audit.mjs && node tests/online-account.mjs && node tests/online-account-browser.mjs && node tests/online-language.mjs && node tests/online-editor-language.mjs && node tests/online-body-visual.mjs && node tests/online-outfit.mjs && node tests/online-progress.mjs && node tests/online-load.mjs && node tests/online-browser.mjs && node tests/online-recovery.mjs && node tests/online-import.mjs && node tests/online-mobile.mjs",
     "start": "npx --yes serve site -l 8000",
     "test:smoke": "node tests/smoke.mjs site tests/out/smoke",
     "test:workbench": "node tests/workbench.mjs",
