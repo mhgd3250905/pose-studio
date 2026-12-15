@@ -13,6 +13,10 @@ export const ART_CATALOG = Object.freeze([
   { id: 'ghibli',      short: '吉卜力',   name: '吉卜力',     sub: '蓝天白云、草地与暖色淡彩', sw: 'linear-gradient(160deg,#56aff1 0%,#9be1ff 42%,#fff9de 47% 56%,#a0cf60 62%,#598c50 100%)' },
   { id: 'cel-anime',   short: '赛璐璐',   name: '赛璐璐',     sub: '深色墨线、硬边分色与高光', sw: 'linear-gradient(125deg,#a3e4ff 0% 44%,#192446 44% 51%,#fff 51% 57%,#ffdb35 57% 100%)' },
   { id: 'court-ink',   short: '灌篮手绘', name: '灌篮手绘',   sub: '球馆暖光、清晰块面明暗', sw: 'linear-gradient(128deg,#f3e3c6 0% 37%,#be372e 37% 60%,#242126 60% 72%,#456070 72%)' },
+  { id: 'pop-noir',    short: '先锋海报', name: '先锋海报',   sub: '冷紫暗面、珊瑚侧光与胶印纸纹', sw: 'linear-gradient(135deg,#cfd5f5 0% 24%,#f2bc72 24% 42%,#e46166 42% 62%,#34243e 62% 84%,#040d0c 84% 100%)' },
+  { id: 'risograph',   short: '孔版印画', name: '孔版印画',   sub: '暖纸留白、双色叠印与轻错版网点', sw: 'linear-gradient(135deg,#f4efe4 0% 28%,#e8b23a 28% 48%,#f25c43 48% 72%,#1f4ea3 72% 100%)' },
+  { id: 'concept-paint', short: '概念手绘', name: '概念手绘', sub: '哑光厚涂笔触、自然暖肤冷影与断续炭线', sw: 'linear-gradient(135deg,#d8e0e7 0% 24%,#f0d2b8 24% 44%,#b37d62 44% 62%,#25689e 62% 84%,#15151f 84% 100%)' },
+  { id: 'fashion-ink',   short: '潮漫线稿', name: '潮漫线稿', sub: '极细针管线、冷灰平涂与阴影色指线',     sw: 'linear-gradient(135deg,#f7f7f4 0% 24%,#deb69b 24% 44%,#787168 44% 62%,#2d3132 62% 84%,#0a0d0e 84% 100%)' },
 ].map(Object.freeze));
 
 export const ART_MODES = Object.freeze(ART_CATALOG.map(x => x.id));
@@ -21,3 +25,27 @@ export const artIndex = id => Math.max(0, ART_MODES.indexOf(id));
 export const restoreArtId = (id, isNext) => isNext && id === 'sketch' ? 'pen' : id;
 export const NEXT_ART_CATALOG = Object.freeze(ART_CATALOG.filter(a => restoreArtId(a.id, true) === a.id));
 export const NEXT_ART_MODES = Object.freeze(NEXT_ART_CATALOG.map(a => a.id));
+
+// Declarative rendering capabilities per style (keeps ART_CATALOG entries minimal).
+export const ART_SPEC = Object.freeze({
+  cel:           Object.freeze({ outline: 'jfa',      paperMode: false, illustratedPaper: false, bg: '#f4efe6', floor: 0xe6dccd }),
+  shinkai:       Object.freeze({ outline: 'jfa',      paperMode: false, illustratedPaper: false, bg: '#ebf3fc', floor: 0xdce7f5 }),
+  indie:         Object.freeze({ outline: 'jfa',      paperMode: true,  illustratedPaper: false, bg: '#fbf6ee', floor: 0xeee6d8 }),
+  pen:           Object.freeze({ outline: 'jfa',      paperMode: true,  illustratedPaper: false, bg: '#fdfcf9', floor: 0xf1f0ec }),
+  sketch:        Object.freeze({ outline: 'jfa',      paperMode: false, illustratedPaper: false, bg: '#c4b7a4', floor: 0xb2a490 }),
+  watercolor:    Object.freeze({ outline: 'none',     paperMode: false, illustratedPaper: false, bg: '#eceae4', floor: 0xe2dfd8 }),
+  oil:           Object.freeze({ outline: 'none',     paperMode: false, illustratedPaper: false, bg: '#e8dfd0', floor: 0xd8cdb8 }),
+  'oil-classic': Object.freeze({ outline: 'jfa',      paperMode: true,  illustratedPaper: false, bg: '#ede5d6', floor: 0xdccfb9 }),
+  gouache:       Object.freeze({ outline: 'none',     paperMode: false, illustratedPaper: false, bg: '#f1e9da', floor: 0xe3d8c4 }),
+  arcane:        Object.freeze({ outline: 'jfa',      paperMode: true,  illustratedPaper: false, bg: '#d6d3cd', floor: 0xc2beb6 }),
+  ghibli:        Object.freeze({ outline: 'jfa',      paperMode: true,  illustratedPaper: true,  bg: '#cce2d0', floor: 0xacc58c }),
+  'cel-anime':   Object.freeze({ outline: 'jfa',      paperMode: true,  illustratedPaper: true,  bg: '#ccebfb', floor: 0xf5d65a }),
+  'court-ink':   Object.freeze({ outline: 'jfa',      paperMode: true,  illustratedPaper: true,  bg: '#ede4d8', floor: 0xc18251 }),
+  'pop-noir':      Object.freeze({ outline: 'interior', paperMode: true,  illustratedPaper: false, bg: '#cfd5f5', floor: 0x959ece }),
+  risograph:       Object.freeze({ outline: 'interior', paperMode: true,  illustratedPaper: false, bg: '#f4efe4', floor: 0xc8c3b4 }),
+  'concept-paint': Object.freeze({ outline: 'interior', paperMode: true,  illustratedPaper: false, bg: '#d8e0e7', floor: 0xb4bfc9 }),
+  'fashion-ink':   Object.freeze({ outline: 'interior', paperMode: true,  illustratedPaper: false, bg: '#f7f7f4', floor: 0xdad9d3 }),
+});
+export const artSpec = id => ART_SPEC[id] || ART_SPEC.cel;
+export const artOutlineMode = id => artSpec(id).outline;
+export const isPaperArt = id => artSpec(id).paperMode;

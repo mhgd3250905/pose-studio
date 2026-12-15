@@ -2,9 +2,14 @@
 // Colours are linear. Use the material region, not brightness, to decide
 // what is skin, fabric or hair. Keep large strokes in the bind pose, with
 // only paper grain and nib marks in image space.
+import { ART_PRIMITIVES_GLSL } from './art-primitives.js';
+
 export const mediaFunctions = /* glsl */ `
-#if ART_STYLE == 2 || ART_STYLE == 3 || ART_STYLE == 7 || ART_STYLE == 9 || ART_STYLE == 10 || ART_STYLE == 11 || ART_STYLE == 12
+#if ART_STYLE == 2 || ART_STYLE == 3 || ART_STYLE == 7 || ART_STYLE == 9 || ART_STYLE == 10 || ART_STYLE == 11 || ART_STYLE == 12 || ART_STYLE == 13 || ART_STYLE == 14 || ART_STYLE == 15 || ART_STYLE == 16
 #define PAINT_MEDIA
+#if ART_STYLE == 13 || ART_STYLE == 14 || ART_STYLE == 15 || ART_STYLE == 16
+${ART_PRIMITIVES_GLSL}
+#endif
 float cutTone(float v, float edge, float softness) {
   float w = max(softness, min(.07, fwidth(v)*.65));
   return smoothstep(edge-w,edge+w,v);
@@ -38,7 +43,7 @@ vec3 brushLoad(vec3 p) {
 }
 #endif
 
-vec3 printColor(vec3 alb, vec3 shade, vec3 n, float nl, vec3 p, vec3 key, vec3 ambient, int region) {
+vec3 printColor(vec3 alb, vec3 shade, vec3 n, vec3 geoN, vec3 v, float nl, vec3 p, vec3 key, vec3 ambient, vec3 upDir, vec3 rimCol, vec2 rimDir, int region) {
   bool skin = region == 0;
   bool hair = region == 4;
   float value = sqrt(dot(alb,vec3(.2126,.7152,.0722)));
@@ -226,6 +231,398 @@ vec3 printColor(vec3 alb, vec3 shade, vec3 n, float nl, vec3 p, vec3 key, vec3 a
     vec3 color = mix(shadow,top*mix(vec3(1.),light,.39),keyMask);
     color += vec3(.94,.89,.84)*highlight*(skin?.097:hair?0.:.069*value);
     return clamp(color,0.,1.);
+  #elif ART_STYLE == 13
+    // Editorial Graphic / Pop-Noir Poster (Robert Valley / Spider-Verse):
+    // True 3D directional front-side chiaroscuro key (~50/50 lit/shadow split that
+    // preserves fair skin & white cloth on lit planes while shifting shadow planes
+    // into cool mauve-violet/periwinkle, paired with a broad opposite coral split-rim).
+    vec3 gn = hair ? normalize(mix(n, geoN, 0.14)) : normalize(mix(n, geoN, skin ? 0.46 : 0.56));
+    vec3 sL = normalize(uLight);
+    // Dramatic front-left elevated 3/4 key: naturally splits standing faces/torsos ~50/50
+    // and drops tilted-down/turned-away portraits deeper into moody chiaroscuro shadow.
+    vec3 keyDir = normalize(mix(vec3(-0.64, 0.56, 0.52), vec3(sL.x, max(sL.y, 0.32), max(sL.z, 0.18)), 0.25));
+    vec3 hairKeyDir = normalize(mix(keyDir, vec3(-0.28, 0.86, 0.42), 0.35));
+    vec3 sideRimDir = normalize(vec3(0.84, 0.16, -0.50));
+    vec3 navyFoldDir = normalize(vec3(-0.58, 0.22, 0.78));
+
+    float kKey = dot(gn, hair ? hairKeyDir : keyDir);
+    float kFold = dot(geoN, navyFoldDir);
+    // Lock obsidian, jet, stealth, navy, slate & black hair cleanly into graphic noir + navy.
+    float darkMask = 1.0 - smoothstep(0.22, 0.30, value);
+    float brightMask = smoothstep(0.58, 0.70, value);
+
+    // Anisotropic swept tuft breakup strictly on hair crowns; razor-hard cuts on skin & cloth.
+    float litCut = skin ? 0.16 : (hair ? 0.30 : 0.18);
+    float kKeyS = hair ? (scallopTerminator(kKey - litCut, p, 17.5, 0.24) + litCut) : kKey;
+    float litMask = hardStepAA(kKeyS, litCut, 0.005);
+    float crownHi = hardStepAA(kKeyS, skin ? 0.74 : 0.76, 0.006);
+
+    // Broad, flat geometric coral-vermilion side-light ribbon on the shadow side.
+    float rimW = mix(skin ? 0.52 : (hair ? 0.50 : 0.48), 0.26, darkMask);
+    vec3 rimN = hair ? normalize(gn + vec3(0.0, 0.04, 0.0)) : gn;
+    float rimRaw = splitRimPlane(rimN, v, sideRimDir, kKey, rimW, 0.005);
+    if (hair) {
+      float sideDot = dot(rimN, sideRimDir);
+      float sSide = scallopTerminator(sideDot - (1.0 - rimW), p + vec3(3.1, 1.7, 5.3), 17.5, 0.16) + (1.0 - rimW);
+      float grazeH = 1.0 - clamp(dot(rimN, v), 0.0, 1.0);
+      rimRaw = hardStepAA(sSide + 0.15 * pow(grazeH, 1.35) - 0.08 * max(kKey, 0.0), 1.0 - rimW, 0.005);
+    }
+    float rimMask = rimRaw * (1.0 - litMask * 0.85);
+    float rimHot = splitRimPlane(rimN, v, sideRimDir, kKey, rimW * 0.42, 0.005) * rimMask;
+
+    // Linear palette anchors (exact sRGB->linear conversions):
+    vec3 C_GOLD      = vec3(0.904, 0.515, 0.144); // #F4BE6A warm editorial amber-gold
+    vec3 C_CORAL     = vec3(0.823, 0.112, 0.102); // #EA5E5A broad coral-vermilion rim
+    vec3 C_VERM      = vec3(0.807, 0.072, 0.062); // #E64A45 hot outer coral rim
+    vec3 C_TERM_WARM = vec3(0.738, 0.178, 0.168); // #DF7572 crisp skin terminator bounce
+    vec3 C_PERI_MID  = vec3(0.195, 0.210, 0.565); // #7A7EC6 periwinkle-lavender cloth mid-shadow
+    vec3 C_PERI_DEEP = vec3(0.112, 0.122, 0.422); // #5E62AE periwinkle-indigo deep shadow
+    vec3 C_SKIN_SH   = vec3(0.266, 0.114, 0.238); // #8E5F86 fair-skin cool mauve-violet shadow
+    vec3 C_SKIN_DEEP = vec3(0.106, 0.040, 0.104); // #5C385B deep velvety plum core shadow
+    vec3 C_PLUM_DEEP = vec3(0.036, 0.019, 0.052); // #352541 deep chromatic cloth shadow
+    vec3 C_INK       = vec3(0.0018, 0.0036, 0.0060); // #060C12 graphic noir black
+    vec3 C_HAIR_INK  = vec3(0.0024, 0.0038, 0.0075); // #080C14 black hair ink anchor
+    vec3 C_HAIR_IND  = vec3(0.018, 0.030, 0.095);    // #243056 cool slate-indigo black-hair crown
+    vec3 C_NAVY_DEEP = vec3(0.0085, 0.025, 0.064);   // #162B47 crisp midnight-navy fold
+    vec3 C_NAVY_LIT  = vec3(0.014, 0.040, 0.108);    // #1F385C cool midnight-navy lit plane
+    vec3 C_SLATE     = vec3(0.015, 0.044, 0.112);    // #203B5E restrained dark-garment rim
+    vec3 C_SPEC      = vec3(1.0, 0.905, 0.672);      // #FFF4D6 crisp specular glint (shoes only)
+
+    vec3 envKey = mix(vec3(1.0), light, 0.22);
+    vec3 envSky = mix(vec3(1.0), sky, 0.18);
+    vec3 satAlb = satBoost(alb, 1.18);
+    vec3 color;
+
+    if (skin) {
+      // Luminous fair skin on lit planes (~50%), hard-cut cool mauve-violet shadow on
+      // turned-away planes + razor-crisp warm coral-rose terminator edge & broad coral rim.
+      vec3 litSkin = mix(alb * vec3(1.03, 0.96, 0.87), vec3(0.92, 0.64, 0.41), 0.18) * envKey;
+      litSkin = mix(litSkin, mix(litSkin, C_GOLD, 0.42), crownHi * 0.55);
+      vec3 midShSkin = mix(alb * vec3(0.29, 0.17, 0.44), C_SKIN_SH, 0.72) * envSky;
+      vec3 deepShSkin = C_SKIN_DEEP * envSky;
+      color = chromaticRamp3(kKeyS, vec2(-0.28, litCut), 0.005, deepShSkin, midShSkin, litSkin);
+      // Tight warm subsurface coral edge strictly at the shadow terminator.
+      float termEdge = hardStepAA(kKeyS, litCut - 0.06, 0.005) * (1.0 - litMask);
+      color = mix(color, C_TERM_WARM * envKey, termEdge * 0.72);
+      vec3 skinRim = mix(C_CORAL, C_VERM, 0.30 + 0.40 * rimHot) * envKey;
+      color = mix(color, skinRim, rimMask * 0.90);
+    } else if (hair) {
+      // Hair: blonde/silver splits ~45/55 golden-amber crown vs periwinkle-indigo shadow;
+      // black hair locks to ink black + cool slate-indigo crown (zero warm brown/grey).
+      vec3 shLight = mix(satAlb * vec3(0.32, 0.34, 0.72), vec3(0.123, 0.133, 0.456), 0.74);
+      vec3 shMid   = mix(satAlb * 0.20 + C_PLUM_DEEP * 0.35, C_PLUM_DEEP, 0.62);
+      vec3 shDark  = mix(C_HAIR_INK, C_NAVY_DEEP, hardStepAA(kFold, 0.38, 0.008));
+      vec3 shHair  = mix(mix(shMid, shLight, brightMask), shDark, darkMask) * envSky;
+
+      vec3 topLight = mix(alb * 1.04, C_GOLD, 0.60);
+      vec3 topMid   = mix(satAlb * vec3(1.05, 0.86, 0.60), C_GOLD, 0.44);
+      vec3 topDark  = C_HAIR_IND;
+      vec3 topHair  = mix(mix(topMid, topLight, brightMask), topDark, darkMask) * envKey;
+
+      color = mix(shHair, topHair, litMask);
+      vec3 rimHair = mix(mix(C_CORAL, C_VERM, 0.30 + 0.35 * rimHot), mix(C_SLATE, C_CORAL * 0.76, 0.58), darkMask) * envKey;
+      color = mix(color, rimHair, rimMask * mix(0.86, 0.74, darkMask));
+    } else {
+      // Arbitrary wardrobe & shoes: crisp white stays crisp ivory-white on lit planes,
+      // vivid colors keep hue identity, darks lock to noir ink + midnight-navy folds.
+      float foldMask = hardStepAA(kFold, 0.34, 0.006);
+      vec3 deepDark  = C_INK;
+      vec3 deepMid   = mix(satAlb * 0.15, C_PLUM_DEEP, 0.68);
+      vec3 deepLight = mix(alb * vec3(0.26, 0.28, 0.66), C_PERI_DEEP, 0.70);
+      vec3 deepCloth = mix(mix(deepMid, deepLight, brightMask), deepDark, darkMask) * envSky;
+
+      vec3 shDark  = mix(C_INK, C_NAVY_DEEP, foldMask);
+      vec3 shMid   = mix(satAlb * vec3(0.32, 0.22, 0.48), vec3(0.095, 0.048, 0.145), 0.48);
+      vec3 shLight = mix(alb * vec3(0.28, 0.30, 0.68), C_PERI_MID, 0.72);
+      vec3 shCloth = mix(mix(shMid, shLight, brightMask), shDark, darkMask) * envSky;
+
+      vec3 litDark  = C_NAVY_LIT;
+      vec3 litMid   = satAlb * vec3(1.03, 0.99, 0.94);
+      litMid = mix(litMid, mix(litMid, C_GOLD, 0.36), crownHi * 0.75);
+      vec3 litLight = mix(alb * vec3(1.02, 1.00, 0.96), vec3(0.95, 0.84, 0.64), 0.14);
+      litLight = mix(litLight, mix(litLight, C_GOLD, 0.34), crownHi * 0.70);
+      vec3 litCloth = mix(mix(litMid, litLight, brightMask), litDark, darkMask) * envKey;
+
+      color = chromaticRamp3(kKeyS, vec2(-0.26, litCut), 0.005, deepCloth, shCloth, litCloth);
+      vec3 rimBright = mix(alb * 0.24 + C_CORAL * 0.80, mix(C_CORAL, C_VERM, 0.30 + 0.35 * rimHot), 0.72);
+      vec3 rimDark   = mix(C_SLATE, C_CORAL * 0.66, 0.34 + 0.44 * rimHot);
+      vec3 rimCloth  = mix(rimBright, rimDark, darkMask) * envKey;
+      color = mix(color, rimCloth, rimMask * mix(0.84, 0.70, darkMask));
+    }
+
+    // Hair, skin & matte cloth are 100% matte; reserve razor-tight glint ONLY for footwear/hard trim.
+    if (region == 3) {
+      float spec = graphicSpec(geoN, v, keyDir, 0.966, 0.005) * litMask * (1.0 - darkMask * 0.55);
+      color = mix(color, C_SPEC, spec * 0.78);
+    }
+    return clamp(color, 0.0, 1.0);
+  #elif ART_STYLE == 14
+    // Japanese Indie-Zine Risograph Print:
+    // Warm cream paper stock, 3-ink overprint (golden ochre, fluorescent coral,
+    // cobalt blue + deep indigo anchor) with rotated circular halftone dot breakup.
+    vec3 gn = hair ? normalize(mix(n, geoN, 0.16)) : normalize(mix(n, geoN, skin ? 0.42 : 0.50));
+    vec3 sL = normalize(uLight);
+    vec3 rKey = normalize(mix(vec3(-0.36, 0.78, 0.51), vec3(sL.x, max(sL.y, 0.38), max(sL.z, 0.22)), 0.40));
+    vec3 rRimDir = normalize(vec3(0.84, 0.22, -0.46));
+
+    float rL = dot(gn, rKey);
+    float darkMask = 1.0 - smoothstep(0.22, 0.30, value);
+    float brightMask = smoothstep(0.58, 0.70, value);
+
+    // Linear Risograph ink primaries:
+    vec3 R_PAPER  = vec3(0.905, 0.863, 0.776); // #F4EFE4 warm uncoated paper
+    vec3 R_OCHRE  = vec3(0.807, 0.445, 0.042); // #E8B23A golden ochre ink
+    vec3 R_CORAL  = vec3(0.888, 0.107, 0.056); // #F25C43 fluorescent coral-vermilion
+    vec3 R_COBALT = vec3(0.014, 0.076, 0.366); // #1F4EA3 cobalt blue shadow ink
+    vec3 R_INDIGO = vec3(0.006, 0.017, 0.076); // #12234E deep indigo ink anchor
+
+    // Finer halftone dot spacing on skin/face so full-body faces stay crisp.
+    float dotSpacing = skin ? 3.2 : 4.6;
+    float shadeBand = skin ? (1.0 - smoothstep(-0.20, 0.24, rL)) : (1.0 - smoothstep(-0.22, 0.30, rL));
+    float dots = halftoneBreakup(px, shadeBand * 0.90, dotSpacing, 0.5236);
+    float coreShadow = 1.0 - hardStepAA(rL, -0.22, 0.008);
+    float inkCoverage = max(coreShadow, dots * (1.0 - hardStepAA(rL, skin ? 0.26 : 0.32, 0.010)));
+    float topMask = hardStepAA(rL, 0.56, 0.008);
+    float rimMask = splitRimPlane(gn, v, rRimDir, rL, mix(0.46, 0.28, darkMask), 0.008) * (1.0 - topMask * 0.65);
+
+    vec3 envKey = mix(vec3(1.0), light, 0.20);
+    vec3 satAlb = satBoost(alb, 1.24);
+    vec3 litCol, shCol, rimInk;
+
+    if (skin) {
+      litCol = mix(R_PAPER, mix(alb, R_OCHRE, 0.16), 0.52);
+      vec3 topSkin = mix(R_PAPER, R_OCHRE, 0.30);
+      litCol = mix(litCol, topSkin, topMask * 0.48);
+      shCol = mix(mix(R_COBALT, R_CORAL, 0.34), R_PAPER, 0.20);
+      rimInk = mix(litCol, R_CORAL, 0.72);
+    } else if (hair) {
+      vec3 litBright = mix(R_PAPER, mix(alb, R_OCHRE, 0.40), 0.68);
+      vec3 litDark   = R_COBALT;
+      litCol = mix(mix(mix(satAlb, R_OCHRE, 0.26), litBright, brightMask), litDark, darkMask);
+      shCol  = mix(mix(R_COBALT, R_COBALT * 0.85 + satAlb * 0.25, 0.35), R_INDIGO, darkMask);
+      rimInk = mix(R_CORAL, mix(R_COBALT, R_CORAL, 0.55), darkMask);
+    } else {
+      vec3 litLight = mix(R_PAPER, alb * 1.04, 0.48);
+      vec3 litMid   = mix(satAlb, R_PAPER, 0.16);
+      vec3 litDark  = mix(R_INDIGO, R_COBALT, 0.68);
+      litCol = mix(mix(litMid, litLight, brightMask), litDark, darkMask);
+      litCol = mix(litCol, mix(litCol, R_OCHRE, 0.56), topMask * (1.0 - darkMask));
+
+      vec3 shLight = mix(R_COBALT, R_PAPER, 0.22);
+      vec3 shMid   = mix(satAlb * vec3(0.24, 0.32, 0.78), R_COBALT, 0.66);
+      shCol = mix(mix(shMid, shLight, brightMask), R_INDIGO, darkMask);
+      rimInk = mix(mix(R_CORAL, satAlb * 0.35 + R_CORAL * 0.72, 0.35), mix(R_COBALT * 1.35, R_CORAL, 0.42), darkMask);
+    }
+
+    vec3 color = mix(litCol * envKey, shCol, inkCoverage);
+    float rimDot = halftoneBreakup(px, rimMask * 0.85, skin ? 3.2 : 4.2, 1.0472);
+    color = mix(color, rimInk * envKey, max(rimMask * 0.86, rimDot * 0.30 * rimMask));
+
+    // Matte print finish: reserve razor-tight paper glint ONLY for footwear/hard trim.
+    if (region == 3) {
+      float spec = graphicSpec(geoN, v, rKey, 0.966, 0.006) * topMask * (1.0 - darkMask * 0.5);
+      color = mix(color, R_PAPER, spec * 0.65);
+    }
+    return clamp(color, 0.0, 1.0);
+  #elif ART_STYLE == 15
+    // Concept Paint (Blender NPR Matte Gouache + Broken Grease-Pencil Sketch):
+    // 3D surface-locked flat-brush gouache facets on cloth & hair (zero orbit swimming),
+    // clean sculptural warm-blooded skin, cool lilac-grey shadows on whites, and 100% matte finish.
+    float darkMask = 1.0 - smoothstep(0.22, 0.30, value);
+    float brightMask = smoothstep(0.62, 0.76, value);
+    vec3 gn = hair ? normalize(mix(n, geoN, 0.18)) : normalize(mix(n, geoN, skin ? 0.36 : mix(0.52, 0.18, brightMask)));
+    vec3 sL = normalize(uLight);
+    // Natural elevated front-side 3/4 studio key (~55% lit / 45% shadow).
+    vec3 cKeyDir = normalize(mix(vec3(-0.56, 0.58, 0.59), vec3(sL.x, max(sL.y, 0.34), max(sL.z, 0.24)), 0.32));
+    vec3 skyBounceDir = normalize(vec3(0.64, 0.54, -0.54));
+
+    float kL = dot(gn, cKeyDir);
+    float kSky = dot(gn, skyBounceDir);
+    float graze = 1.0 - clamp(dot(gn, v), 0.0, 1.0);
+    bool cloth = region == 1 || region == 2;
+
+    // Linear palette anchors calibrated to Sup_(3d) daylight concept-art swatches:
+    vec3 C_SKY_BOUNCE = vec3(0.716, 0.807, 0.905); // #DCE8F4 airy daylight sky bounce
+    vec3 C_SKIN_TERM  = vec3(0.728, 0.270, 0.168); // #DE8E72 warm terracotta subsurface edge
+    vec3 C_SKIN_SH    = vec3(0.314, 0.141, 0.084); // #986952 warm caramel-umber shadow
+    vec3 C_SKIN_CORE  = vec3(0.209, 0.084, 0.049); // #7E523F deep warm umber crevice
+    vec3 C_WHITE_LIT  = vec3(0.888, 0.922, 0.947); // #F2F6F9 crisp cool-daylight white
+    vec3 C_WHITE_SH   = vec3(0.371, 0.342, 0.434); // #A49EB0 muted cool lilac-grey shadow
+    vec3 C_WHITE_DEEP = vec3(0.262, 0.238, 0.328); // #8C869B cool lavender-taupe core
+    vec3 C_DARK_CORE  = vec3(0.003, 0.0035, 0.006); // #0B0C12 matte obsidian crevice
+    vec3 C_DARK_MID   = vec3(0.007, 0.007, 0.014);  // #15151F matte charcoal-obsidian
+    vec3 C_DARK_LIT   = vec3(0.020, 0.034, 0.068);  // #26344A cool-slate matte brush plane
+
+    vec3 envKey = mix(vec3(1.0), light, 0.26);
+    vec3 envSky = mix(vec3(1.0), sky, 0.22);
+    vec3 satAlb = satBoost(alb, 1.16);
+    vec3 color;
+
+    if (skin) {
+      // Skin is 100% clean, warm-blooded & sculptural (ZERO blotchy brush noise on faces).
+      vec3 litSkin = mix(alb * vec3(1.01, 0.96, 0.91), vec3(0.88, 0.62, 0.44), 0.14) * envKey;
+      vec3 midSh = mix(alb * vec3(0.36, 0.22, 0.16), C_SKIN_SH, 0.62) * envSky;
+      vec3 coreSh = mix(alb * vec3(0.24, 0.13, 0.09), C_SKIN_CORE, 0.65) * envSky;
+      color = chromaticRamp3(kL, vec2(-0.34, 0.10), 0.008, coreSh, midSh, litSkin);
+      // Warm terracotta-peach subsurface step right along the shadow terminator.
+      float sssBand = hardStepAA(kL, 0.03, 0.008) * (1.0 - hardStepAA(kL, 0.11, 0.008));
+      color = mix(color, C_SKIN_TERM * envKey, sssBand * 0.56);
+      // Whisper of cool daylight sky-bounce only on extreme shadow-side grazing edges.
+      float skyEdge = splitRimPlane(gn, v, skyBounceDir, kL, 0.28, 0.012) * (1.0 - hardStepAA(kL, 0.12, 0.010));
+      color = mix(color, mix(color, C_SKY_BOUNCE, 0.34), skyEdge * 0.36);
+    } else if (hair) {
+      // Crisp 2-3 tone flat-painted lock planes locked in 3D head space (100% matte).
+      vec2 hb = brushFacet3D(p, gn, vec3(14.0, 6.0, 14.0));
+      float hL = kL + hb.x * 0.28;
+      vec3 litBright = mix(alb * 1.05, vec3(0.92, 0.82, 0.66), 0.18);
+      vec3 litDark = mix(C_DARK_LIT, satAlb * 1.15, 0.32);
+      vec3 litHair = mix(mix(satAlb * 1.06, litBright, brightMask), litDark, darkMask) * envKey;
+
+      vec3 midHair = mix(mix(satAlb * vec3(0.60, 0.54, 0.62), alb * vec3(0.56, 0.52, 0.64), brightMask), C_DARK_MID, darkMask) * envSky;
+      vec3 deepHair = mix(mix(satAlb * vec3(0.32, 0.28, 0.38), alb * vec3(0.34, 0.32, 0.46), brightMask), C_DARK_CORE, darkMask) * envSky;
+
+      color = chromaticRamp3(hL, vec2(-0.26, 0.16), 0.007, deepHair, midHair, litHair);
+      float skyLock = hb.y * hardStepAA(kSky + 0.18 * graze, 0.34, 0.012) * (1.0 - darkMask * 0.45);
+      color = mix(color, mix(color, C_SKY_BOUNCE, 0.28), skyLock * 0.38);
+    } else {
+      // Cloth & footwear: strong vertical-drape 3D flat-brush gouache facets (rock-solid on 1s).
+      vec3 stretch = cloth ? vec3(10.5, 2.7, 10.5) : vec3(13.0, 11.0, 13.0);
+      vec2 br = brushFacet3D(p, gn, stretch);
+      // White tees stay pure & airy on lit chest, breaking gently ONLY along the lilac-grey shadow edge;
+      // colored/denim cloth gets bold multi-value gouache flat-brush strokes!
+      float whiteTermEnv = exp(-pow((kL - 0.12) / 0.16, 2.0));
+      float brushAmp = mix(cloth ? 0.50 : 0.20, 0.14 * whiteTermEnv, brightMask);
+      float bL = kL + br.x * brushAmp;
+
+      // 3-step matte gouache planes (deep shadow -> mid painted plane -> lit plane):
+      vec3 deepLight = mix(alb * vec3(0.34, 0.32, 0.44), C_WHITE_DEEP, 0.66);
+      vec3 deepMid   = satAlb * vec3(0.24, 0.34, 0.52);
+      vec3 deepDark  = C_DARK_CORE;
+      vec3 deepCloth = mix(mix(deepMid, deepLight, brightMask), deepDark, darkMask) * envSky;
+
+      vec3 midLight = mix(alb * vec3(0.52, 0.50, 0.60), C_WHITE_SH, 0.64);
+      vec3 midMid   = satAlb * vec3(0.56, 0.64, 0.78);
+      vec3 midDark  = C_DARK_MID;
+      vec3 midCloth = mix(mix(midMid, midLight, brightMask), midDark, darkMask) * envSky;
+
+      vec3 litLight = mix(alb * vec3(1.02, 1.03, 1.04), C_WHITE_LIT, 0.48);
+      vec3 litMid   = satAlb * vec3(1.06, 1.05, 1.03);
+      vec3 litDark  = C_DARK_LIT;
+      vec3 litCloth = mix(mix(litMid, litLight, brightMask), litDark, darkMask) * envKey;
+
+      color = chromaticRamp3(bL, vec2(-0.26, 0.14), 0.006, deepCloth, midCloth, litCloth);
+
+      // Bold multi-value flat-brush gouache strokes inside colored/denim cloth (disabled on white tees).
+      float colorCloth = (1.0 - brightMask) * (1.0 - darkMask * 0.55) * (cloth ? 1.0 : 0.45);
+      float strokeHi = hardStepAA(br.x, 0.14, 0.008);
+      float strokeLo = hardStepAA(-br.x, 0.14, 0.008);
+      vec3 hiFacet = color * 1.38 + vec3(0.025, 0.055, 0.105) * (0.35 + value);
+      vec3 loFacet = color * vec3(0.66, 0.72, 0.82);
+      color = mix(color, hiFacet, strokeHi * 0.58 * colorCloth);
+      color = mix(color, loFacet, strokeLo * 0.52 * colorCloth);
+
+      // Harmonized matte cool cerulean-slate sky-bounce gouache dabs (capped lift, zero harsh white shard).
+      float foldSky = hardStepAA(kSky + 0.22 * graze, 0.20, 0.012);
+      float dabMask = br.y * foldSky * (1.0 - brightMask * 0.90);
+      vec3 dabCol = mix(
+        mix(litMid * 1.24 + vec3(0.032, 0.068, 0.125), vec3(0.105, 0.265, 0.495), 0.32),
+        C_DARK_LIT * 1.48,
+        darkMask
+      );
+      color = mix(color, dabCol * envKey, dabMask * (cloth ? 0.58 : 0.28));
+
+      // Subtle cool sky-bounce grazing whisper on shadowed cloth (restrained matte edge).
+      float softRim = splitRimPlane(gn, v, skyBounceDir, kL, 0.20, 0.014) * (1.0 - hardStepAA(kL, 0.12, 0.010));
+      color = mix(color, mix(color, C_SKY_BOUNCE, 0.24), softRim * mix(0.24, 0.14, darkMask));
+    }
+
+    // 100% matte skin, hair & cloth; tiny restrained matte-rubber edge highlight ONLY on footwear.
+    if (region == 3) {
+      float spec = graphicSpec(geoN, v, cKeyDir, 0.968, 0.008) * hardStepAA(kL, 0.16, 0.008) * (1.0 - darkMask * 0.65);
+      color = mix(color, C_WHITE_LIT, spec * 0.38);
+    }
+    return clamp(color, 0.0, 1.0);
+  #elif ART_STYLE == 16
+    // Fashion Ink (Editorial 2D Lookbook / Moebius / Modern Comic Lineart):
+    // Pure 2-step flat matte cel with desaturated olive-taupe/cool-greige shadows,
+    // razor-thin shadow-boundary ink ("阴影色指线"), comic spotting blacks, zero shine.
+    float darkMask = 1.0 - smoothstep(0.20, 0.28, value);
+    float brightMask = smoothstep(0.64, 0.76, value);
+    vec3 gn = hair ? normalize(mix(n, geoN, 0.18)) : normalize(mix(n, geoN, skin ? 0.44 : mix(0.52, 0.26, brightMask)));
+    vec3 sL = normalize(uLight);
+    // Elevated front-side 3/4 editorial key (~58% lit / ~42% shadow).
+    vec3 fKeyDir = normalize(mix(vec3(-0.54, 0.56, 0.63), vec3(sL.x, max(sL.y, 0.34), max(sL.z, 0.28)), 0.28));
+    // Smooth low-frequency 3D bind-space warp for sculpted 2D character-sheet shadow shapes.
+    float sculpt = (vnoise3(p * 4.2) - 0.5) * 0.075;
+    float nlW = dot(gn, fKeyDir) + sculpt;
+    float faceGate = smoothstep(0.10, 0.28, abs(dot(gn, v)));
+
+    // Linear palette anchors (exact sRGB->linear conversions):
+    vec3 F_PEN        = vec3(0.012, 0.010, 0.009);   // #1D1A18 shadow-boundary ink
+    vec3 F_SPOT_BLK   = vec3(0.0028, 0.0038, 0.0042); // #0A0D0E comic spotting black
+    vec3 F_TUCK_BLK   = vec3(0.0056, 0.0065, 0.0070); // #121415 skin crevice black tuck
+    vec3 F_SKIN_SH    = vec3(0.275, 0.216, 0.171);   // #8F8073 fresh editorial cool-taupe
+    vec3 F_SKIN_DEEP  = vec3(0.205, 0.162, 0.127);   // #7D7064 deeper warm-taupe shadow
+    vec3 F_WHITE_LIT  = vec3(0.888, 0.880, 0.839);   // #F2F1EC matte warm-ivory white
+    vec3 F_WHITE_SH   = vec3(0.381, 0.392, 0.371);   // #A6A8A4 cool editorial stone-grey
+    vec3 F_SUIT_MAIN  = vec3(0.028, 0.032, 0.033);   // #2E3233 matte charcoal-slate suit
+    vec3 F_SUIT_FOLD  = vec3(0.048, 0.064, 0.066);   // #3E4748 cool-teal-slate upper fold
+    vec3 F_HAIR_BLOND = vec3(0.776, 0.701, 0.597);   // #E4DACB pale champagne-cream hair
+    vec3 F_HAIR_SH    = vec3(0.413, 0.376, 0.328);   // #ACA59B flat cool greige-taupe hair
+    vec3 F_HAIR_CHAR  = vec3(0.023, 0.027, 0.031);   // #2A2E31 matte charcoal-slate dark hair
+    vec3 F_HAIR_BLK   = vec3(0.0030, 0.0040, 0.0050); // #0B0E10 solid ink-black hair shadow
+
+    vec3 envKey = mix(vec3(1.0), light, 0.16);
+    vec3 envSky = mix(vec3(1.0), sky, 0.14);
+    vec3 edAlb = satBoost(alb, 0.80);
+    vec3 color;
+
+    if (skin) {
+      float litCut = 0.05;
+      vec3 litSkin = mix(satBoost(alb, 0.88) * vec3(0.96, 0.90, 0.84), vec3(0.804, 0.527, 0.356), 0.28) * envKey;
+      vec3 shSkin = mix(F_SKIN_DEEP, F_SKIN_SH, hardStepAA(nlW, -0.26, 0.006)) * envSky;
+      color = chromaticRamp3(nlW, vec2(-0.52, litCut), 0.005, F_TUCK_BLK, shSkin, litSkin);
+      float inkEdge = shadowEdgeInk(nlW - litCut, 0.85) * faceGate;
+      color = mix(color, F_PEN, inkEdge * 0.72);
+    } else if (hair) {
+      float litCut = 0.08;
+      vec3 litLight = mix(satBoost(alb, 0.72), F_HAIR_BLOND, 0.62);
+      vec3 litMid   = edAlb * vec3(0.98, 0.96, 0.94);
+      vec3 litHair  = mix(mix(litMid, litLight, brightMask), F_HAIR_CHAR, darkMask) * envKey;
+
+      vec3 shLight  = mix(satBoost(alb, 0.50) * 0.56, F_HAIR_SH, 0.68);
+      vec3 shMid    = satBoost(alb, 0.52) * vec3(0.36, 0.37, 0.39) + vec3(0.018, 0.019, 0.020);
+      vec3 shHair   = mix(mix(shMid, shLight, brightMask), F_HAIR_BLK, darkMask) * envSky;
+
+      color = mix(shHair, litHair, hardStepAA(nlW, litCut, 0.005));
+      float inkEdge = shadowEdgeInk(nlW - litCut, 0.85) * faceGate * (1.0 - darkMask);
+      color = mix(color, F_PEN, inkEdge * 0.65);
+    } else {
+      float litCut = 0.06;
+      // Dark tailored suit / obsidian / jet / navy: matte charcoal + cool-teal upper fold (lit side only) + spotting black.
+      float darkLit = hardStepAA(dot(n, fKeyDir), 0.18, 0.008);
+      float darkFold = hardStepAA(nlW, 0.52, 0.005) * darkLit;
+      vec3 darkBase = mix(F_SPOT_BLK, F_SUIT_MAIN * envSky, hardStepAA(nlW, -0.14, 0.005));
+      vec3 darkCol = mix(darkBase, F_SUIT_FOLD * envKey, darkFold);
+
+      // White / bright & colored editorial flat matte cel:
+      vec3 litLight = mix(satBoost(alb, 0.82), F_WHITE_LIT, 0.56) * envKey;
+      vec3 litMid   = edAlb * vec3(0.99, 0.98, 0.96) * envKey;
+      vec3 litCloth = mix(litMid, litLight, brightMask);
+
+      vec3 shLight  = mix(satBoost(alb, 0.55) * 0.45, F_WHITE_SH, 0.68) * envSky;
+      vec3 shMid    = (satBoost(alb, 0.52) * vec3(0.36, 0.37, 0.40) + vec3(0.018, 0.020, 0.022)) * envSky;
+      vec3 shCloth  = mix(shMid, shLight, brightMask);
+
+      vec3 deepCloth = mix(F_SPOT_BLK, vec3(0.022, 0.025, 0.027), brightMask);
+      vec3 nonDark = chromaticRamp3(nlW, vec2(-0.54, litCut), 0.005, deepCloth, shCloth, litCloth);
+      float inkEdge = shadowEdgeInk(nlW - litCut, 0.85) * faceGate;
+      nonDark = mix(nonDark, F_PEN, inkEdge * mix(0.66, 0.68, brightMask));
+
+      color = mix(nonDark, darkCol, darkMask);
+    }
+    // 100% pure matte 2D editorial cel — ZERO specular blobs anywhere.
+    return clamp(color, 0.0, 1.0);
   #endif
 }
 #endif
@@ -274,6 +671,37 @@ if (r == 0) {
     vec2 drop = (vec2(abs(headPt.x),headPt.y)-vec2(.059,headPt.x>0.?.054:.075))/vec2(.0015,.0031);
     float dew = 1.-smoothstep(.23,.89,length(drop+vec2(drop.y*.25,0.)));
     lit = mix(lit,vec3(1.,.96,.83),dew*front*.84);
+  #elif ART_STYLE == 13
+    // Crisp angular editorial nose-bridge & under-lip graphic cast-shadow wedges (zero pink blush).
+    vec2 nq = (headPt.xy - vec2(.001, .047)) / vec2(.0042, .0058);
+    float noseWedge = 1. - smoothstep(-.08, .18, max(abs(nq.x + .42 * nq.y) - .42 + .24 * nq.y, abs(nq.y) - .95));
+    vec2 lq = (headPt.xy - vec2(0., .016)) / vec2(.011, .0026);
+    float lipShadow = (1. - smoothstep(.35, .95, length(lq))) * smoothstep(.045, .078, headPt.z);
+    vec3 castPlum = vec3(.076, .028, .085); // #4E2E52 cool plum cast shadow
+    lit = mix(lit, castPlum, front * clamp(noseWedge * .58 + lipShadow * .30, 0., .65));
+  #elif ART_STYLE == 14
+    // Indie-zine Risograph coral halftone cheek dots & fine indigo nose mark.
+    float cheekDot = halftoneBreakup(gl_FragCoord.xy, blush * 0.68, 3.2, 0.7854) * smoothstep(0.20, 0.66, blush);
+    lit = mix(lit, vec3(0.888, 0.107, 0.056), cheekDot * 0.52);
+    vec2 rn = (headPt.xy - vec2(.001, .048)) / vec2(.0045, .0026);
+    float rNose = 1. - smoothstep(.22, .92, length(rn + vec2(0., .32 * rn.x)));
+    lit = mix(lit, vec3(0.006, 0.017, 0.076), rNose * front * 0.64);
+  #elif ART_STYLE == 15
+    // Clean concept-art facial warmth: subtle peach cheek flush + soft warm umber nose/lip cast.
+    lit = mix(lit, vec3(0.82, 0.34, 0.24), blush * 0.24);
+    vec2 cn = (headPt.xy - vec2(.001, .047)) / vec2(.0045, .0042);
+    float cNose = 1. - smoothstep(.15, .95, length(cn + vec2(0., .28 * cn.x)));
+    vec2 cl = (headPt.xy - vec2(0., .017)) / vec2(.0105, .0024);
+    float cLip = (1. - smoothstep(.32, .95, length(cl))) * smoothstep(.045, .078, headPt.z);
+    lit = mix(lit, vec3(0.24, 0.10, 0.065), front * clamp(cNose * 0.42 + cLip * 0.24, 0., 0.52));
+  #elif ART_STYLE == 16
+    // Fashion Ink lookbook portrait: zero pink cheek blush; crisp small angular ink-shadow
+    // wedge under nose & lower lip.
+    vec2 fn = (headPt.xy - vec2(.001, .047)) / vec2(.0038, .0054);
+    float fNose = 1. - smoothstep(-.06, .14, max(abs(fn.x + .44 * fn.y) - .40 + .24 * fn.y, abs(fn.y) - .92));
+    vec2 fl = (headPt.xy - vec2(0., .016)) / vec2(.0095, .0022);
+    float fLip = (1. - smoothstep(.30, .86, length(fl))) * smoothstep(.045, .078, headPt.z);
+    lit = mix(lit, vec3(0.012, 0.010, 0.009), front * clamp(fNose * 0.72 + fLip * 0.48, 0., 0.76));
   #endif
 }
 #endif

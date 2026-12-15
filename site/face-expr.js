@@ -112,6 +112,10 @@ export const FACE_PALETTE_BY_ART = {
   ghibli:        { ink: '#34251d', white: '#fff9e5', inner: '#c66348', tear: '#76c6db' },
   'cel-anime':   { ink: '#18142c', white: '#fffef9', inner: '#cf3241', tear: '#2ab3fd' },
   'court-ink':   { ink: '#302126', white: '#f8f1e9', inner: '#964942', tear: '#85a8ba' },
+  'pop-noir':    { ink: '#09070f', white: '#fff4d6', inner: '#b83c48', tear: '#959ece' },
+  risograph:     { ink: '#12234e', white: '#f4efe4', inner: '#f25c43', tear: '#1f4ea3' },
+  'concept-paint': { ink: '#241c1a', white: '#f7f9fa', inner: '#c95a4e', tear: '#8ba7c4' },
+  'fashion-ink':   { ink: '#141212', white: '#f7f7f4', inner: '#a86a62', tear: '#8e9496' },
 };
 
 /* ---------- 3D 贴合人脸曲面的水密几何体构造 ---------- */
@@ -851,7 +855,7 @@ export function buildFaceRig(head, zAt) {
     whiteMat.color.set(p.white);
     innerMat.color.set(p.inner);
     tearMat.color.set(p.tear);
-    for (const spot of highlights) spot.visible = artId === 'indie' || artId === 'oil-classic' || artId === 'arcane';
+    for (const spot of highlights) spot.visible = artId === 'indie' || artId === 'oil-classic' || artId === 'arcane' || artId === 'pop-noir' || artId === 'risograph' || artId === 'concept-paint' || artId === 'fashion-ink';
     animatedEye.uniforms.vivid.value = artId === 'cel-anime';
     const court = artId === 'court-ink';
     animatedEye.uniforms.court.value = court;

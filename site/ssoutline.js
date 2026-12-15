@@ -331,6 +331,8 @@ const PAPER_FS = /* glsl */`
 uniform vec3 uBg; uniform float uArt; uniform vec2 uRes;
 #if ART_STYLE == 10 || ART_STYLE == 12
 uniform sampler2D uField;
+#endif
+#if ART_STYLE == 10 || ART_STYLE == 12 || ART_STYLE == 13 || ART_STYLE == 14 || ART_STYLE == 15 || ART_STYLE == 16
 uniform vec4 uFeet[2];
 #endif
 varying vec2 vUv;
@@ -438,6 +440,72 @@ void main() {
     }
     c *= 1.-shadow*vec3(.61,.58,.47);
     if (uBg.r < .2) c *= vec3(.72,.76,.84);
+  #elif ART_STYLE == 13
+    // Editorial Pop-Noir: high-key periwinkle-ice studio sweep (#CFD5F5) with
+    // a whisper of vertical studio gradient and crisp hard-edged sole shadow (#959ECE).
+    vec3 bgBot = vec3(0.5841, 0.6308, 0.8796);
+    vec3 bgTop = vec3(0.6584, 0.7011, 0.9387);
+    c = mix(bgBot, bgTop, smoothstep(0.05, 0.95, vUv.y));
+    c += vec3(0.012, 0.012, 0.016) * (1.0 - smoothstep(0.0, 0.72, length(dv * vec2(1.05, 1.15))));
+    if (uBg.r < .2) c = mix(vec3(0.105, 0.118, 0.235), vec3(0.158, 0.180, 0.335), smoothstep(0.05, 0.95, vUv.y));
+    float shadow = 0.0;
+    for (int i = 0; i < 2; i++) {
+      vec2 d = (vUv - uFeet[i].xy) * vec2(uRes.x / uRes.y, 1.0) / max(0.001, uFeet[i].z);
+      d -= vec2(0.14, 0.02);
+      float r = length(d * vec2(0.86, 4.1));
+      shadow = max(shadow, (1.0 - smoothstep(0.92, 1.04, r)) * uFeet[i].w);
+    }
+    vec3 soleSh = uBg.r < .2 ? vec3(0.045, 0.048, 0.110) : vec3(0.3005, 0.3419, 0.6172);
+    c = mix(c, soleSh, shadow * 0.92);
+  #elif ART_STYLE == 14
+    // Japanese indie-zine Risograph: warm uncoated cream paper (#F4EFE4) with
+    // delicate paper tooth and crisp flat slate-ochre sole shadow (#C6C0AE).
+    float fiber = vn2(p * 0.42) * 0.58 + vn2(p * 1.08) * 0.42;
+    vec3 zineBot = vec3(0.8632, 0.8070, 0.6939);
+    vec3 zineTop = vec3(0.9047, 0.8632, 0.7758);
+    c = mix(zineBot, zineTop, smoothstep(0.0, 0.85, vUv.y)) * (0.986 + 0.026 * fiber);
+    if (uBg.r < .2) c *= vec3(0.42, 0.40, 0.38);
+    float shadow = 0.0;
+    for (int i = 0; i < 2; i++) {
+      vec2 d = (vUv - uFeet[i].xy) * vec2(uRes.x / uRes.y, 1.0) / max(0.001, uFeet[i].z);
+      d -= vec2(0.13, 0.02);
+      float r = length(d * vec2(0.84, 4.0));
+      shadow = max(shadow, (1.0 - smoothstep(0.88, 1.04, r)) * uFeet[i].w);
+    }
+    vec3 soleSh = uBg.r < .2 ? vec3(0.18, 0.17, 0.16) : vec3(0.5647, 0.5271, 0.4233);
+    c = mix(c, soleSh, shadow * 0.88);
+  #elif ART_STYLE == 15
+    // Blender NPR Concept Paint: ultra-clean airy cool-mist studio sweep (#D8E0E7)
+    // with zero dirty grain and a soft-edged cool-slate contact sole shadow (#B4BFC9).
+    vec3 mistBot = vec3(0.6514, 0.7157, 0.7758); // #D3DCE4 linear
+    vec3 mistTop = vec3(0.7231, 0.7758, 0.8308); // #DDE4EB linear
+    c = mix(mistBot, mistTop, smoothstep(0.05, 0.95, vUv.y));
+    if (uBg.r < .2) c = mix(vec3(0.115, 0.132, 0.158), vec3(0.160, 0.182, 0.215), smoothstep(0.05, 0.95, vUv.y));
+    float shadow = 0.0;
+    for (int i = 0; i < 2; i++) {
+      vec2 d = (vUv - uFeet[i].xy) * vec2(uRes.x / uRes.y, 1.0) / max(0.001, uFeet[i].z);
+      d -= vec2(0.11, 0.02);
+      float r = length(d * vec2(0.84, 4.2));
+      shadow = max(shadow, (1.0 - smoothstep(0.68, 1.15, r)) * uFeet[i].w);
+    }
+    vec3 soleSh = uBg.r < .2 ? vec3(0.055, 0.066, 0.088) : vec3(0.4564, 0.5210, 0.5841); // #B4BFC9 linear
+    c = mix(c, soleSh, shadow * 0.78);
+  #elif ART_STYLE == 16
+    // Fashion Ink lookbook sheet: ultra-clean matte warm-ivory editorial paper (#F7F7F4)
+    // with zero noise and a crisp flat cool-greige graphic sole shadow (#D6D5CF).
+    vec3 ivoryBot = vec3(0.9131, 0.9131, 0.8796); // #F5F5F1 linear
+    vec3 ivoryTop = vec3(0.9387, 0.9387, 0.9131); // #F8F8F5 linear
+    c = mix(ivoryBot, ivoryTop, smoothstep(0.05, 0.95, vUv.y));
+    if (uBg.r < .2) c = mix(vec3(0.085, 0.090, 0.095), vec3(0.115, 0.122, 0.128), smoothstep(0.05, 0.95, vUv.y));
+    float shadow = 0.0;
+    for (int i = 0; i < 2; i++) {
+      vec2 d = (vUv - uFeet[i].xy) * vec2(uRes.x / uRes.y, 1.0) / max(0.001, uFeet[i].z);
+      d -= vec2(0.12, 0.02);
+      float r = length(d * vec2(0.84, 4.1));
+      shadow = max(shadow, (1.0 - smoothstep(0.90, 1.03, r)) * uFeet[i].w);
+    }
+    vec3 soleSh = uBg.r < .2 ? vec3(0.032, 0.035, 0.038) : vec3(0.6724, 0.6654, 0.6240); // #D6D5CF linear
+    c = mix(c, soleSh, shadow * 0.90);
   #endif
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
@@ -446,7 +514,7 @@ const ART_POST_FS = /* glsl */`
 #ifndef ART_STYLE
 #define ART_STYLE 1
 #endif
-#if ART_STYLE == 2 || ART_STYLE == 3 || ART_STYLE == 7 || ART_STYLE == 9 || ART_STYLE == 10 || ART_STYLE == 11 || ART_STYLE == 12
+#if ART_STYLE == 2 || ART_STYLE == 3 || ART_STYLE == 7 || ART_STYLE == 9 || ART_STYLE == 10 || ART_STYLE == 11 || ART_STYLE == 12 || ART_STYLE == 13 || ART_STYLE == 14 || ART_STYLE == 15 || ART_STYLE == 16
 #define INK_POST
 #endif
 uniform sampler2D tColor;
@@ -553,6 +621,63 @@ float border(vec2 uv,vec2 px) {
   return max(max(outside(uv+vec2(px.x,0.)),outside(uv-vec2(px.x,0.))),
              max(outside(uv+vec2(0.,px.y)),outside(uv-vec2(0.,px.y))));
 }
+#if ART_STYLE == 13 || ART_STYLE == 14 || ART_STYLE == 15 || ART_STYLE == 16
+// Strictly 1.0 well inside the silhouette and 0.0 near any outer silhouette edge.
+// Guarantees ZERO dark ink or chroma misprint bleeds onto the outer contour or transparent alpha fringe.
+float interiorGate(vec2 uv, vec2 stepPx) {
+  float outSum =
+    outside(uv + vec2( stepPx.x, 0.0)) + outside(uv - vec2( stepPx.x, 0.0)) +
+    outside(uv + vec2(0.0,  stepPx.y)) + outside(uv - vec2(0.0,  stepPx.y)) +
+    outside(uv + vec2( stepPx.x,  stepPx.y)) + outside(uv + vec2(-stepPx.x,  stepPx.y)) +
+    outside(uv + vec2( stepPx.x, -stepPx.y)) + outside(uv + vec2(-stepPx.x, -stepPx.y));
+  return 1.0 - step(0.5, outSum);
+}
+// Selective interior depth-step overlap (chin over neck, collar over chest, arm over torso, ear recess).
+// Fires only on the occluded pixel tucked directly behind an overlapping foreground plane,
+// suppressing hair-over-skin borders so hairlines remain pure lineless graphic color edges.
+float interiorOverlap(vec2 uv, vec2 stepPx, float dHere, float rHere) {
+  vec2 uR = clamp(uv + vec2(stepPx.x, 0.0), 0.0, 1.0);
+  vec2 uL = clamp(uv - vec2(stepPx.x, 0.0), 0.0, 1.0);
+  vec2 uU = clamp(uv + vec2(0.0, stepPx.y), 0.0, 1.0);
+  vec2 uD = clamp(uv - vec2(0.0, stepPx.y), 0.0, 1.0);
+  float dR = texture2D(tD, uR).x, dL = texture2D(tD, uL).x;
+  float dU = texture2D(tD, uU).x, dD = texture2D(tD, uD).x;
+  if (rHere == 1.0) {
+    if (regAt(uR) == 5.0) dR = 1.0;
+    if (regAt(uL) == 5.0) dL = 1.0;
+    if (regAt(uU) == 5.0) dU = 1.0;
+    if (regAt(uD) == 5.0) dD = 1.0;
+  }
+  float dMin = min(min(dR, dL), min(dU, dD));
+  float stepZ = (dHere - dMin) / max(0.0001, 1.0 - dHere);
+  return smoothstep(0.0095, 0.022, stepZ);
+}
+// Interior garment/body boundary seam strictly excluding hair (reg == 5.0)
+// so hair-to-skin hairlines never draw a dark outline.
+float clothSeam(vec2 uv, vec2 stepPx) {
+  float d0 = texture2D(tD, clamp(uv, 0.0, 1.0)).x;
+  if (d0 >= 0.9995) return 0.0;
+  float r0 = regAt(uv);
+  if (r0 == 5.0 || r0 == 0.0) return 0.0;
+  vec2 uR = clamp(uv + vec2(stepPx.x, 0.0), 0.0, 1.0);
+  vec2 uL = clamp(uv - vec2(stepPx.x, 0.0), 0.0, 1.0);
+  vec2 uU = clamp(uv + vec2(0.0, stepPx.y), 0.0, 1.0);
+  vec2 uD = clamp(uv - vec2(0.0, stepPx.y), 0.0, 1.0);
+  float rR = regAt(uR), rL = regAt(uL), rU = regAt(uU), rD = regAt(uD);
+  float hit = 0.0;
+  if (texture2D(tD, uR).x < 0.9995 && rR != 5.0 && rR != 0.0 && abs(r0 - rR) > 0.5) hit = 1.0;
+  if (texture2D(tD, uL).x < 0.9995 && rL != 5.0 && rL != 0.0 && abs(r0 - rL) > 0.5) hit = 1.0;
+  if (texture2D(tD, uU).x < 0.9995 && rU != 5.0 && rU != 0.0 && abs(r0 - rU) > 0.5) hit = 1.0;
+  if (texture2D(tD, uD).x < 0.9995 && rD != 5.0 && rD != 0.0 && abs(r0 - rD) > 0.5) hit = 1.0;
+  return hit;
+}
+// Fine zero-mean analog print micro-grain (tactile magazine/risograph tooth without mud).
+float printGrain(vec2 sp) {
+  float g1 = ah21(floor(sp) + vec2(17.3, 41.7));
+  float g2 = avn2(sp * 0.68 + vec2(5.1, 13.9));
+  return (g1 * 0.52 + g2 * 0.48) - 0.5;
+}
+#endif
 #endif
 #if ART_STYLE == 7 || ART_STYLE == 9
 // Five samples along the brush, rejecting large tonal jumps so a stroke
@@ -810,8 +935,8 @@ void main() {
     vec2 q = vec2(sp.x+.56*sp.y,sp.y-.56*sp.x);
     float drag = avn2(q*vec2(.033,.18));
     float nick = smoothstep(.23,.67,avn2(sp*.074)*.6+drag*.4);
-    col = daub(col,px*unit*vec2(1.,.55)*(.68+drag),onBody?.23:.39);
     if(onBody){
+      col = daub(col,px*unit*vec2(1.,.55)*(.68+drag),.23);
       float seam = inkEdges(vUv,px*unit*.85).y;
       float crease = interiorCrease(vUv,px*unit).x;
       float mark = max(seam*.76,crease*.71)*(.61+.39*nick);
@@ -822,8 +947,235 @@ void main() {
       float teal = outside(vUv+vec2(reach.x,reach.y*.17))*(1.-gold);
       col = mix(col,vec3(1.,.542,.174),gold*(.41+.50*nick));
       col = mix(col,vec3(.053,.63,.65),teal*(.37+.48*nick));
+      col *= .93+.09*drag+.05*avn2(sp*.64);
+    } else {
+      col *= .988+.024*avn2(sp*.64);
     }
-    col *= .93+.09*drag+.05*avn2(sp*.64);
+  #elif ART_STYLE == 13
+    // Editorial Graphic / Pop-Noir: ZERO outer cartoon silhouette outline.
+    // Selective tapered interior ink accents (#09070F) strictly inside the figure,
+    // plus crisp graphic cast occlusion and fine risograph/offset print micro-grain.
+    if (onBody && base.a > 0.96) {
+      float inner = interiorGate(vUv, px * unit * 1.55) * interiorGate(vUv, px * 1.0);
+      if (inner > 0.5) {
+        float reg = regAt(vUv);
+        bool isHair = reg == 5.0;
+        bool isSkin = reg == 1.0;
+        vec3 nHere = nAt(vUv);
+        float nDotL = dot(nHere, normalize(uLight));
+        float taper = 0.72 + 0.28 * avn2(sp * 0.095);
+        float shWeight = mix(0.52, 1.0, 1.0 - smoothstep(-0.08, 0.58, nDotL));
+        // Sharp concave anatomical/cloth creases only (never noisy wireframe fuzz)
+        vec2 cr = interiorCrease(vUv, px * unit * 0.92);
+        float crease = smoothstep(0.36, 0.82, cr.x) * (isHair ? 0.14 : isSkin ? 0.50 : 0.72) * shWeight;
+        // Interior depth-step overlap (chin/neck, collar/chest, arm/torso, ear recess; hair-to-skin excluded)
+        float overlap = interiorOverlap(vUv, px * unit * 1.05, d0, reg) * (isHair ? 0.22 : 0.82);
+        // Clean interior garment/body boundary seam (collar, cuff, footwear; hair-to-skin excluded)
+        float seam = clothSeam(vUv, px * unit * 0.86) * 0.62;
+        float inkAmt = clamp(max(max(crease, overlap), seam) * taper, 0.0, 0.86);
+        // Subtle directional plum-indigo graphic cast occlusion tucked under chin/fringe/folds
+        float occ = castInk(vUv, px * unit * 0.88, d0) * (isHair ? 0.25 : 0.75);
+        col *= 1.0 - occ * vec3(0.42, 0.48, 0.26);
+        vec3 popInk = vec3(0.0027, 0.0021, 0.0048); // #09070F linear
+        vec3 mixP = mix(sqrt(max(col, vec3(0.0))), sqrt(popInk), inkAmt);
+        col = mixP * mixP;
+      }
+    }
+    if (base.a > 0.01) {
+      float g = printGrain(sp);
+      vec3 pCol = sqrt(clamp(col, 0.0, 1.0));
+      float lumP = alum(pCol);
+      float amp = onBody ? mix(0.006, 0.016, smoothstep(0.08, 0.45, lumP)) : 0.015;
+      pCol = clamp(pCol + vec3(g * amp * 1.02, g * amp * 0.98, g * amp * 1.04), 0.0, 1.0);
+      col = pCol * pCol;
+    }
+  #elif ART_STYLE == 14
+    // Japanese Indie-Zine Risograph: ZERO outer cartoon hull.
+    // Subtle ~0.9px interior ink-drum misregistration + fine cobalt-indigo interior ink (#12234E)
+    // + tactile uncoated zine paper micro-grain strictly gated on opaque pixels.
+    if (onBody && base.a > 0.96) {
+      float inner = interiorGate(vUv, px * unit * 1.65) * interiorGate(vUv, px * 1.0);
+      if (inner > 0.5) {
+        vec2 offR = vec2(0.90, -0.50) * px * unit;
+        vec2 offB = vec2(-0.80, 0.45) * px * unit;
+        vec2 uvR = clamp(vUv + offR, 0.0, 1.0);
+        vec2 uvB = clamp(vUv + offB, 0.0, 1.0);
+        if (outside(uvR) < 0.5 && outside(uvB) < 0.5) {
+          vec3 cR = safeCol(uvR, col);
+          vec3 cB = safeCol(uvB, col);
+          col.r = mix(col.r, cR.r, 0.34);
+          col.b = mix(col.b, cB.b, 0.28);
+        }
+        float reg = regAt(vUv);
+        bool isHair = reg == 5.0;
+        bool isSkin = reg == 1.0;
+        float tooth = avn2(sp * 0.56);
+        vec2 cr = interiorCrease(vUv, px * unit * 0.94);
+        float crease = smoothstep(0.34, 0.80, cr.x) * (isHair ? 0.16 : isSkin ? 0.44 : 0.64);
+        float overlap = interiorOverlap(vUv, px * unit * 1.05, d0, reg) * (isHair ? 0.22 : 0.74);
+        float seam = clothSeam(vUv, px * unit * 0.86) * 0.58;
+        float inkAmt = clamp(max(max(crease, overlap), seam) * (0.78 + 0.22 * tooth), 0.0, 0.82);
+        float occ = castInk(vUv, px * unit * 0.85, d0) * 0.52;
+        col *= 1.0 - occ * vec3(0.36, 0.26, 0.08);
+        vec3 risoInk = vec3(0.0060, 0.0168, 0.0762); // #12234E linear
+        vec3 mixP = mix(sqrt(max(col, vec3(0.0))), sqrt(risoInk), inkAmt);
+        col = mixP * mixP;
+      }
+    }
+    if (base.a > 0.01) {
+      float g = printGrain(sp);
+      vec3 pCol = sqrt(clamp(col, 0.0, 1.0));
+      float lumP = alum(pCol);
+      float amp = onBody ? mix(0.010, 0.021, smoothstep(0.08, 0.50, lumP)) : 0.020;
+      pCol = clamp(pCol + vec3(g * amp * 1.05, g * amp * 1.00, g * amp * 0.92), 0.0, 1.0);
+      col = pCol * pCol;
+    }
+  #elif ART_STYLE == 15
+    // Blender NPR Concept Paint: ZERO heavy outer cartoon outline, ZERO screen-space grain boil.
+    // Delicate, organically broken charcoal-espresso sketch strokes (#3A2F2C) on interior cloth folds,
+    // garment seams (including sleeve-over-torso panel crossings), and depth-step overlaps (hairlines lineless),
+    // plus a subtle broken contour whisper strictly on deeply shaded opaque silhouette rims.
+    if (onBody && base.a > 0.97) {
+      float reg = regAt(vUv);
+      bool isHair = reg == 5.0;
+      bool isSkin = reg == 1.0;
+      bool isCloth = (reg == 2.0 || reg == 3.0 || reg == 4.0);
+      // Resolution-independent Grease-Pencil hand-pressure wave (clean strokes tapering into natural micro-gaps)
+      vec2 spU = sp / unit;
+      float pWave1 = avn2(spU * vec2(0.036, 0.022) + vec2(3.7, 9.1));
+      float pWave2 = avn2(spU * vec2(0.018, 0.042) + vec2(17.3, 4.2));
+      float pFine  = avn2(spU * 0.18 + vec2(1.9, 6.3));
+      float flow = pWave1 * 0.58 + pWave2 * 0.42;
+      float pressure = smoothstep(0.20, 0.56, flow) * (0.76 + 0.24 * pFine);
+      float seamPress = smoothstep(0.10, 0.42, flow) * (0.82 + 0.18 * pFine);
+      float inner = interiorGate(vUv, px * unit * 1.45) * interiorGate(vUv, px * 1.0);
+      vec3 inkCol = isSkin ? vec3(0.0640, 0.0380, 0.0310) : vec3(0.0423, 0.0284, 0.0252); // #483731 / #3A2F2C linear
+      if (inner > 0.5) {
+        vec2 cr = interiorCrease(vUv, px * unit * 1.04);
+        // Single-stage crisp cloth fold response (catches tee/denim folds without noisy flat-chest chatter)
+        float clothFold = smoothstep(0.24, 0.68, cr.x * 0.75 + max(0.0, cr.y - 0.14) * 1.15);
+        float skinFold = smoothstep(0.32, 0.78, cr.x);
+        float crease = (isCloth ? clothFold * 0.70 : isSkin ? skinFold * 0.48 : skinFold * 0.14) * pressure;
+        // Tighter interior depth-step overlap for thin hems (shirt over waistband, sleeve over arm, chin/neck, fingers)
+        vec2 ovPx = px * unit * 1.04;
+        vec2 oR = clamp(vUv + vec2(ovPx.x, 0.0), 0.0, 1.0), oL = clamp(vUv - vec2(ovPx.x, 0.0), 0.0, 1.0);
+        vec2 oU = clamp(vUv + vec2(0.0, ovPx.y), 0.0, 1.0), oD = clamp(vUv - vec2(0.0, ovPx.y), 0.0, 1.0);
+        float dR = texture2D(tD, oR).x, dL = texture2D(tD, oL).x, dU = texture2D(tD, oU).x, dD = texture2D(tD, oD).x;
+        if (isSkin) {
+          if (regAt(oR) == 5.0) dR = 1.0;
+          if (regAt(oL) == 5.0) dL = 1.0;
+          if (regAt(oU) == 5.0) dU = 1.0;
+          if (regAt(oD) == 5.0) dD = 1.0;
+        }
+        float dMin = min(min(dR, dL), min(dU, dD));
+        float stepZ = (d0 - dMin) / max(0.0001, 1.0 - d0);
+        float overlap = smoothstep(0.0055, 0.015, stepZ) * (isHair ? 0.18 : 0.76) * seamPress;
+        // Garment seams + sleeve-over-torso panel crossings (strictly excluding hair-vs-skin)
+        float t0 = floor(texture2D(tG, vUv).z * 255.0 + 0.5);
+        float panelHit = 0.0;
+        if (t0 >= 8.0) {
+          float tR = floor(texture2D(tG, oR).z * 255.0 + 0.5);
+          float tL = floor(texture2D(tG, oL).z * 255.0 + 0.5);
+          float tU = floor(texture2D(tG, oU).z * 255.0 + 0.5);
+          float tD = floor(texture2D(tG, oD).z * 255.0 + 0.5);
+          if ((tR >= 8.0 && abs(floor(t0 * 0.5) - floor(tR * 0.5)) >= 6.0) ||
+              (tL >= 8.0 && abs(floor(t0 * 0.5) - floor(tL * 0.5)) >= 6.0) ||
+              (tU >= 8.0 && abs(floor(t0 * 0.5) - floor(tU * 0.5)) >= 6.0) ||
+              (tD >= 8.0 && abs(floor(t0 * 0.5) - floor(tD * 0.5)) >= 6.0)) panelHit = 1.0;
+        }
+        float seam = max(clothSeam(vUv, px * unit * 0.96), panelHit) * 0.72 * seamPress;
+        float inkAmt = clamp(max(max(crease, overlap), seam), 0.0, 0.78);
+        // Restrained cool-warm contact occlusion under chin/collar/arms
+        float occ = castInk(vUv, px * unit * 0.80, d0) * (isHair ? 0.16 : 0.34);
+        col *= 1.0 - occ * vec3(0.28, 0.30, 0.22);
+        vec3 mixP = mix(sqrt(max(col, vec3(0.0))), sqrt(inkCol), inkAmt);
+        col = mixP * mixP;
+      } else if (base.a > 0.985) {
+        // Delicate broken charcoal whisper ONLY on deeply shaded opaque outer rims (sunlit edges stay 100% lineless!)
+        float sil = border(vUv, px * unit * 0.92);
+        if (sil > 0.5) {
+          float nDotL = dot(nAt(vUv), normalize(uLight));
+          float shadedEdge = (1.0 - smoothstep(-0.05, 0.32, nDotL)) * (1.0 - smoothstep(0.55, 0.82, plum(col)));
+          float whisper = shadedEdge * smoothstep(0.36, 0.72, flow) * (0.72 + 0.28 * pFine) * 0.42;
+          vec3 mixP = mix(sqrt(max(col, vec3(0.0))), sqrt(inkCol), whisper);
+          col = mixP * mixP;
+        }
+      }
+    }
+  #elif ART_STYLE == 16
+    // Fashion Ink (Moebius / Editorial Lookbook): razor-thin ~0.9px technical G-pen fine-liner (#141212),
+    // clean non-broken interior structure lines, hard-edged comic spotting blacks (#0A0D0E) in deep pockets,
+    // zero grain, zero blur, and spotless MSAA transparent cutout edges.
+    vec3 penInk = vec3(0.0070, 0.0060, 0.0060);    // #141212 linear
+    vec3 spotBlack = vec3(0.0030, 0.0040, 0.0044); // #0A0D0E linear
+    if (base.a > 0.15) {
+      if (onBody) {
+        float reg = regAt(vUv);
+        bool isHair = reg == 5.0;
+        bool isSkin = reg == 1.0;
+        bool isCloth = (reg == 2.0 || reg == 3.0 || reg == 4.0);
+        // Ultra-crisp ~0.9px technical outer silhouette pen line (smooth 8-tap subpixel weight)
+        vec2 silPx = px * unit * 0.90;
+        float outCard =
+          outside(vUv + vec2( silPx.x, 0.0)) + outside(vUv - vec2( silPx.x, 0.0)) +
+          outside(vUv + vec2(0.0,  silPx.y)) + outside(vUv - vec2(0.0,  silPx.y));
+        float outDiag =
+          outside(vUv + vec2( silPx.x,  silPx.y)) + outside(vUv + vec2(-silPx.x,  silPx.y)) +
+          outside(vUv + vec2( silPx.x, -silPx.y)) + outside(vUv + vec2(-silPx.x, -silPx.y));
+        float outerLine = smoothstep(0.0, 2.15, outCard + 0.55 * outDiag) * 0.92;
+        float inner = interiorGate(vUv, px * unit * 1.35) * interiorGate(vUv, px * 1.0);
+        float inkAmt = outerLine;
+        if (inner > 0.5) {
+          vec2 cr = interiorCrease(vUv, px * unit * 0.95);
+          float clothFold = smoothstep(0.28, 0.72, cr.x * 0.78 + max(0.0, cr.y - 0.16) * 1.12);
+          float skinFold = smoothstep(0.36, 0.80, cr.x);
+          float crease = isCloth ? clothFold * 0.76 : isSkin ? skinFold * 0.56 : skinFold * 0.22;
+          vec2 ovPx = px * unit * 0.94;
+          vec2 oR = clamp(vUv + vec2(ovPx.x, 0.0), 0.0, 1.0), oL = clamp(vUv - vec2(ovPx.x, 0.0), 0.0, 1.0);
+          vec2 oU = clamp(vUv + vec2(0.0, ovPx.y), 0.0, 1.0), oD = clamp(vUv - vec2(0.0, ovPx.y), 0.0, 1.0);
+          float dR = texture2D(tD, oR).x, dL = texture2D(tD, oL).x, dU = texture2D(tD, oU).x, dD = texture2D(tD, oD).x;
+          if (isSkin) {
+            if (regAt(oR) == 5.0) dR = 1.0;
+            if (regAt(oL) == 5.0) dL = 1.0;
+            if (regAt(oU) == 5.0) dU = 1.0;
+            if (regAt(oD) == 5.0) dD = 1.0;
+          }
+          float dMin = min(min(dR, dL), min(dU, dD));
+          float stepZ = (d0 - dMin) / max(0.0001, 1.0 - d0);
+          float overlap = smoothstep(0.0055, 0.015, stepZ) * (isHair ? 0.30 : 0.86);
+          float t0 = floor(texture2D(tG, vUv).z * 255.0 + 0.5);
+          float panelHit = 0.0;
+          if (t0 >= 8.0) {
+            float tR = floor(texture2D(tG, oR).z * 255.0 + 0.5);
+            float tL = floor(texture2D(tG, oL).z * 255.0 + 0.5);
+            float tU = floor(texture2D(tG, oU).z * 255.0 + 0.5);
+            float tD = floor(texture2D(tG, oD).z * 255.0 + 0.5);
+            if ((tR >= 8.0 && abs(floor(t0 * 0.5) - floor(tR * 0.5)) >= 6.0) ||
+                (tL >= 8.0 && abs(floor(t0 * 0.5) - floor(tL * 0.5)) >= 6.0) ||
+                (tU >= 8.0 && abs(floor(t0 * 0.5) - floor(tU * 0.5)) >= 6.0) ||
+                (tD >= 8.0 && abs(floor(t0 * 0.5) - floor(tD * 0.5)) >= 6.0)) panelHit = 1.0;
+          }
+          float seam = max(clothSeam(vUv, px * unit * 0.84), panelHit) * 0.84;
+          inkAmt = max(inkAmt, max(max(crease, overlap), seam));
+          // Hard-edged comic spotting blacks (#0A0D0E) strictly in deep occluded pockets (zero soft grey AO)
+          float castPocket = castInk(vUv, px * unit * 1.05, d0);
+          float deepFold = smoothstep(0.018, 0.032, stepZ);
+          float spotMask = smoothstep(0.52, 0.64, max(castPocket * 0.92, deepFold)) * (isHair ? 0.35 : 0.94);
+          col = mix(col, spotBlack, spotMask);
+        }
+        vec3 mixP = mix(sqrt(max(col, vec3(0.0))), sqrt(penInk), clamp(inkAmt, 0.0, 0.92));
+        col = mixP * mixP;
+      } else if (base.a < 0.99) {
+        // Anti-aliased MSAA outer fringe pixel on transparent/backdrop edge: match crisp pen ink without halo
+        float nearBody =
+          (1.0 - outside(vUv + vec2( px.x, 0.0))) + (1.0 - outside(vUv - vec2( px.x, 0.0))) +
+          (1.0 - outside(vUv + vec2(0.0,  px.y))) + (1.0 - outside(vUv - vec2(0.0,  px.y)));
+        if (nearBody > 0.5) {
+          vec3 mixP = mix(sqrt(max(col, vec3(0.0))), sqrt(penInk), 0.82);
+          col = mixP * mixP;
+        }
+      }
+    }
   #elif ART_STYLE == 10 || ART_STYLE == 11 || ART_STYLE == 12
     if(onBody) {
       vec2 contours = inkEdges(vUv,px*unit*.88);
@@ -888,6 +1240,24 @@ export function installSSOutline({ renderer, scene, bones, meshes, hairMeshes = 
   const inkCol = c => new THREE.Color(c).multiplyScalar(0.42).lerp(new THREE.Color(OL2.ink), 0.38);
   const cols = [...shade.map(inkCol), new THREE.Color(OL2.hairInk), new THREE.Color(OL2.hairInk)];
   let gRT = null, sA = null, sB = null, colorRT = null; const sz = new THREE.Vector2();
+  const isWebGL2 = !!renderer.capabilities?.isWebGL2;
+  const canHalfFloat = (() => {
+    const ext = renderer.extensions;
+    if (!ext) return false;
+    if (isWebGL2) return !!(ext.has('EXT_color_buffer_half_float') || ext.has('EXT_color_buffer_float'));
+    return !!(ext.has('EXT_color_buffer_half_float') && ext.has('OES_texture_half_float_linear'));
+  })();
+  const colorType = canHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType;
+  const graphicSamples = (() => {
+    if (!isWebGL2) return 0;
+    try {
+      const gl = renderer.getContext?.();
+      if (!gl || !gl.getInternalformatParameter) return 0;
+      const fmt = canHalfFloat ? gl.RGBA16F : gl.RGBA8;
+      const counts = gl.getInternalformatParameter(gl.RENDERBUFFER, fmt, gl.SAMPLES);
+      return counts && counts.length ? Math.min(4, counts[0]) : 0;
+    } catch { return 0; }
+  })();
   const mk = (w, h) => new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, generateMipmaps: false });
   function ensure(w, h, useOutline, useArtPost) {
     if (!gRT) { gRT = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
@@ -910,14 +1280,22 @@ export function installSSOutline({ renderer, scene, bones, meshes, hairMeshes = 
     }
     if (colorRT && (colorRT.width !== w || colorRT.height !== h)) colorRT.setSize(w, h);
   }
-  function ensureColorRT(w, h) {
+  function ensureColorRT(w, h, samples = 0) {
+    if (colorRT && colorRT.samples !== samples) {
+      artPostMat.uniforms.tColor.value = null;
+      colorRT.dispose();
+      colorRT = null;
+    }
     if (!colorRT) {
       colorRT = new THREE.WebGLRenderTarget(w, h, {
         minFilter: THREE.LinearFilter,
         magFilter: THREE.LinearFilter,
-        type: THREE.UnsignedByteType,
+        type: colorType,
+        samples,
         generateMipmaps: false,
       });
+    } else if (colorRT.width !== w || colorRT.height !== h) {
+      colorRT.setSize(w, h);
     }
     return colorRT;
   }
@@ -1017,8 +1395,9 @@ export function installSSOutline({ renderer, scene, bones, meshes, hairMeshes = 
     if (target) return null;
     renderer.getDrawingBufferSize(sz);
     try {
-      const color = art ? ensureColorRT(sz.x, sz.y) : target;
-      prepareStyle(cam, art, ![5,6,8].includes(art), art && paper && st.paperBg, color, target, jobs);
+      const samples = (art === 13 || art === 14 || art === 15 || art === 16) ? graphicSamples : 0;
+      const color = art ? ensureColorRT(sz.x, sz.y, samples) : target;
+      prepareStyle(cam, art, ![5,6,8,13,14,15,16].includes(art), art && paper && st.paperBg, color, target, jobs);
       // Never expose the compilation groups (which can reference the whole rig).
       return jobs.length ? Promise.all(jobs).then(() => undefined) : null;
     } finally {
@@ -1081,14 +1460,15 @@ export function installSSOutline({ renderer, scene, bones, meshes, hairMeshes = 
     if (!w || !h) return inner(sc, cam);
     const cm = cam.layers.mask, bg = sc.background, cc = renderer.getClearColor(clearColor), ca = renderer.getClearAlpha(), ac = renderer.autoClear;
     const artInt = Math.round(st.art);
-    const useOutline = artInt !== 5 && artInt !== 6 && artInt !== 8;
+    const useOutline = artInt !== 5 && artInt !== 6 && artInt !== 8 && artInt !== 13 && artInt !== 14 && artInt !== 15 && artInt !== 16;
     const useArtPost = artInt > 0;
     paintFace.value = artInt === 6 || artInt === 8;
     let rendered = false;
     try {
       for (const h of hullMeshes()) h.visible = false;
       ensure(w, h, useOutline, useArtPost);
-      const mainTgt = useArtPost ? ensureColorRT(w, h) : tgt;
+      const samples = (artInt === 13 || artInt === 14 || artInt === 15 || artInt === 16) ? graphicSamples : 0;
+      const mainTgt = useArtPost ? ensureColorRT(w, h, samples) : tgt;
       const usePaper = bg?.isColor && useArtPost && st.paperBg;
       prepareG();
       prepareStyle(cam, artInt, useOutline, usePaper, mainTgt, tgt);
@@ -1141,6 +1521,8 @@ export function installSSOutline({ renderer, scene, bones, meshes, hairMeshes = 
             fields.set(artInt, field);
           }
           paperMat.uniforms.uField.value = field;
+        }
+        if (artInt === 10 || artInt === 12 || artInt === 13 || artInt === 14 || artInt === 15 || artInt === 16) {
           projectSole(feet[0], bones?.leftFoot, cam);
           projectSole(feet[1], bones?.rightFoot, cam);
         }

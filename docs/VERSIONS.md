@@ -6,6 +6,7 @@
 
 | 版本 | 日期 | 内容 | 状态 | 路径 | 校验 | 部署 ID |
 |---|---|---|---|---|---|---|
+| **4.7.0 · 风格化渲染与街舞涂鸦展台** | 2026-12-15 | [第 70 轮](CHANGELOG.md)。基于 `3644fab`，新增 4 套高工艺画风（`pop-noir` / `risograph` / `concept-paint` / `fashion-ink`，共 16 种）与 3 套街舞嘻哈涂鸦展台（`battle-stage` / `graffiti-cypher` / `neon-block`，共 7 个实景），升级 HalfFloat/MSAA 与阴影抗色带。 | 本地 `main`，未推送、未部署，未更新上海私有包或 Pages | [画风与场景](ART-AND-SCENES.md) · [工作台](WORKBENCH.md) · [素材目录](../skills/pose-studio/references/catalog.md) | 描边、绘画五官、画风、工作台双端、CLI 与在线样式校验 6 项回归通过 | — |
 | **4.7.0 · 上海站主私有试用** | 2026-12-15 | [第 69 轮](CHANGELOG.md)。基于 `53df5c3`，静态编辑、账号云保存、双语及流量保护。 | 12 月 14 日部署，限时至 12 月 15 日 22:30。仅授权电脑经 SSH 使用，海外暂停。 | [连接与停用](STUDIO-DEPLOY.md) · [推进计划](STUDIO-ONLINE.md) | 私有包清单 SHA-256 前缀 `f7a300aee671`，458 项 | — |
 | **4.7.0 · 本机开发版** | 2026-12-13 | [第 68 轮](CHANGELOG.md)。跨项目调用与作者工作台。 | 本机命令和技能指向 Studio 工作区，基于第 67 轮 `769e09f` 继续开发 | [入口](WORKBENCH.md#本机开发版与独立分发) · [本机配置](HUB-PLAN.md) | 两个命令入口、源码 CLI、Skill 和包版本一致 | — |
 | **4.7.0 · Hub 个人预览 02** | 2026-12-13 | [第 67 轮](CHANGELOG.md)。Windows 包、按需素材和作品回存。 | 本地标签 `pose-studio-v4.7.0-hub-preview-02`，预览 Worker 已部署，网站与 App 保持原状 | [操作与指纹](HUB-PREVIEW.md) · [计划](HUB-PLAN.md) | 目录 8aa44e37，安装包 fe306d70 | — |

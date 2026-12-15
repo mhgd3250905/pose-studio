@@ -7,6 +7,12 @@ vec3 animeHair(vec3 lit, float nl) {
     hi = vec3(.81);
   #elif ART_STYLE == 10 || ART_STYLE == 12
     hi = mix(hi,vec3(dot(hi,vec3(.3,.59,.11))),.64)*vec3(1.02,.94,.83);
+  #elif ART_STYLE == 13
+    hi = vec3(1.0, 0.905, 0.672);
+  #elif ART_STYLE == 14
+    hi = vec3(0.905, 0.863, 0.776);
+  #elif ART_STYLE == 15 || ART_STYLE == 16
+    hi = uHi;
   #endif
   #if defined(STREET_CUT)
     float lock = step(.05,vGroom.w);
@@ -21,15 +27,24 @@ vec3 animeHair(vec3 lit, float nl) {
     float mark = (1.-smoothstep(width-aa,width+aa,abs(arc)))*smoothstep(.0,.05,width);
     float dark = 1.-smoothstep(.51,.61,face);
     float plane = smoothstep(.73,.81,face)*smoothstep(.14,.47,t);
-    vec3 base = lit*(.96-.38*dark+.16*plane);
-    float glint = (.21*mark*smoothstep(.29,.56,seed)+.033*plane)*light*smoothstep(.51,.8,face);
-    return mix(lit*.84,mix(base,hi,glint),lock);
+    #if ART_STYLE == 13 || ART_STYLE == 14 || ART_STYLE == 15 || ART_STYLE == 16
+      vec3 base = lit*(1.0-.20*dark+.05*plane);
+      return mix(lit*.88,base,lock);
+    #else
+      vec3 base = lit*(.96-.38*dark+.16*plane);
+      float glint = (.21*mark*smoothstep(.29,.56,seed)+.033*plane)*light*smoothstep(.51,.8,face);
+      return mix(lit*.84,mix(base,hi,glint),lock);
+    #endif
   #elif defined(CLOUD_CUT)
     vec3 q = normalize(vL-vec3(0.,.158,-.012));
     float spot = dot(q,normalize(vec3(-.52,.71,.48)))+.036*vGroom.z;
     float mark = smoothstep(.962,.977,spot);
     float edge = smoothstep(.002,.018,vGroom.y);
-    return mix(lit*.24,mix(lit,hi,.174*light*mark),edge);
+    #if ART_STYLE == 13 || ART_STYLE == 14 || ART_STYLE == 15 || ART_STYLE == 16
+      return mix(lit*.44,lit,edge);
+    #else
+      return mix(lit*.24,mix(lit,hi,.174*light*mark),edge);
+    #endif
   #else
     return lit;
   #endif

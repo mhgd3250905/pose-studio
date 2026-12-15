@@ -32,6 +32,10 @@ test('resolved example looks retain only visual fields', () => {
     input.hair = { style, color:'black', cap:'#123abc' };
     assert.deepEqual(cleanLook(input), input);
   }
+  for (const scene of ['battle-stage','graffiti-cypher','neon-block']) {
+    input.scene = scene;
+    assert.deepEqual(cleanLook(input), input);
+  }
   for (const obj of [input, input.face, input.hair, input.wardrobe, input.wardrobe.colors]) {
     for (const [key, value] of Object.entries(obj)) {
       obj[key] = 'https://example.invalid/private';

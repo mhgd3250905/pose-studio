@@ -14,11 +14,11 @@ const workspace = fileURLToPath(new URL('../../', import.meta.url));
 const names = (prefix, list, suffix='') => list.trim().split(/\s+/).map(name => prefix + name + suffix);
 const models = new Set([bodySource, ...garments].map(name => 'site/' + name));
 const previews = {
-  art: 'arcane cel-anime cel court-ink ghibli gouache indie oil-classic oil pen shinkai sketch watercolor',
+  art: 'arcane cel-anime cel concept-paint court-ink fashion-ink ghibli gouache indie oil-classic oil pen pop-noir risograph shinkai sketch watercolor',
   face: 'blank classic cool cry effort furious laugh pout smile sob surprise wink',
   hair: 'afro beanie bun buzz cap curly dreads ekko mid none slick spiky wolf',
   pose: staticBases.join(' '),
-  scene: 'court dancehall none rooftop stage zaun',
+  scene: 'battle-stage court dancehall graffiti-cypher neon-block none rooftop stage zaun',
   wear: 'flow-03 flow-sprint flow-warmup',
 };
 
@@ -27,12 +27,12 @@ export const releaseFiles = Object.freeze([
   ...names('online/public/', 'audit.js boot.html closure.js index.html portal.css portal.js still.html watch.css watch.html watch.js'),
   ...names('site/', 'index.html pose.svg finger-panel.css studio-mobile.css studio.css style.css'),
   ...names('site/', [
-    'agent-world app art-catalog art-court art-media art-summer body-transfer camera-track face-expr',
+    'agent-world app art-catalog art-court art-media art-primitives art-summer body-transfer camera-track face-expr',
     'finger-focus finger-panel finger-rig hair-buzz hair-catalog hair-finish hair-street hub-save',
     'jointcorr-crossbody jointcorr-forefoot jointcorr-hipabd jointcorr-knee jointcorr-scap jointcorr-shoulder',
     'jointcorr-spine jointcorr-waist jointcorr jointfix jointtwist-limb jointtwist-neck jointtwist-spine',
     'lib mobile online-controls-en online-errors-en online-import online-language online-preview online-project-en',
-    'online-project online-style-en photo-scenes rom scapula03 ssoutline static-project store studio-state studio support-pins',
+    'online-project online-style-en photo-scenes photo-stages rom scapula03 ssoutline stage-graffiti static-project store studio-state studio support-pins',
     'tissue-arm tissue-edit tissue-flexion tissue-foot tissue-glute tissue-hip tissue-leg tissue-nape tissue-neck',
     'tissue-playback tissue-roll-normals tissue-skin tissue-spine tissue-static tissue-thigh-twist tissue-thigh',
     'tissue-trunk tissue-waist tissue toon-r6 ui view-body view-codec view-stage wardrobe-drape wardrobe-finish',

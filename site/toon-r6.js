@@ -126,7 +126,7 @@ float formHatch(float coord, float freq, float wobble, float fill) {
 }
 #endif
 ${mediaFunctions}
-vec3 applyArtShading(vec3 alb, vec3 shc, vec3 n, vec3 v, float nl, vec3 objPos, vec3 keyCol, vec3 ambTint, vec3 bounceCol, vec3 upDir, int region) {
+vec3 applyArtShading(vec3 alb, vec3 shc, vec3 n, vec3 geoN, vec3 v, float nl, vec3 objPos, vec3 keyCol, vec3 ambTint, vec3 bounceCol, vec3 upDir, vec3 rimCol, vec2 rimDir, int region) {
   float nv = abs(dot(n, v));
   float lum = dot(alb, vec3(0.2126, 0.7152, 0.0722));
   float pLum = sqrt(max(lum, 0.0));
@@ -159,7 +159,7 @@ vec3 applyArtShading(vec3 alb, vec3 shc, vec3 n, vec3 v, float nl, vec3 objPos, 
     lit += alb * max(bounceCol, vec3(0.05, 0.038, 0.032)) * downF * (0.45 + 0.55 * (1.0 - b1));
     return clamp(lit, 0.0, 1.0);
   #elif defined(PAINT_MEDIA)
-    return printColor(alb, shc, n, nl, objPos, keyCol, ambTint, region);
+    return printColor(alb, shc, n, geoN, v, nl, objPos, keyCol, ambTint, upDir, rimCol, rimDir, region);
   #elif ART_STYLE == 4
     // 4: 学院派色纸炭笔素描（Charcoal & White Chalk on Toned Ingres Paper）
     float tooth = vnoise2(sp * 0.40) * 0.56 + vnoise2(sp * 1.02) * 0.44;
@@ -324,6 +324,7 @@ attribute vec3 toonN;
 #endif
 varying vec4 vW;
 varying vec3 vN;
+varying vec3 vGeoN;
 varying vec3 vV;
 varying vec3 vObjPos;
 #include <common>
@@ -338,6 +339,7 @@ void main() {
   #endif
   vObjPos = position;
   #include <beginnormal_vertex>
+  vec3 geoNormal = objectNormal;
   #ifdef TOONN
   objectNormal = toonN;   // r4：明暗用更平滑的法线（描边仍用原法线）→ 暗部形状干净
   #endif
@@ -345,6 +347,16 @@ void main() {
   #include <skinnormal_vertex>
   #include <defaultnormal_vertex>
   vN = normalize(transformedNormal);
+  #ifdef TOONN
+  #ifdef USE_SKINNING
+  vec3 geoSkinned = (skinMatrix * vec4(geoNormal, 0.0)).xyz;
+  #else
+  vec3 geoSkinned = geoNormal;
+  #endif
+  vGeoN = normalize(normalMatrix * geoSkinned);
+  #else
+  vGeoN = vN;
+  #endif
   #include <begin_vertex>
   #include <skinning_vertex>
   #ifdef INFLATE
@@ -380,6 +392,7 @@ uniform vec3 uInk;
 #endif
 varying vec4 vW;
 varying vec3 vN;
+varying vec3 vGeoN;
 varying vec3 vV;
 varying vec3 vObjPos;
 ${ART_NOISE}
@@ -406,6 +419,7 @@ void main() {
   ${panelFinish}
   #endif
   vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
+  vec3 geoN = normalize(vGeoN); if (!gl_FrontFacing) geoN = -geoN;
   vec3 v = normalize(vV);
   if (uInspectBody) {
     // Neutral sculpt light. Include the posed surface derivative so that
@@ -426,7 +440,7 @@ void main() {
   shc = mix(shc, alb * vec3(0.78, 0.64, 0.70), 0.55);        // 暖色阴影
   vec3 lit;
   #if ART_STYLE > 0
-    lit = applyArtShading(alb, shc, n, v, nl, vObjPos, uKeyCol, uAmbTint, uBounceCol, uUpDir, r);
+    lit = applyArtShading(alb, shc, n, geoN, v, nl, vObjPos, uKeyCol, uAmbTint, uBounceCol, uUpDir, uRimCol, uRimDir, r);
     ${portrait}
   #else
   #if defined(STYLE2) && !defined(RIM)
@@ -1213,11 +1227,13 @@ function syncOutlineColors() {
     cel: BG, shinkai: '#ebf3fc', indie: '#fbf6ee', pen: '#fdfcf9', sketch: '#c4b7a4',
     watercolor: '#eceae4', oil: '#e8dfd0', 'oil-classic': '#ede5d6', gouache: '#f1e9da', arcane: '#d6d3cd',
     ghibli: '#cce2d0', 'cel-anime': '#ccebfb', 'court-ink': '#ede4d8',
+    'pop-noir': '#cfd5f5', risograph: '#f4efe4', 'concept-paint': '#d8e0e7', 'fashion-ink': '#f7f7f4',
   };
   const FLOOR_BY_ART = {
     cel: 0xe6dccd, shinkai: 0xdce7f5, indie: 0xeee6d8, pen: 0xf1f0ec, sketch: 0xb2a490,
     watercolor: 0xe2dfd8, oil: 0xd8cdb8, 'oil-classic': 0xdccfb9, gouache: 0xe3d8c4, arcane: 0xc2beb6,
     ghibli: 0xacc58c, 'cel-anime': 0xf5d65a, 'court-ink': 0xc18251,
+    'pop-noir': 0x959ece, risograph: 0xc8c3b4, 'concept-paint': 0xb4bfc9, 'fashion-ink': 0xdad9d3,
   };
   const applyArt = mode => {
     curArt = ART_MODES.includes(mode) ? restoreArtId(mode, isNextStudio) : 'cel';
@@ -1366,6 +1382,7 @@ varying vec4 vGroom;
 varying vec3 vHairAxis;
 uniform float uRib;
 varying vec3 vN;
+varying vec3 vGeoN;
 varying vec3 vV;
 varying vec3 vL;
 varying vec3 vNL;
@@ -1377,6 +1394,7 @@ void main() {
     vNL = normalize(mix(normal, _oln, uRib == 0.0 ? .76 : .18));
   #endif
   vN = normalize(normalMatrix * vNL);
+  vGeoN = normalize(normalMatrix * normal);
   vGroom = _groom;
   #ifdef CLOUD_CUT
     vHairAxis = normalMatrix * (position-vec3(0.,.158,-.012));
@@ -1406,6 +1424,7 @@ uniform vec2 uRimDir;
 uniform float uRib;
 uniform float uArt;
 varying vec3 vN;
+varying vec3 vGeoN;
 varying vec3 vV;
 varying vec3 vL;
 varying vec3 vNL;
@@ -1417,20 +1436,21 @@ ${streetFinish}
 #endif
 void main() {
   vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
+  vec3 geoN = normalize(vGeoN); if (!gl_FrontFacing) geoN = -geoN;
   vec3 v = normalize(vV), l = normalize(uLight);
   float nl = dot(n, l);
   float aB = max(fwidth(nl), 1e-4);
   float b = smoothstep(0.10 - aB, 0.10 + aB, nl);           // 两阶明暗（与身体同阈值）
-  #if ART_STYLE > 0
-  vec3 lit = applyArtShading(uBase, uShade, n, v, nl, vL * 2.2, uKeyCol, uAmbTint, uBounceCol, uUpDir, 4);
-  #else
-  vec3 lit = mix(uShade * uAmbTint, uBase * uKeyCol, b);
-  #endif
   #if defined(BUZZ_CUT) || defined(STREET_CUT) || defined(CLOUD_CUT)
-    // Round the light field independently of the silhouette. Even the
-    // pointed hair and the afro have just one coherent shadow.
     vec3 roundN = normalize(vHairAxis);
-    float light = dot(roundN,l);
+    float light = dot(roundN, l);
+    #if ART_STYLE >= 13
+      vec3 lit = applyArtShading(uBase, uShade, roundN, geoN, v, light, vL * 2.2, uKeyCol, uAmbTint, uBounceCol, uUpDir, uRimCol, uRimDir, 4);
+    #elif ART_STYLE > 0
+      vec3 lit = applyArtShading(uBase, uShade, n, geoN, v, nl, vL * 2.2, uKeyCol, uAmbTint, uBounceCol, uUpDir, uRimCol, uRimDir, 4);
+    #else
+      vec3 lit = mix(uShade * uAmbTint, uBase * uKeyCol, b);
+    #endif
     #if ART_STYLE == 0 || ART_STYLE == 10 || ART_STYLE == 11 || ART_STYLE == 12
       float aa = max(.015,fwidth(light)*.71);
       float key = smoothstep(.13-aa,.13+aa,light);
@@ -1443,20 +1463,45 @@ void main() {
     lit = animeHair(lit,light);
     #ifdef BUZZ_CUT
       #if ART_STYLE > 0
-        vec3 skin = applyArtShading(uScalp, uScalpShade, n, v, nl, vL, uKeyCol, uAmbTint, uBounceCol, uUpDir, 0);
+        vec3 skin = applyArtShading(uScalp, uScalpShade, n, geoN, v, nl, vL, uKeyCol, uAmbTint, uBounceCol, uUpDir, uRimCol, uRimDir, 0);
       #else
         vec3 skin = mix(uScalpShade*uAmbTint, uScalp*uKeyCol*1.04, b);
       #endif
-      lit = buzzHair(lit,skin);
+      #if ART_STYLE >= 13
+        // Lineless graphic hairline & tapered side fade for editorial/print styles
+        // (avoids hair-buzz.js's dark cartoon forehead & temple border lines).
+        float bEdge = (vGroom.y - 0.5) * 24.0;
+        float bx = vL.x * 1000.0 + 0.51 * bEdge;
+        float bFringe = max(0.0, max(2.65 - 0.52 * abs(bx - 21.0), 1.96 - 0.67 * abs(bx + 14.0)));
+        bEdge += bFringe * vGroom.w * smoothstep(0.04, 0.08, vL.z);
+        float bCut = (vGroom.z - 0.5) * 72.0;
+        float bAa = clamp(0.55 * fwidth(bEdge), 0.11, 2.3);
+        float bAc = clamp(0.55 * fwidth(bCut), 0.12, 2.3);
+        float bSide = 1.0 - smoothstep(-bAc, bAc, bCut);
+        vec3 bCrop = mix(lit, skin, 0.22 * bSide);
+        lit = mix(skin, bCrop, smoothstep(-bAa, bAa, bEdge));
+        #if ART_STYLE == 16
+          // Whisper-fine 0.7px technical pen hairline for Fashion Ink.
+          float bLine = 1.0 - smoothstep(max(0.28, bAa * 0.45), max(0.55, bAa * 0.95), abs(bEdge));
+          lit = mix(lit, vec3(0.011, 0.009, 0.009), bLine * 0.52);
+        #endif
+      #else
+        lit = buzzHair(lit,skin);
+      #endif
     #endif
   #else
-  if (uRib > 0.0) {                                           // 毛线帽竖向罗纹：细的暗条
-    float a = atan(vL.x, vL.z) * uRib / 6.2831853;
-    float fr = abs(fract(a) - 0.5); float aw = max(fwidth(a), 1e-4);
-    lit *= 1.0 - 0.10 * smoothstep(0.36 - aw, 0.36 + aw, fr);
-  } else if (uRib >= -0.5) {
-    lit = brushedHair(lit, nl, l, v);
-  }
+    #if ART_STYLE > 0
+      vec3 lit = applyArtShading(uBase, uShade, n, geoN, v, nl, vL * 2.2, uKeyCol, uAmbTint, uBounceCol, uUpDir, uRimCol, uRimDir, 4);
+    #else
+      vec3 lit = mix(uShade * uAmbTint, uBase * uKeyCol, b);
+    #endif
+    if (uRib > 0.0) {                                           // 毛线帽竖向罗纹：细的暗条
+      float a = atan(vL.x, vL.z) * uRib / 6.2831853;
+      float fr = abs(fract(a) - 0.5); float aw = max(fwidth(a), 1e-4);
+      lit *= 1.0 - 0.10 * smoothstep(0.36 - aw, 0.36 + aw, fr);
+    } else if (uRib >= -0.5) {
+      lit = brushedHair(lit, nl, l, v);
+    }
   #endif
   #ifndef PAINT_MEDIA
   float rimMag = dot(uRimCol, uRimCol);

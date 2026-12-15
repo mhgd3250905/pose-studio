@@ -22,7 +22,7 @@
 
 首页 `/` 和 `/?studio=next` 进入新版。默认使用 Next 03 连续人体、律动训练套装、刺猬头和灌篮手绘。左边选造型、画风、场景、摆姿、标注和作品库，底部切动作。手机端用底部抽屉，横屏时在右侧。
 
-新版的 12 种画风都能搭配阳光练舞室（默认）、日落天台、街头球场或聚光舞台。拍照另可选「纯透明」。例如 `/?studio=next&art=court-ink&scene=court` 用灌篮手绘预览街头球场。详见[画风与场景](docs/ART-AND-SCENES.md)。
+新版的 16 种画风都能搭配街舞决战台、嘻哈涂鸦墙、霓虹涂鸦台、阳光练舞室（默认）、日落天台、街头球场或聚光舞台。拍照另可选「纯透明」。例如 `/?studio=next&art=pop-noir&scene=battle-stage` 用先锋海报预览街舞决战台。详见[画风与场景](docs/ART-AND-SCENES.md)。
 
 新版的作品库、草稿、设置和备份独立存放。点左下角「旧版」或访问 `/?studio=classic` 可以继续使用原来的工作台。已有的 `?body=…`、`?anim=…` 和旧分享链接仍进入原来的页面。需要在新版指定动作时用 `/?studio=next&anim=flare-arm8legs`。
 
@@ -47,7 +47,7 @@ deploy/studio/   私有版打包、验包、受限服务和电脑连接工具
 site/            离线应用和在线编辑器共用资源。静态托管只用于原静态站
   studio.js（V4 工作台） studio-state.js（新版状态与兼容入口） studio*.css（工作台布局）
   index.html  app.js（主逻辑） lib.js（姿势库/草稿/备份） store.js（IndexedDB） ui.js（界面组件） mobile.js（触屏模式）
-  art-catalog.js（画风目录） art-media.js、art-summer.js、art-court.js、toon*.js（按固定 ART_STYLE 编号编译画风） face-expr.js（12×12×5 豆豆眼漫画表情 3D 构造与目录） ssoutline.js（屏幕空间描边/无描边绘画通道/G-Buffer 衣缝/画纸与笔触后期） photo-scenes.js（3D 实时场景与接触硬化投影） fx.js（特效） style.css  seed-assets.json（种子姿势）
+  art-catalog.js（画风目录） art-primitives.js（共享风格化 GLSL 原语） art-media.js、art-summer.js、art-court.js、toon*.js（按固定 ART_STYLE 编号编译画风） face-expr.js（12×12×5 豆豆眼漫画表情 3D 构造与目录） ssoutline.js（HalfFloat/MSAA、屏幕空间描边/无外框内部墨线/G-Buffer 衣缝/画纸与笔触后期） photo-scenes.js、photo-stages.js、stage-graffiti.js（3D 实时场景、街舞与嘻哈涂鸦展台及接触硬化投影） fx.js（特效） style.css  seed-assets.json（种子姿势）
   anim/          底版动画 JSON（基础姿态、托马斯全旋各版本、Breaking 定格）
   model/         人体模型 GLB（新版默认 wardrobe/body-next3，旧版默认 coach-v6j，coach-v3r3-wristfix 为 V5），独立换装在 wardrobe/，发型在 hair-v5.glb
   jointfix.js wristfix-r3.js wristfix-r2.js toon-r6.js   r3 关节与手腕驱动、V5 腕修复、卡通与绘画着色

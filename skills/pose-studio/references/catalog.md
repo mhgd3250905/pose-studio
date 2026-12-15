@@ -27,17 +27,21 @@
 | 三角撑 | `bboy-sanjiaocheng` | 头和双手支撑 |
 | 倒立 | `bboy-handstand`、`bboy-onehand` | 分别为双手和单手支撑 |
 
-## 12 种画风 `look.art`
+## 16 种画风 `look.art`
 
 | ID | 名称 | 选用建议 |
 |---|---|---|
 | `court-ink` | 灌篮手绘 | 默认运动画风，硬边色块与细轮廓，适合街头球场 |
+| `pop-noir` | 先锋海报 | 无外框、自然肤色明暗二分、冷紫暗面与珊瑚侧逆光，适合潮流海报与 `battle-stage` / `neon-block` |
+| `risograph` | 孔版印画 | 暖米白纸感、钴蓝/珊瑚/赭黄三色叠印与圆形网点，适合艺术书与插画定格 |
+| `concept-paint` | 概念手绘 | 3D 锁面厚涂平头笔触、自然暖肤与断续炭笔结构线，360° 旋转稳定 |
+| `fashion-ink` | 潮漫线稿 | 0.9px 精密针管细线、冷灰褐平涂、阴影色指线与漫画压黑块，适合设定稿与深色穿搭 |
 | `cel-anime` | 赛璐璐 | 清晰分色，配 `stage` 适合倒立和定格 |
 | `ghibli` | 吉卜力 | 赭棕细线、暖色淡彩，适合阳光练舞室 |
 | `indie` | 日系手绘 | 暖棕细线与轻透色块，适合日常动作 |
 | `pen` | 钢笔速写 | 交叉排线与留白，适合黑白动作图 |
 | `oil-classic` | 柔绘油画 | 暖光冷影与柔和笔触 |
-| `arcane` | 双城之战 | 琥珀光和青色切面阴影，可搭 `stage` |
+| `arcane` | 双城之战 | 琥珀光和青色切面阴影，可搭 `stage` / `battle-stage` |
 | `cel` | 原版平涂 | 两阶明暗，便于看轮廓 |
 | `shinkai` | 新海诚日漫 | 暖阳、冷影、日光泛光，适合天台 |
 | `watercolor` | 透明水彩 | 铅笔起稿和水彩留白 |
@@ -46,7 +50,7 @@
 
 ## 场景与成片
 
-`look.scene` 可选 `dancehall` 阳光练舞室（默认）、`rooftop` 日落天台、`court` 街头球场、`stage` 聚光舞台。拍照时 `--theme` 可指定这四个场景，另可用 `--theme transparent` 导出纯透明背景。`transparent` 仅用于导出。
+`look.scene` 可选 `dancehall` 阳光练舞室（默认）、`battle-stage` 街舞决战台、`graffiti-cypher` 嘻哈涂鸦墙、`neon-block` 霓虹涂鸦台、`rooftop` 日落天台、`court` 街头球场、`stage` 聚光舞台。拍照时 `--theme` 可指定这七个场景，另可用 `--theme transparent` 导出纯透明背景。`transparent` 仅用于导出。
 
 | `--ratio` | 普通 PNG | `--hires` |
 |---|---|---|

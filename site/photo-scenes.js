@@ -5,6 +5,8 @@
  * - 高清拍照模式：512×512 高度感知接触硬化投影 + 同相机 3D 渲染 + 各画风统一着色器与画纸后期 */
 import * as THREE from 'three';
 import { isNextStudio } from './studio-state.js';
+import { createDisplayStages } from './photo-stages.js';
+import { getCypherFloorTexture } from './stage-graffiti.js';
 
 // Classic keeps its original backdrops. The renderer also uses 'none'
 // internally to suspend the stage for transparent and multi-view exports.
@@ -62,7 +64,7 @@ export const PHOTO_SCENES = [
     frameSub: 'rgba(84,94,108,0.74)',
   },
   {
-    id: 'stage', name: '聚光舞台', short: '聚光舞台', sceneIdx: 3, dark: true,
+    id: 'stage', name: '聚光舞台', short: '聚光舞台', sceneIdx: 3, dark: true, smoothStage: true,
     sw: 'linear-gradient(145deg,#38405a 0%,#1a1d2a 55%,#0e1017 100%)',
     lightLocal: [0.14, 0.90, 0.41],
     keyCol: [1.08, 1.02, 0.95],
@@ -92,6 +94,54 @@ export const PHOTO_SCENES = [
     frameBg: 'rgba(13,20,24,0.95)',
     frameInk: '#e8f1ee',
     frameSub: 'rgba(138,210,198,0.68)',
+  },
+  {
+    id: 'battle-stage', name: '街舞决战台', short: '决战台', sceneIdx: 5, dark: true, hideFloor: true, floorY: -0.22, smoothStage: true,
+    sw: 'linear-gradient(135deg,#00e5ff 0%,#151b2d 42%,#ff2e7a 72%,#ffb020 100%)',
+    lightLocal: [-0.36, 0.80, 0.48],
+    keyCol: [1.10, 1.00, 0.86],
+    ambTint: [0.68, 0.78, 1.06],
+    bounceCol: [0.10, 0.14, 0.22],
+    rimCol: [0.22, 0.84, 0.96],
+    rimDir: [0.84, 0.34],
+    shadowCol: [0.05, 0.07, 0.14],
+    shadowStr: 0.64,
+    contactStr: 0.82,
+    frameBg: 'rgba(13,16,27,0.95)',
+    frameInk: '#f2f6ff',
+    frameSub: 'rgba(152,216,240,0.68)',
+  },
+  {
+    id: 'graffiti-cypher', name: '嘻哈涂鸦墙', short: '涂鸦墙', sceneIdx: 6, dark: false, smoothStage: true,
+    sw: 'linear-gradient(135deg,#ff3b5c 0%,#ffb820 34%,#00d4ff 68%,#262936 100%)',
+    lightLocal: [-0.64, 0.56, 0.52],
+    keyCol: [1.12, 0.99, 0.82],
+    ambTint: [0.84, 0.92, 1.08],
+    bounceCol: [0.18, 0.14, 0.11],
+    rimCol: [0.28, 0.62, 0.82],
+    rimDir: [0.76, 0.42],
+    shadowCol: [0.18, 0.17, 0.24],
+    shadowStr: 0.54,
+    contactStr: 0.76,
+    frameBg: 'rgba(24,25,31,0.94)',
+    frameInk: '#fff7ea',
+    frameSub: 'rgba(255,196,120,0.74)',
+  },
+  {
+    id: 'neon-block', name: '霓虹涂鸦台', short: '霓虹台', sceneIdx: 7, dark: true, hideFloor: true, floorY: -0.20, smoothStage: true,
+    sw: 'linear-gradient(135deg,#ff2a85 0%,#4e24a8 45%,#00e5ff 80%,#ffe02e 100%)',
+    lightLocal: [-0.48, 0.66, 0.58],
+    keyCol: [1.08, 0.92, 0.96],
+    ambTint: [0.72, 0.68, 1.12],
+    bounceCol: [0.16, 0.08, 0.22],
+    rimCol: [0.96, 0.28, 0.62],
+    rimDir: [0.82, 0.36],
+    shadowCol: [0.08, 0.05, 0.18],
+    shadowStr: 0.62,
+    contactStr: 0.80,
+    frameBg: 'rgba(18,12,34,0.95)',
+    frameInk: '#fff2fb',
+    frameSub: 'rgba(255,130,204,0.72)',
   },
   {
     id: 'transparent', name: '纯透明', short: '透明', sceneIdx: -1, dark: false,
@@ -146,6 +196,86 @@ float ehatch(vec2 sp, float ang, float period, float wob, float fill) {
 }
 #endif
 #endif
+`;
+
+const SHADOW_COMMON_GLSL = /* glsl */`
+uniform float uHasShadow;
+uniform sampler2D tShadow;
+uniform sampler2D tShadowD;
+uniform mat4 uShadowVP;
+uniform mat4 uShadowVPInv;
+
+float shadowHeightAt(vec2 uv, vec3 worldPos, float recvD) {
+  if (uv.x <= 0.002 || uv.x >= 0.998 || uv.y <= 0.002 || uv.y >= 0.998) return -1.0;
+  if (texture2D(tShadow, uv).a < 0.15) return -1.0;
+  float d = texture2D(tShadowD, uv).x;
+  if (d >= 0.9999 || d > recvD + 0.0008) return -1.0;
+  vec4 c = uShadowVPInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+  vec3 wp = c.xyz / max(abs(c.w), 1e-5);
+  // Relative receiver height for floors/plinths + 3D blocker distance for curved cyclorama walls.
+  return max(max(0.0, wp.y - worldPos.y), length(wp - worldPos) * 0.52);
+}
+
+vec2 evalPhysicalShadow(vec3 worldPos) {
+  if (uHasShadow < 0.5) return vec2(0.0);
+  vec4 sc = uShadowVP * vec4(worldPos, 1.0);
+  vec2 uv = (sc.xy / max(abs(sc.w), 1e-5)) * 0.5 + 0.5;
+  float recvD = (sc.z / max(abs(sc.w), 1e-5)) * 0.5 + 0.5;
+  float edge = smoothstep(0.0, 0.06, uv.x) * smoothstep(1.0, 0.94, uv.x)
+             * smoothstep(0.0, 0.06, uv.y) * smoothstep(1.0, 0.94, uv.y);
+  if (edge <= 0.0) return vec2(0.0);
+
+  // Interleaved gradient noise breaks up concentric Vogel rings into silky penumbras.
+  float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  float rotAng = ign * 6.2831853;
+  float cR = cos(rotAng), sR = sin(rotAng);
+  mat2 rot = mat2(cR, -sR, sR, cR);
+
+  float hSum = 0.0, hCnt = 0.0, hMin = 10.0;
+  for (int k = 0; k < 8; k++) {
+    float ang = float(k) * 0.785398 + rotAng * 0.35;
+    float rad = k < 4 ? 0.005 : 0.018;
+    vec2 o = vec2(cos(ang), sin(ang)) * rad;
+    float h = shadowHeightAt(uv + o, worldPos, recvD);
+    if (h >= 0.0) { hSum += h; hCnt += 1.0; hMin = min(hMin, h); }
+  }
+  float h0 = shadowHeightAt(uv, worldPos, recvD);
+  if (h0 >= 0.0) { hSum += h0 * 2.0; hCnt += 2.0; hMin = min(hMin, h0); }
+  float avgH = hCnt > 0.0 ? (hSum / hCnt) : 0.45;
+  float penumbra = mix(0.0038, 0.032, clamp(avgH / 1.05, 0.0, 1.0));
+
+  float acc = 0.0, wSum = 0.0;
+  for (int i = 0; i < 16; i++) {
+    float fi = float(i);
+    float r = sqrt((fi + 0.5) / 16.0) * penumbra;
+    float a = fi * 2.3999632;
+    vec2 o = rot * (vec2(cos(a), sin(a)) * r);
+    vec2 suv = clamp(uv + o, 0.002, 0.998);
+    float w = 1.0 - 0.32 * (fi / 16.0);
+    float occ = texture2D(tShadow, suv).a * step(texture2D(tShadowD, suv).x, recvD + 0.0008);
+    acc += occ * w;
+    wSum += w;
+  }
+  float soft = (acc / wSum) * edge * mix(1.0, 0.54, smoothstep(0.08, 1.35, avgH));
+
+  // Dual-scale micro-contact sole AO (tight heel/sole anchor + gentle local ambient halo).
+  float micro = 0.0, midC = 0.0;
+  for (int j = 0; j < 6; j++) {
+    float a = float(j) * 1.047198 + rotAng;
+    vec2 dir = vec2(cos(a), sin(a));
+    vec2 u1 = clamp(uv + dir * 0.0022, 0.002, 0.998);
+    vec2 u2 = clamp(uv + dir * 0.0052, 0.002, 0.998);
+    micro += texture2D(tShadow, u1).a * step(texture2D(tShadowD, u1).x, recvD + 0.0008);
+    midC  += texture2D(tShadow, u2).a * step(texture2D(tShadowD, u2).x, recvD + 0.0008);
+  }
+  float microAO = (micro / 6.0) * edge * smoothstep(0.085, 0.006, hMin);
+  float midAO   = (midC  / 6.0) * edge * smoothstep(0.22, 0.02, hMin);
+  float contact = clamp(microAO * 0.78 + midAO * 0.42, 0.0, 1.0);
+  return vec2(soft, contact);
+}
+`;
+
+const STYLIZE_ENV_GLSL = /* glsl */`
 vec3 stylizeEnv(vec3 col, vec2 paintUv, float distFade, float shAmt, float isDark) {
   #if ART_STYLE == 0
     return clamp(col, 0.0, 1.0);
@@ -331,10 +461,301 @@ vec3 stylizeEnv(vec3 col, vec2 paintUv, float distFade, float shAmt, float isDar
     float shadow = .35*smoothstep(.10,.15,shAmt)+.65*smoothstep(.29,.34,shAmt);
     paint *= 1.-shadow*vec3(.64,.57,.31);
     return clamp(paint,0.,1.);
+  #elif ART_STYLE == 13
+    // Editorial Pop-Noir: simplify noisy architecture into high-key pastel
+    // periwinkle/lavender graphic planes with razor-sharp plum-indigo floor shadows.
+    float poster = floor(pLum * 4.0 + 0.5) / 4.0;
+    float pQ = mix(pLum, poster, 0.58);
+    if (isDark > 0.5) {
+      vec3 noirBase = mix(vec3(0.018, 0.017, 0.048), vec3(0.115, 0.112, 0.255), smoothstep(0.08, 0.72, pQ));
+      vec3 litAccent = mix(noirBase, esat(col, 1.15) * vec3(1.06, 0.74, 0.62), smoothstep(0.46, 0.85, pLum));
+      vec3 res = mix(noirBase, litAccent, 0.68);
+      if (shAmt > 0.01) {
+        float gSh = smoothstep(0.12, 0.21, shAmt);
+        res = mix(res, vec3(0.0025, 0.0045, 0.0075), gSh * 0.82);
+      }
+      return clamp(res, 0.0, 1.0);
+    }
+    vec3 studioAir = vec3(0.6240, 0.6654, 0.9131); // #CFD5F5 linear
+    vec3 coolPlane = vec3(0.385, 0.415, 0.720);
+    vec3 warmPlane = vec3(0.865, 0.785, 0.715);
+    vec3 graphic = mix(coolPlane, mix(studioAir, warmPlane, smoothstep(0.58, 0.94, pQ)), smoothstep(0.18, 0.82, pQ));
+    vec3 muted = esat(col, 0.58) * mix(vec3(0.76, 0.80, 1.08), vec3(1.04, 0.98, 0.94), smoothstep(0.35, 0.85, pQ));
+    vec3 res = mix(muted, graphic, 0.44 + 0.30 * distFade);
+    res = mix(res, studioAir, 0.16 + 0.22 * distFade);
+    if (shAmt > 0.01) {
+      float gSh = smoothstep(0.13, 0.22, shAmt);
+      float gContact = smoothstep(0.42, 0.56, shAmt);
+      vec3 castCol = mix(res * vec3(0.45, 0.47, 0.76), vec3(0.24, 0.25, 0.54), 0.45);
+      res = mix(res, castCol, gSh * 0.84);
+      res = mix(res, vec3(0.0343, 0.0176, 0.0482), gContact * 0.52);
+    }
+    return clamp(res, 0.0, 1.0);
+  #elif ART_STYLE == 14
+    // Japanese Indie-Zine Risograph: warm cream paper architecture with cobalt-blue
+    // shadows, subtle coral-ochre lit wash, and halftone-edged graphic floor shadows.
+    float pStep = floor(pLum * 4.0 + 0.5) / 4.0;
+    float pQ = mix(pLum, pStep, 0.52);
+    vec3 cream = vec3(0.9047, 0.8632, 0.7758); // #F4EFE4 linear
+    vec3 cobalt = vec3(0.0137, 0.0762, 0.3663); // #1F4EA3 linear
+    vec3 coral = vec3(0.8879, 0.1070, 0.0561);  // #F25C43 linear
+    vec3 ochre = vec3(0.8070, 0.4452, 0.0423);  // #E8B23A linear
+    if (isDark > 0.5) {
+      vec3 night = mix(vec3(0.008, 0.020, 0.088), cobalt * 0.85, smoothstep(0.10, 0.68, pQ));
+      vec3 glow = mix(coral, ochre, smoothstep(0.48, 0.88, pLum));
+      vec3 res = mix(night, glow, smoothstep(0.44, 0.86, pLum) * 0.62);
+      if (shAmt > 0.01) {
+        float gSh = smoothstep(0.13, 0.24, shAmt);
+        res = mix(res, vec3(0.004, 0.010, 0.045), gSh * 0.82);
+      }
+      return clamp(res, 0.0, 1.0);
+    }
+    vec3 warmWash = mix(mix(cobalt * 1.45 + vec3(0.12, 0.16, 0.24), ochre * 0.55 + cream * 0.52, smoothstep(0.24, 0.68, pQ)),
+                        cream, smoothstep(0.56, 0.94, pQ));
+    vec3 muted = esat(col, 0.68) * vec3(1.03, 0.97, 0.88);
+    vec3 res = mix(muted, warmWash, 0.48 + 0.26 * distFade);
+    res = mix(res, cream, 0.14 + 0.28 * distFade);
+    if (shAmt > 0.01) {
+      // Crisp cobalt-slate shadow core with a subtle angled halftone dot transition
+      vec2 rot = vec2(sp.x * 0.866 - sp.y * 0.5, sp.x * 0.5 + sp.y * 0.866) / 4.2;
+      float dotDist = length(fract(rot) - 0.5);
+      float dotMask = 1.0 - smoothstep(0.24, 0.34, dotDist);
+      float gCore = smoothstep(0.18, 0.28, shAmt);
+      float gEdge = smoothstep(0.05, 0.22, shAmt) * dotMask * 0.55;
+      float shMix = clamp(max(gCore, gEdge), 0.0, 1.0);
+      vec3 shCol = mix(res * vec3(0.42, 0.52, 0.82), cobalt * 0.85 + vec3(0.06, 0.09, 0.18), 0.42);
+      res = mix(res, shCol, shMix * 0.78);
+    }
+    return clamp(res, 0.0, 1.0);
+  #elif ART_STYLE == 15
+    // Blender NPR Concept Paint: airy matte concept-art daylight environment planes
+    // receding into cool studio mist (#D8E0E7) with clean cool lavender-slate floor shadows.
+    float pStep = floor(pLum * 5.0 + 0.5) / 5.0;
+    float pQ = mix(pLum, pStep, 0.45);
+    vec3 mistAir = vec3(0.6867, 0.7454, 0.7991); // #D8E0E7 linear
+    if (isDark > 0.5) {
+      vec3 stageBase = mix(vec3(0.014, 0.020, 0.036), vec3(0.088, 0.118, 0.175), smoothstep(0.08, 0.78, pQ));
+      vec3 litPool = mix(stageBase, esat(col, 0.80) * vec3(0.95, 0.98, 1.06), smoothstep(0.36, 0.86, pLum));
+      vec3 res = mix(stageBase, litPool, 0.62);
+      if (shAmt > 0.01) {
+        float gSh = smoothstep(0.12, 0.28, shAmt);
+        res = mix(res, vec3(0.006, 0.009, 0.018), gSh * 0.76);
+      }
+      return clamp(res, 0.0, 1.0);
+    }
+    vec3 coolArch = vec3(0.365, 0.415, 0.515);
+    vec3 warmDay = vec3(0.8388, 0.8228, 0.7758); // #ECEAE4 linear
+    vec3 painted = mix(coolArch, mix(mistAir, warmDay, smoothstep(0.62, 0.94, pQ)), smoothstep(0.18, 0.80, pQ));
+    vec3 muted = esat(col, 0.62) * mix(vec3(0.86, 0.90, 1.02), vec3(1.03, 1.00, 0.96), smoothstep(0.35, 0.85, pQ));
+    vec3 res = mix(muted, painted, 0.40 + 0.28 * distFade);
+    res = mix(res, mistAir, 0.18 + 0.26 * distFade);
+    if (shAmt > 0.01) {
+      float gSh = smoothstep(0.12, 0.26, shAmt);
+      float gContact = smoothstep(0.46, 0.68, shAmt);
+      vec3 lavSlate = mix(res * vec3(0.60, 0.62, 0.74), vec3(0.2705, 0.3140, 0.4072), 0.38);
+      res = mix(res, lavSlate, gSh * 0.74);
+      res = mix(res, vec3(0.18, 0.20, 0.28), gContact * 0.34);
+    }
+    return clamp(res, 0.0, 1.0);
+  #elif ART_STYLE == 16
+    // Fashion Ink lookbook environment: ultra-clean desaturated warm-ivory (#F7F7F4)
+    // and cool editorial stone-slate flat architectural planes with crisp flat greige cast shadows.
+    float pStep = floor(pLum * 4.0 + 0.5) / 4.0;
+    float pQ = mix(pLum, pStep, 0.62);
+    vec3 ivory = vec3(0.9301, 0.9301, 0.9047); // #F7F7F4 linear
+    if (isDark > 0.5) {
+      vec3 noir = mix(vec3(0.0080, 0.0097, 0.0110), vec3(0.055, 0.062, 0.068), smoothstep(0.10, 0.78, pQ));
+      vec3 muted = esat(col, 0.45) * vec3(0.92, 0.96, 0.98);
+      vec3 res = mix(noir, muted, 0.40);
+      if (shAmt > 0.01) {
+        float gSh = smoothstep(0.13, 0.20, shAmt);
+        res = mix(res, vec3(0.0030, 0.0040, 0.0044), gSh * 0.88);
+      }
+      return clamp(res, 0.0, 1.0);
+    }
+    vec3 stoneSlate = vec3(0.4793, 0.4969, 0.4678); // #B8BBB6 linear
+    vec3 flatArch = mix(stoneSlate, ivory, smoothstep(0.22, 0.86, pQ));
+    vec3 muted = esat(col, 0.34) * vec3(1.01, 1.01, 0.98);
+    vec3 res = mix(muted, flatArch, 0.56 + 0.28 * distFade);
+    res = mix(res, ivory, 0.22 + 0.32 * distFade);
+    if (shAmt > 0.01) {
+      float gSh = smoothstep(0.14, 0.21, shAmt);
+      float gContact = smoothstep(0.52, 0.64, shAmt);
+      vec3 greigeSh = mix(res * vec3(0.74, 0.74, 0.71), vec3(0.54, 0.535, 0.50), 0.38);
+      res = mix(res, greigeSh, gSh * 0.86);
+      res = mix(res, vec3(0.12, 0.12, 0.12), gContact * 0.32);
+    }
+    return clamp(res, 0.0, 1.0);
+  #endif
+  #endif
+}
+
+// Silky anti-banding stage stylizer for smooth 3D display stages (studio-cove, plinth, gallery, stage).
+// Preserves smooth architectural sweeps & skylight falloff (zero pLum posterization blobs) while
+// harmonizing palette & cast shadow tint across all 17 art styles.
+vec3 stylizeStage(vec3 col, vec2 paintUv, float distFade, float shAmt, float isDark) {
+  float sh = clamp(shAmt, 0.0, 0.92);
+  float shTight = smoothstep(0.36, 0.76, sh);
+  #if ART_STYLE == 0
+    vec3 shCol = isDark > 0.5 ? col * vec3(0.28, 0.30, 0.38) : col * vec3(0.58, 0.59, 0.68);
+    return clamp(mix(col, shCol, sh * (isDark > 0.5 ? 0.85 : 0.78)), 0.0, 1.0);
+  #else
+  vec2 sp = gl_FragCoord.xy;
+  float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  float pLum = sqrt(max(lum, 0.0));
+  #if ART_STYLE == 1
+    vec3 res = esat(col, 1.16) * mix(vec3(0.84, 0.91, 1.14), vec3(1.06, 1.01, 0.94), smoothstep(0.25, 0.88, pLum));
+    vec3 shCol = isDark > 0.5 ? res * vec3(0.25, 0.30, 0.48) : res * vec3(0.56, 0.62, 0.82);
+    return clamp(mix(res, shCol, sh * 0.80), 0.0, 1.0);
+  #elif ART_STYLE == 2
+    vec3 res = esat(col, 0.92) * vec3(1.02, 1.00, 0.98);
+    if (isDark < 0.5) res = mix(res, vec3(0.88, 0.86, 0.82), 0.14 + 0.14 * distFade);
+    vec3 shCol = isDark > 0.5 ? res * vec3(0.32, 0.30, 0.44) : res * vec3(0.64, 0.62, 0.74);
+    return clamp(mix(res, shCol, sh * 0.76), 0.0, 1.0);
+  #elif ART_STYLE == 3
+    float grain = evn2(sp * 0.52);
+    vec3 paper = (isDark > 0.5 ? vec3(0.11, 0.12, 0.15) : vec3(0.968, 0.955, 0.918)) * (0.985 + 0.03 * grain);
+    vec3 res = mix(paper * (0.58 + 0.42 * pLum), paper, isDark > 0.5 ? 0.15 : 0.42 + 0.24 * distFade);
+    if (sh > 0.01) {
+      float h1 = ehatch(sp, 0.62, 5.8, (evn2(paintUv * 2.2) - 0.5) * 0.45, 0.15) * smoothstep(0.10, 0.55, sh);
+      res = mix(res, res * 0.52, sh * 0.55 + h1 * 0.45);
+    }
+    return clamp(res, 0.0, 1.0);
+  #elif ART_STYLE == 4
+    float tooth = evn2(sp * 0.44) * 0.6 + evn2(sp * 1.05) * 0.4;
+    vec3 toned = (isDark > 0.5 ? vec3(0.065, 0.062, 0.068) : vec3(0.49, 0.43, 0.36)) * (0.95 + 0.08 * tooth);
+    vec3 res = mix(toned * (0.65 + 0.55 * pLum), toned, 0.25 + 0.25 * distFade);
+    return clamp(mix(res, vec3(0.012, 0.011, 0.013), sh * 0.82), 0.0, 1.0);
+  #elif ART_STYLE == 5
+    float gran = evn2(sp * 0.42) * 0.58 + evn2(sp * 1.05) * 0.42;
+    vec3 paperW = (isDark > 0.5 ? vec3(0.06, 0.072, 0.12) : vec3(0.88, 0.87, 0.83)) * (0.96 + 0.08 * gran);
+    vec3 res = isDark > 0.5 ? mix(paperW, esat(col, 1.06), 0.78) : mix(paperW, esat(col, 1.02), 0.56 - 0.22 * distFade);
+    vec3 payne = isDark > 0.5 ? vec3(0.025, 0.032, 0.062) : vec3(0.28, 0.34, 0.46);
+    return clamp(mix(res, mix(res * 0.62, payne, 0.48), sh * 0.78), 0.0, 1.0);
+  #elif ART_STYLE == 6
+    vec3 res = esat(col, 1.18) * mix(vec3(0.88, 0.93, 1.08), vec3(1.06, 0.99, 0.90), smoothstep(0.20, 0.85, pLum));
+    float weave = 0.5 + 0.5 * sin(sp.x * 1.0) * sin(sp.y * 1.0);
+    res *= 0.985 + 0.03 * weave;
+    vec3 shCol = isDark > 0.5 ? res * vec3(0.28, 0.32, 0.46) : res * vec3(0.54, 0.56, 0.72);
+    return clamp(mix(res, shCol, sh * 0.80), 0.0, 1.0);
+  #elif ART_STYLE == 7
+    vec3 res = esat(col, 0.88) * mix(vec3(0.90, 0.93, 1.05), vec3(1.02, 0.96, 0.91), smoothstep(0.20, 0.88, pLum));
+    vec3 shCol = isDark > 0.5 ? res * vec3(0.32, 0.35, 0.48) : res * vec3(0.60, 0.62, 0.74);
+    return clamp(mix(res, shCol, sh * 0.78), 0.0, 1.0);
+  #elif ART_STYLE == 8
+    float card = evn2(sp * 0.38) * 0.6 + evn2(sp * 0.92) * 0.4;
+    vec3 res = esat(col, 1.16) * vec3(1.03, 0.99, 0.94) * (0.97 + 0.055 * card);
+    vec3 shCol = isDark > 0.5 ? res * vec3(0.26, 0.24, 0.44) : res * vec3(0.56, 0.52, 0.76);
+    return clamp(mix(res, shCol, sh * 0.80), 0.0, 1.0);
+  #elif ART_STYLE == 9
+    vec3 grade = mix(vec3(0.62, 0.80, 0.98), vec3(1.06, 0.95, 0.84), smoothstep(0.22, 0.82, pLum));
+    vec3 res = esat(col, 1.04) * grade + vec3(0.005, 0.004, 0.012);
+    if (isDark > 0.5) res *= vec3(0.76, 0.80, 0.92);
+    vec3 shCol = isDark > 0.5 ? res * vec3(0.26, 0.32, 0.46) : res * vec3(0.46, 0.52, 0.68);
+    return clamp(mix(res, shCol, sh * 0.82), 0.0, 1.0);
+  #elif ART_STYLE == 10
+    vec3 res = esat(col, 1.08) * mix(vec3(0.88, 0.95, 1.03), vec3(1.03, 1.00, 0.94), smoothstep(0.28, 0.88, pLum));
+    vec3 shCol = isDark > 0.5 ? res * vec3(0.32, 0.38, 0.52) : res * vec3(0.60, 0.66, 0.78);
+    return clamp(mix(res, shCol, sh * 0.76), 0.0, 1.0);
+  #elif ART_STYLE == 11
+    vec3 res = esat(col, 1.14) * mix(vec3(0.78, 0.84, 1.06), vec3(1.06, 1.01, 0.96), smoothstep(0.22, 0.85, pLum));
+    vec3 shCol = isDark > 0.5 ? res * vec3(0.24, 0.28, 0.48) : res * vec3(0.50, 0.55, 0.78);
+    return clamp(mix(res, shCol, sh * 0.82), 0.0, 1.0);
+  #elif ART_STYLE == 12
+    float grain = evn2(sp * 0.58) - 0.5;
+    vec3 res = esat(col, 0.82) * vec3(1.02, 0.97, 0.92) * (1.0 + 0.03 * grain);
+    if (isDark < 0.5) res = mix(res, vec3(0.84, 0.81, 0.77), 0.10 + 0.16 * distFade);
+    vec3 shCol = isDark > 0.5 ? res * vec3(0.30, 0.32, 0.40) : res * vec3(0.56, 0.58, 0.66);
+    return clamp(mix(res, shCol, sh * 0.78), 0.0, 1.0);
+  #elif ART_STYLE == 13
+    // Editorial Pop-Noir: harmonize neutral concrete/asphalt into cool periwinkle/noir-indigo
+    // while preserving high-chroma wildstyle graffiti murals, LED rims & neon art (zero banding).
+    float cMax = max(col.r, max(col.g, col.b));
+    float cMin = min(col.r, min(col.g, col.b));
+    float vivid = smoothstep(0.24, 0.68, (cMax - cMin) / max(cMax, 0.08));
+    if (isDark > 0.5) {
+      vec3 noir = mix(vec3(0.012, 0.012, 0.036), col * vec3(0.94, 0.92, 1.12), smoothstep(0.04, 0.78, pLum));
+      vec3 res = mix(mix(col * vec3(0.88, 0.86, 1.08), noir, 0.42), esat(col, 1.12), vivid * 0.72);
+      vec3 shCol = mix(res * vec3(0.22, 0.20, 0.36), vec3(0.0025, 0.0045, 0.0075), 0.55 + 0.30 * shTight);
+      return clamp(mix(res, shCol, sh * 0.86), 0.0, 1.0);
+    }
+    vec3 periAir = vec3(0.6240, 0.6654, 0.9131); // #CFD5F5 linear
+    vec3 tintCol = esat(col, 0.68) * vec3(0.88, 0.91, 1.10);
+    vec3 styled = mix(tintCol, periAir * (0.72 + 0.34 * pLum), (0.34 + 0.20 * distFade) * (1.0 - vivid * 0.78));
+    vec3 res = mix(styled, esat(col, 1.14) * vec3(1.02, 0.98, 1.04), vivid * 0.68);
+    vec3 shBase = mix(res * vec3(0.46, 0.48, 0.76), vec3(0.24, 0.25, 0.54), 0.38);
+    vec3 shDeep = vec3(0.0343, 0.0176, 0.0482); // #34243E plum contact
+    res = mix(res, shBase, sh * 0.82);
+    res = mix(res, shDeep, shTight * 0.36);
+    return clamp(res, 0.0, 1.0);
+  #elif ART_STYLE == 14
+    // Japanese Indie-Zine Risograph: warm cream zine paper on neutrals, punchy overprint on street art
+    float cMax = max(col.r, max(col.g, col.b));
+    float cMin = min(col.r, min(col.g, col.b));
+    float vivid = smoothstep(0.24, 0.68, (cMax - cMin) / max(cMax, 0.08));
+    vec3 cream = vec3(0.9047, 0.8632, 0.7758); // #F4EFE4 linear
+    vec3 cobalt = vec3(0.0137, 0.0762, 0.3663); // #1F4EA3 linear
+    if (isDark > 0.5) {
+      vec3 night = mix(vec3(0.007, 0.018, 0.078), col * vec3(0.95, 0.93, 1.08), smoothstep(0.06, 0.82, pLum));
+      vec3 res = mix(mix(col * vec3(0.88, 0.90, 1.12), night, 0.40), esat(col, 1.10), vivid * 0.68);
+      return clamp(mix(res, vec3(0.004, 0.010, 0.045), sh * 0.84), 0.0, 1.0);
+    }
+    vec3 warmStage = esat(col, 0.72) * vec3(1.03, 0.98, 0.89);
+    vec3 styled = mix(warmStage, cream * (0.74 + 0.28 * pLum), (0.34 + 0.20 * distFade) * (1.0 - vivid * 0.76));
+    vec3 res = mix(styled, esat(col, 1.12) * vec3(1.03, 0.98, 0.92), vivid * 0.66);
+    if (sh > 0.01) {
+      vec2 rot = vec2(sp.x * 0.866 - sp.y * 0.5, sp.x * 0.5 + sp.y * 0.866) / 4.2;
+      float dotMask = 1.0 - smoothstep(0.24, 0.34, length(fract(rot) - 0.5));
+      float shMix = clamp(sh * 0.85 + smoothstep(0.04, 0.24, sh) * dotMask * 0.28, 0.0, 0.90);
+      vec3 shCol = mix(res * vec3(0.46, 0.54, 0.82), cobalt * 0.85 + vec3(0.06, 0.09, 0.18), 0.34);
+      res = mix(res, shCol, shMix);
+    }
+    return clamp(res, 0.0, 1.0);
+  #elif ART_STYLE == 15
+    // Blender NPR Concept Paint: airy cool-mist on neutral concrete, matte gouache richness on graffiti/neon
+    float cMax = max(col.r, max(col.g, col.b));
+    float cMin = min(col.r, min(col.g, col.b));
+    float vivid = smoothstep(0.24, 0.68, (cMax - cMin) / max(cMax, 0.08));
+    vec3 mistAir = vec3(0.6867, 0.7454, 0.7991); // #D8E0E7 linear
+    if (isDark > 0.5) {
+      vec3 styled = mix(col * vec3(0.92, 0.95, 1.06), mix(vec3(0.012, 0.017, 0.032), col, smoothstep(0.05, 0.75, pLum)), 0.34);
+      vec3 res = mix(styled, esat(col, 1.06), vivid * 0.68);
+      return clamp(mix(res, vec3(0.005, 0.008, 0.016), sh * 0.82), 0.0, 1.0);
+    }
+    vec3 softMatte = esat(col, 0.78) * vec3(0.97, 0.99, 1.02);
+    vec3 styled = mix(softMatte, mistAir * (0.76 + 0.28 * pLum), (0.26 + 0.20 * distFade) * (1.0 - vivid * 0.76));
+    vec3 res = mix(styled, esat(col, 1.06), vivid * 0.66);
+    vec3 lavSlate = mix(res * vec3(0.62, 0.64, 0.76), vec3(0.2705, 0.3140, 0.4072), 0.32);
+    res = mix(res, lavSlate, sh * 0.78);
+    res = mix(res, vec3(0.16, 0.18, 0.26), shTight * 0.28);
+    return clamp(res, 0.0, 1.0);
+  #elif ART_STYLE == 16
+    // Fashion Ink lookbook: crisp editorial neutral paper/slate with selective pop-art street color preservation
+    float cMax = max(col.r, max(col.g, col.b));
+    float cMin = min(col.r, min(col.g, col.b));
+    float vivid = smoothstep(0.26, 0.70, (cMax - cMin) / max(cMax, 0.08));
+    vec3 ivory = vec3(0.9301, 0.9301, 0.9047); // #F7F7F4 linear
+    if (isDark > 0.5) {
+      vec3 res = mix(esat(col, 0.48) * vec3(0.95, 0.97, 0.99), esat(col, 0.88), vivid * 0.65);
+      return clamp(mix(res, vec3(0.0030, 0.0040, 0.0044), sh * 0.88), 0.0, 1.0);
+    }
+    vec3 cleanArch = esat(col, 0.52) * vec3(1.01, 1.01, 0.985);
+    vec3 styled = mix(cleanArch, ivory * (0.78 + 0.24 * pLum), (0.28 + 0.24 * distFade) * (1.0 - vivid * 0.75));
+    vec3 res = mix(styled, esat(col, 0.86), vivid * 0.60);
+    vec3 greige = mix(res * vec3(0.72, 0.72, 0.69), vec3(0.52, 0.515, 0.485), 0.34);
+    res = mix(res, greige, sh * 0.84);
+    res = mix(res, vec3(0.12, 0.12, 0.12), shTight * 0.28);
+    return clamp(res, 0.0, 1.0);
   #endif
   #endif
 }
 `;
+
+export const PHOTO_STAGE_GLSL = Object.freeze({
+  envNoise: ENV_NOISE_GLSL,
+  shadowCommon: SHADOW_COMMON_GLSL,
+  stylizeEnv: STYLIZE_ENV_GLSL,
+});
 
 /* ---------- 1. 3D 舞者周边地面着色器（含高度感知接触硬化投影） ---------- */
 const FLOOR_VS = /* glsl */`
@@ -349,73 +770,20 @@ void main() {
 `;
 
 const FLOOR_FS = /* glsl */`
-uniform float uScene;     // 0=练舞室, 1=日落天台, 2=街头球场, 3=聚光舞台
+uniform float uScene;     // 0=练舞室, 1=日落天台, 2=街头球场, 3=聚光舞台, 4=祖安, 5=决战台, 6=涂鸦墙, 7=霓虹台
 uniform float uArt;
-uniform float uHasShadow;
 uniform float uBackWall;  // 1=显示背墙根部AO（相机未绕到墙后时）
-uniform sampler2D tShadow;
-uniform sampler2D tShadowD;
-uniform mat4 uShadowVP;
-uniform mat4 uShadowVPInv;
+uniform float uSmoothStage;
+uniform sampler2D tCypherFloor;
+uniform float uHasCypherFloor;
 uniform vec3 uShadowCol;
 uniform float uShadowStr;
 uniform float uContactStr;
 varying vec3 vLocalPos;
 varying vec3 vWorldPos;
 ${ENV_NOISE_GLSL}
-
-float shadowHeightAt(vec2 uv) {
-  if (uv.x <= 0.002 || uv.x >= 0.998 || uv.y <= 0.002 || uv.y >= 0.998) return -1.0;
-  if (texture2D(tShadow, uv).a < 0.15) return -1.0;
-  float d = texture2D(tShadowD, uv).x;
-  if (d >= 0.9999) return -1.0;
-  vec4 c = uShadowVPInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
-  vec3 wp = c.xyz / max(abs(c.w), 1e-5);
-  return max(0.0, wp.y);
-}
-
-vec2 evalPhysicalShadow(vec3 worldPos) {
-  if (uHasShadow < 0.5) return vec2(0.0);
-  vec4 sc = uShadowVP * vec4(worldPos, 1.0);
-  vec2 uv = (sc.xy / max(abs(sc.w), 1e-5)) * 0.5 + 0.5;
-  float edge = smoothstep(0.0, 0.07, uv.x) * smoothstep(1.0, 0.93, uv.x)
-             * smoothstep(0.0, 0.07, uv.y) * smoothstep(1.0, 0.93, uv.y);
-  if (edge <= 0.0) return vec2(0.0);
-
-  float hSum = 0.0, hCnt = 0.0, hMin = 10.0;
-  for (int k = 0; k < 8; k++) {
-    float ang = float(k) * 0.785398 + 0.3;
-    float rad = k < 4 ? 0.006 : 0.022;
-    vec2 o = vec2(cos(ang), sin(ang)) * rad;
-    float h = shadowHeightAt(uv + o);
-    if (h >= 0.0) { hSum += h; hCnt += 1.0; hMin = min(hMin, h); }
-  }
-  float h0 = shadowHeightAt(uv);
-  if (h0 >= 0.0) { hSum += h0 * 2.0; hCnt += 2.0; hMin = min(hMin, h0); }
-  float avgH = hCnt > 0.0 ? (hSum / hCnt) : 0.45;
-  float penumbra = mix(0.005, 0.036, clamp(avgH / 1.05, 0.0, 1.0));
-
-  float acc = 0.0, wSum = 0.0;
-  for (int i = 0; i < 16; i++) {
-    float fi = float(i);
-    float r = sqrt((fi + 0.5) / 16.0) * penumbra;
-    float a = fi * 2.3999632;
-    vec2 o = vec2(cos(a), sin(a)) * r;
-    float w = 1.0 - 0.35 * (fi / 16.0);
-    acc += texture2D(tShadow, clamp(uv + o, 0.002, 0.998)).a * w;
-    wSum += w;
-  }
-  float soft = (acc / wSum) * edge * mix(1.0, 0.56, smoothstep(0.08, 1.35, avgH));
-
-  float tight = 0.0;
-  for (int j = 0; j < 6; j++) {
-    float a = float(j) * 1.047198;
-    tight += texture2D(tShadow, clamp(uv + vec2(cos(a), sin(a)) * 0.0045, 0.002, 0.998)).a;
-  }
-  tight = (tight / 6.0) * edge;
-  float contact = tight * smoothstep(0.18, 0.01, hMin);
-  return vec2(soft, contact);
-}
+${SHADOW_COMMON_GLSL}
+${STYLIZE_ENV_GLSL}
 
 void main() {
   float lx = vLocalPos.x;
@@ -523,7 +891,7 @@ void main() {
     float glow = exp(-sq(dR1 / 0.12));
     col += vec3(0.96, 0.64, 0.35) * (ring1 * 0.58 + glow * 0.17);
     col += vec3(0.64, 0.74, 0.95) * ring2 * (0.14 + 0.22 * tick);
-  } else {
+  } else if (uScene < 4.5) {
     // 4: 祖安底城 — 潮湿铆接工业铁桥与裂纹水泥地面 + 磨损野火帮青绿/锈红街头涂鸦环 + 双色工业雾光反照
     if (uBackWall > 0.5 && lz < -2.96) discard;
     isDark = 1.0;
@@ -557,27 +925,59 @@ void main() {
     col += zaunTeal * exp(-sq(dRing / 0.14)) * 0.12 * scuff;
     col = mix(col, zaunRust * (0.78 + 0.30 * grit), slash * scuff * 0.52);
     if (uBackWall > 0.5) col *= mix(0.62, 1.0, smoothstep(-2.98, -2.00, lz));
+  } else if (uScene > 5.5 && uScene < 6.5) {
+    // 6: 嘻哈涂鸦墙 — 手喷街头 Cypher 竞技圆环地面 + 磨损沥青混凝土 + 暖金街头斜射日光
+    float asph = efbm2(vec2(lx, lz) * 2.4) * 0.62 + evn2(vec2(lx, lz) * 16.0) * 0.38;
+    vec3 outerConcrete = vec3(0.115, 0.120, 0.136) * (0.86 + 0.24 * asph);
+    vec2 cUv = vec2(0.5 + lx / 6.8, 0.5 - lz / 6.8);
+    float inTex = smoothstep(0.0, 0.07, cUv.x) * smoothstep(1.0, 0.93, cUv.x)
+                * smoothstep(0.0, 0.07, cUv.y) * smoothstep(1.0, 0.93, cUv.y);
+    if (uHasCypherFloor > 0.5 && inTex > 0.001) {
+      vec3 texCol = texture2D(tCypherFloor, clamp(cUv, 0.002, 0.998)).rgb;
+      col = mix(outerConcrete, texCol, inTex);
+    } else {
+      col = outerConcrete;
+    }
+    // Golden-hour urban underpass diagonal sunbeam slash aligned with lightLocal (-0.64, 0.56, 0.52)
+    float uSun = lx * 0.63 + lz * 0.78;
+    float sunSlash = (1.0 - smoothstep(1.1, 2.5, abs(uSun + 0.18))) * smoothstep(4.6, 1.4, r);
+    col = mix(col * vec3(0.84, 0.89, 1.04), col * vec3(1.15, 1.04, 0.86) + vec3(0.024, 0.018, 0.010), sunSlash * 0.78);
+    // Subtle urban concrete grime AO where the curved graffiti wall (r = 4.15m) meets the floor
+    float wallRing = exp(-sq((r - 4.15) / 0.42)) * smoothstep(0.35, -0.45, lz / max(r, 0.01));
+    col *= 1.0 - wallRing * 0.36;
+  } else {
+    // 5/7 fallback (battle-stage & neon-block hide floorMesh and render seamless bowls in photo-stages.js)
+    isDark = 1.0;
+    col = uScene < 5.5 ? vec3(0.004, 0.006, 0.013) : vec3(0.007, 0.005, 0.018);
   }
 
-  // 叠加物理接触硬化阴影（钢笔/炭笔/写意水彩在 stylizeEnv 里直接绘制专属媒介落地影）
+  // 叠加物理接触硬化阴影（平滑展台统一在 stylizeStage 内完成全 17 画风阴影着色）
   vec2 sh = evalPhysicalShadow(vWorldPos);
-  float shAmt = clamp(sh.x * uShadowStr + sh.y * uContactStr * (1.0 - sh.x * 0.35), 0.0, 0.86);
+  float shAmt = clamp(sh.x * uShadowStr + sh.y * uContactStr * (1.0 - sh.x * 0.35), 0.0, 0.88);
   #if ART_STYLE == 0 || ART_STYLE == 1 || (ART_STYLE >= 6 && ART_STYLE <= 8)
-    vec3 shadowed = mix(col * mix(vec3(1.0), uShadowCol * 1.55, 0.75), uShadowCol, isDark > 0.5 ? 0.62 : 0.36);
-    col = mix(col, shadowed, shAmt);
+    if (uSmoothStage < 0.5) {
+      vec3 shadowed = mix(col * mix(vec3(1.0), uShadowCol * 1.55, 0.75), uShadowCol, isDark > 0.5 ? 0.62 : 0.36);
+      col = mix(col, shadowed, shAmt);
+    }
   #endif
 
   // 风格化前将远处地面溶入天穹的地平线色。
-  float farFade = uScene > 2.5 ? smoothstep(2.5, 6.8, r) : smoothstep(4.6, 12.5, r);
+  float farFade = uScene > 5.5 && uScene < 6.5 ? smoothstep(5.4, 12.2, r)
+                : uScene > 2.5 ? smoothstep(2.6, 7.2, r) : smoothstep(4.6, 12.5, r);
   vec3 mist = uScene < 0.5 ? vec3(0.93, 0.90, 0.85)
             : uScene < 1.5 ? vec3(0.99, 0.76, 0.54)
             : uScene < 2.5 ? vec3(0.72, 0.86, 0.96)
             : uScene < 3.5 ? vec3(0.068, 0.074, 0.104)
-            : vec3(0.052, 0.115, 0.132);
+            : uScene < 4.5 ? vec3(0.052, 0.115, 0.132)
+            : uScene < 5.5 ? vec3(0.0030, 0.0045, 0.0110)
+            : uScene < 6.5 ? vec3(0.46, 0.38, 0.32)
+            : vec3(0.0090, 0.0050, 0.0280);
   col = mix(col, mist, farFade);
 
   // 统一风格化处理
-  col = stylizeEnv(col, vec2(lx, lz), distFade, shAmt, isDark);
+  col = uSmoothStage > 0.5
+    ? stylizeStage(col, vec2(lx, lz), distFade, shAmt, isDark)
+    : stylizeEnv(col, vec2(lx, lz), distFade, shAmt, isDark);
 
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
@@ -596,8 +996,10 @@ void main() {
 const SKY_FS = /* glsl */`
 uniform float uScene;
 uniform float uArt;
+uniform float uSmoothStage;
 varying vec3 vDir;
 ${ENV_NOISE_GLSL}
+${STYLIZE_ENV_GLSL}
 
 void main() {
   vec3 d = normalize(vDir);
@@ -651,7 +1053,7 @@ void main() {
     float rightGlow = exp(-sq((d.x - 0.52) * 1.9) - sq((h - 0.20) * 2.2));
     col += vec3(0.28, 0.13, 0.065) * leftGlow * 0.82;
     col += vec3(0.085, 0.155, 0.32) * rightGlow * 0.86;
-  } else {
+  } else if (uScene < 4.5) {
     // 4: 祖安底城 — 石油青绿底城迷雾 + 左侧暖铜琥珀工业火光 + 右侧微光青绿蒸汽霞层
     isDark = 1.0;
     vec3 lowMist = vec3(0.052, 0.115, 0.132);
@@ -667,9 +1069,37 @@ void main() {
     float steamMask = smoothstep(0.38, 0.74, steam) * smoothstep(-0.06, 0.16, h) * (1.0 - smoothstep(0.34, 0.66, h));
     vec3 steamCol = mix(vec3(0.12, 0.34, 0.33), vec3(0.42, 0.24, 0.14), smoothstep(0.3, -0.5, d.x));
     col = mix(col, steamCol, steamMask * 0.38);
+  } else if (uScene < 5.5) {
+    // 5: 街舞决战台 — 深邃午夜靛蓝地下赛场穹顶 + 两侧电光青/热洋红仓库灯光氛围晕
+    isDark = 1.0;
+    col = mix(vec3(0.0065, 0.0095, 0.0220), vec3(0.0030, 0.0040, 0.0092), smoothstep(-0.05, 0.72, h));
+    float cyanHaze = exp(-sq((d.x + 0.55) * 1.8) - sq((h - 0.16) * 2.2));
+    float magHaze  = exp(-sq((d.x - 0.55) * 1.8) - sq((h - 0.18) * 2.2));
+    col += vec3(0.010, 0.078, 0.115) * cyanHaze;
+    col += vec3(0.095, 0.014, 0.052) * magHaze;
+  } else if (uScene < 6.5) {
+    // 6: 嘻哈涂鸦墙 — 黄金时刻街头高架暮色天穹（低空暖杏金 #F3C288 → 高空暮蓝 #6A8AB5）
+    vec3 warmHaze = vec3(0.896, 0.539, 0.246);
+    vec3 midSky   = vec3(0.560, 0.445, 0.435);
+    vec3 topDusk  = vec3(0.144, 0.254, 0.462);
+    col = mix(warmHaze, midSky, smoothstep(-0.08, 0.24, h));
+    col = mix(col, topDusk, smoothstep(0.18, 0.72, h));
+    vec3 sunDir = normalize(vec3(-0.64, 0.42, 0.64));
+    float sd = max(0.0, dot(d, sunDir));
+    col += vec3(1.0, 0.78, 0.45) * pow(sd, 4.5) * 0.36;
+  } else {
+    // 7: 霓虹涂鸦台 — 蜘蛛宇宙深紫靛夜空 (#1A0E33 → #0A0818) + 赛博洋红/青霓虹都市雾光
+    isDark = 1.0;
+    col = mix(vec3(0.0115, 0.0052, 0.0360), vec3(0.0030, 0.0024, 0.0092), smoothstep(-0.05, 0.72, h));
+    float magGlow  = exp(-sq((d.x + 0.52) * 1.7) - sq((h - 0.15) * 2.0));
+    float cyanGlow = exp(-sq((d.x - 0.50) * 1.7) - sq((h - 0.18) * 2.0));
+    col += vec3(0.120, 0.016, 0.072) * magGlow;
+    col += vec3(0.010, 0.086, 0.118) * cyanGlow;
   }
 
-  col = stylizeEnv(col, pUv, isDark > 0.5 ? 0.0 : 0.25, 0.0, isDark);
+  col = uSmoothStage > 0.5
+    ? stylizeStage(col, pUv, isDark > 0.5 ? 0.0 : 0.20, 0.0, isDark)
+    : stylizeEnv(col, pUv, isDark > 0.5 ? 0.0 : 0.25, 0.0, isDark);
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }
@@ -696,6 +1126,7 @@ uniform float uDark;
 varying vec3 vN;
 varying vec2 vUv;
 ${ENV_NOISE_GLSL}
+${STYLIZE_ENV_GLSL}
 
 void main() {
   if (uKind > 4.5) {
@@ -775,11 +1206,20 @@ export function createPhotoSceneEngine({ renderer, scene }) {
   const lightU = { value: new THREE.Vector3(-0.45, 0.75, 0.55) };
   const hasShadowU = { value: 0 };
   const backWallU = { value: 1 };
+  const smoothStageU = { value: 0 };
   const shadowVP = new THREE.Matrix4();
   const shadowVPInv = new THREE.Matrix4();
+  const shadowHalfU = { value: 2.0 };
+  const tShadowU = { value: null };
+  const tShadowDU = { value: null };
   const shadowColU = { value: new THREE.Vector3(0.22, 0.20, 0.22) };
   const shadowStrU = { value: 0.45 };
   const contactStrU = { value: 0.60 };
+  const keyColU = { value: new THREE.Vector3(1, 1, 1) };
+  const ambTintU = { value: new THREE.Vector3(1, 1, 1) };
+  const bounceColU = { value: new THREE.Vector3(0, 0, 0) };
+  const rimColU = { value: new THREE.Vector3(0, 0, 0) };
+  const resU = { value: new THREE.Vector2(1024, 1024) };
 
   const mkRT = size => {
     const rt = new THREE.WebGLRenderTarget(size, size, {
@@ -794,7 +1234,7 @@ export function createPhotoSceneEngine({ renderer, scene }) {
     return rt;
   };
   let photoRT = null, liveRT = null;
-  const getRT = hi => (hi ? (photoRT ||= mkRT(512)) : (liveRT ||= mkRT(256)));
+  const getRT = hi => (hi ? (photoRT ||= mkRT(1024)) : (liveRT ||= mkRT(512)));
 
   const stageGroup = new THREE.Group();
   stageGroup.name = '__photoStage';
@@ -806,6 +1246,13 @@ export function createPhotoSceneEngine({ renderer, scene }) {
   // 1) 3D 纯净天穹
   const envMats = [];
   let envArtKey = '0';
+  const registerMat = m => {
+    if (!m) return m;
+    m.defines = { ...(m.defines || {}), ART_STYLE: envArtKey };
+    m.needsUpdate = true;
+    envMats.push(m);
+    return m;
+  };
   const setEnvArt = idx => {
     const n = Number(idx) || 0;
     const key = String(n);
@@ -817,10 +1264,35 @@ export function createPhotoSceneEngine({ renderer, scene }) {
       m.needsUpdate = true;
     }
   };
+  const sharedUniforms = {
+    uScene: sceneU,
+    uArt: artU,
+    uArtStyle: artU,
+    uHasShadow: hasShadowU,
+    tShadow: tShadowU,
+    tShadowD: tShadowDU,
+    uShadowVP: { value: shadowVP },
+    uShadowVPInv: { value: shadowVPInv },
+    uShadowMap: tShadowU,
+    uShadowDepth: tShadowDU,
+    uShadowMat: { value: shadowVP },
+    uShadowInvMat: { value: shadowVPInv },
+    uShadowHalf: shadowHalfU,
+    uLight: lightU,
+    uLightDir: lightU,
+    uShadowCol: shadowColU,
+    uShadowStr: shadowStrU,
+    uContactStr: contactStrU,
+    uKeyCol: keyColU,
+    uAmbTint: ambTintU,
+    uBounceCol: bounceColU,
+    uRimCol: rimColU,
+    uRes: resU,
+  };
   const skyMat = new THREE.ShaderMaterial({
     name: 'photo-sky',
     defines: { ART_STYLE: '0' },
-    uniforms: { uScene: sceneU, uArt: artU },
+    uniforms: { uScene: sceneU, uArt: artU, uSmoothStage: smoothStageU },
     vertexShader: SKY_VS,
     fragmentShader: SKY_FS,
     side: THREE.BackSide,
@@ -832,7 +1304,12 @@ export function createPhotoSceneEngine({ renderer, scene }) {
   skyDome.frustumCulled = false;
   stageGroup.add(skyDome);
 
-  // 2) 3D 舞者周边地面（y = -0.0012）
+  // 2) 3D 舞者周边地面（默认 y = -0.0012，街舞决战台/霓虹涂鸦台自动隐藏由弧面舞台碗接管）
+  const fallbackTex = new THREE.DataTexture(new Uint8Array([36, 38, 44, 255]), 1, 1);
+  fallbackTex.needsUpdate = true;
+  const cypherFloorU = { value: fallbackTex };
+  const hasCypherFloorU = { value: 0 };
+  let cypherFloorTex = null;
   const floorMat = new THREE.ShaderMaterial({
     name: 'photo-floor',
     defines: { ART_STYLE: '0' },
@@ -841,8 +1318,11 @@ export function createPhotoSceneEngine({ renderer, scene }) {
       uArt: artU,
       uHasShadow: hasShadowU,
       uBackWall: backWallU,
-      tShadow: { value: null },
-      tShadowD: { value: null },
+      uSmoothStage: smoothStageU,
+      tCypherFloor: cypherFloorU,
+      uHasCypherFloor: hasCypherFloorU,
+      tShadow: tShadowU,
+      tShadowD: tShadowDU,
       uShadowVP: { value: shadowVP },
       uShadowVPInv: { value: shadowVPInv },
       uShadowCol: shadowColU,
@@ -907,7 +1387,7 @@ export function createPhotoSceneEngine({ renderer, scene }) {
     const mirror = noPick(new THREE.Mesh(new THREE.PlaneGeometry(5.2, 2.45), mkArchMat('#e6eef3', '#cdd8e0', { kind: 2 })));
     mirror.position.set(0, 1.38, -3.01);
     g.add(mirror);
-    const frameM = mkArchMat('#635a53', '#49423d');
+    const frameM = mkArchMat('#857c74', '#6a625c');
     for (const [w, h, x, y] of [
       [5.32, 0.05, 0, 2.62], [5.32, 0.05, 0, 0.15],
       [0.05, 2.52, -2.63, 1.39], [0.05, 2.52, 2.63, 1.39],
@@ -917,7 +1397,7 @@ export function createPhotoSceneEngine({ renderer, scene }) {
       bar.position.set(x, y, -3.00);
       g.add(bar);
     }
-    const barre = noPick(new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 5.2, 12), mkArchMat('#cfa67a', '#a87d55')));
+    const barre = noPick(new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 5.2, 12), mkArchMat('#d6b692', '#b79573')));
     barre.rotation.z = Math.PI / 2;
     barre.position.set(0, 0.94, -2.86);
     g.add(barre);
@@ -934,7 +1414,7 @@ export function createPhotoSceneEngine({ renderer, scene }) {
     const g = addPropGroup('rooftop');
     const wallM = mkArchMat('#ba9d95', '#82707a');
     const capM = mkArchMat('#d3b2a6', '#988186');
-    const railM = mkArchMat('#564b5d', '#373041');
+    const railM = mkArchMat('#6e6376', '#50475a');
     const parapet = noPick(new THREE.Mesh(new THREE.BoxGeometry(16, 0.56, 0.22), wallM));
     parapet.position.set(0, 0.28, -2.95);
     g.add(parapet);
@@ -1044,6 +1524,14 @@ export function createPhotoSceneEngine({ renderer, scene }) {
     backWalls.zaun = { group: g, zLimit: -2.55 };
   }
 
+  // F. 360° 旗舰级展台场景（无影摄影棚 / 雕塑展台 / 美术馆光厅）
+  const displayStages = createDisplayStages({ THREE, sharedUniforms, glsl: PHOTO_STAGE_GLSL, registerMat });
+  for (const [id, grp] of Object.entries(displayStages || {})) {
+    if (!grp) continue;
+    grp.traverse(o => { if (o.isMesh) noPick(o); });
+    groups[id] = grp;
+  }
+
   const paperCache = new Map();
   function getPaperPattern(artStyle, dark) {
     const key = `${artStyle}:${dark ? 1 : 0}`;
@@ -1118,6 +1606,11 @@ export function createPhotoSceneEngine({ renderer, scene }) {
     _vLight.copy(_wLight).applyMatrix3(_rotInv).normalize();
     _vUp.set(0, 1, 0).applyMatrix3(_rotInv).normalize();
     lightU.value.copy(_vLight);
+    if (cfg.keyCol) keyColU.value.set(...cfg.keyCol);
+    if (cfg.ambTint) ambTintU.value.set(...cfg.ambTint);
+    if (cfg.bounceCol) bounceColU.value.set(...cfg.bounceCol);
+    if (cfg.rimCol) rimColU.value.set(...cfg.rimCol);
+    renderer.getDrawingBufferSize(resU.value);
     toonCtrl?.setSceneLighting?.({
       light: _vLight,
       upDir: _vUp,
@@ -1133,7 +1626,8 @@ export function createPhotoSceneEngine({ renderer, scene }) {
 
   function renderShadowMap({ worldLight, center, radius, hiRes, toonCtrl, hideAux }) {
     const rt = getRT(hiRes);
-    const halfS = Math.max(2.3, Math.min(4.2, radius * 1.85));
+    const halfS = Math.max(1.55, Math.min(2.8, radius * 1.35));
+    shadowHalfU.value = halfS;
     _sCam.left = -halfS; _sCam.right = halfS; _sCam.top = halfS; _sCam.bottom = -halfS;
     _sCam.updateProjectionMatrix();
     const sLight = _sLight.copy(worldLight);
@@ -1172,8 +1666,8 @@ export function createPhotoSceneEngine({ renderer, scene }) {
       restoreAux?.();
     }
 
-    floorMat.uniforms.tShadow.value = rt.texture;
-    floorMat.uniforms.tShadowD.value = rt.depthTexture;
+    tShadowU.value = rt.texture;
+    tShadowDU.value = rt.depthTexture;
     hasShadowU.value = 1;
   }
 
@@ -1187,6 +1681,14 @@ export function createPhotoSceneEngine({ renderer, scene }) {
     if (stageConfig === cfg) return;
     stageConfig = cfg;
     sceneU.value = cfg.sceneIdx;
+    smoothStageU.value = cfg.smoothStage ? 1 : 0;
+    floorMesh.visible = !cfg.hideFloor;
+    floorMesh.position.y = cfg.floorY ?? -0.0012;
+    if (cfg.id === 'graffiti-cypher' && !cypherFloorTex) {
+      cypherFloorTex = getCypherFloorTexture(THREE);
+      cypherFloorU.value = cypherFloorTex;
+      hasCypherFloorU.value = 1;
+    }
     shadowColU.value.set(...cfg.shadowCol);
     shadowStrU.value = cfg.shadowStr;
     contactStrU.value = cfg.contactStr;
@@ -1269,7 +1771,8 @@ export function createPhotoSceneEngine({ renderer, scene }) {
     const prevProps = activeProps;
     const prevConfig = stageConfig;
     const prevVP = shadowVP.clone(), prevInv = shadowVPInv.clone();
-    const prevShadow = floorMat.uniforms.tShadow.value, prevDepth = floorMat.uniforms.tShadowD.value;
+    const prevHalf = shadowHalfU.value;
+    const prevShadow = tShadowU.value, prevDepth = tShadowDU.value;
 
     setEnvArt(artIdx);
     configureStage(cfg);
@@ -1312,8 +1815,9 @@ export function createPhotoSceneEngine({ renderer, scene }) {
       showProps(prevProps);
       shadowVP.copy(prevVP);
       shadowVPInv.copy(prevInv);
-      floorMat.uniforms.tShadow.value = prevShadow;
-      floorMat.uniforms.tShadowD.value = prevDepth;
+      shadowHalfU.value = prevHalf;
+      tShadowU.value = prevShadow;
+      tShadowDU.value = prevDepth;
       stageGroup.position.copy(prevPos);
       stageGroup.rotation.set(0, prevRotY, 0);
       backWallU.value = prevBW;
@@ -1345,7 +1849,7 @@ export function createPhotoSceneEngine({ renderer, scene }) {
       g.fillStyle = flare;
       g.fillRect(0, 0, w, renH);
       g.restore();
-    } else if (artStyle !== 'cel' && artStyle !== 'ghibli' && artStyle !== 'cel-anime' && artStyle !== 'court-ink') {
+    } else if (artStyle !== 'cel' && artStyle !== 'ghibli' && artStyle !== 'cel-anime' && artStyle !== 'court-ink' && artStyle !== 'pop-noir' && artStyle !== 'risograph' && artStyle !== 'concept-paint' && artStyle !== 'fashion-ink') {
       const tex = getPaperPattern(artStyle, cfg.dark);
       g.save();
       g.globalCompositeOperation = cfg.dark ? 'soft-light' : 'multiply';
@@ -1355,7 +1859,7 @@ export function createPhotoSceneEngine({ renderer, scene }) {
     }
     const vig = g.createRadialGradient(w * 0.5, renH * 0.46, Math.min(w, renH) * 0.40, w * 0.5, renH * 0.5, Math.max(w, renH) * 0.80);
     vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, cfg.dark ? 'rgba(4,8,12,0.36)' : (artStyle === 'arcane' ? 'rgba(20,18,22,0.14)' : artStyle === 'sketch' ? 'rgba(42,32,22,0.18)' : sceneId === 'rooftop' ? 'rgba(42,20,24,0.12)' : 'rgba(28,22,16,0.08)'));
+    vig.addColorStop(1, cfg.dark ? (sceneId === 'battle-stage' || sceneId === 'neon-block' ? 'rgba(6,8,16,0.26)' : 'rgba(4,8,12,0.34)') : (artStyle === 'fashion-ink' ? 'rgba(20,20,18,0.015)' : artStyle === 'concept-paint' ? 'rgba(28,36,48,0.025)' : artStyle === 'pop-noir' || artStyle === 'risograph' ? 'rgba(20,22,42,0.04)' : artStyle === 'arcane' ? 'rgba(20,18,22,0.14)' : artStyle === 'sketch' ? 'rgba(42,32,22,0.18)' : sceneId === 'rooftop' ? 'rgba(42,20,24,0.12)' : 'rgba(28,22,16,0.08)'));
     g.fillStyle = vig;
     g.fillRect(0, 0, w, renH);
   }

@@ -9,7 +9,7 @@ import {ART_CATALOG} from '../site/art-catalog.js';
 const out = process.argv[2] || 'out/art/current', body = process.argv[3] || 'next3';
 const before = process.argv[4];
 const media = Object.fromEntries(ART_CATALOG.map(({id,name})=>[id,name]));
-const sets = {indie:'dancehall',pen:'court','oil-classic':'rooftop',arcane:'zaun',ghibli:'court','cel-anime':'rooftop','court-ink':'court'};
+const sets = {indie:'dancehall',pen:'court','oil-classic':'rooftop',arcane:'zaun',ghibli:'court','cel-anime':'rooftop','court-ink':'court','pop-noir':'rooftop',risograph:'dancehall','concept-paint':'dancehall','fashion-ink':'dancehall'};
 const modes = process.env.ART?.split(',') || Object.keys(sets);
 const scale = process.env.HIRES==='1' ? 2 : 1;
 const shots = (process.env.SHOTS || 'study,pose,scene,alpha').split(',');

@@ -574,7 +574,7 @@ function printHelp() {
   --session 任务名              多个 Agent 分开制作，默认读取 POSE_CLI_SESSION 或 default
   --no-daemon                   独立运行一次，不保留现场
   --out 图.png --inspect 四视图.png --code-out 分享码.txt --spec-out 复用.json  (apply/patch)
-  --photo --theme dancehall|rooftop|court|stage|transparent
+  --photo --theme dancehall|rooftop|court|stage|battle-stage|graffiti-cypher|neon-block|transparent
   --art 画风ID --ratio 3:4|1:1|16:9 --hires --keep-cam --no-frame|--keep-frame --title 标题
   --view front|right|back|left|top|q34|video --w 宽 --h 高 --transparent --anno  (view)
   --web-url 工作台地址          网页链接前缀，默认 ${WEB_BASE}

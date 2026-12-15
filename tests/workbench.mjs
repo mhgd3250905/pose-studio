@@ -6,8 +6,9 @@ import {mkdirSync,readFileSync} from 'node:fs';
 const server=await serve('site',0);
 const home='http://127.0.0.1:'+server.address().port+'/';
 const out=process.argv[2] || 'out/workbench';
-const artIds=['cel','shinkai','indie','pen','watercolor','oil','oil-classic','gouache','arcane','ghibli','cel-anime','court-ink'];
-const sceneIds=['dancehall','rooftop','court','stage'];
+const artIds=['cel','shinkai','indie','pen','watercolor','oil','oil-classic','gouache','arcane','ghibli','cel-anime','court-ink','pop-noir','risograph','concept-paint','fashion-ink'];
+const sceneIds=['dancehall','rooftop','court','stage','battle-stage','graffiti-cypher','neon-block'];
+const studioSceneIds=['battle-stage','graffiti-cypher','neon-block','dancehall','rooftop','court','stage'];
 mkdirSync(out,{recursive:true});
 const errors=[];
 let browser;
@@ -53,7 +54,7 @@ try{
       assert.equal(await p.locator('#studioLooks [data-kind=art]').count(),artIds.length);
       assert.equal(await p.locator('[data-kind=art][data-id=sketch], [data-art=sketch]').count(),0);
       assert.equal(start.scene,'dancehall');
-      assert.deepEqual(await p.locator('#studioLooks [data-kind=scene]').evaluateAll(list=>list.map(x=>x.dataset.id)),sceneIds);
+      assert.deepEqual(await p.locator('#studioLooks [data-kind=scene]').evaluateAll(list=>list.map(x=>x.dataset.id)),studioSceneIds);
       assert.equal(await p.locator('#studioLooks [data-shelf=scene]').getByText(/画风底图|祖安/).count(),0);
       assert.equal(await p.locator('#studioLooks [data-kind=face]').count(),12);
       await p.waitForFunction(()=>[...document.querySelectorAll('.nx-outfits img')].every(x=>x.naturalWidth>0));
@@ -74,11 +75,11 @@ try{
       await tab('hair');await item('hair','afro');await item('color','brown');
       await capture('hair');await tab('face');await item('face','wink');
       await tab('art');await item('art','ghibli');await p.evaluate(()=>__poseStudio.art.whenReady());await capture('art');
-      assert.equal(await p.locator('#nxVersion').textContent(),'12 种画风');
+      assert.equal(await p.locator('#nxVersion').textContent(),'16 种画风');
       assert.equal(await p.evaluate(()=>__ssOutline.art),10,'Retiring charcoal must not renumber the shaders');
       await tab('scene');
-      assert.equal(await p.locator('#nxVersion').textContent(),'4 个场景');
-      for (const id of ['court','stage','dancehall','rooftop']) {
+      assert.equal(await p.locator('#nxVersion').textContent(),'7 个场景');
+      for (const id of ['battle-stage','graffiti-cypher','neon-block','court','stage','dancehall','rooftop']) {
         await item('scene',id);
         assert.equal((await current()).scene,id);
       }
@@ -160,7 +161,7 @@ try{
           for(let i=0;i<41;i++)pick('wear',i%2?'flow-warmup':'flow-sprint');
           await s.PS.whenLookReady();
           document.querySelector('[data-area=art]').click();
-          for(const id of ['indie','pen','ghibli','cel-anime','arcane','court-ink'])pick('art',id);
+          for(const id of ['indie','pen','ghibli','cel-anime','arcane','pop-noir','risograph','concept-paint','fashion-ink','court-ink'])pick('art',id);
           await s.art.whenReady();
           return [s.wardrobe.selection.top,s.art.style,s.wardrobe.failedGarments.length];
         });

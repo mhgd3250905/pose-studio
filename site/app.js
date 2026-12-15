@@ -270,7 +270,7 @@ const floor = new THREE.Mesh(new THREE.CircleGeometry(2, 48).rotateX(-Math.PI / 
 floor.position.y = -0.001; scene.add(floor);
 // v4r3 主题：只换地面圆颜色（toon 画法、圆环、辅助线不变）；导出用浅色（见 hideForExport）
 // On paper the regular grey ground disc cuts across the illustration.
-const paperModes = new Set(['indie','pen','oil-classic','arcane','ghibli','cel-anime','court-ink']);
+const paperModes = new Set(['indie','pen','oil-classic','arcane','ghibli','cel-anime','court-ink','pop-noir','risograph','concept-paint','fashion-ink']);
 const lightPaper = new THREE.Color(0xf4efe6), darkPaper = new THREE.Color(0x262933);
 function applySceneTheme() {
   const L = floor.userData.light;
@@ -590,8 +590,11 @@ const LIVE_SCENE_CATALOG = [
   { id: 'dancehall', short: '练舞室', name: '阳光练舞室', sub: '橡木地板、窗格日光与镜壁', sw: 'linear-gradient(135deg,#ffe9c4 0%,#d8b07b 55%,#7d6247 100%)' },
   { id: 'rooftop',   short: '天台',   name: '日落天台',   sub: '水泥天台、矮栏与晚霞天空', sw: 'linear-gradient(135deg,#ffbe7a 0%,#e27664 52%,#4c4b6e 100%)' },
   { id: 'court',     short: '球场',   name: '街头球场',   sub: '复古涂装球场地面与晴空',   sw: 'linear-gradient(135deg,#8ec9f5 0%,#4f80a8 52%,#b96548 100%)' },
-  { id: 'stage',     short: '舞台',   name: '聚光舞台',   sub: 'Cypher 发光圆环与顶聚光', sw: 'linear-gradient(135deg,#5a78b8 0%,#26304c 55%,#121521 100%)' },
-  { id: 'zaun',      short: '祖安',   name: '祖安底城',   sub: '铁桥涂鸦、青绿迷雾与暖琥珀光', sw: 'linear-gradient(135deg,#2ce6c8 0%,#16464f 48%,#b65a34 84%,#111622 100%)' },
+  { id: 'stage',       short: '舞台',     name: '聚光舞台',   sub: 'Cypher 发光圆环与顶聚光', sw: 'linear-gradient(135deg,#5a78b8 0%,#26304c 55%,#121521 100%)' },
+  { id: 'battle-stage',    short: '决战台', name: '街舞决战台', sub: '灯光桁架、体积射灯与街舞竞技台', sw: 'linear-gradient(135deg,#00e5ff 0%,#151b2d 42%,#ff2e7a 72%,#ffb020 100%)' },
+  { id: 'graffiti-cypher', short: '涂鸦墙', name: '嘻哈涂鸦墙', sub: '街头狂野涂鸦壁画、音响堆与涂鸦圆场', sw: 'linear-gradient(135deg,#ff3b5c 0%,#ffb820 34%,#00d4ff 68%,#262936 100%)' },
+  { id: 'neon-block',      short: '霓虹台', name: '霓虹涂鸦台', sub: '赛博霓虹光管、潮酷涂鸦台与湿地面反光', sw: 'linear-gradient(135deg,#ff2a85 0%,#4e24a8 45%,#00e5ff 80%,#ffe02e 100%)' },
+  { id: 'zaun',        short: '祖安',     name: '祖安底城',   sub: '铁桥涂鸦、青绿迷雾与暖琥珀光', sw: 'linear-gradient(135deg,#2ce6c8 0%,#16464f 48%,#b65a34 84%,#111622 100%)' },
 ].filter(s => !isRetiredScene(s.id));
 const LIVE_SCENE_IDS = LIVE_SCENE_CATALOG.map(x => x.id);
 const DEFAULT_SCENE = LIVE_SCENE_IDS[0];
@@ -3554,7 +3557,7 @@ document.querySelectorAll('.dd > button').forEach(b => b.onclick = e => { e.stop
 addEventListener('click', e => { if (!e.target.closest('.dd')) closeMenus(); });
 document.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => { closeMenus(); doExport(b.dataset.ex); });
 const PHOTO_THEMES = PHOTO_SCENES;
-const illustratedPaper = id => id === 'ghibli' || id === 'cel-anime' || id === 'court-ink';
+const illustratedPaper = id => id === 'ghibli' || id === 'cel-anime' || id === 'court-ink' || id === 'pop-noir' || id === 'risograph' || id === 'concept-paint' || id === 'fashion-ink';
 const PHOTO_LEGACY = { dark: 'stage', sunset: 'rooftop', slate: 'dancehall', studio: 'dancehall', gallery: 'dancehall' };
 const PHOTO_RATIOS = { '3:4': [1440, 1920, 600, 800], '1:1': [1600, 1600, 720, 720], '16:9': [1920, 1080, 880, 495] };
 const photoOpt = { theme: 'dancehall', ratio: innerWidth < 820 ? '3:4' : '1:1', keepCam: false, shadow: true, frame: true, anno: false };

@@ -75,6 +75,22 @@ vec3 brushedHair(vec3 lit, float nl, vec3 light, vec3 viewDir) {
   #elif ART_STYLE == 7 || ART_STYLE == 8
     ink *= .62;
     shine *= .62;
+  #elif ART_STYLE == 13
+    tint = vec3(0.888, 0.503, 0.168);
+    ink *= .32;
+    shine = 0.0;
+  #elif ART_STYLE == 14
+    tint = vec3(0.905, 0.863, 0.776);
+    ink *= .34;
+    shine = 0.0;
+  #elif ART_STYLE == 15
+    tint = uHi;
+    ink *= .28;
+    shine = 0.0;
+  #elif ART_STYLE == 16
+    tint = uHi;
+    ink *= .24;
+    shine = 0.0;
   #else
     shine += .16*ribbon*sun*(.56+.44*wide);
   #endif

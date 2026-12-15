@@ -87,7 +87,7 @@ node tools/pose-cli.mjs export --format asset --name 招手 --out out/wave01/ass
 - 写关节前查看[关节方向和构图](references/joint-axes.md)。局部角度为 XYZ 度数，`pose` 赋值，`poseDelta` 增量。骨盆位移和手脚 IK 用米。直臂肩胛控制使用 `ik.scapula03`。导出的顶层 `scapula03` 配合已求解关节直接回放，重新用 IK 创作时去掉该字段。
 - 手型用 `hands`，逐指调整用 `fingers`。先运行 `node tools/pose-cli.mjs schema --section fingers` 查看预设和角度范围。[手指示例](references/joint-axes.md#手型和手指)说明如何只改一根手指。用 `inspect` 查看两手全部角度。
 - 选衣服、发型、表情、画风或背景看[新版目录](references/catalog.md)，精确枚举来自 `schema --section look`。造型写入 `look` 便于下一次复用。
-- `look.scene` 可选 `dancehall`（默认）、`rooftop`、`court`、`stage`。拍照时 `--theme` 可指定这四个场景，另可用 `--theme transparent` 导出透明图。
+- `look.scene` 可选 `dancehall`（默认）、`battle-stage`、`graffiti-cypher`、`neon-block`、`rooftop`、`court`、`stage`。拍照时 `--theme` 可指定这七个场景，另可用 `--theme transparent` 导出透明图。
 - 先看 JSON 的 `rom.overCount`、`analysis.contacts`、`minY_cm`、`insideSupport`，再实际打开四视图和成片，检查穿插、裁切、支撑手脚和镜头。腾空与动态偏重心按动作意图判断。贴地只校正高度。
 - `apply/patch --out` 默认拍照，画幅可选 `3:4`、`1:1`、`16:9`。拍照默认自动适配全身，保留镜头平移和缩放用 `--keep-cam`。无脚签用 `--no-frame`，海报用 `--keep-frame --title 标题`。单独 `render` 默认是视图，带背景需加 `--photo`。六视图拼图用 `--mode sheet`。
 
