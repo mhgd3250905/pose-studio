@@ -1,10 +1,10 @@
-// Procedural 3D Street-Dance & Hip-Hop Graffiti Art Stages for Pose Studio V4:
+// Procedural 3D Street-Dance & Hip-Hop Art Stages for Pose Studio V4:
 //   - battle-stage    (sceneIdx 5): Red Bull BC One / underground battle arena with 3D box-truss light rig,
 //                                   volumetric spotlight cones, glowing split-LED battle deck & PA stacks
-//   - graffiti-cypher (sceneIdx 6): Sweeping 230-deg curved wildstyle graffiti concrete underpass wall,
-//                                   caged street lamps, 3D boombox/PA stack, milk crates & spray-paint cans
-//   - neon-block      (sceneIdx 7): Spider-Verse / Bomb Rush Cyberfunk neon street-art diorama deck with
-//                                   wet-puddle neon sheen, hazard-stripe curb & sculpted 3D neon-tube art
+//   - graffiti-cypher (sceneIdx 6): Clean fair-faced architectural concrete curved street-mural plaza,
+//                                   steel-coping skate ledges, matte PA + chrome boombox, skateboard & crates
+//   - neon-block      (sceneIdx 7): Sleek obsidian-basalt architectural night street-block deck with crisp
+//                                   precision geometric neon portal, matte street speakers & light monoliths
 //
 // All surround bowls and curved walls are single-sided inward-facing (FrontSide), so 360-deg orbits
 // and wide zoomed-out cameras look cleanly through near walls with zero pop-in or blocking.
@@ -133,15 +133,10 @@ void main() {
   col *= 1.0 + grain * 0.045;
 
   if (uKind > 1.5) {
-    // 2: Weathered urban concrete curb with diagonal hazard yellow/black street paint wear
-    float grime = efbm2(vWorldPos.xz * 6.5 + vec2(vWorldPos.y * 9.0));
-    float stripe = step(0.0, sin((vLocalPos.x * 16.0 + vLocalPos.y * 12.0)));
-    float paintWear = smoothstep(0.30, 0.72, grime);
-    vec3 hazardY = vec3(0.82, 0.54, 0.025);
-    vec3 hazardK = vec3(0.024, 0.026, 0.036);
-    float sideMask = 1.0 - smoothstep(0.55, 0.85, abs(wn.y));
-    vec3 paintCol = mix(hazardK, hazardY, stripe);
-    col = mix(col * (0.76 + 0.36 * grime), paintCol * (0.68 + 0.45 * lit), sideMask * paintWear * 0.72);
+    // 2: Clean fair-faced architectural cast concrete ledge/curb (subtle formwork grain, zero dirty hazard stripes!)
+    float panelShade = 0.96 + 0.08 * efbm2(vWorldPos.xz * 4.5 + vec2(vWorldPos.y * 5.0));
+    float topCatch = smoothstep(0.65, 0.95, wn.y);
+    col = col * panelShade * (0.94 + 0.10 * topCatch);
   } else if (uKind > 0.5) {
     // 1: Perforated PA speaker grill / concentric acoustic woofer cone ridges
     float mesh = 0.5 + 0.5 * sin(vUv.x * 94.0) * sin(vUv.y * 94.0);
@@ -358,7 +353,7 @@ void main() {
 }
 
 // ============================================================================
-// STAGE 2: graffiti-cypher (sceneIdx 6) — Underground Wildstyle Graffiti Wall
+// STAGE 2: graffiti-cypher (sceneIdx 6) — Clean Architectural Street Concrete Plaza
 // ============================================================================
 function buildGraffitiWallFS(glsl) {
   return /* glsl */ `
@@ -384,50 +379,50 @@ void main() {
   float y = vLocalPos.y;
   float ang = atan(vLocalPos.x, -vLocalPos.z); // 0 directly behind dancer (-Z), - left, + right
 
-  // Sample 2048x1024 wildstyle graffiti mural cleanly across y = 0..3.65m; raw concrete beam above 3.65m.
+  // Sample 2048x1024 crisp architectural concrete & graphic street mural across y = 0..3.68m
   vec2 mUv = vec2(vUv.x, clamp(y / 3.68, 0.002, 0.996));
   vec3 muralCol = texture2D(tGraffitiWall, mUv).rgb;
 
-  // Raw weathered concrete above the mural line (y > 3.55..4.55m)
-  float topConcMask = smoothstep(3.52, 3.74, y);
-  float concN = efbm2(vec2(ang * 6.5, y * 3.8));
-  vec3 upperConcrete = mix(vec3(0.072, 0.074, 0.082), vec3(0.118, 0.116, 0.112), concN);
+  // Matching clean fair-faced architectural concrete parapet band above y = 3.56..4.58m
+  float topConcMask = smoothstep(3.56, 3.74, y);
+  float concN = efbm2(vec2(ang * 5.0, y * 2.8));
+  vec3 upperConcrete = mix(vec3(0.45, 0.44, 0.40), vec3(0.53, 0.51, 0.47), concN);
   vec3 baseCol = mix(muralCol, upperConcrete, topConcMask);
 
-  // Subtle concrete architectural surface relief & weathered spray-paint tooth
-  float tooth = evn2(vec2(ang * 80.0, y * 22.0)) - 0.5;
-  baseCol *= 1.0 + tooth * 0.032;
+  // Subtle architectural cast-concrete surface smoothness (clean tactile tooth, zero dirtiness)
+  float tooth = evn2(vec2(ang * 72.0, y * 18.0)) - 0.5;
+  baseCol *= 1.0 + tooth * 0.016;
 
-  // Golden-hour urban underpass lighting: warm diagonal afternoon sunbeam slash + cool street-sky fill
+  // Clean sunlit urban architectural daylight: crisp warm key sun + clean cool sky fill
   vec3 sunW = normalize(vec3(-0.64, 0.56, 0.52));
   float ndl = dot(wn, sunW) * 0.5 + 0.5;
-  float diagSlash = smoothstep(0.15, 0.72, sin((ang * 1.45 - y * 0.42) + 0.65));
-  vec3 lightTint = mix(vec3(0.68, 0.74, 0.86), vec3(1.16, 1.04, 0.88), clamp(ndl * 0.72 + diagSlash * 0.35, 0.0, 1.0));
+  float diagSlash = smoothstep(0.18, 0.76, sin((ang * 1.25 - y * 0.36) + 0.55));
+  vec3 lightTint = mix(vec3(0.84, 0.88, 0.94), vec3(1.06, 1.02, 0.95), clamp(ndl * 0.72 + diagSlash * 0.28, 0.0, 1.0));
   vec3 col = baseCol * lightTint;
 
-  // Warm downward cone pools from the 3 industrial caged street-lamps mounted high on the wall (-42, 0, +42 deg, y=3.30m)
+  // Subtle crisp architectural down-washers from the 3 wall sconces (-42, 0, +42 deg, y=3.32m)
   float lampPool = 0.0;
   for (int i = -1; i <= 1; i++) {
-    float la = float(i) * 0.733; // +-42 deg
+    float la = float(i) * 0.733;
     float da = ang - la;
     float dy = max(0.0, 3.25 - y);
-    float cone = exp(-sq(da / (0.18 + dy * 0.16))) * exp(-dy * 0.42) * smoothstep(3.45, 3.15, y);
+    float cone = exp(-sq(da / (0.20 + dy * 0.16))) * exp(-dy * 0.48) * smoothstep(3.42, 3.16, y);
     lampPool += cone;
   }
-  col += baseCol * vec3(0.42, 0.28, 0.12) * lampPool * 0.85 + vec3(0.055, 0.034, 0.012) * lampPool * 0.55;
+  col += baseCol * vec3(0.14, 0.11, 0.07) * lampPool * 0.65;
 
-  // Subtle street-level curb grime / contact moisture AO (y = 0..0.38m) & soffit overhang shadow (y = 4.05..4.55m)
-  col *= mix(0.56, 1.0, smoothstep(0.0, 0.36, y));
-  col *= mix(1.0, 0.58, smoothstep(3.98, 4.52, y));
+  // Clean architectural contact AO right above the 3D baseboard (y = 0..0.24m) & crisp top coping overhang
+  col *= mix(0.84, 1.0, smoothstep(0.0, 0.24, y));
+  col *= mix(1.0, 0.76, smoothstep(4.06, 4.54, y));
 
   // Soft physical shadow reception on wall (if character casts near wall at low angles)
   vec2 sh = evalPhysicalShadow(vWorldPos);
-  float shAmt = clamp(sh.x * uShadowStr * 0.62 * smoothstep(3.2, 0.5, y), 0.0, 0.58);
-  col = mix(col, col * vec3(0.52, 0.54, 0.64), shAmt);
+  float shAmt = clamp(sh.x * uShadowStr * 0.55 * smoothstep(3.2, 0.5, y), 0.0, 0.52);
+  col = mix(col, col * vec3(0.62, 0.64, 0.72), shAmt);
 
-  // Harmonize across art styles while preserving rich wildstyle graffiti chroma!
-  vec3 styled = stylizeStage(col, vec2(ang * 2.4, y * 0.72), 0.10, shAmt, 0.0);
-  col = mix(styled, col, 0.36);
+  // Harmonize cleanly across all 16 art styles while keeping graphic typography razor-sharp!
+  vec3 styled = stylizeStage(col, vec2(ang * 2.2, y * 0.68), 0.06, shAmt, 0.0);
+  col = mix(styled, col, 0.44);
 
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
@@ -436,7 +431,7 @@ void main() {
 }
 
 // ============================================================================
-// STAGE 3: neon-block (sceneIdx 7) — Spider-Verse / Cyberfunk Neon Street Deck
+// STAGE 3: neon-block (sceneIdx 7) — Sleek Obsidian Architectural Night Street-Block Deck
 // ============================================================================
 function buildNeonDeckFS(glsl) {
   return /* glsl */ `
@@ -464,83 +459,73 @@ void main() {
   float ang = atan(vLocalPos.z, vLocalPos.x);
   float upF = clamp(wn.y, 0.0, 1.0);
 
-  // Classify neon street diorama platform bands:
-  //   top wet street-art asphalt deck:         y > -0.024
-  //   chunky painted yellow/black street curb: -0.142 < y <= -0.024
-  //   recessed glowing under-curb neon strip:  -0.174 < y <= -0.142
-  //   grounded dark asphalt base footing:      y <= -0.174
+  // Classify sleek monolithic night-block bands:
+  //   top obsidian basalt street-block deck + anodized bezel: y > -0.024
+  //   precision precast dark-slate architectural fascia:      -0.142 < y <= -0.024
+  //   recessed crisp linear neon shadow-gap channel:          -0.174 < y <= -0.142
+  //   grounded dark anodized steel footing:                   y <= -0.174
   float isTop   = smoothstep(-0.0255, -0.0225, y);
   float isCurb  = (1.0 - isTop) * smoothstep(-0.1435, -0.1405, y);
   float isUnder = (1.0 - isTop - isCurb) * smoothstep(-0.1755, -0.1725, y);
   float isBase  = clamp(1.0 - isTop - isCurb - isUnder, 0.0, 1.0);
 
-  // Alternating vibrant Spider-Verse cyan / hot-magenta / acid-gold neon perimeter hue
-  float neonWave = sin(ang * 2.0 + 0.55);
-  vec3 neonCyan = vec3(0.02, 0.90, 1.22);   // #00E5FF
-  vec3 neonMag  = vec3(1.18, 0.05, 0.38);   // #FF2A85
-  vec3 neonGold = vec3(1.14, 0.80, 0.04);   // #FFE02E
-  vec3 underHue = mix(neonMag, neonCyan, smoothstep(-0.45, 0.45, neonWave));
+  // Restrained architectural night-street palette: crisp ice-cyan + pure cool white + surgical coral-red index nodes
+  float sideT = smoothstep(-0.52, 0.52, sin(ang + 0.15));
+  float coralNode = exp(-sq(sin(ang) / 0.16));
+  vec3 neonCyan  = vec3(0.04, 0.88, 1.18);   // #26E6FF crisp ice-cyan
+  vec3 neonWhite = vec3(0.88, 0.94, 1.02);   // #EEF4FA pure architectural white
+  vec3 neonCoral = vec3(1.12, 0.14, 0.28);   // #FF3B5C surgical street coral
+  vec3 underHue = mix(neonWhite, neonCyan, sideT);
+  underHue = mix(underHue, neonCoral, coralNode * 0.55);
 
-  // 1) Top street-art asphalt deck sampling getNeonFloorTexture + wet-puddle neon reflections!
-  // Invert Z -> V so Canvas2D top (v=1) maps to far -Z and bottom (v=0) maps to near +Z (text reads right-side-up!).
+  // 1) Top matte obsidian-basalt street-block deck (2048x2048 razor-sharp vector graphics, ZERO dirty puddles!)
   vec2 deckUv = clamp(vec2(0.5 + vLocalPos.x / (1.46 * 2.0), 0.5 - vLocalPos.z / (1.46 * 2.0)), 0.002, 0.998);
   vec3 texCol = texture2D(tNeonFloor, deckUv).rgb;
-  float poolLit = mix(0.76, 1.15, exp(-sq(r / 1.25)));
+  float poolLit = mix(0.76, 1.14, exp(-sq(r / 1.24)));
   vec3 topCol = texCol * poolLit;
 
-  // Wet rain-puddle mask: darkens wet asphalt slightly & reflects bright cyan/magenta/gold neon pools!
-  float puddleN = efbm2(vLocalPos.xz * 1.55 + vec2(2.4, -1.7));
-  float puddleN2 = efbm2(vLocalPos.xz * 3.4 - vec2(1.2, 3.1));
-  float wetMask = smoothstep(0.46, 0.66, puddleN * 0.72 + puddleN2 * 0.28) * smoothstep(1.38, 1.12, r) * upF;
+  // Clean subtle satin architectural specular sheen catching the rear neon portal & overhead rig (no blotchy noise!)
   vec3 viewW = normalize(cameraPosition - vWorldPos);
   vec3 reflW = reflect(-viewW, wn);
-  float fres = pow(1.0 - max(0.0, dot(wn, viewW)), 2.2);
-  float reflCyan = pow(max(0.0, dot(reflW, normalize(vec3(-0.48, 0.52, -0.70)))), 5.0);
-  float reflMag  = pow(max(0.0, dot(reflW, normalize(vec3(0.50, 0.50, -0.70)))), 5.0);
-  float reflGold = pow(max(0.0, dot(reflW, normalize(vec3(-0.36, 0.68, -0.63)))), 9.0);
-  topCol = mix(topCol, topCol * 0.72, wetMask * 0.55);
-  topCol += (neonCyan * reflCyan * 0.34 + neonMag * reflMag * 0.34 + neonGold * reflGold * 0.22) * wetMask * (0.38 + 0.82 * fres);
-  // Subtle general asphalt neon bounce sheen even outside puddles
-  topCol += (neonCyan * 0.032 * smoothstep(0.6, -0.8, vLocalPos.x) + neonMag * 0.032 * smoothstep(-0.6, 0.8, vLocalPos.x)) * upF;
+  float specL = pow(max(0.0, dot(reflW, normalize(vec3(-0.38, 0.82, -0.42)))), 18.0);
+  float specR = pow(max(0.0, dot(reflW, normalize(vec3( 0.38, 0.82, -0.42)))), 18.0);
+  topCol += vec3(0.03, 0.11, 0.15) * specL * upF;
+  topCol += vec3(0.09, 0.10, 0.12) * specR * upF;
+  topCol += (neonCyan * 0.018 * smoothstep(0.5, -0.9, vLocalPos.x) + neonWhite * 0.014 * smoothstep(-0.5, 0.9, vLocalPos.x)) * upF;
 
-  // Beveled weathered concrete curb rim along r = 1.40..1.47
-  float curbRim = smoothstep(1.39, 1.425, r);
-  float stripeA = step(0.0, sin(ang * 24.0 + y * 28.0));
-  vec3 bevelCol = mix(vec3(0.055, 0.052, 0.075), vec3(0.76, 0.58, 0.03), stripeA * 0.55);
-  topCol = mix(topCol, bevelCol, curbRim * 0.82);
-
-  // 2) Chunky painted urban street-curb vertical edge with diagonal yellow/black hazard stripes + neon drip accents!
+  // Precision-chamfered brushed dark-titanium rim bezel along r = 1.418..1.460 (NO hazard stripes!)
+  float rimMetal = smoothstep(1.415, 1.434, r);
   vec3 keyW = normalize(vec3(-0.48, 0.66, 0.58));
   float ndl = max(0.0, dot(wn, keyW));
-  float hazard = step(0.0, sin(ang * 22.0 + y * 36.0));
-  float wear = efbm2(vec2(ang * 14.0, y * 26.0));
-  vec3 curbY = vec3(0.92, 0.66, 0.025);
-  vec3 curbK = vec3(0.018, 0.018, 0.032);
-  vec3 curbCol = mix(curbK, curbY, hazard) * (0.48 + 0.65 * ndl) * (0.78 + 0.34 * wear);
-  // Subtle paint drips in neon pink/cyan along curb edge
-  float dripNoise = efbm2(vec2(ang * 32.0, y * 8.0));
-  float dripMask = smoothstep(0.68, 0.82, dripNoise) * smoothstep(-0.12, -0.03, y);
-  curbCol = mix(curbCol, underHue * 0.55, dripMask * 0.62);
-  // Under-curb neon bounce lighting the lower concrete lip
-  curbCol += underHue * exp(-sq((y + 0.142) / 0.038)) * 0.24;
+  vec3 bezelCol = vec3(0.048, 0.056, 0.074) * (0.68 + 0.62 * ndl) + underHue * 0.04;
+  topCol = mix(topCol, bezelCol, rimMetal);
 
-  // 3) Recessed glowing under-curb neon tube
-  float uCore = smoothstep(0.0, 0.88, 1.0 - abs((y + 0.158) / 0.016));
-  vec3 underCol = mix(underHue * 0.30, underHue * 1.32 + vec3(0.20), uCore);
+  // 2) Clean monolithic architectural dark-slate block fascia with 16 crisp vertical panel reveal joints (NO yellow stripes or drips!)
+  float panelJoint = smoothstep(0.955, 0.992, abs(sin(ang * 8.0)));
+  float topLipCatch = smoothstep(-0.042, -0.025, y);
+  vec3 curbCol = vec3(0.026, 0.031, 0.044) * (0.66 + 0.58 * ndl);
+  curbCol *= 1.0 - panelJoint * 0.46;
+  curbCol += vec3(0.030, 0.036, 0.048) * topLipCatch * (0.4 + 0.6 * ndl);
+  // Subtle crisp bounce from the recessed linear neon channel immediately below
+  curbCol += underHue * exp(-sq((y + 0.142) / 0.036)) * 0.18;
 
-  // 4) Dark asphalt footing grounded at y = -0.20
-  vec3 baseCol = vec3(0.014, 0.012, 0.028) * (0.65 + 0.45 * ndl) + underHue * 0.14 * smoothstep(-0.20, -0.172, y);
+  // 3) Recessed crisp linear neon under-channel
+  float uCore = smoothstep(0.0, 0.86, 1.0 - abs((y + 0.158) / 0.016));
+  vec3 underCol = mix(underHue * 0.28, underHue * 1.24 + vec3(0.18), uCore);
+
+  // 4) Grounded matte anodized footing at y = -0.20
+  vec3 baseCol = vec3(0.012, 0.015, 0.024) * (0.65 + 0.45 * ndl) + underHue * 0.12 * smoothstep(-0.20, -0.172, y);
 
   vec3 col = topCol * isTop + curbCol * isCurb + underCol * isUnder + baseCol * isBase;
 
-  // Full height-relative physical shadow + dual-scale sole contact AO on the neon deck!
+  // Full height-relative physical shadow + dual-scale sole contact AO on the deck!
   vec2 sh = evalPhysicalShadow(vWorldPos);
   float recvMask = smoothstep(0.35, 0.85, upF) * isTop;
   float shAmt = clamp((sh.x * uShadowStr + sh.y * uContactStr * (1.0 - sh.x * 0.30)) * 1.38 * recvMask, 0.0, 0.90);
-  col = mix(col, col * vec3(0.24, 0.20, 0.36), shAmt * 0.82);
+  col = mix(col, col * vec3(0.24, 0.26, 0.34), shAmt * 0.82);
 
   vec3 styled = stylizeStage(col, vLocalPos.xz * 1.15, 0.04, shAmt, 1.0);
-  col = mix(styled, col, isUnder * 0.90 + isTop * 0.28 + isCurb * 0.24);
+  col = mix(styled, col, isUnder * 0.88 + isTop * 0.30 + isCurb * 0.20);
 
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
@@ -574,45 +559,32 @@ void main() {
   float upF = clamp(wn.y, 0.0, 1.0);
   float wallH = smoothstep(0.5, 7.6, y);
 
-  // Seamless Spider-Verse deep violet-indigo night cyclorama (matches SKY_FS #1A0E33 -> #0A0818!)
-  vec3 floorCol  = vec3(0.0082, 0.0052, 0.0225); // deep indigo-asphalt
-  vec3 midViolet = vec3(0.0145, 0.0068, 0.0380); // #1A0E33 mid horizon violet
-  vec3 zenithCol = vec3(0.0038, 0.0032, 0.0125); // #0A0818 zenith match
-  vec3 col = mix(midViolet, floorCol, smoothstep(0.0, 0.85, upF) * (1.0 - wallH * 0.65));
+  // Clean velvety midnight obsidian-slate architectural cyclorama (matches SKY_FS cleanly, zero purple mud!)
+  vec3 floorCol  = vec3(0.0052, 0.0070, 0.0132);
+  vec3 midSlate  = vec3(0.0070, 0.0102, 0.0196);
+  vec3 zenithCol = vec3(0.0028, 0.0038, 0.0088);
+  vec3 col = mix(midSlate, floorCol, smoothstep(0.0, 0.85, upF) * (1.0 - wallH * 0.65));
   col = mix(col, zenithCol, smoothstep(2.4, 8.6, y));
 
-  // Wet outer night pavement texture + vibrant neon under-curb reflection pool around platform
-  float wetPatch = smoothstep(0.36, 0.72, efbm2(vLocalPos.xz * 1.45 + 1.8));
-  float neonWave = sin(ang * 2.0 + 0.55);
-  vec3 underHue = mix(vec3(1.05, 0.06, 0.36), vec3(0.02, 0.82, 1.12), smoothstep(-0.45, 0.45, neonWave));
-  float curbRefl = exp(-sq((r - 1.72) / 0.92)) * smoothstep(1.44, 1.62, r) * upF;
-  col += underHue * curbRefl * (0.075 + 0.085 * wetPatch);
+  // Subtle matte asphalt micro-variation & clean soft under-platform linear neon reflection pool
+  float floorTex = efbm2(vLocalPos.xz * 1.8) - 0.5;
+  col *= 1.0 + floorTex * 0.12 * upF;
+  float sideT = smoothstep(-0.52, 0.52, sin(ang + 0.15));
+  vec3 underHue = mix(vec3(0.75, 0.82, 0.92), vec3(0.04, 0.78, 1.05), sideT);
+  float curbRefl = exp(-sq((r - 1.70) / 0.84)) * smoothstep(1.44, 1.60, r) * upF;
+  col += underHue * curbRefl * 0.072;
 
-  // Heavy grounded drop-shadow immediately around the street-curb platform base
-  float dropAO = mix(0.16, 1.0, smoothstep(1.47, 2.25, r));
+  // Grounded drop-shadow immediately around the monolithic platform base
+  float dropAO = mix(0.18, 1.0, smoothstep(1.47, 2.22, r));
   col *= mix(1.0, dropAO, upF);
 
-  // Atmospheric Spider-Verse cyan/magenta horizon glow + subtle distant cyber-city bokeh orbs
-  float wallBand = (1.0 - upF * 0.82) * smoothstep(-0.15, 1.15, y) * (1.0 - smoothstep(2.6, 6.2, y));
-  float leftCyan = exp(-sq((vLocalPos.x + 2.4) / 3.2));
-  float rightMag = exp(-sq((vLocalPos.x - 2.4) / 3.2));
-  col += vec3(0.008, 0.078, 0.125) * leftCyan * wallBand * 0.56;
-  col += vec3(0.115, 0.012, 0.058) * rightMag * wallBand * 0.56;
-
-  // Whisper-subtle pop-art halftone dot shimmer inside the colored horizon glow (Spider-Verse signature!)
-  vec2 hCell = fract(vec2(ang * 38.0, y * 10.5)) - 0.5;
-  float hDot = smoothstep(0.28, 0.14, length(hCell)) * wallBand * (1.0 - smoothstep(1.8, 3.8, y));
-  col += mix(vec3(0.012, 0.052, 0.082), vec3(0.075, 0.010, 0.042), smoothstep(-2.0, 2.0, vLocalPos.x)) * hDot * 0.32;
-
-  // Distant soft cyber-city neon bokeh lights
-  vec2 bGrid = vec2(ang * 8.0, y * 1.55);
-  vec2 bId = floor(bGrid);
-  vec2 bUv = fract(bGrid) - 0.5;
-  float bSeed = evn2(bId * 2.13 + 5.7);
-  vec2 bOff = vec2(evn2(bId + 9.2) - 0.5, evn2(bId + 19.7) - 0.5) * 0.46;
-  float bokeh = smoothstep(0.24, 0.05, length(bUv - bOff)) * step(0.58, bSeed) * wallBand * (1.0 - smoothstep(2.0, 3.8, y));
-  vec3 bCol = bSeed > 0.84 ? vec3(1.0, 0.78, 0.08) : (bSeed > 0.70 ? vec3(0.05, 0.85, 1.0) : vec3(1.0, 0.12, 0.48));
-  col += bCol * bokeh * 0.095;
+  // Ultra-clean restrained cool architectural horizon atmosphere (zero halftone wall clutter, zero rainbow bokeh!)
+  float wallBand = (1.0 - upF * 0.84) * smoothstep(-0.15, 1.25, y) * (1.0 - smoothstep(2.5, 5.8, y));
+  float leftCyan = exp(-sq((vLocalPos.x + 2.5) / 3.4));
+  float rightCool = exp(-sq((vLocalPos.x - 2.5) / 3.4));
+  col += vec3(0.008, 0.056, 0.088) * leftCyan * wallBand * 0.48;
+  col += vec3(0.036, 0.046, 0.070) * rightCool * wallBand * 0.40;
+  col += vec3(0.048, 0.008, 0.020) * exp(-sq(vLocalPos.x / 2.2)) * wallBand * 0.22;
 
   col = mix(col, zenithCol, smoothstep(5.4, 8.8, y));
 
@@ -696,9 +668,8 @@ function makeNeonDeckGeo(THREE) {
 // Inward-facing 230-deg curved concrete graffiti wall centered at -Z, with optimal 3:4 & 16:9 UV mapping!
 function makeCurvedGraffitiWallGeo(THREE, radius = 4.15, yMin = -0.002, yMax = 4.58, arcDeg = 230, segX = 96, segY = 10) {
   const halfRad = (arcDeg * 0.5) * Math.PI / 180;
-  // Map u = 0..1 across 116 deg centered on -Z so 3:4 portrait frames bold left/right wildstyle pieces
-  // around the center hero-pop mist, while 16:9 reveals the full 2048x1024 panorama and outer wings wrap cleanly!
-  const uvSpanRad = 116 * Math.PI / 180;
+  // Map u = 0..1 across 156 deg centered on -Z so BREAK (left) and FLOW (right) never wrap-duplicate in 16:9!
+  const uvSpanRad = 156 * Math.PI / 180;
   const positions = [];
   const normals = [];
   const uvs = [];
@@ -1021,6 +992,107 @@ function addSprayCan(parent, THREE, bodyMat, capMat, metalMat) {
   return g;
 }
 
+// Helper: build a sleek 3D street skateboard (clean matte grip deck + warm maple ply edge + silver trucks + urethane wheels).
+function addSkateboard(parent, THREE, { gripMat, deckMat, accentMat, metalMat, wheelMat }) {
+  const g = new THREE.Group();
+  const len = 0.78, w = 0.205, t = 0.015;
+  // Flat center maple ply deck + crisp matte grip tape face
+  const ply = new THREE.Mesh(new THREE.BoxGeometry(w, len * 0.62, t), deckMat);
+  g.add(ply);
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(w * 0.96, len * 0.62, 0.004), gripMat);
+  grip.position.z = t * 0.5 + 0.001;
+  g.add(grip);
+  // Subtle crisp street accent stripe across underside of deck
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(w * 0.96, 0.11, 0.004), accentMat);
+  stripe.position.set(0, 0.04, -t * 0.5 - 0.001);
+  g.add(stripe);
+  // Rounded kicked nose & tail tips
+  for (const sy of [-1, 1]) {
+    const kick = new THREE.Group();
+    kick.position.set(0, sy * len * 0.31, 0);
+    kick.rotation.x = -sy * 0.28;
+    const tip = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.5, w * 0.5, t, 16), deckMat);
+    tip.rotation.x = Math.PI * 0.5;
+    tip.scale.set(1.0, 1.0, 1.35);
+    tip.position.y = sy * 0.065;
+    kick.add(tip);
+    const tipGrip = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.48, w * 0.48, 0.004, 16), gripMat);
+    tipGrip.rotation.x = Math.PI * 0.5;
+    tipGrip.scale.set(1.0, 1.0, 1.35);
+    tipGrip.position.set(0, sy * 0.065, t * 0.5 + 0.001);
+    kick.add(tipGrip);
+    g.add(kick);
+  }
+  // Dual brushed aluminum skate trucks & 4 crisp urethane wheels
+  for (const sy of [-0.21, 0.21]) {
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.072, 0.016), metalMat);
+    base.position.set(0, sy, -t * 0.5 - 0.008);
+    g.add(base);
+    const hanger = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.010, w * 0.88, 10), metalMat);
+    hanger.rotation.z = Math.PI * 0.5;
+    hanger.position.set(0, sy, -t * 0.5 - 0.042);
+    g.add(hanger);
+    for (const sx of [-1, 1]) {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.032, 16), wheelMat);
+      wheel.rotation.z = Math.PI * 0.5;
+      wheel.position.set(sx * (w * 0.42), sy, -t * 0.5 - 0.042);
+      g.add(wheel);
+    }
+  }
+  parent.add(g);
+  return g;
+}
+
+// Helper: build a sleek minimalist urban skate-plaza galvanized steel grind rail / barrier.
+function addStreetRail(parent, THREE, len, h, mat) {
+  const g = new THREE.Group();
+  const topBar = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, len, 12), mat);
+  topBar.rotation.z = Math.PI * 0.5;
+  topBar.position.y = h;
+  g.add(topBar);
+  const midBar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, len - 0.12, 10), mat);
+  midBar.rotation.z = Math.PI * 0.5;
+  midBar.position.y = h * 0.48;
+  g.add(midBar);
+  for (const sx of [-1, 1]) {
+    const px = sx * (len * 0.5 - 0.08);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, h, 10), mat);
+    post.position.set(px, h * 0.5, 0);
+    g.add(post);
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.016, 0.14), mat);
+    foot.position.set(px, 0.008, 0);
+    g.add(foot);
+  }
+  parent.add(g);
+  return g;
+}
+
+// Helper: build a clean architectural matte-black urban steel street bollard with slim recessed light ring.
+function addStreetBollard(parent, THREE, h, bodyMat, ringMat, haloMat) {
+  const g = new THREE.Group();
+  const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.095, 0.024, 18), bodyMat);
+  foot.position.y = 0.012;
+  g.add(foot);
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.066, h - 0.08, 18), bodyMat);
+  shaft.position.y = 0.024 + (h - 0.08) * 0.5;
+  g.add(shaft);
+  const lightRing = new THREE.Mesh(new THREE.CylinderGeometry(0.059, 0.059, 0.028, 18), ringMat);
+  lightRing.position.y = h - 0.042;
+  g.add(lightRing);
+  if (haloMat) {
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.022, 8, 20), haloMat);
+    halo.rotation.x = Math.PI * 0.5;
+    halo.position.y = h - 0.042;
+    halo.renderOrder = 5;
+    g.add(halo);
+  }
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.060, 0.062, 0.028, 18), bodyMat);
+  cap.position.y = h - 0.014;
+  g.add(cap);
+  parent.add(g);
+  return g;
+}
+
 // ============================================================================
 // Main Factory Export
 // ============================================================================
@@ -1213,53 +1285,53 @@ export function createDisplayStages({ THREE, sharedUniforms, glsl, registerMat }
   }
 
   // ==========================================================================
-  // 2. graffiti-cypher (sceneIdx 6) — 「嘻哈涂鸦墙」
+  // 2. graffiti-cypher (sceneIdx 6) — 「嘻哈涂鸦墙」 (Clean Architectural Street Concrete Plaza)
   // ==========================================================================
   const cypherGroup = new THREE.Group();
   cypherGroup.name = 'DisplayStage · graffiti-cypher';
   {
     const wallTex = getGraffitiWallTexture(THREE);
 
-    // Sweeping 230-deg curved urban concrete wildstyle graffiti wall (inward FrontSide, r = 4.15m)
+    // Sweeping 230-deg curved fair-faced architectural concrete wall (inward FrontSide, r = 4.15m)
     const graffitiWall = new THREE.Mesh(
       makeCurvedGraffitiWallGeo(THREE, 4.15, -0.002, 4.58, 230, 96, 10),
       mkStageMat(buildGraffitiWallFS(glsl), { tGraffitiWall: { value: wallTex } }),
     );
     cypherGroup.add(graffitiWall);
 
-    // Architectural industrial materials for underpass framing & street props (grounded at y = 0)
-    const concreteMat = mkPropMat([0.16, 0.155, 0.148], [0.065, 0.064, 0.068], { spec: 0.06, dark: 0, groundY: 0 });
-    const curbMat     = mkPropMat([0.18, 0.175, 0.168], [0.072, 0.070, 0.074], { spec: 0.08, kind: 2, dark: 0, groundY: 0 });
-    const ironMat     = mkPropMat([0.072, 0.076, 0.085], [0.022, 0.025, 0.032], { spec: 0.34, dark: 0, groundY: 0 });
-    const pipeMat     = mkPropMat([0.24, 0.25, 0.27], [0.085, 0.092, 0.105], { spec: 0.42, dark: 0, groundY: 0 });
-    const chromeMat   = mkPropMat([0.52, 0.54, 0.58], [0.16, 0.18, 0.22], { spec: 0.65, dark: 0, groundY: 0 });
-    const tolexMat    = mkPropMat([0.042, 0.044, 0.052], [0.014, 0.016, 0.022], { spec: 0.18, dark: 0, groundY: 0 });
-    const grillMat    = mkPropMat([0.052, 0.055, 0.065], [0.016, 0.018, 0.024], { spec: 0.16, kind: 1, dark: 0, groundY: 0 });
-    const boomBodyMat = mkPropMat([0.22, 0.23, 0.26], [0.075, 0.082, 0.096], { spec: 0.38, dark: 0, groundY: 0 });
-    const lampBulbMat = mkPropMat([1, 1, 1], [1, 1, 1], { emissive: [1.32, 0.72, 0.18], kind: 3, dark: 0 });
-    const vuGlowMat   = mkPropMat([1, 1, 1], [1, 1, 1], { emissive: [1.05, 0.56, 0.08], kind: 3, dark: 0 });
-    const lampHaloMat = mkHaloMat([1.15, 0.62, 0.14], 0.36);
+    // Clean architectural concrete, anodized matte-charcoal, brushed steel & vermilion accent materials
+    const concreteMat  = mkPropMat([0.52, 0.50, 0.46], [0.22, 0.21, 0.20], { spec: 0.06, kind: 2, dark: 0, groundY: 0 });
+    const plinthMat    = mkPropMat([0.16, 0.17, 0.20], [0.06, 0.065, 0.08], { spec: 0.12, dark: 0, groundY: 0 });
+    const ironMat      = mkPropMat([0.055, 0.060, 0.072], [0.018, 0.020, 0.028], { spec: 0.34, dark: 0, groundY: 0 });
+    const pipeMat      = mkPropMat([0.34, 0.36, 0.39], [0.12, 0.13, 0.15], { spec: 0.48, dark: 0, groundY: 0 });
+    const chromeMat    = mkPropMat([0.62, 0.64, 0.68], [0.20, 0.22, 0.26], { spec: 0.68, dark: 0, groundY: 0 });
+    const tolexMat     = mkPropMat([0.036, 0.040, 0.050], [0.012, 0.014, 0.020], { spec: 0.22, dark: 0, groundY: 0 });
+    const grillMat     = mkPropMat([0.046, 0.050, 0.060], [0.014, 0.016, 0.022], { spec: 0.16, kind: 1, dark: 0, groundY: 0 });
+    const boomBodyMat  = mkPropMat([0.14, 0.15, 0.18], [0.045, 0.050, 0.065], { spec: 0.40, dark: 0, groundY: 0 });
+    const vermilionMat = mkPropMat([0.78, 0.11, 0.038], [0.28, 0.035, 0.014], { spec: 0.18, dark: 0, groundY: 0 });
+    const offWhiteMat  = mkPropMat([0.82, 0.80, 0.75], [0.34, 0.33, 0.30], { spec: 0.18, dark: 0, groundY: 0 });
+    const mapleMat     = mkPropMat([0.64, 0.44, 0.24], [0.24, 0.15, 0.08], { spec: 0.18, dark: 0, groundY: 0 });
+    const lampBulbMat  = mkPropMat([1, 1, 1], [1, 1, 1], { emissive: [1.18, 0.92, 0.62], kind: 3, dark: 0 });
+    const vuGlowMat    = mkPropMat([1, 1, 1], [1, 1, 1], { emissive: [1.15, 0.24, 0.08], kind: 3, dark: 0 });
+    const lampHaloMat  = mkHaloMat([1.05, 0.82, 0.54], 0.22);
 
-    // Overhead concrete soffit beam lip + twin galvanized steel conduit pipes curving along upper wall
+    // Crisp curved architectural wall-baseboard plinth (y = 0..0.16m) + top coping beam + brushed steel conduits
     const arcHalf = 115 * Math.PI / 180;
-    const soffitPts = [];
-    const pipePts1 = [], pipePts2 = [];
-    for (let i = 0; i <= 36; i++) {
-      const a = -arcHalf + (i / 36) * (arcHalf * 2);
+    const basePts = [], soffitPts = [], pipePts1 = [], pipePts2 = [];
+    for (let i = 0; i <= 40; i++) {
+      const a = -arcHalf + (i / 40) * (arcHalf * 2);
       const s = Math.sin(a), c = Math.cos(a);
-      soffitPts.push(new THREE.Vector3(4.06 * s, 4.44, -4.06 * c));
-      pipePts1.push(new THREE.Vector3(4.09 * s, 3.60, -4.09 * c));
+      basePts.push(new THREE.Vector3(4.07 * s, 0.08, -4.07 * c));
+      soffitPts.push(new THREE.Vector3(4.06 * s, 4.46, -4.06 * c));
+      pipePts1.push(new THREE.Vector3(4.09 * s, 3.62, -4.09 * c));
       pipePts2.push(new THREE.Vector3(4.09 * s, 3.74, -4.09 * c));
     }
-    const soffitMesh = new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(soffitPts), 48, 0.18, 6, false),
-      concreteMat,
-    );
-    cypherGroup.add(soffitMesh);
-    cypherGroup.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pipePts1), 44, 0.024, 8, false), pipeMat));
-    cypherGroup.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pipePts2), 44, 0.020, 8, false), pipeMat));
+    cypherGroup.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(basePts), 48, 0.10, 4, false), plinthMat));
+    cypherGroup.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(soffitPts), 48, 0.16, 4, false), ironMat));
+    cypherGroup.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pipePts1), 44, 0.020, 8, false), pipeMat));
+    cypherGroup.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pipePts2), 44, 0.016, 8, false), pipeMat));
 
-    // Concrete expansion piers framing the outer ends of the 230-deg underpass wall
+    // Clean architectural concrete piers framing outer ends of the 230-deg plaza wall
     for (const sgn of [-1, 1]) {
       const a = sgn * arcHalf;
       const pier = new THREE.Mesh(new THREE.BoxGeometry(0.42, 4.64, 0.42), concreteMat);
@@ -1268,99 +1340,115 @@ export function createDisplayStages({ THREE, sharedUniforms, glsl, registerMat }
       cypherGroup.add(pier);
     }
 
-    // 3 Industrial Caged Warm Street-Lamp Sconces high on the curved wall (-42, 0, +42 deg, y = 3.30m)
+    // 3 Minimalist Matte-Charcoal Architectural Gallery/Street Wall-Washer Sconces (-42, 0, +42 deg, y = 3.32m)
     for (const deg of [-42, 0, 42]) {
       const a = deg * Math.PI / 180;
       const s = Math.sin(a), c = Math.cos(a);
       const lamp = new THREE.Group();
       lamp.position.set(4.12 * s, 3.32, -4.12 * c);
       lamp.rotation.y = -a;
-      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.04), ironMat);
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.20, 0.036), ironMat);
       lamp.add(plate);
-      addStrut(lamp, THREE, new THREE.Vector3(0, 0.06, 0.02), new THREE.Vector3(0, 0.12, 0.34), 0.018, ironMat, 6);
-      const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.19, 0.11, 14), ironMat);
-      shade.position.set(0, 0.07, 0.34);
+      addStrut(lamp, THREE, new THREE.Vector3(0, 0.04, 0.02), new THREE.Vector3(0, 0.09, 0.32), 0.015, ironMat, 8);
+      const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.145, 0.10, 16), ironMat);
+      shade.position.set(0, 0.05, 0.32);
       lamp.add(shade);
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.062, 12, 10), lampBulbMat);
-      bulb.position.set(0, -0.01, 0.34);
+      const bulb = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.018, 14), lampBulbMat);
+      bulb.position.set(0, 0.0, 0.32);
       lamp.add(bulb);
-      const halo = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), lampHaloMat);
-      halo.position.set(0, -0.02, 0.34);
+      const halo = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), lampHaloMat);
+      halo.position.set(0, -0.02, 0.32);
       halo.renderOrder = 5;
       lamp.add(halo);
       cypherGroup.add(lamp);
     }
 
-    // LEFT-BACK HERO PROP: Street PA Speaker Cabinet + Classic 80s/90s Hip-Hop Boombox perched on top!
-    const leftStack = new THREE.Group();
-    leftStack.position.set(-1.38, 0.0, -1.65);
-    leftStack.rotation.y = 0.56;
-    addSpeakerCabinet(leftStack, THREE, {
-      w: 0.56, h: 0.72, d: 0.42,
+    // LEFT-BACK STREET HERO CLUSTER: Clean Concrete Skate-Plaza Ledge (Steel Coping) + Matte PA & Chrome Boombox!
+    const leftCluster = new THREE.Group();
+    leftCluster.position.set(-1.54, 0.0, -1.78);
+    leftCluster.rotation.y = 0.56;
+
+    // Clean fair-faced concrete skate ledge block + brushed stainless-steel grind coping rail
+    const leftLedge = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.28, 0.44), concreteMat);
+    leftLedge.position.set(-0.22, 0.14, -0.26);
+    leftCluster.add(leftLedge);
+    const leftCoping = new THREE.Mesh(new THREE.BoxGeometry(1.07, 0.032, 0.044), chromeMat);
+    leftCoping.position.set(-0.22, 0.282, -0.045);
+    leftCluster.add(leftCoping);
+
+    // Matte-charcoal pro street PA speaker cabinet + crisp chrome-trimmed classic Boombox perched atop
+    const paSpeaker = addSpeakerCabinet(leftCluster, THREE, {
+      w: 0.54, h: 0.70, d: 0.42,
       bodyMat: tolexMat, grillMat, coneMat: tolexMat, trimMat: chromeMat, ledMat: vuGlowMat, dual: false,
     });
-    const boom = addBoombox(leftStack, THREE, {
+    paSpeaker.position.set(0.08, 0.0, 0.08);
+    const boom = addBoombox(leftCluster, THREE, {
       body: boomBodyMat, chrome: chromeMat, dark: tolexMat, cone: grillMat, vu: vuGlowMat,
     });
-    boom.position.set(0.01, 0.72, 0.02);
-    boom.rotation.y = -0.18;
-    cypherGroup.add(leftStack);
+    boom.position.set(0.09, 0.70, 0.10);
+    boom.rotation.y = -0.16;
+    cypherGroup.add(leftCluster);
 
-    // RIGHT-BACK HERO PROP: Stacked Slatted Urban Milk Crates + Low Weathered Curb + 4 Colorful 3D Spray-Paint Cans!
-    const crateBlueMat   = mkPropMat([0.055, 0.165, 0.39], [0.018, 0.052, 0.145], { spec: 0.14, dark: 0, groundY: 0 });
-    const crateOrangeMat = mkPropMat([0.66, 0.165, 0.032], [0.24, 0.052, 0.012], { spec: 0.14, dark: 0, groundY: 0 });
-    const canBodyMat     = mkPropMat([0.48, 0.50, 0.54], [0.16, 0.17, 0.20], { spec: 0.48, dark: 0, groundY: 0 });
-    const capCyanMat     = mkPropMat([0.02, 0.76, 0.96], [0.01, 0.28, 0.40], { spec: 0.28, dark: 0, groundY: 0 });
-    const capCoralMat    = mkPropMat([0.92, 0.08, 0.22], [0.36, 0.025, 0.08], { spec: 0.28, dark: 0, groundY: 0 });
-    const capLimeMat     = mkPropMat([0.68, 0.92, 0.04], [0.26, 0.36, 0.02], { spec: 0.28, dark: 0, groundY: 0 });
-    const capVioletMat   = mkPropMat([0.36, 0.10, 0.84], [0.12, 0.035, 0.32], { spec: 0.28, dark: 0, groundY: 0 });
-
+    // RIGHT-BACK STREET HERO CLUSTER: Concrete Skate Curb + Leaning 3D Skateboard + Matte/Vermilion Crates & Cans!
     const rightCluster = new THREE.Group();
-    rightCluster.position.set(1.38, 0.0, -1.56);
+    rightCluster.position.set(1.52, 0.0, -1.72);
     rightCluster.rotation.y = -0.52;
 
-    const crate1 = addMilkCrate(rightCluster, THREE, 0.40, crateBlueMat);
-    crate1.position.set(0, 0, 0);
-    const crate2 = addMilkCrate(rightCluster, THREE, 0.38, crateOrangeMat);
-    crate2.position.set(0.02, 0.352, -0.01);
-    crate2.rotation.y = 0.28;
+    // Clean architectural concrete curb ledge with brushed steel coping (NO dirty hazard paint!)
+    const rightLedge = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.24, 0.40), concreteMat);
+    rightLedge.position.set(-0.16, 0.12, -0.26);
+    rightCluster.add(rightLedge);
+    const rightCoping = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.028, 0.040), chromeMat);
+    rightCoping.position.set(-0.16, 0.242, -0.065);
+    rightCluster.add(rightCoping);
 
-    // Low weathered concrete street curb block beside the crates
-    const curbBlock = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.14, 0.24), curbMat);
-    curbBlock.position.set(-0.22, 0.07, -0.34);
-    curbBlock.rotation.y = 0.14;
-    rightCluster.add(curbBlock);
+    // Clean restrained stacked slatted street crates (matte charcoal base + crisp vermilion upper crate)
+    const crate1 = addMilkCrate(rightCluster, THREE, 0.40, tolexMat);
+    crate1.position.set(0.08, 0.0, 0.06);
+    const crate2 = addMilkCrate(rightCluster, THREE, 0.37, vermilionMat);
+    crate2.position.set(0.10, 0.352, 0.04);
+    crate2.rotation.y = 0.24;
 
-    // 4 Detailed 3D Spray-Paint Cans (2 on crate, 1 resting tilted on curb, 1 on ground!)
-    const can1 = addSprayCan(rightCluster, THREE, canBodyMat, capCyanMat, chromeMat);
-    can1.position.set(-0.07, 0.686, 0.04);
-    const can2 = addSprayCan(rightCluster, THREE, canBodyMat, capCoralMat, chromeMat);
-    can2.position.set(0.08, 0.686, -0.04);
-    const can3 = addSprayCan(rightCluster, THREE, canBodyMat, capLimeMat, chromeMat);
-    can3.position.set(-0.42, 0.175, -0.32);
-    can3.rotation.set(0.12, 0.4, 1.48); // lying tilted along the concrete curb!
-    const can4 = addSprayCan(rightCluster, THREE, canBodyMat, capVioletMat, chromeMat);
-    can4.position.set(-0.30, 0.0, 0.16);
+    // 3 Clean Minimalist Spray Cans (matte white, matte charcoal, vermilion accent)
+    const can1 = addSprayCan(rightCluster, THREE, offWhiteMat, vermilionMat, chromeMat);
+    can1.position.set(0.03, 0.678, 0.08);
+    const can2 = addSprayCan(rightCluster, THREE, tolexMat, offWhiteMat, chromeMat);
+    can2.position.set(0.16, 0.678, 0.01);
+    const can3 = addSprayCan(rightCluster, THREE, offWhiteMat, tolexMat, chromeMat);
+    can3.position.set(-0.44, 0.24, -0.22);
 
+    // Crisp 3D Leaning Street Skateboard angled in 3/4 profile showing maple ply, metallic trucks & white urethane wheels!
+    const skate = addSkateboard(rightCluster, THREE, {
+      gripMat: tolexMat, deckMat: mapleMat, accentMat: vermilionMat, metalMat: chromeMat, wheelMat: offWhiteMat,
+    });
+    skate.position.set(-0.36, 0.355, 0.08);
+    skate.rotation.set(-0.28, -0.58, 0.16);
     cypherGroup.add(rightCluster);
+
+    // OUTER FLANKING URBAN SKATE-PLAZA GALVANIZED STEEL RAILS (framing wide 16:9 shots cleanly!)
+    for (const sx of [-1, 1]) {
+      const rail = addStreetRail(cypherGroup, THREE, 1.38, 0.58, ironMat);
+      rail.position.set(sx * 2.58, 0.0, -1.36);
+      rail.rotation.y = -sx * 0.82;
+    }
   }
 
   // ==========================================================================
-  // 3. neon-block (sceneIdx 7) — 「霓虹涂鸦台」 (Spider-Verse / Cyberfunk)
+  // 3. neon-block (sceneIdx 7) — 「霓虹涂鸦台」 (Sleek Obsidian Night Street-Block)
   // ==========================================================================
   const neonGroup = new THREE.Group();
   neonGroup.name = 'DisplayStage · neon-block';
   {
     const neonTex = getNeonFloorTexture(THREE);
 
-    // Seamless Spider-Verse indigo-violet cyclorama bowl grounded at y = -0.20m (zero horizon seam!)
+    // Seamless velvety midnight obsidian-slate cyclorama bowl grounded at y = -0.20m (zero horizon seam!)
     const neonBowl = new THREE.Mesh(
       makeSeamlessBowlGeo(THREE, -0.20, 3.20, 2.80, 9.20, 84, 26),
       mkStageMat(buildNeonBowlFS(glsl)),
     );
     neonGroup.add(neonBowl);
 
-    // Flush-top wet street-art diorama deck (y = -0.0012, r = 1.46m) + hazard curb + glowing under-curb neon!
+    // Flush-top obsidian-basalt architectural street-block deck (y = -0.0012, r = 1.46m) + crisp linear under-neon!
     const neonDeck = new THREE.Mesh(
       makeNeonDeckGeo(THREE),
       mkStageMat(buildNeonDeckFS(glsl), { tNeonFloor: { value: neonTex } }),
@@ -1368,40 +1456,41 @@ export function createDisplayStages({ THREE, sharedUniforms, glsl, registerMat }
     neonDeck.userData.__propOccluder = true;
     neonGroup.add(neonDeck);
 
-    // Additive under-curb neon bloom halos
-    const uHaloMag = new THREE.Mesh(
-      new THREE.TorusGeometry(1.465, 0.052, 10, 48, Math.PI * 1.05),
-      mkHaloMat([1.15, 0.06, 0.40], 0.36),
+    // Subtle crisp under-channel linear neon bloom halos (cool ice-cyan + architectural white!)
+    const uHaloWhite = new THREE.Mesh(
+      new THREE.TorusGeometry(1.462, 0.044, 10, 48, Math.PI * 1.02),
+      mkHaloMat([0.82, 0.90, 1.02], 0.26),
     );
-    uHaloMag.rotation.x = Math.PI * 0.5;
-    uHaloMag.rotation.z = 0.15;
-    uHaloMag.position.y = -0.158;
-    uHaloMag.renderOrder = 5;
-    neonGroup.add(uHaloMag);
+    uHaloWhite.rotation.x = Math.PI * 0.5;
+    uHaloWhite.rotation.z = 0.05;
+    uHaloWhite.position.y = -0.158;
+    uHaloWhite.renderOrder = 5;
+    neonGroup.add(uHaloWhite);
 
     const uHaloCyan = new THREE.Mesh(
-      new THREE.TorusGeometry(1.465, 0.052, 10, 48, Math.PI * 1.05),
-      mkHaloMat([0.03, 0.88, 1.20], 0.36),
+      new THREE.TorusGeometry(1.462, 0.044, 10, 48, Math.PI * 1.02),
+      mkHaloMat([0.04, 0.88, 1.18], 0.30),
     );
     uHaloCyan.rotation.x = Math.PI * 0.5;
-    uHaloCyan.rotation.z = Math.PI + 0.15;
+    uHaloCyan.rotation.z = Math.PI + 0.05;
     uHaloCyan.position.y = -0.158;
     uHaloCyan.renderOrder = 5;
     neonGroup.add(uHaloCyan);
 
-    // Shared Spider-Verse neon tube core & bloom halo materials
-    const cyanCore  = mkPropMat([1, 1, 1], [1, 1, 1], { emissive: [0.08, 1.02, 1.38], kind: 3, dark: 1 });
-    const magCore   = mkPropMat([1, 1, 1], [1, 1, 1], { emissive: [1.34, 0.08, 0.46], kind: 3, dark: 1 });
-    const goldCore  = mkPropMat([1, 1, 1], [1, 1, 1], { emissive: [1.30, 0.90, 0.08], kind: 3, dark: 1 });
-    const cyanHalo  = mkHaloMat([0.04, 0.92, 1.30], 0.42);
-    const magHalo   = mkHaloMat([1.22, 0.08, 0.44], 0.42);
-    const goldHalo  = mkHaloMat([1.18, 0.82, 0.06], 0.40);
-    const frameMat  = mkPropMat([0.036, 0.034, 0.058], [0.010, 0.010, 0.020], { spec: 0.36, dark: 1, groundY: -0.20 });
-    const cubeMat   = mkPropMat([0.048, 0.042, 0.085], [0.014, 0.012, 0.030], { spec: 0.25, dark: 1, groundY: -0.20 });
-    const grillMat  = mkPropMat([0.034, 0.030, 0.060], [0.010, 0.010, 0.022], { spec: 0.18, kind: 1, dark: 1, groundY: -0.20 });
+    // Restrained high-craft architectural neon & matte obsidian hardware materials
+    const cyanCore   = mkPropMat([1, 1, 1], [1, 1, 1], { emissive: [0.08, 0.96, 1.32], kind: 3, dark: 1 });
+    const whiteCore  = mkPropMat([1, 1, 1], [1, 1, 1], { emissive: [1.05, 1.10, 1.18], kind: 3, dark: 1 });
+    const coralCore  = mkPropMat([1, 1, 1], [1, 1, 1], { emissive: [1.26, 0.14, 0.30], kind: 3, dark: 1 });
+    const cyanHalo   = mkHaloMat([0.05, 0.88, 1.24], 0.34);
+    const whiteHalo  = mkHaloMat([0.82, 0.90, 1.04], 0.26);
+    const coralHalo  = mkHaloMat([1.15, 0.14, 0.30], 0.34);
+    const frameMat   = mkPropMat([0.032, 0.036, 0.048], [0.010, 0.012, 0.018], { spec: 0.38, dark: 1, groundY: -0.20 });
+    const cabinetMat = mkPropMat([0.028, 0.032, 0.044], [0.009, 0.011, 0.017], { spec: 0.30, dark: 1, groundY: -0.20 });
+    const grillMat   = mkPropMat([0.026, 0.030, 0.040], [0.008, 0.010, 0.015], { spec: 0.20, kind: 1, dark: 1, groundY: -0.20 });
+    const trimMat    = mkPropMat([0.12, 0.14, 0.175], [0.038, 0.044, 0.058], { spec: 0.48, dark: 1, groundY: -0.20 });
 
-    // 1) GIANT BROKEN-CIRCLE CYBER-CYAN & HOT-MAGENTA STREET HALO ARC behind the dancer (poster framing!)
-    const haloCenter = new THREE.Vector3(0, 1.44, -2.44);
+    // 1) SLEEK ARCHITECTURAL BROKEN-CIRCLE GLASS-NEON PORTAL behind the dancer (framed cleanly inside 16:9 & 3:4!)
+    const haloCenter = new THREE.Vector3(0, 1.32, -2.44);
     const mkArcCurve = (radius, a0Deg, a1Deg, zOff = 0, steps = 28) => {
       const pts = [];
       for (let i = 0; i <= steps; i++) {
@@ -1414,113 +1503,95 @@ export function createDisplayStages({ THREE, sharedUniforms, glsl, registerMat }
       }
       return new THREE.CatmullRomCurve3(pts);
     };
-    // Main upper-left cyan arc & lower-right magenta arc
-    addNeonTube(neonGroup, THREE, mkArcCurve(1.38,  68, 212, 0),    0.024, 0.076, 36, cyanCore, cyanHalo);
-    addNeonTube(neonGroup, THREE, mkArcCurve(1.38, -112, 32, 0),    0.024, 0.076, 36, magCore,  magHalo);
-    // Offset outer secondary thin kinetic speed-arcs
-    addNeonTube(neonGroup, THREE, mkArcCurve(1.54,   12,  82, -0.05), 0.015, 0.048, 24, cyanCore, cyanHalo);
-    addNeonTube(neonGroup, THREE, mkArcCurve(1.54,  188, 252, -0.05), 0.015, 0.048, 24, magCore,  magHalo);
+    // Crisp balanced twin primary arcs (ice-cyan left/top, pure architectural white right/bottom)
+    addNeonTube(neonGroup, THREE, mkArcCurve(1.28,  72, 210, 0), 0.020, 0.060, 36, cyanCore,  cyanHalo);
+    addNeonTube(neonGroup, THREE, mkArcCurve(1.28, -108, 30, 0), 0.020, 0.060, 36, whiteCore, whiteHalo);
+    // Clean precision outer offset speed-arcs (one ice-cyan, one tight surgical coral-red index arc!)
+    addNeonTube(neonGroup, THREE, mkArcCurve(1.42,  18,  72, -0.05), 0.012, 0.038, 22, cyanCore,  cyanHalo);
+    addNeonTube(neonGroup, THREE, mkArcCurve(1.42, 198, 244, -0.05), 0.012, 0.038, 22, coralCore, coralHalo);
 
-    // Sleek dark-steel mounting stanchions & standoffs anchoring the neon halo down to y = -0.20m
+    // Twin sleek matte-black steel street-gantry columns + horizontal street-sign blade housings (NO cartoon crown/bolt!)
     for (const sx of [-1, 1]) {
-      const px = sx * 1.46;
-      addStrut(neonGroup, THREE, new THREE.Vector3(px, -0.20, -2.54), new THREE.Vector3(px, 2.72, -2.54), 0.030, frameMat, 8);
-      addStrut(neonGroup, THREE, new THREE.Vector3(px, 1.44, -2.54), new THREE.Vector3(sx * 1.38, 1.44, -2.44), 0.018, frameMat, 6);
-      addStrut(neonGroup, THREE, new THREE.Vector3(px, 2.20, -2.54), new THREE.Vector3(sx * 1.15, 2.20, -2.44), 0.014, frameMat, 6);
+      const px = sx * 1.44;
+      addStrut(neonGroup, THREE, new THREE.Vector3(px, -0.20, -2.54), new THREE.Vector3(px, 2.74, -2.54), 0.028, frameMat, 8);
+      addStrut(neonGroup, THREE, new THREE.Vector3(px, 1.32, -2.54), new THREE.Vector3(sx * 1.28, 1.32, -2.44), 0.016, frameMat, 6);
+      addStrut(neonGroup, THREE, new THREE.Vector3(px, 2.12, -2.54), new THREE.Vector3(sx * 1.04, 2.12, -2.44), 0.014, frameMat, 6);
+      // Clean urban street-sign gantry plate + slim recessed linear light strip
+      addStrut(neonGroup, THREE, new THREE.Vector3(px, 2.42, -2.54), new THREE.Vector3(sx * 0.90, 2.42, -2.48), 0.018, frameMat, 6);
+      const signPlate = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.14, 0.036), cabinetMat);
+      signPlate.position.set(sx * 1.16, 2.40, -2.49);
+      neonGroup.add(signPlate);
+      const bladeCore = sx < 0 ? cyanCore : whiteCore;
+      const bladeHalo = sx < 0 ? cyanHalo : whiteHalo;
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.024, 0.020), bladeCore);
+      blade.position.set(sx * 1.16, 2.40, -2.465);
+      neonGroup.add(blade);
+      const bladeH = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.056, 0.042), bladeHalo);
+      bladeH.position.set(sx * 1.16, 2.40, -2.455);
+      bladeH.renderOrder = 5;
+      neonGroup.add(bladeH);
+
       const foot = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.036, 0.32), frameMat);
       foot.position.set(px, -0.182, -2.54);
       neonGroup.add(foot);
     }
 
-    // 2) 3D GLOWING ACID-GOLD HIP-HOP 3-POINT CROWN (upper-left, tilted jaunty Basquiat swagger!)
-    const crownGroup = new THREE.Group();
-    crownGroup.position.set(-1.14, 2.28, -2.32);
-    crownGroup.rotation.z = 0.22;
-    const crownPts = [
-      new THREE.Vector3(-0.30, -0.14, 0),
-      new THREE.Vector3( 0.30, -0.14, 0),
-      new THREE.Vector3( 0.34,  0.18, 0),
-      new THREE.Vector3( 0.14,  0.00, 0),
-      new THREE.Vector3( 0.00,  0.24, 0),
-      new THREE.Vector3(-0.14,  0.00, 0),
-      new THREE.Vector3(-0.34,  0.18, 0),
-      new THREE.Vector3(-0.30, -0.14, 0),
-    ];
-    addNeonPolyline(crownGroup, THREE, crownPts, 0.020, 0.062, goldCore, goldHalo);
-    neonGroup.add(crownGroup);
-    addStrut(neonGroup, THREE, new THREE.Vector3(-1.46, 2.28, -2.54), new THREE.Vector3(-1.26, 2.28, -2.34), 0.014, frameMat, 6);
-
-    // 3) 3D GLOWING ELECTRIC-CYAN LIGHTNING BOLT (upper-right!)
-    const boltGroup = new THREE.Group();
-    boltGroup.position.set(1.18, 2.16, -2.32);
-    boltGroup.rotation.z = -0.16;
-    const boltPts = [
-      new THREE.Vector3( 0.14,  0.34, 0),
-      new THREE.Vector3(-0.14,  0.04, 0),
-      new THREE.Vector3( 0.06,  0.04, 0),
-      new THREE.Vector3(-0.16, -0.34, 0),
-    ];
-    addNeonPolyline(boltGroup, THREE, boltPts, 0.022, 0.066, cyanCore, cyanHalo);
-    neonGroup.add(boltGroup);
-    addStrut(neonGroup, THREE, new THREE.Vector3(1.46, 2.16, -2.54), new THREE.Vector3(1.26, 2.16, -2.34), 0.014, frameMat, 6);
-
-    // 4) FLANKING 3D NEON EQUALIZER PYLONS & STACKED STREET-ART SPEAKER CUBES at +-46 deg!
-    const eqColors = [
-      [cyanCore, cyanHalo],
-      [cyanCore, cyanHalo],
-      [cyanCore, cyanHalo],
-      [magCore,  magHalo],
-      [magCore,  magHalo],
-      [goldCore, goldHalo],
-      [goldCore, goldHalo],
-    ];
+    // 2) FLANKING SLEEK MATTE-OBSIDIAN STREET PA SPEAKER STACKS & MINIMALIST ARCHITECTURAL LIGHT MONOLITHS!
     for (const sx of [-1, 1]) {
       const sideCluster = new THREE.Group();
-      sideCluster.position.set(sx * 1.72, -0.20, -1.78);
-      sideCluster.rotation.y = -sx * 0.66;
+      sideCluster.position.set(sx * 1.66, -0.20, -1.72);
+      sideCluster.rotation.y = -sx * 0.62;
 
-      // Bottom & slightly twisted upper graphic street-art speaker cubes with glowing neon woofer rings!
-      const trimM = sx < 0 ? cyanCore : magCore;
-      const trimH = sx < 0 ? cyanHalo : magHalo;
-      const cube1 = addSpeakerCabinet(sideCluster, THREE, {
-        w: 0.54, h: 0.54, d: 0.46,
-        bodyMat: cubeMat, grillMat, coneMat: frameMat, trimMat: trimM, ledMat: goldCore, dual: false,
+      // Refined matte-obsidian pro street speaker stack (brushed titanium woofer rings + single crisp LED bar!)
+      const ledM = sx < 0 ? cyanCore : coralCore;
+      addSpeakerCabinet(sideCluster, THREE, {
+        w: 0.56, h: 0.56, d: 0.46,
+        bodyMat: cabinetMat, grillMat, coneMat: cabinetMat, trimMat, ledMat: ledM, dual: false,
       });
-      const cubeHalo1 = new THREE.Mesh(new THREE.TorusGeometry(0.184, 0.032, 8, 22), trimH);
-      cubeHalo1.position.set(0, 0.227, 0.248);
-      cubeHalo1.renderOrder = 5;
-      cube1.add(cubeHalo1);
-
-      const cube2 = addSpeakerCabinet(sideCluster, THREE, {
-        w: 0.42, h: 0.42, d: 0.38,
-        bodyMat: cubeMat, grillMat, coneMat: frameMat, trimMat: sx < 0 ? magCore : cyanCore, ledMat: null, dual: false,
+      const upperCab = addSpeakerCabinet(sideCluster, THREE, {
+        w: 0.44, h: 0.44, d: 0.38,
+        bodyMat: cabinetMat, grillMat, coneMat: cabinetMat, trimMat, ledMat: whiteCore, dual: false,
       });
-      cube2.position.set(0.02, 0.54, -0.02);
-      cube2.rotation.y = sx * 0.22;
+      upperCab.position.set(0.01, 0.56, -0.02);
+      upperCab.rotation.y = sx * 0.14;
 
-      // Vertical dark-steel neon equalizer light pylon right behind the speaker stack
-      const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.48, 0.10), frameMat);
-      pylon.position.set(sx * 0.16, 1.24, -0.34);
+      // Sleek matte-black architectural street light-column monolith with 2 crisp continuous vertical light blades
+      const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.38, 0.10), frameMat);
+      pylon.position.set(sx * 0.16, 1.19, -0.34);
       sideCluster.add(pylon);
-      for (let i = 0; i < eqColors.length; i++) {
-        const [cM, hM] = eqColors[i];
-        const barW = 0.24 + (i % 3 === 0 ? 0.08 : 0.0);
-        const by = 0.42 + i * 0.27;
-        const bar = new THREE.Mesh(new THREE.BoxGeometry(barW, 0.056, 0.032), cM);
-        bar.position.set(sx * 0.16, by, -0.28);
-        sideCluster.add(bar);
-        const barH = new THREE.Mesh(new THREE.BoxGeometry(barW + 0.06, 0.11, 0.06), hM);
-        barH.position.set(sx * 0.16, by, -0.27);
-        barH.renderOrder = 5;
-        sideCluster.add(barH);
-      }
+      const bladeCol = sx < 0 ? cyanCore : whiteCore;
+      const bladeHCol = sx < 0 ? cyanHalo : whiteHalo;
+      const vBlade1 = new THREE.Mesh(new THREE.BoxGeometry(0.022, 1.66, 0.018), bladeCol);
+      vBlade1.position.set(sx * 0.13, 1.24, -0.282);
+      sideCluster.add(vBlade1);
+      const vBlade1H = new THREE.Mesh(new THREE.BoxGeometry(0.056, 1.70, 0.040), bladeHCol);
+      vBlade1H.position.set(sx * 0.13, 1.24, -0.278);
+      vBlade1H.renderOrder = 5;
+      sideCluster.add(vBlade1H);
+      // Small surgical coral-red status marker near top of monolith
+      const marker = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.026, 0.020), coralCore);
+      marker.position.set(sx * 0.16, 2.18, -0.282);
+      sideCluster.add(marker);
 
       neonGroup.add(sideCluster);
     }
 
-    // 5) 2 Translucent Angled Neon Atmospheric Light Wash Beams
-    addVolBeam(neonGroup, THREE, new THREE.Vector3(-1.55, 3.35, -2.05), new THREE.Vector3( 0.22, -0.20, 0.30), 0.16, 1.40, mkBeamMat([0.04, 0.88, 1.24], 0.125, 1.7));
-    addVolBeam(neonGroup, THREE, new THREE.Vector3( 1.55, 3.35, -2.05), new THREE.Vector3(-0.22, -0.20, 0.30), 0.16, 1.40, mkBeamMat([1.18, 0.08, 0.44], 0.125, 3.9));
+    // 3) FLANKING URBAN MATTE-BLACK ARCHITECTURAL STREET BOLLARDS + LOW STREET GUARDRAILS (clean night street corner!)
+    for (const sx of [-1, 1]) {
+      const bollard = addStreetBollard(
+        neonGroup, THREE, 0.66, frameMat,
+        sx < 0 ? cyanCore : whiteCore,
+        sx < 0 ? cyanHalo : whiteHalo,
+      );
+      bollard.position.set(sx * 1.94, -0.20, -0.76);
+      // Sleek matte-black street guardrail connecting bollard toward the rear speaker flank (well clear of deck!)
+      addStrut(neonGroup, THREE, new THREE.Vector3(sx * 1.94, 0.28, -0.76), new THREE.Vector3(sx * 1.88, 0.28, -1.48), 0.020, frameMat, 8);
+      addStrut(neonGroup, THREE, new THREE.Vector3(sx * 1.94, 0.04, -0.76), new THREE.Vector3(sx * 1.88, 0.04, -1.48), 0.014, frameMat, 8);
+    }
+
+    // 4) 2 Restrained Cool Atmospheric Architectural Wash Beams
+    addVolBeam(neonGroup, THREE, new THREE.Vector3(-1.48, 3.25, -2.05), new THREE.Vector3( 0.20, -0.20, 0.28), 0.14, 1.32, mkBeamMat([0.06, 0.84, 1.16], 0.095, 1.7));
+    addVolBeam(neonGroup, THREE, new THREE.Vector3( 1.48, 3.25, -2.05), new THREE.Vector3(-0.20, -0.20, 0.28), 0.14, 1.32, mkBeamMat([0.76, 0.84, 0.98], 0.085, 3.9));
   }
 
   return {

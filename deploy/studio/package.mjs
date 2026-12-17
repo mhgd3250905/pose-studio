@@ -27,12 +27,12 @@ export const releaseFiles = Object.freeze([
   ...names('online/public/', 'audit.js boot.html closure.js index.html portal.css portal.js still.html watch.css watch.html watch.js'),
   ...names('site/', 'index.html pose.svg finger-panel.css studio-mobile.css studio.css style.css'),
   ...names('site/', [
-    'agent-world app art-catalog art-court art-media art-primitives art-summer body-transfer camera-track face-expr',
-    'finger-focus finger-panel finger-rig hair-buzz hair-catalog hair-finish hair-street hub-save',
+    'agent-world app art-catalog art-court art-media art-primitives art-summer body-transfer camera-rig camera-track face-expr',
+    'finger-focus finger-panel finger-rig ground-contact hair-buzz hair-catalog hair-finish hair-street hub-save',
     'jointcorr-crossbody jointcorr-forefoot jointcorr-hipabd jointcorr-knee jointcorr-scap jointcorr-shoulder',
     'jointcorr-spine jointcorr-waist jointcorr jointfix jointtwist-limb jointtwist-neck jointtwist-spine',
     'lib mobile online-controls-en online-errors-en online-import online-language online-preview online-project-en',
-    'online-project online-style-en photo-scenes photo-stages rom scapula03 ssoutline stage-graffiti static-project store studio-state studio support-pins',
+    'online-project online-style-en photo-scenes photo-stages rom scapula03 smplx-import ssoutline stage-graffiti static-project store studio-state studio support-pins',
     'tissue-arm tissue-edit tissue-flexion tissue-foot tissue-glute tissue-hip tissue-leg tissue-nape tissue-neck',
     'tissue-playback tissue-roll-normals tissue-skin tissue-spine tissue-static tissue-thigh-twist tissue-thigh',
     'tissue-trunk tissue-waist tissue toon-r6 ui view-body view-codec view-stage wardrobe-drape wardrobe-finish',
@@ -59,7 +59,7 @@ function releases(root, create=false) {
 }
 
 export function buildRelease(root=workspace) {
-  if (models.size !== 24 || staticBases.length !== 10) throw Error('Review changed static asset catalog');
+  if (models.size !== 28 || staticBases.length !== 10) throw Error('Review changed static asset catalog');
   const output = resolve(releases(root,true));
   const staging = mkdtempSync(join(output,'.stage-'));
   const files = [];

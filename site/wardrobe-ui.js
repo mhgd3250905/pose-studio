@@ -8,8 +8,9 @@ let pendingLook = null;
 const slotLabels = { top: '上装', bottom: '下装', footwear: '鞋' };
 const shortNames = {
   tank: '背心', tee: '短袖T', 'box-tee': '宽松T', sweatshirt: '卫衣',
-  jacket: '夹克', raglan: '插肩衫',
+  jacket: '夹克', raglan: '插肩衫', 'puffer-jacket': '羽绒服', 'oversized-long': '宽松长袖',
   shorts: '短裤', joggers: '束脚裤', 'wide-pants': '阔腿裤', 'barrel-pants': '弯刀裤',
+  'parachute-pants': '伞兵裤', 'baggy-denim': '宽松牛仔',
   'cargo-pants': '工装裤', 'track-pants': '条纹裤', 'denim-pants': '牛仔裤',
   'low-sneakers': '板鞋', 'high-tops': '高帮鞋', 'chunky-runners': '老爹鞋', boots: '马丁靴', none: '无',
 };

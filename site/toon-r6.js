@@ -475,6 +475,27 @@ void main() {
   lit += mix(alb, vec3(1.0), 0.5) * smoothstep(0.62 - aR, 0.62 + aR, fr) * 0.35 * b;   // 硬边缘光
   #endif
   #endif
+  #ifdef FLOW_PUFFER
+  // Preserve crisp stitched down-baffle seams, zipper & pockets across ALL 16 art styles (including dark pop-noir/concept-paint/gouache).
+  lit *= 1.0 - 0.58 * pufferSeamLine;
+  lit += vec3(0.014, 0.017, 0.022) * pufferCrest * (1.0 - pufferIsLight);
+  #endif
+  #ifdef FLOW_OVERSIZED
+  // Preserve crisp streetwear panel seams, dropped shoulder & twin-needle hem across ALL 16 art styles.
+  lit *= 1.0 - 0.34 * oversizedSeam;
+  #endif
+  #ifdef FLOW_DENIM
+  // Smooth post-shade denim thigh/seat wash + crisp 5-pocket topstitching, J-fly, back yoke/pockets & rivets across ALL 16 art styles!
+  float denimLuma = dot(lit, vec3(0.2126, 0.7152, 0.0722));
+  float denimBlue = clamp((alb.b - alb.r) * 5.0, 0.0, 1.0);
+  vec3 denimFadeTint = mix(vec3(0.98, 0.98, 1.00), vec3(0.86, 0.96, 1.12), denimBlue);
+  vec3 denimWashCol = mix(lit * 1.26, vec3(denimLuma + 0.022 * smoothstep(0.008, 0.045, denimLuma)) * denimFadeTint, 0.34);
+  lit = mix(lit, denimWashCol, denimWash);
+  lit *= 1.0 - 0.44 * denimGroove;
+  lit = mix(lit, denimThreadCol, denimStitch * 0.72);
+  lit = mix(lit, vec3(0.76, 0.60, 0.36), denimHardware * 0.88);
+  lit = mix(lit, vec3(0.84, 0.18, 0.10), denimRedTab * 0.90);
+  #endif
   // Painted media already account for the scene light.
   #ifndef PAINT_MEDIA
   float rimMag = dot(uRimCol, uRimCol);
@@ -1105,8 +1126,12 @@ function syncOutlineColors() {
         if (g.hasAttribute('_tailoring')) m.material.defines.FLOW_PANELS = region;
         if (garment === 'fitted-tank') m.material.defines.FLOW_TANK = 1;
         if (garment === 'fitted-long') m.material.defines.FLOW_LONG = 1;
+        if (garment === 'puffer-jacket') m.material.defines.FLOW_PUFFER = 1;
+        if (garment === 'oversized-long') m.material.defines.FLOW_OVERSIZED = 1;
+        if (garment === 'parachute-pants') m.material.defines.FLOW_PARACHUTE = 1;
+        if (garment === 'baggy-denim') m.material.defines.FLOW_DENIM = 1;
         m.material.uniforms.uBandWidth = { value: garment === 'tee' || (wd.fit === 'next3' && wd.slot === 'top')
-          ? new THREE.Vector2(0.014, garment === 'fitted-long' ? 0.029 : 0.021)
+          ? new THREE.Vector2(0.014, garment === 'fitted-long' || garment === 'oversized-long' ? 0.028 : garment === 'puffer-jacket' ? 0.022 : 0.021)
           : new THREE.Vector2(0.018, 0.030) };
       }
       // Keep the authored inner fabric visible through the hems in bent poses.

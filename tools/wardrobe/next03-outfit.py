@@ -137,7 +137,7 @@ class Pattern:
 
     def export(self, name, p, follow, response, finish, binding, rims, **extra):
         form = self.form
-        slot = 'top' if name.startswith('fitted-') else 'bottom'
+        slot = 'top' if (name.startswith('fitted-') or name in ('puffer-jacket', 'oversized-long')) else 'bottom'
         ids = np.array(self.ids)
         original_count = len(ids)-sum(map(len,self.splits))
         tris = np.asarray(self.faces)
@@ -167,7 +167,7 @@ class Pattern:
             out = np.cross(tangent,n[rim])
             out /= np.linalg.norm(out,axis=1)[:,None]
             prev = rim
-            radius = 1.25 if slot=='top' else 1.9
+            radius = 2.2 if name=='baggy-denim' else (1.85 if name=='puffer-jacket' else (1.25 if slot=='top' else 1.9))
             for angle in (np.pi/3,2*np.pi/3,np.pi):
                 normal = n[rim]*np.cos(angle)+out*np.sin(angle)
                 rolled.append(p[rim]+radius*(normal-n[rim]))
@@ -427,6 +427,296 @@ def fitted_top(form, name):
     cut.export(name,p,np.ones(len(ids)),.96*fold,finish,bind,[hem,neck[-1],*sleeves],
                _TAILORING=p*.001)
 
+
+def puffer_jacket(form, name='puffer-jacket'):
+    """Sleek lightweight stand-collar puffer jacket (no hood) with sculpted 3D quilted baffles."""
+    cut = Pattern(form)
+    # Dense 5 mm trunk rings (950..1270) so horizontal quilted down baffles and stitch valleys are silky smooth.
+    hem = row = cut.row(form.trunk(950))
+    ribs = [row]
+    for y in range(955, 1271, 5):
+        new = cut.row(form.trunk(y))
+        cut.sew(row, new)
+        row = new
+        ribs.append(row)
+    panels = []
+    start = form.upper+21*120
+    for panel in range(2):
+        step = np.arange(-9,10)
+        seam = [row[30-step if panel else step]]
+        for k in range(1,14,2):
+            edge = cut.row(start+37*k+np.arange(0,37,2))
+            cut.sew(seam[-1], edge, reverse=bool(panel), closed=False)
+            seam.append(edge)
+        panels.append(np.asarray(seam))
+        start += 14*37
+    front, back = panels
+    caps, sleeves = [], []
+    for side, k in [(1,-1),(-1,0)]:
+        cap = np.r_[front[-1,k], cut.row(start+np.arange(1,11,2)), back[-1,k]]
+        caps.append(cap)
+        loop = np.r_[cap[3::-1], front[-2::-1,k], row[side*np.arange(10,21)],
+                     back[:-1,k], cap[-1:3:-1]]
+        start += 11
+        for j in range(1,20,2):
+            nxt = cut.row(start+j*64+np.arange(0,64,2))
+            cut.sew(loop, nxt, reverse=side<0)
+            loop = nxt
+        start += 20*64
+        for anchors in sleeve_stations(form, side, True):
+            nxt = cut.row(anchors)
+            cut.sew(loop, nxt, reverse=side<0)
+            loop = nxt
+        sleeves.append(loop)
+    collar = np.r_[front[-1,:-1], caps[0][:-1], back[-1,:0:-1], caps[1][:0:-1]]
+    neck = [collar]
+    for j in range(7):
+        loop = cut.row(start+j*96+np.arange(0,96,2))
+        cut.sew(neck[-1], loop)
+        neck.append(loop)
+    # 5 sculpted tubular stand-collar rings (no hood!) anchored to ring j=6 (~47% neck / 45% torso)
+    # so head turns glide freely inside the roomy stand collar without twisting the front zipper.
+    stand_anchors = start + 6*96 + np.arange(0, 96, 2)
+    stand_rows = []
+    for _ in range(5):
+        loop = cut.row(stand_anchors)
+        cut.sew(neck[-1], loop)
+        neck.append(loop)
+        stand_rows.append(loop)
+
+    ids = np.asarray(cut.ids)
+    body = form.p[ids]
+    x,y,z = body.T
+    ax = abs(x)
+    # Sleek urban lightweight down silhouette: straight relaxed boxy-tailored torso drape
+    # filling out the natural waist taper, clean lightly-bloused hem, natural (non-bulky) shoulder line.
+    bottom = 1-ramp(y, 975, 1145)
+    hem_tuck = 1-ramp(y, 950, 985)
+    waist_fill = bell(y, 1085, 108) # fills natural waist hollow for clean straight jacket drape
+    torso_mask = 1-ramp(ax, 190, 238)
+    sleeve_mask = ramp(ax, 232, 266)
+
+    slack = np.full(len(ids), 13.8)
+    slack += (9.5*waist_fill + 7.5*bottom - 4.8*hem_tuck) * torso_mask
+    # Smoothly bridge chest & upper-back anatomical hollows so it reads as tailored lightweight outerwear.
+    slack += 5.8*bell(x, 0, 48)*bell(y, 1280, 130)*ramp(z, 10, 68)
+    slack += 5.4*bell(x, 0, 56)*bell(y, 1295, 118)*ramp(-z, 10, 65)
+    # Soft natural shoulder drop (no football-pad bulge!)
+    slack += 1.2*bell(ax, 200, 42)*ramp(y, 1290, 1370)
+
+    # 3D sculpted horizontal down baffles on torso (5 crisp pinched stitch seams, 78 mm pitch).
+    # Sharp concave stitch valleys trigger real directional shading & screen-space crease ink across all 16 art styles!
+    torso_seams = (1028.0, 1106.0, 1184.0, 1262.0, 1340.0)
+    torso_groove = np.zeros(len(ids))
+    for sy in torso_seams:
+        torso_groove += bell(y, sy, 6.4)
+    torso_groove = np.minimum(1.0, torso_groove)
+    slack += (4.4 - 6.4*torso_groove) * torso_mask * ramp(y, 958, 982) * (1-ramp(y, 1356, 1402))
+
+    # Crisp subtle vertical center-front zipper placket channel + sewn side-seam definition.
+    front_zip = bell(x, 0, 11.5)*ramp(z, 25, 68)
+    slack -= 3.4*front_zip*(1-ramp(y, 1425, 1455))
+    slack -= 1.6*bell(z+8, 0, 16)*ramp(ax, 105, 150)*torso_mask*(1-ramp(y, 1310, 1365))
+
+    # Sleeves: sleek lightweight down profile with crisp pinched baffle stitch valleys
+    # tapering smoothly to a clean elastic-bound matte wrist cuff.
+    sleeve_seams = (292.0, 364.0, 436.0, 508.0, 580.0)
+    sleeve_groove = np.zeros(len(ids))
+    for sx in sleeve_seams:
+        sleeve_groove += bell(ax, sx, 7.2)
+    sleeve_groove = np.minimum(1.0, sleeve_groove)
+    cuff_taper = ramp(ax, 545, 622)
+    slack += (2.8 - 4.8*sleeve_groove) * sleeve_mask * (1-ramp(ax, 594, 616))
+    slack -= 2.2*sleeve_mask*(1-cuff_taper) # sleek lightweight sleeve diameter
+    slack -= 7.4*cuff_taper
+    slack += 1.2*bell(ax, 608, 9) - 0.8*bell(ax, 620, 6)
+
+    # Smooth transition across neck yoke rings 0..7 before rising into the stand-up puffer collar.
+    neck_arr = np.asarray(neck[:8])
+    yoke_ease = np.array([13.8, 13.1, 12.4, 11.7, 11.0, 10.3, 9.6, 9.0])[:, None]
+    slack[neck_arr] = yoke_ease
+
+    p = body + form.normal[ids]*slack[:, None]
+    # Gentle hem drape at back/front while staying cleanly above cargo pockets.
+    p[:,1] -= bottom*(2.5+2.0*ramp(-z, 20, 80)-3.5*ramp(ax, 65, 128))*torso_mask
+
+    # Sculpt the 5 vertical padded stand-up collar rings (no hood!) cleanly around the neck,
+    # rising to y = 1474 mm in front (safely below chin at 1485 mm) and 1490 mm at back/sides.
+    base_ring = p[neck[7]].copy()
+    ang = np.arctan2(base_ring[:,0], base_ring[:,2]) # 0=front (+Z), +-pi=back (-Z)
+    cs, sn = np.cos(ang), np.sin(ang)
+    front_fac = ramp(cs, -0.15, 0.90)
+    collar_base_y = base_ring[:,1]
+    # Target clean oval stand-collar profile around the neck center (x=0, z=3 mm)
+    c_rx = 84.0
+    c_zf = 78.0
+    c_zb = -72.0
+    oval_x = c_rx * sn
+    oval_z = 0.5*(c_zf + c_zb) + 0.5*(c_zf - c_zb) * cs
+    # Outward unit radial vector of the stand collar oval
+    rad = np.column_stack((oval_x / c_rx, np.zeros_like(oval_x), (oval_z - 3.0) / 75.0))
+    rad /= np.linalg.norm(rad, axis=1)[:, None]
+    # Subtle center-front zipper recess continuing straight up the stand collar
+    zip_dip = 2.4 * np.exp(-(oval_x / 11.5)**2) * ramp(cs, 0.35, 0.95)
+    # 5 vertical stations: crisp collar-base stitch crease -> lower/mid/upper puffer pillow -> clean top rim
+    stand_spec = [
+        (0.18,  4.5, -2.0), # collar base stitch tuck
+        (0.45, 14.0,  2.8), # lower collar puff
+        (0.70, 24.5,  4.2), # mid collar peak puff
+        (0.88, 34.0,  2.8), # upper collar puff
+        (1.00, 40.5, -1.0), # crisp lightly-tucked top collar rim
+    ]
+    for loop, (blend_oval, dy, puff) in zip(stand_rows, stand_spec):
+        # Front rises ~32 mm (to ~1474 mm, cleanly clearing chin); sides/back rise ~40.5 mm (to ~1490 mm)
+        rise_scale = 1.0 - 0.21*front_fac
+        tx = (1.0 - blend_oval)*base_ring[:,0] + blend_oval*oval_x
+        tz = (1.0 - blend_oval)*base_ring[:,2] + blend_oval*oval_z
+        ty = collar_base_y + dy*rise_scale
+        ring = np.column_stack((tx, ty, tz)) + rad*(puff - zip_dip)[:, None]
+        p[loop] = ring
+
+    # Square off the wrist cuff opening cleanly at x = +-629 mm (same as fitted-long).
+    end = 629.0
+    p[:,0] += np.sign(x)*(end - ax)*ramp(ax, 618, 626)
+
+    # Measure distances from top collar rim, bottom hem, and wrist cuffs for crisp edge binding & stitching.
+    distance = np.full(len(ids), 80.0)
+    distance[neck[-1]] = 0.0
+    for a,b in zip(neck[-2::-1], neck[:0:-1]):
+        distance[a] = distance[b] + np.linalg.norm(p[a] - p[b], axis=1)
+    edges = np.minimum(y - 950.0, end - abs(p[:,0]))
+    finish = np.column_stack((distance, edges))
+    bind = np.minimum(distance, edges) < 9.0
+
+    # Gentle underarm compression so puffed inner sleeves never collide into puffed side ribs when arms drop.
+    fold = ramp(ax, 85, 128)*ramp(y, 1065, 1150)*(1-ramp(y, 1320, 1365))
+    fold *= 1-ramp(abs(z+6), 28, 68)
+    fold *= 1-ramp(ax, 325, 378)
+
+    # Stand-collar upper rings stay cleanly with neck-base skin without over-tracking jaw/scalp deformations.
+    follow = np.ones(len(ids))
+    cut.export(name, p, follow, 0.88*fold, finish, bind, [hem, neck[-1], *sleeves],
+               _TAILORING=p*.001)
+
+
+def oversized_long(form, name='oversized-long'):
+    """Relaxed boxy streetwear athletic long-sleeve pullover: un-cinched straight drape
+    covering belt & upper hip (hem at y=900 mm), roomy sleeves tapering cleanly to a
+    ribbed wrist cuff, clearing all Next 03 loose pants with generous hip ease."""
+    cut = Pattern(form)
+    # Dense 5 mm rings from upper-hip hem (900 mm) through waist (995 mm), then 10 mm up torso.
+    hem = row = cut.row(form.trunk(900))
+    ribs = [row]
+    for y in [*range(905, 1000, 5), *range(1000, 1271, 10)]:
+        new = cut.row(form.trunk(y))
+        cut.sew(row, new)
+        row = new
+        ribs.append(row)
+
+    panels = []
+    start = form.upper + 21*120
+    for panel in range(2):
+        step = np.arange(-9, 10)
+        seam = [row[30-step if panel else step]]
+        for k in range(1, 14, 2):
+            edge = cut.row(start + 37*k + np.arange(0, 37, 2))
+            cut.sew(seam[-1], edge, reverse=bool(panel), closed=False)
+            seam.append(edge)
+        panels.append(np.asarray(seam))
+        start += 14*37
+    front, back = panels
+
+    caps, sleeves = [], []
+    for side, k in [(1, -1), (-1, 0)]:
+        cap = np.r_[front[-1, k], cut.row(start + np.arange(1, 11, 2)), back[-1, k]]
+        caps.append(cap)
+        loop = np.r_[cap[3::-1], front[-2::-1, k], row[side*np.arange(10, 21)],
+                     back[:-1, k], cap[-1:3:-1]]
+        start += 11
+        for j in range(1, 20, 2):
+            nxt = cut.row(start + j*64 + np.arange(0, 64, 2))
+            cut.sew(loop, nxt, reverse=side < 0)
+            loop = nxt
+        start += 20*64
+        for anchors in sleeve_stations(form, side, True):
+            nxt = cut.row(anchors)
+            cut.sew(loop, nxt, reverse=side < 0)
+            loop = nxt
+        sleeves.append(loop)
+
+    collar = np.r_[front[-1, :-1], caps[0][:-1], back[-1, :0:-1], caps[1][:0:-1]]
+    neck = [collar]
+    for j in range(7):
+        loop = cut.row(start + j*96 + np.arange(0, 96, 2))
+        cut.sew(neck[-1], loop)
+        neck.append(loop)
+
+    ids = np.asarray(cut.ids)
+    body = form.p[ids]
+    x, y, z = body.T
+    ax = abs(x)
+
+    torso_mask = 1 - ramp(ax, 192, 240)
+    sleeve_mask = ramp(ax, 232, 266)
+    hem_zone = 1 - ramp(y, 900, 1035)
+    waist_fill = bell(y, 1075, 118)
+    chest_zone = ramp(y, 1140, 1290)
+
+    # Boxy straight-drop athletic pullover: completely un-cinched straight vertical column
+    # from chest through waist to upper-hip hem (clears all Next 03 loose pants cleanly).
+    side_flank = ramp(ax, 52, 132)
+    slack = np.full(len(ids), 14.5)
+    slack += ((17.5 + 11.5*side_flank)*waist_fill + (14.5 + 4.0*side_flank)*hem_zone + 2.0*chest_zone) * torso_mask
+    # Bridge sternum & upper back hollows for a crisp, structured heavyweight jersey silhouette.
+    slack += 6.5*bell(x, 0, 52)*bell(y, 1280, 135)*ramp(z, 8, 68)
+    slack += 5.5*bell(x, 0, 58)*bell(y, 1255, 130)*ramp(-z, 8, 68)
+    # Subtle soft gravity fullness along the back & front lower hem (never clingy).
+    slack += 3.5*hem_zone*ramp(-z, 18, 78)*torso_mask
+    slack += 2.8*hem_zone*ramp(z, 22, 82)*torso_mask
+    # Crisp, minimal drape folds just above hem & side ribs.
+    slack += (2.0*bell(y, 932 + 0.14*z, 16) - 1.0*bell(y, 958 + 0.14*z, 13))*ramp(ax, 55, 125)*torso_mask
+    slack += 1.4*bell(y, 908, 7)*torso_mask
+
+    # Clean, structured relaxed streetwear sleeves: smooth straight-relaxed tube from dropped shoulder
+    # through elbow & forearm, tapering gently & cleanly into the ribbed wrist cuff (no mid-arm bulge).
+    cuff_taper = ramp(ax, 540, 624)
+    slack += (2.0 - 5.2*cuff_taper) * sleeve_mask
+    slack += (1.2*bell(ax, 582 + 0.14*z, 10) - 0.7*bell(ax, 598 + 0.12*z, 8))*sleeve_mask
+
+    # Clean ribbed athletic crew neck.
+    neck = np.asarray(neck)
+    slack[neck] = np.array([13.0, 11.2, 9.6, 8.4, 8.2, 8.8, 9.2, 7.6])[:, None]
+
+    p = body + form.normal[ids]*slack[:, None]
+
+    # Relaxed boxy shoulder line & straight hem drop (no side hike-up).
+    p[:, 1] -= (3.5 + 2.5*ramp(-z, 20, 82))*hem_zone*torso_mask
+    # Gentle front crew neck drop (natural collar sit).
+    drop = np.linspace(0, 1, len(neck))[:, None]*ramp(z[neck], 5, 70)
+    p[neck, 1] -= 10*drop
+    p[neck, 2] += 3*drop
+
+    # Clean vertical wrist cuff edge at ax = 626 mm.
+    end = 626.0
+    p[:, 0] += np.sign(x)*(end - ax)*ramp(ax, 616, 626)
+
+    # Measure edge distances from collar rim, bottom hem, and wrist cuffs.
+    distance = np.full(len(ids), 80.0)
+    distance[neck[-1]] = 0.0
+    for a, b in zip(neck[-2::-1], neck[:0:-1]):
+        distance[a] = distance[b] + np.linalg.norm(p[a] - p[b], axis=1)
+    edges = np.minimum(y - 900.0, end - abs(p[:, 0]))
+    finish = np.column_stack((distance, edges))
+    bind = np.minimum(distance, edges) < 9.0
+
+    # Axilla compression when arms hang naturally so boxy torso never clips roomy sleeves.
+    fold = ramp(ax, 88, 130)*ramp(y, 1060, 1145)*(1 - ramp(y, 1320, 1365))
+    fold *= 1 - ramp(abs(z + 6), 28, 66)
+    fold *= 1 - ramp(ax, 325, 375)
+
+    cut.export(name, p, np.ones(len(ids)), 0.90*fold, finish, bind, [hem, neck[-1], *sleeves],
+               _TAILORING=p*.001)
+
 # Height, crease line, half width, back, front. The trouser block deliberately
 # spans the hollow behind the shin instead of following the calf contour.
 LEG = [
@@ -434,13 +724,27 @@ LEG = [
     (197,86,69,-85,71), (250,87,70,-91,69), (360,88,74,-98,69),
     (455,88,76,-88,80), (510,88,78,-80,91), (585,89,81,-79,97),
     (685,91,86,-81,106), (760,92,89,-85,110), (870,92,90,-98,111)]
+# Wide straight open-hem parachute cut: roomy through thigh & articulated knee with clean
+# architectural drape, staying wide and straight (half width 92 mm) right to the open hem.
+PARACHUTE_LEG = [
+    (82,104,92,-92,102), (108,104,93,-95,105), (136,105,94,-98,108),
+    (185,106,95,-101,110), (250,107,96,-104,112), (360,108,97,-105,114),
+    (455,109,98,-102,118), (510,109,98,-99,119), (585,107,97,-97,117),
+    (685,103,95,-95,115), (760,98,93,-94,114), (870,92,90,-98,111)]
+# Heavyweight structured straight-wide street denim (Acne 2021M / Polar Big Boy proportions):
+# clean straight fall from hip to open chain-stitched hem (half width 85 mm) with natural shoe stack.
+DENIM_LEG = [
+    (84,98,85,-86,99), (108,98,85,-88,100), (136,98,85,-90,100),
+    (185,99,85,-92,100), (250,100,86,-94,102), (360,101,87,-95,104),
+    (455,102,88,-93,106), (510,102,89,-92,108), (585,102,90,-93,110),
+    (685,100,91,-93,112), (760,97,92,-93,114), (870,92,90,-98,111)]
 SEAT = [
     (870,177,-101,114), (905,168,-102,113), (940,151,-99,111),
     (970,140,-89,110), (990,133,-83,107), (1005,129,-80,104),
     (1025,124,-78,102), (1030,122,-77,100)]
 
 
-def loose_pants(form, *, shorts=False):
+def loose_pants(form, *, shorts=False, parachute=False, denim=False):
     cut = Pattern(form)
     phi = np.arange(60)*np.pi/30
     points = []
@@ -453,11 +757,12 @@ def loose_pants(form, *, shorts=False):
         width,back,front = sample(SEAT,h)
         x = width*np.sin(phi)
         z = .5*(front+back)+.5*(front-back)*np.cos(phi)
-        # Slightly raised back rise, fullness released into two front pleats.
+        # Slightly raised back rise; smooth flat-front denim yoke vs pleated athletic rise.
         rise = ramp(h,920,1030)
         y = h - 6*rise*np.cos(phi) - 18*(1-ramp(h,870,950))
-        z += 3*bell(abs(x),64,19)*ramp(z,15,90)*bell(h,927,72)
-        z -= 6*bell(abs(x),67,54)*ramp(-z,29,78)*bell(h,902,66)
+        if not denim:
+            z += 3*bell(abs(x),64,19)*ramp(z,15,90)*bell(h,927,72)
+        z -= (4.5 if denim else 6)*bell(abs(x),67,54)*ramp(-z,29,78)*bell(h,902,66)
         points.extend(np.column_stack((x,y,z)))
 
     # A single curved inseam joins both half-seats. Do not stack closed
@@ -468,9 +773,14 @@ def loose_pants(form, *, shorts=False):
     theta = (np.arange(40)-5)*np.pi/20
     s,c = np.sin(theta),np.cos(theta)
     hems = []
-    hem_height = 600 if shorts else 115
+    wide_long = parachute or denim
+    hem_height = 600 if shorts else (84 if denim else (82 if parachute else 115))
+    leg_table = DENIM_LEG if denim else (PARACHUTE_LEG if parachute else LEG)
+    lower_levels = ([143,136,129,122,115,108,101,94,88,84] if denim
+                    else ([143,136,129,122,115,108,101,94,88,82] if parachute
+                          else [143,136,129,122,115]))
     levels = [*range(860,619,-10),*range(615,389,-5),*range(380,209,-10),
-              *range(205,149,-5),143,136,129,122,115]
+              *range(205,149,-5),*lower_levels]
     for sign in (1,-1):
         loop = np.r_[loops[-1][sign*np.arange(31)],arch]
         saddle = np.asarray(points)[loop]
@@ -480,12 +790,17 @@ def loose_pants(form, *, shorts=False):
         assert len(stations)==80 and stations[-1]-stations[0]==79
         first = stations[0]
         def tube(h):
-            x,r,a,b = sample(LEG,h)
+            x,r,a,b = sample(leg_table,h)
             return np.column_stack((sign*(x+s*r),np.full_like(s,h),.5*(a+b)+.5*(b-a)*c))
         for h in levels:
             if h < hem_height:
                 break
-            offset = (700-h)//5 if h>=150 else 110+(150-h)//7
+            if h >= 150:
+                offset = (700-h)//5
+            elif h >= 94:
+                offset = 110+(150-h)//7
+            else:
+                offset = min(120, 118+(94-h)//6)
             row = cut.row(first+80*offset+np.arange(0,80,2))
             cut.sew(loop,row,reverse=sign>0)
             loop = row
@@ -494,23 +809,56 @@ def loose_pants(form, *, shorts=False):
             # Bias the breaks towards the outer knee and above the heel.
             # Keep inner-leg ease inside its own half of the pattern.
             outside = ramp(s,-.85,.55)
-            fold = (5*bell(h,165-24*s,15)-3*bell(h,188-24*s,13)
-                    + 3.5*bell(h,222+19*s,22)-2*bell(h,249+17*s,21))
-            fold += (4*bell(h,469+30*s,25)-3*bell(h,437+30*s,19))*ramp(c,-.6,.72)
-            fold += 3*bell(h,540-23*s,26)*outside
-            fold += (2.6*np.sin(5*theta+h*.003)+1.7*np.cos(8*theta-h*.005))*ramp(h,130,205)*(1-ramp(h,670,820))
-            p[:,0] += sign*s*fold*outside
-            p[:,2] += c*fold
-            if shorts:
-                # Let the opening skim past the quadriceps. A shallow curve
-                # lifts the outseam and a small ridge backs the folded tape.
-                flare = 1-ramp(h,hem_height,718)
-                tape = bell(h,hem_height+10,8)
-                p[:,0] += sign*s*outside*(8*flare+1.8*tape)
-                p[:,2] += c*((6+2*c)*flare+1.8*tape)
-                p[:,1] += (11*outside-4*c+4*bell(s,1,.18))*flare
+            if denim:
+                # Heavyweight 14oz straight street denim: crisp sculptural silhouette, zero nylon knee pleats,
+                # two structured diagonal denim stack breaks cleanly resting above the sneaker vamp,
+                # and subtle crisp rear-knee relaxation.
+                fold = (5.4*bell(h,126-14*s,16)-3.0*bell(h,158-12*s,15)
+                        + 3.6*bell(h,202+16*s,22)-1.8*bell(h,236+14*s,20))
+                fold += (2.4*bell(h,485-16*s,24)-1.6*bell(h,450-14*s,20))*ramp(-c,-.15,.80)
+                fold += (1.6*np.sin(4*theta+h*.002)+1.0*np.cos(6*theta-h*.003))*ramp(h,110,200)*(1-ramp(h,680,820))
+                p[:,0] += sign*s*fold*outside
+                p[:,2] += c*fold
+                hem_blend = 1-ramp(h,hem_height,170)
+                front_lift = 14.0*ramp(c,.12,.88)
+                back_drop = -4.5*ramp(-c,.15,.85)
+                p[:,1] += (front_lift + back_drop + 1.8*s)*hem_blend
+            elif parachute:
+                # Articulated parachute knee tucks (upper & lower pleats across front/outer knee),
+                # clean wide-leg stacking breaks above the sneaker vamp, and smooth nylon drape.
+                front_knee = ramp(c,-.35,.72)
+                fold = (4.8*bell(h,132-18*s,19)-2.6*bell(h,164-16*s,17)
+                        + 3.4*bell(h,208+18*s,25)-1.8*bell(h,242+16*s,22))
+                fold += (4.8*bell(h,538+10*s,21)-2.8*bell(h,506+8*s,16)
+                         + 4.5*bell(h,468+12*s,21)-2.5*bell(h,434+10*s,18))*front_knee
+                fold += 3.0*bell(h,578-18*s,28)*outside
+                fold += (2.4*np.sin(4*theta+h*.0025)+1.4*np.cos(6*theta-h*.004))*ramp(h,105,195)*(1-ramp(h,690,835))
+                p[:,0] += sign*s*fold*outside
+                p[:,2] += c*fold
+                # Front of the wide open hem gently breaks higher above the sneaker vamp/laces,
+                # while the sides and back drape cleanly lower down over the heel collar (never hitting y=0).
+                hem_blend = 1-ramp(h,hem_height,172)
+                front_lift = 15.0*ramp(c,.10,.88)
+                back_drop = -5.0*ramp(-c,.15,.85)
+                p[:,1] += (front_lift + back_drop + 2.0*s)*hem_blend
             else:
-                p[:,1] += (2.5*s+3*c)*(1-ramp(h,115,170))
+                fold = (5*bell(h,165-24*s,15)-3*bell(h,188-24*s,13)
+                        + 3.5*bell(h,222+19*s,22)-2*bell(h,249+17*s,21))
+                fold += (4*bell(h,469+30*s,25)-3*bell(h,437+30*s,19))*ramp(c,-.6,.72)
+                fold += 3*bell(h,540-23*s,26)*outside
+                fold += (2.6*np.sin(5*theta+h*.003)+1.7*np.cos(8*theta-h*.005))*ramp(h,130,205)*(1-ramp(h,670,820))
+                p[:,0] += sign*s*fold*outside
+                p[:,2] += c*fold
+                if shorts:
+                    # Let the opening skim past the quadriceps. A shallow curve
+                    # lifts the outseam and a small ridge backs the folded tape.
+                    flare = 1-ramp(h,hem_height,718)
+                    tape = bell(h,hem_height+10,8)
+                    p[:,0] += sign*s*outside*(8*flare+1.8*tape)
+                    p[:,2] += c*((6+2*c)*flare+1.8*tape)
+                    p[:,1] += (11*outside-4*c+4*bell(s,1,.18))*flare
+                else:
+                    p[:,1] += (2.5*s+3*c)*(1-ramp(h,115,170))
             points.extend(p)
         hems.append(loop)
 
@@ -527,15 +875,28 @@ def loose_pants(form, *, shorts=False):
         np.add.at(total,b,p[a])
         p += (total/degree[:,None]-p)*mix[:,None]
     x,y,z = p.T
-    # Two distances from the sewn edges, and the coordinates of the piping.
+    # Two distances from the sewn edges, and the coordinates of the tailoring panel.
     finish = np.column_stack((1030-form.p[ids,1],form.p[ids,1]-hem_height))
     bind = finish.min(axis=1)<7
-    seam = z-9+6*bell(y,627,87) if shorts else z+13-22*ramp(y,265,633)+20*bell(y,490,197)
-    tailoring = np.column_stack((seam, y, abs(x)))
+    if denim:
+        # Full signed rest (x, y, z) for asymmetric 5-pocket coin pocket, J-stitch fly, back V-yoke & patch pockets!
+        tailoring = p
+    else:
+        if shorts:
+            seam = z-9+6*bell(y,627,87)
+        elif parachute:
+            # Clean straight architectural outer side seam tracking the relaxed ballooning leg centerline.
+            seam = z+6-12*ramp(y,180,680)+10*bell(y,495,180)
+        else:
+            seam = z+13-22*ramp(y,265,633)+20*bell(y,490,197)
+        tailoring = np.column_stack((seam, y, abs(x)))
     follow = ramp(y,725,898)*(.46+.54*ramp(y,842,985))
     # Lifting the forefoot gathers fabric above the tongue, and vice versa.
-    cuff = (ramp(z,-21,32)*32-ramp(-z,9,58)*19)*(1-ramp(y,116,192))/form.scale
-    name = 'loose-shorts' if shorts else 'loose-pants'
+    if wide_long:
+        cuff = (ramp(z,-26,38)*26-ramp(-z,12,68)*16)*(1-ramp(y,hem_height+4,185))/form.scale
+    else:
+        cuff = (ramp(z,-21,32)*32-ramp(-z,9,58)*19)*(1-ramp(y,116,192))/form.scale
+    name = 'loose-shorts' if shorts else ('baggy-denim' if denim else ('parachute-pants' if parachute else 'loose-pants'))
     cut.export(name,p,follow,cuff,finish,bind,[loops[0],*hems],_TAILORING=tailoring*.001)
 
 
@@ -543,5 +904,9 @@ if __name__ == '__main__':
     dummy = Form()
     for style in ['fitted-tee','fitted-tank','fitted-long']:
         fitted_top(dummy, style)
+    puffer_jacket(dummy)
+    oversized_long(dummy)
     loose_pants(dummy)
     loose_pants(dummy, shorts=True)
+    loose_pants(dummy, parachute=True)
+    loose_pants(dummy, denim=True)

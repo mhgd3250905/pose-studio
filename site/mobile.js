@@ -102,6 +102,14 @@ function buildDom(wardrobe, hasHair, artCatalog) {
           <div id="mHandCard" class="m-card m-rows" hidden>
             <label class="m-field"><span>手型</span><span class="m-selbox"><span id="mHandShapeTxt">张开</span>${ICO('chevron-down')}<select id="mHandShape"></select></span></label>
           </div>
+          <div id="mContactCard" class="m-card m-contact-card" hidden>
+            <div class="m-contact-h"><b>接地与撑地</b><span class="ct-badge"><i id="mContactDot" class="cf-dot" data-tone="air"></i><small id="mContactStat"></small></span></div>
+            <div class="m-contact-btns">
+              <button type="button" id="mContactPlant" class="ct-primary">平掌撑地</button>
+              <button type="button" id="mContactFocus">贴地特写</button>
+              <button type="button" id="mContactPin">固定撑地</button>
+            </div>
+          </div>
           <div id="mFaceCard" class="m-card m-face-card" hidden>
             <div class="m-face-h"><b>漫画表情</b><small>眼型 / 嘴型 / 眉型</small></div>
             <div id="mFaceTunePresets" class="m-face-grid"></div>
@@ -136,6 +144,21 @@ function buildDom(wardrobe, hasHair, artCatalog) {
             <i class="m-cam-sep"></i>
             <button type="button" data-mczoom="-1" aria-label="镜头拉远">${ICO('minus')}</button>
             <button type="button" data-mczoom="1" aria-label="镜头拉近">${ICO('plus')}</button>
+          </div>
+          <div class="m-cam-lens">
+            <div class="m-cam-floor-row">
+              <button type="button" id="mFloorCamBtn" class="m-chip">地面仰拍</button>
+              <button type="button" id="mFloorPlaceBtn" class="m-chip">摆机位</button>
+              <button type="button" id="mBulletBtn" class="m-chip">子弹时间</button>
+            </div>
+            <div class="m-art-seg m-lens-seg" id="mLensSeg">
+              ${(M.cameraRig?.LENS_CATALOG || []).map(l => `<button type="button" data-mlens="${l.id}">${l.short}</button>`).join('')}
+            </div>
+            <div class="m-art-seg m-roll-seg" id="mRollSeg">
+              <button type="button" data-mroll="-15">斜拍 -15°</button>
+              <button type="button" data-mroll="0" class="on">水平 0°</button>
+              <button type="button" data-mroll="15">斜拍 +15°</button>
+            </div>
           </div>
         </div>
         <div class="m-card m-rows">
@@ -189,6 +212,7 @@ function buildDom(wardrobe, hasHair, artCatalog) {
           <button id="mCopyCode">${ICO('copy')}<span>复制分享码</span></button>
           <button id="mPasteCode">${ICO('paste')}<span>粘贴分享码</span></button>
         </div>
+        <button type="button" id="mImportSmplx">${ICO('import')}<span>导入 SMPL-X 动作 / 定格</span></button>
       </div>
       ${showStyleTab ? `<div id="mPaneWardrobe" class="m-pane" role="tabpanel" aria-labelledby="mWardrobeTab" hidden>
         ${wardrobe ? '<div id="mWardrobePanel" class="wardrobe-panel" hidden></div>' : ''}
@@ -470,6 +494,25 @@ function syncNow() {
     $('mHandShape').value = preset;
     $('mHandShapeTxt').textContent = preset === 'custom' ? '自定义' : M.handShapes.presets[preset];
   }
+  const gc = M.groundContact, contactCard = $('mContactCard');
+  if (contactCard) {
+    const isCt = !!gc?.isContactJoint(sel);
+    contactCard.hidden = !isCt;
+    if (isCt) {
+      const rep = gc.lastReports[sel] || gc.inspectLimb(sel, { sync: false });
+      const st = gc.formatStatus(rep);
+      const en = document.documentElement.lang === 'en';
+      $('mContactDot').dataset.tone = st.tone;
+      $('mContactStat').textContent = st.text;
+      $('mContactPlant').textContent = rep?.verb || (en ? 'Plant flat' : '压平贴地');
+      const focused = gc.focusActive === sel;
+      $('mContactFocus').classList.toggle('on', focused);
+      $('mContactFocus').textContent = focused ? (en ? 'Exit' : '退出特写') : (en ? 'Close-up' : '贴地特写');
+      const pinned = gc.isPinnedFor(sel);
+      $('mContactPin').classList.toggle('on', pinned);
+      $('mContactPin').textContent = pinned ? (en ? 'Pinned' : '已固定') : (en ? 'Pin' : '固定撑地');
+    }
+  }
   const faceApi = M.face, hasFace = !!faceApi?.available;
   const fc = $('mFaceCard'), ft = $('mFaceToolRow');
   if (fc) fc.hidden = !hasFace || sel !== 'head';
@@ -506,6 +549,13 @@ function syncNow() {
   { const rb = $('mRomProf'), rm = window.__poseStudio?.rom; if (rb && rm) rb.textContent = rm.ROMJ.PROFILES[rm.prof] || '防反折'; }
   { const as = window.__poseStudio?.art?.style || 'cel'; document.querySelectorAll('#mArtSeg button').forEach(b => b.classList.toggle('on', b.dataset.art === as)); }
   { const sc = window.__poseStudio?.scene?.id || 'none'; document.querySelectorAll('#mSceneSeg button').forEach(b => b.classList.toggle('on', b.dataset.sc === sc)); }
+  if (M.cameraRig) {
+    if ($('mFloorCamBtn')) $('mFloorCamBtn').classList.toggle('on', M.cameraRig.floorActive);
+    if ($('mFloorPlaceBtn')) $('mFloorPlaceBtn').classList.toggle('on', M.cameraRig.placing);
+    if ($('mBulletBtn')) $('mBulletBtn').classList.toggle('on', M.cameraRig.bulletTime?.active);
+    document.querySelectorAll('#mLensSeg button').forEach(b => b.classList.toggle('on', b.dataset.mlens === M.cameraRig.lensId));
+    document.querySelectorAll('#mRollSeg button').forEach(b => b.classList.toggle('on', +b.dataset.mroll === M.cameraRig.rollDeg));
+  }
   {
     const hApi = M.hair, hc = $('mHairCard');
     if (hc) {
@@ -693,7 +743,7 @@ function drawLoupe() {
 const ptrs = new Map(); let G = null;
 const two = () => { const [a, b] = [...ptrs.values()]; return { a: Math.atan2(b.y - a.y, b.x - a.x), d: Math.hypot(b.x - a.x, b.y - a.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 }; };
 function gestureLabel(t) { const g = $('mGest'); if (!t) { g.hidden = true; return; } g.textContent = t; g.hidden = false; }
-function passThrough() { return M.tool === 'note' || M.tool === 'arrow'; }
+function passThrough() { return M.tool === 'note' || M.tool === 'arrow' || !!M.cameraRig?.placing; }
 function onDown(e) {
   if (!MOB.on || e.target !== M.cvs || !MOB.ready || passThrough()) return;
   e.stopPropagation(); e.preventDefault(); try { M.cvs.setPointerCapture(e.pointerId); } catch (_) { }
@@ -786,6 +836,10 @@ async function copyCode() {
 }
 async function loadText(text) {
   text = (text || '').trim(); if (!text) { M.toast('没有内容'); return false; }
+  if (text.startsWith('{') && text.includes('smplx-motion@')) {
+    try { M.smplxImport?.loadData(text, 'SMPL-X'); closeSheets(); deselect(); return true; }
+    catch (e) { M.toast('载入失败：' + (e.message || e)); return false; }
+  }
   try {
     const r = await M.loadCode(text);
     if (r.kind === 'asset') { PS.lib?.adoptImported(r.meta); M.toast(`已载入「${r.meta.name || '未命名'}」，点${online ? '存本机' : '保存'}即可存进姿势库`); }
@@ -818,12 +872,13 @@ function apply(on) {
   if (!M) return;
   if (on === MOB.on) { sync(); return; }
   M.handShapes.panel?.close();
+  M.groundContact?.exitFocus({ restoreCamera: true });
   MOB.on = on; M.MOBH.on = on; M.gizmo.enabled = !on && (M.viewOverlay?.gizmo ?? true);
   ptrs.clear(); G = null; rot = null; ik = null;
   if (on) { MOB.sel = null; M.unmark(); if (M.tool !== 'rotate' && M.tool !== 'ik') M.setTool('rotate'); closeSheets(); setTab(isNextStudio ? 'wardrobe' : 'skel'); sync(); setTimeout(refit, 60); }
   else {
     if (isNextStudio) { MOB.clean = false; $('stage').classList.remove('m-clean-preview'); }
-    else if (MOB.clean) { MOB.clean = false; M.viewOverlay?.setMarkers(true, { silent: true }); if (M.viewOverlay?.balGroup) M.viewOverlay.balGroup.visible = $('tgBalance')?.classList.contains('on') ?? true; }
+    else if (MOB.clean) { MOB.clean = false; M.viewOverlay?.setMarkers(true, { silent: true }); if (M.viewOverlay?.balGroup) M.viewOverlay.balGroup.visible = $('tgBalance')?.classList.contains('on') ?? true; if (M.groundContact) M.groundContact.setOverlayEnabled($('tgContact')?.classList.contains('on') ?? true, { silent: true }); }
     closeSheets(); selMesh.visible = false; $('mCursor').hidden = true; $('mLoupe').hidden = true; if ($('mBubble')) $('mBubble').hidden = true;
     const s = M.selected; if (s) for (const j of M.JOINTS) j.marker.material = j.id === s ? M.markerSelMat : M.markerMat;
     M.gizmo.getHelper().visible = !!M.gizmo.object && (M.viewOverlay?.gizmo ?? true);
@@ -1050,6 +1105,9 @@ function wire() {
     handShape.add(custom);
   }
   handShape.onchange = () => M.handShapes.set(M.handShapes.sideForJoint(MOB.sel), handShape.value);
+  if ($('mContactPlant')) $('mContactPlant').onclick = () => { M.groundContact?.plantFlat(MOB.sel); sync(); };
+  if ($('mContactFocus')) $('mContactFocus').onclick = () => { M.groundContact?.enterFocus(MOB.sel); sync(); };
+  if ($('mContactPin')) $('mContactPin').onclick = () => { M.groundContact?.togglePinFor(MOB.sel); sync(); };
   {
     const rng = $('mChestRng'); let ed = false;
     const start = () => { if (!ed) { M.pause(); M.beginEdit(); M.chestBegin(); ed = true; } };
@@ -1099,6 +1157,10 @@ function wire() {
     MOB.clean = !MOB.clean;
     M.viewOverlay?.setMarkers(!MOB.clean, { silent: true });
     if (M.viewOverlay?.balGroup) M.viewOverlay.balGroup.visible = !MOB.clean && ($('tgBalance')?.classList.contains('on') ?? true);
+    if (M.groundContact) {
+      if (MOB.clean) M.groundContact.exitFocus({ restoreCamera: true });
+      M.groundContact.setOverlayEnabled(!MOB.clean && ($('tgContact')?.classList.contains('on') ?? true), { silent: true });
+    }
     M.toast(MOB.clean ? '纯净预览：已隐藏骨骼点与选区（再点恢复）' : '已恢复骨骼显示');
     sync();
   };
@@ -1157,6 +1219,12 @@ function wire() {
   addEventListener('ps-art', sync);
   document.querySelectorAll('#mSceneSeg button').forEach(b => { b.onclick = () => { window.__poseStudio?.scene?.set(b.dataset.sc); sync(); }; });
   addEventListener('ps-scene', sync);
+  if ($('mFloorCamBtn')) $('mFloorCamBtn').onclick = () => { M.cameraRig?.toggleFloorCam(); sync(); };
+  if ($('mFloorPlaceBtn')) $('mFloorPlaceBtn').onclick = () => { closeSheets(); M.cameraRig?.startPlacement(); sync(); };
+  if ($('mBulletBtn')) $('mBulletBtn').onclick = () => { closeSheets(); M.cameraRig?.bulletTime?.toggle(); sync(); };
+  document.querySelectorAll('#mLensSeg button').forEach(b => { b.onclick = () => { M.cameraRig?.setLens(b.dataset.mlens); sync(); }; });
+  document.querySelectorAll('#mRollSeg button').forEach(b => { b.onclick = () => { M.cameraRig?.setRollDeg(+b.dataset.mroll, { silent: false }); sync(); }; });
+  addEventListener('ps-lens', sync);
   if (M.face && !isNextStudio) {
     const fApi = M.face;
     const mkPresets = elBox => {
@@ -1181,6 +1249,7 @@ function wire() {
     addEventListener('ps-face', sync);
   }
   $('mCopyCode').onclick = copyCode; $('mPasteCode').onclick = pasteCode;
+  if ($('mImportSmplx')) $('mImportSmplx').onclick = () => { closeSheets(); M.smplxImport?.pickFile(); };
   // 手机专属骨架图：取离按下点最近的关节点（30 px 内），点中后保持在骨架页便于连续选关节或直接画面拖转
   {
     const bm = buildRigMap();

@@ -16,6 +16,9 @@ import { isValidSlotColor } from './wardrobe-palettes.js';
 import * as Fingers from './finger-rig.js';
 import { createFingerPanel } from './finger-panel.js';
 import { createFingerFocus } from './finger-focus.js';
+import { createGroundContact } from './ground-contact.js';
+import { createSmplxImporter, looksLikeSmplxJson } from './smplx-import.js';
+import { createCameraRig, LENS_CATALOG, LENS_MAP, DEFAULT_LENS_ID } from './camera-rig.js';
 import { createAgentWorld, worldSchema } from './agent-world.js';
 import { createCameraTrack, cameraTrackSchema } from './camera-track.js';
 
@@ -886,6 +889,7 @@ function initFingerEditor() {
     },
     enter(side) {
       pause();
+      groundContact?.exitFocus({ restoreCamera: false });
       hoverJ = null; hl.visible = false; $('hoverTip').hidden = true;
       fingerFocus.enter(side);
       syncGizmoVisibility();
@@ -1768,6 +1772,7 @@ function buildSliders() {
     }
   }
   $('scapulaBox').hidden = nextBody !== 'next3' || !['torso', 'spineUpper', 'leftScapula', 'rightScapula'].includes(selected);
+  groundContact?.syncPanelUI();
   const fb = $('faceBox');
   if (fb) fb.hidden = selected !== 'head' || !toonCtrl?.face;
   const jn = $('jointNote'); jn.value = jc[selected] || ''; jn.placeholder = `给「${j.name}」写一句备注（例如：肘要再锁直一点）`;
@@ -1829,6 +1834,7 @@ function refreshUI(live) {
     if (handSide) handShape.value = currentHand(handSide);
   }
   if (!MOBH.on) fingerPanel?.sync(handSide);
+  groundContact?.syncPanelUI();
   const rgs = limitsOn && ROMJ.isLimited(selected) ? romRanges(selected, e) : null;   // rom-r2：滑块范围 = 另两轴固定时这一轴的生理可达段（随另两轴实时变）
   $('sliders').querySelectorAll('.sl').forEach((row, i) => {
     const rng = row.querySelector('input[type=range]'), num = row.querySelector('input[type=number]');
@@ -2007,10 +2013,14 @@ function setCleanPreview(on, { silent = false } = {}) {
   on = !!on;
   if (on === cleanPreview) return cleanPreview;
   if (on) {
+    groundContact?.exitFocus({ restoreCamera: true });
+    cameraRig?.cancelPlacement({ restore: true, silent: true });
+    cameraRig?.closePop();
     cleanBackup = {
       markers: $('tgMarkers')?.classList.contains('on') ?? true,
       gizmo: gizmoVisible,
       balance: $('tgBalance')?.classList.contains('on') ?? true,
+      contact: $('tgContact')?.classList.contains('on') ?? true,
       hud: $('tgHud')?.classList.contains('on') ?? true,
       anno: annoOn,
       ghost: ghost.visible,
@@ -2023,13 +2033,15 @@ function setCleanPreview(on, { silent = false } = {}) {
     syncGizmoVisibility();
     $('tgBalance')?.classList.remove('on');
     balGroup.visible = false;
+    $('tgContact')?.classList.remove('on');
+    if (groundContact) groundContact.setOverlayEnabled(false, { silent: true });
     $('tgHud')?.classList.remove('on');
     updateHud();
     if (annoOn) { annoOn = false; $('tgAnno')?.classList.remove('on'); renderNotes(); updateArrows(); }
     if (ghost.visible) { ghost.visible = false; $('tgGhost')?.classList.remove('on'); }
     updateSideUI();
   } else {
-    const bk = cleanBackup || { markers: true, gizmo: true, balance: true, hud: true, anno: true, ghost: false };
+    const bk = cleanBackup || { markers: true, gizmo: true, balance: true, contact: true, hud: true, anno: true, ghost: false };
     cleanPreview = false;
     cleanBackup = null;
     for (const j of JOINTS) j.marker.visible = bk.markers;
@@ -2039,6 +2051,8 @@ function setCleanPreview(on, { silent = false } = {}) {
     syncGizmoVisibility();
     $('tgBalance')?.classList.toggle('on', bk.balance);
     drawBalance();
+    $('tgContact')?.classList.toggle('on', bk.contact ?? true);
+    if (groundContact) groundContact.setOverlayEnabled(bk.contact ?? true, { silent: true });
     $('tgHud')?.classList.toggle('on', bk.hud);
     updateHud();
     annoOn = bk.anno;
@@ -2060,7 +2074,7 @@ if ($('tgGizmo')) $('tgGizmo').onclick = () => setGizmoVisible(!gizmoVisible);
 if ($('tgClean')) $('tgClean').onclick = () => setCleanPreview(!cleanPreview);
 $('snapSel').onchange = e => { snapDeg = +e.target.value; gizmo.setRotationSnap(snapDeg ? snapDeg * R : null); refreshUI(); toast(snapDeg ? `角度吸附 ${snapDeg}°` : '角度吸附：关'); };
 $('spaceSel').onchange = () => { if (tool === 'rotate') attachGizmo(); };
-$('pinSel').onchange = e => { pin = e.target.value; toast(pin ? `已固定「${PIN_NAME[pin]}」：转关节时它不动，身体绕它转` : '支撑点：不固定'); scheduleAnalysis(true); };
+$('pinSel').onchange = e => { pin = e.target.value; toast(pin ? `已固定「${PIN_NAME[pin]}」：转关节时它不动，身体绕它转` : '支撑点：不固定'); groundContact?.syncPanelUI(); scheduleAnalysis(true); };
 $('multiSupportToggle').onchange = e => setSupportEnabled(e.target.checked);
 $('multiSupportChoices').onchange = e => {
   if (e.target.matches('input')) setSupportSelected([...$('multiSupportChoices').querySelectorAll('input:checked')].map(input => input.value));
@@ -2182,7 +2196,7 @@ function scheduleAnalysis(now) {
   if (!ready && !now) return;
   clearTimeout(anTimer);
   if (fastEdits && editing) return;
-  const go = () => { anLast = performance.now(); try { analyze(); drawBalance(); updateHud(); drawGhost(); invalidateStage(); } catch (e) { console.error(e); } };
+  const go = () => { anLast = performance.now(); try { analyze(); drawBalance(); groundContact?.updateOverlay({ sync: false }); updateHud(); drawGhost(); invalidateStage(); } catch (e) { console.error(e); } };
   if (now) anTimer = setTimeout(go, 0); else anTimer = setTimeout(go, performance.now() - anLast > 250 ? 30 : 160);
 }
 /* 重心/支撑面绘制 */
@@ -2200,7 +2214,7 @@ const hullFill = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicM
 hullFill.renderOrder = 2; balGroup.add(hullFill);
 function drawBalance() {
   const a = lastAnalysis; if (!a) return;
-  balGroup.visible = $('tgBalance').classList.contains('on');
+  balGroup.visible = $('tgBalance').classList.contains('on') && !groundContact?.focusActive;
   const col = a.floating ? AMBER : a.inside ? GREEN : RED;
   for (const m of [comBall, comRing, comLine, hullLine, hullFill]) m.material.color.setHex(col);
   const c = new V3(...a.com); comBall.position.copy(c); comRing.position.set(c.x, 0.003, c.z);
@@ -2212,6 +2226,135 @@ function drawBalance() {
 }
 $('tgBalance').onclick = () => { const on = !$('tgBalance').classList.contains('on'); $('tgBalance').classList.toggle('on', on); if (on) exitCleanLock(); drawBalance(); updateHud(); };
 $('tgHud').onclick = () => { const on = !$('tgHud').classList.contains('on'); $('tgHud').classList.toggle('on', on); if (on) exitCleanLock(); updateHud(); };
+const groundContact = createGroundContact({
+  stage, cvs: renderer.domElement, helpers, bones,
+  getSamples: () => samples,
+  getJIDX: () => JIDX,
+  getSelected: () => selected,
+  getCamera: () => camera,
+  camState,
+  applyCamState(c) {
+    const damping = orbit.enableDamping;
+    orbit.enableDamping = false;
+    orbit.update();
+    applyCamState(c);
+    orbit.enableDamping = damping;
+  },
+  preSkinSync() {
+    armContact?.update();
+    for (const f of preSkin) try { f(); } catch (e) { }
+    bones.pelvis?.updateWorldMatrix(true, true);
+  },
+  getLimitsOn: () => limitsOn,
+  applyLimit,
+  solveLimbIK,
+  pushUndo,
+  refreshUI,
+  scheduleAnalysis,
+  invalidateStage,
+  toast,
+  getPin: () => pin,
+  setPin(next) {
+    pin = next || '';
+    const sel = $('pinSel');
+    if (sel) sel.value = pin;
+    toast(pin ? `已固定「${PIN_NAME[pin]}」：转关节时它不动，身体绕它转` : '支撑点：不固定');
+    scheduleAnalysis(true);
+  },
+  isMultiSupport: multiSupportActive,
+  getSupportAnchors: () => supportAnchors,
+  rebaseSupport,
+  getHandPose: side => currentHand(side),
+  setHandPose: (side, preset) => patchHands({ [side]: preset }),
+  getForefootIds: () => Object.keys(FOREFOOT),
+  onFocusChange(active) {
+    if (active) {
+      pause();
+      fingerPanel?.close();
+      exitCleanLock();
+      for (const j of JOINTS) j.marker.visible = false;
+      balGroup.visible = false;
+    } else {
+      const showM = !cleanPreview && ($('tgMarkers')?.classList.contains('on') ?? true);
+      for (const j of JOINTS) j.marker.visible = showM;
+      drawBalance();
+    }
+  },
+  isEnglish: () => document.documentElement.lang === 'en',
+});
+if ($('tgContact')) $('tgContact').onclick = () => {
+  const on = !$('tgContact').classList.contains('on');
+  if (on) exitCleanLock();
+  groundContact.setOverlayEnabled(on);
+};
+if ($('contactPlantBtn')) $('contactPlantBtn').onclick = () => groundContact.plantFlat(selected);
+if ($('contactFocusBtn')) $('contactFocusBtn').onclick = () => groundContact.enterFocus(selected);
+if ($('contactPinBtn')) $('contactPinBtn').onclick = () => groundContact.togglePinFor(selected);
+const smplxImport = createSmplxImporter({
+  stage, bones, JOINTS, isForefoot, J, sampleBody,
+  preSkinSync() {
+    armContact?.update();
+    for (const f of preSkin) try { f(); } catch (e) { }
+    bones.pelvis?.updateWorldMatrix(true, true);
+  },
+  applyLimit,
+  pushUndo,
+  pauseMain: pause,
+  refreshUI,
+  scheduleAnalysis,
+  invalidateStage,
+  toast,
+  groundContact,
+  markLiveShadowDirty: full => photoEngine?.markLiveShadowDirty(full),
+  onFreezeCommit() {
+    if (isNextStudio && !MOBH.on && !$('app')?.classList.contains('nx-edit')) {
+      document.querySelector('#nxRail [data-area="pose"]')?.click();
+    }
+    refreshUI();
+    scheduleAnalysis(true);
+  },
+  isEnglish: () => document.documentElement.lang === 'en',
+});
+const cameraRig = createCameraRig({
+  THREE, persp, renderer,
+  getCamera: () => camera,
+  setOrtho,
+  orbit,
+  stage,
+  cvs: renderer.domElement,
+  helpers,
+  getBodyCenterAndRadius: bodyCenterAndRadius,
+  getBodyBounds: () => bones.pelvis ? bodyBox() : null,
+  getCamState: camState,
+  applyCamState,
+  hideLiveAux,
+  pauseMain: pause,
+  renderFrame: () => drawViewport(),
+  resizeViewport: resize,
+  downloadBlob(name, blob) {
+    const u = URL.createObjectURL(blob);
+    download(name, u);
+    setTimeout(() => URL.revokeObjectURL(u), 8000);
+  },
+  getExportBaseName: () => safeName((PS.lib?.meta()?.name) || BASE_NAME[ANIM_NAME]) + '-' + stamp(),
+  isBlocked: () => !!(fingerFocus?.active || groundContact?.focusActive),
+  onBeforeEnterFloor() {
+    groundContact?.exitFocus({ restoreCamera: false });
+    if (camPanMode) setCamPanMode(false, { silent: true });
+  },
+  onLensChange(l, roll) {
+    photoOpt.lens = l.id;
+    photoOpt.roll = roll || 0;
+    dispatchEvent(new Event('ps-lens'));
+  },
+  onFloorChange() {
+    dispatchEvent(new Event('ps-lens'));
+  },
+  toast,
+  invalidateStage,
+});
+cameraRig.mountUI();
+orbit.addEventListener('change', () => cameraRig.enforceFloorAfterOrbit());
 const _p3 = [new V3(), new V3(), new V3()];
 function angP(P, a, b, c) { return _p3[0].subVectors(P[a], P[b]).angleTo(_p3[1].subVectors(P[c], P[b])) * D; }
 function limbAngles(P = jointPts()) {
@@ -2556,7 +2699,8 @@ function setupPicking() {
   bones.head.traverse(o => { if (o.isMesh && !o.isSkinnedMesh && !o.userData.__outline && !o.userData.helper && o.geometry?.attributes?.position) { const n = o.geometry.attributes.position.count; o.geometry.setAttribute('pickJ', new THREE.BufferAttribute(new Float32Array(n).fill(JIDX.head), 1)); pickSet.add(o); rigidPick.push(o); } });
 }
 function gpuPick(cx, cy) {
-  const r = renderer.domElement.getBoundingClientRect(), x = cx - r.left, y = cy - r.top;
+  const [wx, wy] = cameraRig ? cameraRig.warpClientPoint(cx, cy) : [cx, cy];
+  const r = renderer.domElement.getBoundingClientRect(), x = wx - r.left, y = wy - r.top;
   if (x < 0 || y < 0 || x >= r.width || y >= r.height) return null;
   const hidden = []; scene.traverse(o => { if ((o.isMesh || o.isLine || o.isPoints || o.isSprite) && o.visible && !pickSet.has(o)) { o.visible = false; hidden.push(o); } });
   const bg = scene.background, cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha();
@@ -2583,12 +2727,14 @@ let downXY = null, hoverPending = null, refDrag = null;
 const cvs = renderer.domElement;
 cvs.addEventListener('pointerdown', e => {
   if (fingerFocus?.active) return;
+  if (cameraRig?.handlePointerDown(e)) return;
   downXY = [e.clientX, e.clientY];
   if (isPanActive() && e.button === 0) stage.classList.add('cam-panning');
   if (refMoving && ref) { refDrag = { x: e.clientX, y: e.clientY, ox: ref.x, oy: ref.y }; orbit.enabled = false; cvs.setPointerCapture(e.pointerId); }
 });
 cvs.addEventListener('pointermove', e => {
   if (fingerFocus?.active) return;
+  if (cameraRig?.handlePointerMove(e)) return;
   if (refDrag) { const r = stage.getBoundingClientRect(); ref.x = refDrag.ox + (e.clientX - refDrag.x) / r.width; ref.y = refDrag.oy + (e.clientY - refDrag.y) / r.height; layoutRef(); return; }
   if (e.buttons || gizmo.dragging || !ready || e.pointerType === 'touch') { if (hoverJ) { hoverJ = null; hl.visible = false; $('hoverTip').hidden = true; } return; }
   if (isNextStudio && cleanPreview) return;
@@ -2612,9 +2758,10 @@ function doHover(x, y) {
   else tip.hidden = true;
   cvs.style.cursor = id ? 'pointer' : (tool === 'note' || tool === 'arrow') ? 'crosshair' : '';
 }
-function ndcFrom(x, y) { const r = cvs.getBoundingClientRect(); ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1); }
+function ndcFrom(x, y) { const [wx, wy] = cameraRig ? cameraRig.warpClientPoint(x, y) : [x, y]; const r = cvs.getBoundingClientRect(); ndc.set(((wx - r.left) / r.width) * 2 - 1, -((wy - r.top) / r.height) * 2 + 1); }
 cvs.addEventListener('pointerup', e => {
   if (fingerFocus?.active) return;
+  if (cameraRig?.handlePointerUp(e)) return;
   stage.classList.remove('cam-panning');
   if (refDrag) { refDrag = null; orbit.enabled = true; emit('change'); return; }
   if (isPanActive()) return;
@@ -2782,7 +2929,17 @@ $('refRemove').onclick = () => { setRef(null); toast('已移除参考照片'); }
 new ResizeObserver(layoutRef).observe(stage);
 stage.addEventListener('dragover', e => { if ([...e.dataTransfer.items].some(i => i.kind === 'file')) { e.preventDefault(); $('dropMask').hidden = false; } });
 stage.addEventListener('dragleave', e => { if (e.target === $('dropMask')) $('dropMask').hidden = true; });
-stage.addEventListener('drop', e => { e.preventDefault(); $('dropMask').hidden = true; const f = [...e.dataTransfer.files].find(f => f.type.startsWith('image/')); if (f) loadRefFile(f); });
+stage.addEventListener('drop', e => {
+  e.preventDefault(); $('dropMask').hidden = true;
+  const files = [...e.dataTransfer.files];
+  const jsonFile = files.find(f => /\.json$/i.test(f.name) || f.type === 'application/json');
+  if (jsonFile) {
+    smplxImport.loadFile(jsonFile).catch(err => dialog({ title: '导入失败', desc: err.message }));
+    return;
+  }
+  const f = files.find(f => f.type.startsWith('image/'));
+  if (f) loadRefFile(f);
+});
 addEventListener('paste', e => { if (['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return; const it = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/')); if (it) { e.preventDefault(); loadRefFile(it.getAsFile()); } });
 
 /* ---------- 视角 ---------- */
@@ -2821,12 +2978,15 @@ function fitView(v, { animate } = {}) {
     curView = 'q34';
   }
   const dir = new V3(...VIEW_DIR[curView]);
-  const f = fitParams(dir, persp.aspect || 1, persp.fov, camera === ortho);
+  const fitFov = cameraRig ? cameraRig.lens.fitFov : persp.fov;
+  const f = fitParams(dir, persp.aspect || 1, fitFov, camera === ortho);
   orbit.target.copy(f.target);
-  persp.position.copy(f.target).addScaledVector(dir.clone().normalize(), camera === ortho ? f.hh / Math.tan(persp.fov * R / 2) : f.dist);
+  persp.position.copy(f.target).addScaledVector(dir.clone().normalize(), camera === ortho ? f.hh / Math.tan(fitFov * R / 2) : f.dist);
   persp.up.set(0, 1, 0);
   if (camera === ortho) { ortho.position.copy(f.target).addScaledVector(dir.clone().normalize(), f.dist); ortho.userData.hh = f.hh; ortho.zoom = 1; updateOrthoFrustum(); }
+  cameraRig?.enforceFloorBeforeOrbit();
   orbit.update();
+  cameraRig?.enforceFloorAfterOrbit();
 }
 function fitCurrent() { const dir = camera.position.clone().sub(orbit.target); const keep = curView; VIEW_DIR.__cur = dir.toArray(); curView = '__cur'; fitView('__cur'); curView = keep; document.querySelectorAll('[data-view]').forEach(b => b.classList.remove('on')); delete VIEW_DIR.__cur; }
 $('fitBtn').onclick = fitCurrent;
@@ -2864,7 +3024,9 @@ function panCamera(dx = 0, dy = 0, { unit = 'view' } = {}) {
   _camDelta.copy(_camRight).multiplyScalar(dx * scale).addScaledVector(_camUp, dy * scale);
   orbit.target.add(_camDelta);
   camera.position.add(_camDelta);
+  cameraRig?.enforceFloorBeforeOrbit();
   orbit.update();
+  cameraRig?.enforceFloorAfterOrbit();
   document.querySelectorAll('[data-view]').forEach(b => b.classList.remove('on'));
 }
 function zoomCamera(factor = 1) {
@@ -2877,7 +3039,9 @@ function zoomCamera(factor = 1) {
     const d = Math.max(0.35, Math.min(14, off.length() / f));
     persp.position.copy(orbit.target).add(off.setLength(d));
   }
+  cameraRig?.enforceFloorBeforeOrbit();
   orbit.update();
+  cameraRig?.enforceFloorAfterOrbit();
   document.querySelectorAll('[data-view]').forEach(b => b.classList.remove('on'));
 }
 function syncCamPanMode() {
@@ -3118,7 +3282,7 @@ function poseObj() {
   const q = { ...parkedForefoot };
   for (const j of JOINTS) { const b = bones[j.id]; if (b.quaternion.angleTo(new THREE.Quaternion()) > 1e-4) q[j.id] = b.quaternion.toArray().map(r4); }
   const d = bones.pelvis.position.clone().sub(pelvisRest);
-  const o = { v: 1, m: MODEL_ID, ...(curFrame != null ? { a: anim.id, b: ANIM_NAME, f: curFrame } : {}), lim: limitsOn ? 1 : 0, rom: 1, q, p: d.toArray().map(r4), c: fingerFocus?.savedCamera ?? camState(), n: notes.map(n => ({ b: n.bone, p: n.p.toArray().map(r4), t: n.text })) };
+  const o = { v: 1, m: MODEL_ID, ...(curFrame != null ? { a: anim.id, b: ANIM_NAME, f: curFrame } : {}), lim: limitsOn ? 1 : 0, rom: 1, q, p: d.toArray().map(r4), c: fingerFocus?.savedCamera ?? groundContact?.savedCamera ?? camState(), n: notes.map(n => ({ b: n.bone, p: n.p.toArray().map(r4), t: n.text })) };
   if (arrows.length) o.ar = arrows.map(a => ({ a: { b: a.a.b, p: a.a.p.toArray().map(r4) }, z: { b: a.z.b, p: a.z.p.toArray().map(r4) }, t: a.t }));
   if (Object.keys(jc).length) o.jc = { ...jc };
   if (scapulaValue()) o.scapula03 = r4(scapulaValue());
@@ -3298,7 +3462,7 @@ function reloadWithBase(b, pend) {
 /* ---------- 底版切换 ---------- */
 function switchBaseSync(id, { keepPose, preview = false } = {}) {
   const A = staticCache[id]; if (!A) return false;
-  if (!preview && !keepPose) fingerPanel?.close();
+  if (!preview && !keepPose) { fingerPanel?.close(); smplxImport?.close({ silent: true }); }
   anim = A; ANIM_NAME = id; curFrame = 0; setBaseFrame(0);
   if (!keepPose) { restoreHandPose(); applyBase(); }
   // Thumbnail renders must not change the live URL or clear the mobile selection.
@@ -3547,7 +3711,7 @@ async function copy(text, msg) {
 function toast(msg, action) {
   const t = $('toast'); t.querySelector('span').textContent = msg; const b = t.querySelector('button');
   if (action) { b.hidden = false; b.textContent = action.label; b.onclick = () => { t.classList.remove('show'); action.fn(); }; } else b.hidden = true;
-  { const r = stage.getBoundingClientRect(); if (r.width > 200 && innerWidth > 760) { t.style.left = (r.left + r.width / 2) + 'px'; t.style.bottom = Math.max(16, innerHeight - r.bottom + 64) + 'px'; } else { t.style.left = ''; t.style.bottom = ''; } }   // v4r3：吐司在画面里居中、在提示条上方
+  { const r = stage.getBoundingClientRect(); if (r.width > 200 && innerWidth > 760) { const extra = stage.classList.contains('smplx-active') ? 104 : 0; t.style.left = (r.left + r.width / 2) + 'px'; t.style.bottom = Math.max(16, innerHeight - r.bottom + 64 + extra) + 'px'; } else { t.style.left = ''; t.style.bottom = ''; } }   // v4r3：吐司在画面里居中、在提示条上方
   t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), action ? 6000 : 2200);
 }
 
@@ -3560,7 +3724,7 @@ const PHOTO_THEMES = PHOTO_SCENES;
 const illustratedPaper = id => id === 'ghibli' || id === 'cel-anime' || id === 'court-ink' || id === 'pop-noir' || id === 'risograph' || id === 'concept-paint' || id === 'fashion-ink';
 const PHOTO_LEGACY = { dark: 'stage', sunset: 'rooftop', slate: 'dancehall', studio: 'dancehall', gallery: 'dancehall' };
 const PHOTO_RATIOS = { '3:4': [1440, 1920, 600, 800], '1:1': [1600, 1600, 720, 720], '16:9': [1920, 1080, 880, 495] };
-const photoOpt = { theme: 'dancehall', ratio: innerWidth < 820 ? '3:4' : '1:1', keepCam: false, shadow: true, frame: true, anno: false };
+const photoOpt = { theme: 'dancehall', ratio: innerWidth < 820 ? '3:4' : '1:1', lens: DEFAULT_LENS_ID, roll: 0, keepCam: false, shadow: true, frame: true, anno: false };
 let photoEngine = null;
 const getPhotoEngine = () => (photoEngine ||= createPhotoSceneEngine({ renderer, scene }));
 function cloneCurCam(w, h) {
@@ -3572,11 +3736,14 @@ function cloneCurCam(w, h) {
   }
   const c = persp.clone(); c.aspect = asp; c.updateProjectionMatrix(); c.updateMatrixWorld(); return c;
 }
-function renderPhoto({ theme = 'dancehall', ratio = '1:1', keepCam = false, shadow = true, frame = true, anno = false, hiRes = false, art = null, expr = null, title: customTitle = null, stageOrigin = null } = {}) {
+function renderPhoto({ theme = 'dancehall', ratio = '1:1', lens = null, roll = null, keepCam = false, shadow = true, frame = true, anno = false, hiRes = false, art = null, expr = null, title: customTitle = null, stageOrigin = null } = {}) {
   const sceneId = PHOTO_SCENE_MAP[theme] ? theme : (PHOTO_LEGACY[theme] || 'dancehall');
   const sceneCfg = PHOTO_SCENE_MAP[sceneId];
   const requestedArt = restoreArt(art);
   const useArt = AVAILABLE_ART.includes(requestedArt) ? requestedArt : artStyle;
+  const useLensId = LENS_MAP[lens] ? lens : (cameraRig?.lensId || DEFAULT_LENS_ID);
+  const lensCfg = LENS_MAP[useLensId] || LENS_MAP[DEFAULT_LENS_ID];
+  const useRoll = roll != null ? Math.max(-28, Math.min(28, Number(roll) || 0)) : (cameraRig?.rollDeg || 0);
   const [hw, hh, pw, ph] = PHOTO_RATIOS[ratio] || PHOTO_RATIOS['1:1'];
   const w = hiRes ? hw : pw, h = hiRes ? hh : ph;
   const transparent = sceneId === 'transparent';
@@ -3589,14 +3756,26 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', keepCam = false, shad
   const { center, radius } = bodyCenterAndRadius();
 
   let cam;
-  if (keepCam) cam = cloneCurCam(w, renH);
-  else {
+  if (keepCam) {
+    cam = cloneCurCam(w, renH);
+    if (cam.isPerspectiveCamera) {
+      cam.fov = lensCfg.fov;
+      if (cameraRig?.floorActive) cam.near = 0.02;
+      cam.up.set(0, 1, 0);
+      cam.lookAt(orbit.target);
+      if (Math.abs(useRoll) > 0.01) cam.rotateZ(-useRoll * R);
+      cam.updateProjectionMatrix();
+      cam.updateMatrixWorld();
+    }
+  } else {
     const dir = camera.position.clone().sub(orbit.target);
-    const f = fitParams(dir, w / renH, persp.fov, camera === ortho);
+    const f = fitParams(dir, w / renH, lensCfg.fitFov, camera === ortho);
     const pad = transparent ? 1.08 : 1.18;
     if (camera === ortho) { cam = new THREE.OrthographicCamera(-f.hh * pad * w / renH, f.hh * pad * w / renH, f.hh * pad, -f.hh * pad, -50, 100); }
-    else { cam = new THREE.PerspectiveCamera(persp.fov, w / renH, 0.05, 60); }
-    cam.up.copy(f.up); cam.position.copy(f.target).addScaledVector(dir.clone().normalize(), f.dist * pad); cam.lookAt(f.target); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+    else { cam = new THREE.PerspectiveCamera(lensCfg.fov, w / renH, 0.02, 60); }
+    cam.up.copy(f.up); cam.position.copy(f.target).addScaledVector(dir.clone().normalize(), f.dist * pad); cam.lookAt(f.target);
+    if (cam.isPerspectiveCamera && Math.abs(useRoll) > 0.01) cam.rotateZ(-useRoll * R);
+    cam.updateMatrixWorld(); cam.updateProjectionMatrix();
   }
 
   // Reuse the foreground for full-frame exports rather than duplicating the entire image.
@@ -3609,6 +3788,7 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', keepCam = false, shad
   if (useArt !== prevArt) toonCtrl?.setArtStyle?.(useArt);
   const prevFace = expr ? { ...faceExpr } : null;
   if (expr) toonCtrl?.setFaceExpr?.(expr);
+  cameraRig?.syncLensToRenderer(cam, useLensId, center);
 
   try {
     if (transparent || sceneId === 'none' || agentWorld.background) {
@@ -3637,11 +3817,13 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', keepCam = false, shad
         renderer.setClearColor(cc, ca);
         restoreVis();
         resize(pr);
+        cameraRig?.syncLensToRenderer(camera);
         if (agentWorld.active) invalidateStage(); else renderer.render(scene,camera);
       }
       eng.postFinish(g, w, renH, { sceneId, artStyle: useArt });
     }
   } finally {
+    cameraRig?.syncLensToRenderer(camera);
     if (useArt !== prevArt) {
       toonCtrl?.setArtStyle?.(prevArt);
       applySceneTheme();
@@ -3666,7 +3848,9 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', keepCam = false, shad
     g.fillText(title, px, cy);
     g.font = `500 ${f2}px "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif`;
     g.fillStyle = sceneCfg?.frameSub || (dark ? 'rgba(235,237,242,0.58)' : 'rgba(88,83,76,0.72)');
-    const rightTxt = `${ART_NAMES[useArt] || useArt}  ·  ${sceneCfg?.name || ''}  ·  ${dt}`;
+    const lensTag = useLensId !== DEFAULT_LENS_ID ? `  ·  ${lensCfg.name}` : '';
+    const rollTag = Math.abs(useRoll) >= 1 ? `  ·  斜拍${useRoll > 0 ? '+' : ''}${Math.round(useRoll)}°` : '';
+    const rightTxt = `${ART_NAMES[useArt] || useArt}  ·  ${sceneCfg?.name || ''}${lensTag}${rollTag}  ·  ${dt}`;
     const tw = g.measureText(rightTxt).width;
     g.fillText(rightTxt, w - px - tw, cy);
   }
@@ -3676,12 +3860,16 @@ function openPhotoStudio() {
   if (isNextStudio) pause();
   if (liveScene !== 'none' || illustratedPaper(artStyle)) photoOpt.theme = liveScene;
   else if (!PHOTO_SCENE_MAP[photoOpt.theme]) photoOpt.theme = 'dancehall';
+  photoOpt.lens = cameraRig?.lensId || DEFAULT_LENS_ID;
+  photoOpt.roll = cameraRig?.rollDeg || 0;
+  if (cameraRig?.floorActive || cameraRig?.bulletTime?.active) photoOpt.keepCam = true;
   const wrap = document.createElement('div'); wrap.className = 'ps-photo';
   const hasAnno = notes.length > 0 || arrows.length > 0;
   wrap.innerHTML = `<div class="ps-ph-stage"><img id="psPhotoImg" alt="姿势拍照预览"><div class="ps-ph-tip">长按图片可直接保存到相册</div></div>
     <div class="ps-ph-ctrl">
       <div class="ps-ph-row"><span class="ps-ph-lab">画风</span><div class="ps-swatches ps-art-sw">${ART_CATALOG.map(a => `<button type="button" data-pa="${a.id}" class="${artStyle === a.id ? 'on' : ''}" title="${a.name}：${a.sub}"><i style="background:${a.sw}"></i><span>${a.short}</span></button>`).join('')}</div></div>
       <div class="ps-ph-row"><span class="ps-ph-lab">场景</span><div class="ps-swatches">${PHOTO_THEMES.map(t => `<button type="button" data-pt="${t.id}" class="${photoOpt.theme === t.id ? 'on' : ''}" title="${t.name}"><i style="background:${t.sw}"></i><span>${t.name}</span></button>`).join('')}</div></div>
+      <div class="ps-ph-row"><span class="ps-ph-lab">镜头</span><div class="ps-rseg ps-lens-seg">${LENS_CATALOG.map(l => `<button type="button" data-pl="${l.id}" class="${photoOpt.lens === l.id ? 'on' : ''}" title="${l.name}：${l.sub}">${l.short} <small>${l.mm}</small></button>`).join('')}<span class="ps-roll-sep"></span>${[-15, 0, 15].map(d => `<button type="button" data-proll="${d}" class="${photoOpt.roll === d ? 'on' : ''}" title="荷式斜拍角度">${d === 0 ? '水平' : (d > 0 ? '+' + d + '°' : d + '°')}</button>`).join('')}</div></div>
       ${toonCtrl?.face ? `<div class="ps-ph-row"><span class="ps-ph-lab">表情</span><div class="ps-swatches ps-face-sw">${FACE_PRESETS.map(p => `<button type="button" data-pfe="${p.id}" class="${matchFacePreset(faceExpr) === p.id ? 'on' : ''}" title="${p.name}">${faceMiniSvg(p)}<span>${p.name}</span></button>`).join('')}</div></div>` : ''}
       <div class="ps-ph-row split">
         <div class="ps-ph-grp"><span class="ps-ph-lab">画幅</span><div class="ps-rseg">${['3:4', '1:1', '16:9'].map(r => `<button type="button" data-pr="${r}" class="${photoOpt.ratio === r ? 'on' : ''}">${r}</button>`).join('')}</div></div>
@@ -3712,6 +3900,8 @@ function openPhotoStudio() {
     redraw();
   });
   wrap.querySelectorAll('[data-pt]').forEach(b => b.onclick = () => { sceneChosen = true; photoOpt.theme = b.dataset.pt; wrap.querySelectorAll('[data-pt]').forEach(x => x.classList.toggle('on', x === b)); redraw(); });
+  wrap.querySelectorAll('[data-pl]').forEach(b => b.onclick = () => { photoOpt.lens = b.dataset.pl; cameraRig?.setLens(b.dataset.pl, { silent: true }); wrap.querySelectorAll('[data-pl]').forEach(x => x.classList.toggle('on', x === b)); redraw(); });
+  wrap.querySelectorAll('[data-proll]').forEach(b => b.onclick = () => { photoOpt.roll = +b.dataset.proll; cameraRig?.setRollDeg(photoOpt.roll, { silent: true }); wrap.querySelectorAll('[data-proll]').forEach(x => x.classList.toggle('on', x === b)); redraw(); });
   wrap.querySelectorAll('[data-pfe]').forEach(b => b.onclick = () => { setFacePreset(b.dataset.pfe, { undoable: false, silent: true }); wrap.querySelectorAll('[data-pfe]').forEach(x => x.classList.toggle('on', x === b)); redraw(); });
   wrap.querySelectorAll('[data-pr]').forEach(b => b.onclick = () => { photoOpt.ratio = b.dataset.pr; wrap.querySelectorAll('[data-pr]').forEach(x => x.classList.toggle('on', x === b)); redraw(); });
   wrap.querySelectorAll('[data-po]').forEach(b => b.onclick = () => { const k = b.dataset.po; photoOpt[k] = !photoOpt[k]; b.classList.toggle('on', photoOpt[k]); redraw(); });
@@ -3779,13 +3969,19 @@ async function doExport(k) {
   else if (k === 'hark') { const t = harkText(meta); openModal('发给 Hark', '已复制到剪贴板，直接粘贴到和 Hark 的对话里。资产码里有完整姿势、名称、标签、备注和标注。', t, '', null); copy(t, '已复制，粘贴给 Hark 即可'); }
 }
 $('photoBtn').onclick = () => openPhotoStudio();
-$('importBtn').onclick = () => openModal('导入', STATIC_ONLY ? '粘贴静态姿势分享码（PS1.）、资产码（PSA1.）或带 #p= 的链接。' : '粘贴分享码（PS1.）、资产码（PSA1.）、托马斯工程码（PSK1.）或带 #p= 的链接。', '', 'PS1.… / PSA1.… / 链接', text => {
+$('importBtn').onclick = () => openModal('导入', STATIC_ONLY ? '粘贴静态姿势分享码（PS1.）、资产码（PSA1.）、SMPL-X JSON 或带 #p= 的链接，也可直接选 SMPL-X 动作文件。' : '粘贴分享码（PS1.）、资产码（PSA1.）、托马斯工程码（PSK1.）、SMPL-X JSON 或带 #p= 的链接，也可直接选 SMPL-X 动作文件。', '', 'PS1.… / PSA1.… / SMPL-X JSON / 链接', text => {
+  if (looksLikeSmplxJson(text)) {
+    try { smplxImport.loadData(text, 'SMPL-X'); }
+    catch (e) { dialog({ title: '导入失败', desc: e.message }); }
+    return;
+  }
   loadCode(text).then(r => {
+    smplxImport?.close({ silent: true });
     if (r.kind === 'asset') { PS.lib?.adoptImported(r.meta); toast(`已载入「${r.meta.name || '未命名'}」，点保存即可存进姿势库`); }
     else if (r.kind === 'project') toast(r.msg);
     else if (r.kind === 'pose') toast('姿势已载入');
   }).catch(e => { dialog({ title: '导入失败', desc: e.message }); });
-});
+}, [['导入 SMPL-X JSON…', () => { closeModal(false); smplxImport.pickFile(); }]]);
 $('helpBtn').onclick = showHelp;
 function showWelcome() {
   const d = document.createElement('div'); d.className = 'help welcome';
@@ -3843,11 +4039,16 @@ addEventListener('keydown', e => {
   const tag = e.target.tagName, typing = tag === 'TEXTAREA' || (tag === 'INPUT' && !['range', 'checkbox'].includes(e.target.type)) || tag === 'SELECT';
   const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
   if (mod && k === 's') { e.preventDefault(); e.shiftKey ? PS.lib?.saveAs() : PS.lib?.save(); return; }
-  if (e.key === 'Escape') { if (!$('modal').hidden) { closeModal(false); return; } if (camPanMode) { setCamPanMode(false); return; } closeMenus(); if (tool === 'note' || tool === 'arrow') setTool('rotate'); return; }
+  if (e.key === 'Escape') { if (!$('modal').hidden) { closeModal(false); return; } if (cameraRig?.handleEscape()) return; if (groundContact?.focusActive) { groundContact.exitFocus(); return; } if (camPanMode) { setCamPanMode(false); return; } closeMenus(); if (tool === 'note' || tool === 'arrow') setTool('rotate'); return; }
   if (typing || !$('modal').hidden) return;
   if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && k === 'y') { e.preventDefault(); redo(); return; }
   if (mod || e.altKey) return;
+  if (smplxImport?.active && e.code === 'Space' && !e.repeat && !['BUTTON', 'A', 'SELECT', 'INPUT'].includes(tag)) {
+    e.preventDefault();
+    smplxImport.setPlaying(!smplxImport.playing);
+    return;
+  }
   if (e.code === 'Space' && (!anim || anim.static) && !gizmo.dragging && !['BUTTON', 'A', 'SELECT', 'INPUT'].includes(tag)) {
     e.preventDefault();
     if (!spacePan) { spacePan = true; syncCamPanMode(); }
@@ -3855,7 +4056,9 @@ addEventListener('keydown', e => {
   }
   const panStep = e.shiftKey ? 0.02 : 0.055;
   if (e.key === 'Tab' && !e.shiftKey && tool === 'rotate') { e.preventDefault(); setInv(!invMode); return; }
-  if (anim && !anim.static && !e.shiftKey && e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+  if (smplxImport?.active && !e.shiftKey && e.key === 'ArrowLeft') { e.preventDefault(); smplxImport.setPlaying(false); smplxImport.applyFrame(smplxImport.frame - 1); }
+  else if (smplxImport?.active && !e.shiftKey && e.key === 'ArrowRight') { e.preventDefault(); smplxImport.setPlaying(false); smplxImport.applyFrame(smplxImport.frame + 1); }
+  else if (anim && !anim.static && !e.shiftKey && e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
   else if (anim && !anim.static && !e.shiftKey && e.key === 'ArrowRight') { e.preventDefault(); step(1); }
   else if (e.key === 'ArrowUp') { e.preventDefault(); panCamera(0, panStep); }
   else if (e.key === 'ArrowDown') { e.preventDefault(); panCamera(0, -panStep); }
@@ -3870,7 +4073,9 @@ addEventListener('keydown', e => {
   else if (k === 'o') setOrtho(camera !== ortho);
   else if (k === 'r') setTool('rotate'); else if (k === 'i') setTool('ik'); else if (k === 't') setTool('move');
   else if (k === 'n') setTool('note'); else if (k === 'a') setTool('arrow');
+  else if (k === 'g' && e.shiftKey) { e.preventDefault(); groundContact.plantFlat(selected); }
   else if (k === 'g') $('groundBtn').click();
+  else if (k === 'u') $('tgContact')?.click();
   else if (k === 'b') $('tgBalance').click();
   else if (k === 'l') $('libToggle').click();
   else if (e.key === 'PageDown' || e.key === 'PageUp') { e.preventDefault(); PS.lib?.openRel(e.key === 'PageDown' ? 1 : -1); }
@@ -3913,8 +4118,14 @@ renderer.setAnimationLoop(ts => {
   if (isNextStudio && (!window.__poseStudio?.ready || artPending || contextLost)) return;
   if (isNextStudio && !MOBH.on && document.documentElement.classList.contains('m-on')) return;
   tickPlay(ts);
-  orbit.update();
-  if (isNextStudio && !redraw && !playing && !gizmo.dragging && !tintUntil) return;
+  smplxImport?.tick(ts);
+  const btRunning = cameraRig?.bulletTime?.tick(ts);
+  if (!btRunning && !cameraRig?.bulletTime?.recording) {
+    cameraRig?.enforceFloorBeforeOrbit();
+    orbit.update();
+    cameraRig?.enforceFloorAfterOrbit();
+  }
+  if (isNextStudio && !redraw && !playing && !smplxImport?.playing && !btRunning && !gizmo.dragging && !tintUntil) return;
   redraw = false;
   armContact?.update();
   if (arrows.length) updateArrows(); if (hoverJ) updateHl();
@@ -3943,6 +4154,7 @@ renderer.setAnimationLoop(ts => {
 
 function drawViewport() {
   agentWorld.update();
+  cameraRig?.syncLensToRenderer(camera);
   if (ready && liveScene !== 'none') {
     const refBehind = !!(ref && ref.url && ref.behind);
     floor.visible = refBehind;
@@ -4218,7 +4430,9 @@ function orbitCamera(dAzimuthDeg = 0, dElevationDeg = 0) {
   off.setFromSpherical(sp);
   camera.position.copy(t).add(off);
   camera.lookAt(t);
+  cameraRig?.enforceFloorBeforeOrbit();
   orbit.update();
+  cameraRig?.enforceFloorAfterOrbit();
   document.querySelectorAll('[data-view]').forEach(b => b.classList.remove('on'));
 }
 const agentDefaults = {
@@ -5267,6 +5481,9 @@ window.__poseStudio = { ready: false, PS, setOutline: v => window.__setOutline?.
   },
   handShapes,
   support,
+  groundContact,
+  smplxImport,
+  cameraRig,
   get wardrobe() { return wardrobe; },
   get tissue() { return tissue; },
   inspectBody,
@@ -5275,7 +5492,7 @@ window.__poseStudio = { ready: false, PS, setOutline: v => window.__setOutline?.
   snap(w, h) { return renderView({ w, h, transparent: false, anno: false, cam: (() => { const c = camera.clone(); if (c.isPerspectiveCamera) { c.aspect = w / h; } c.updateProjectionMatrix(); return c; })() }).canvas.toDataURL('image/png'); } };
 // v4r4 手机模式（mobile.js）用的内部接口：只调用现有函数，不改电脑端逻辑
 window.__poseStudio.mob = {
-  MOBH, THREE, bones, JOINTS, J, IKCH, IK_NAME, markerMat, markerSelMat, helpers, renderer, stage, cvs, orbit, gizmo, sideProxy, ikTarget, handShapes, support,
+  MOBH, THREE, bones, JOINTS, J, IKCH, IK_NAME, markerMat, markerSelMat, helpers, renderer, stage, cvs, orbit, gizmo, sideProxy, ikTarget, handShapes, support, groundContact, smplxImport, cameraRig,
   hair: {
     get state() { return { ...hairState }; },
     set: setHairStyle,

@@ -75,8 +75,8 @@ vec3 printColor(vec3 alb, vec3 shade, vec3 n, vec3 geoN, vec3 v, float nl, vec3 
   #elif ART_STYLE == 3
     // Leave the lights open and build the local values with ink.
     float patchTone = fbm3(p*9.)-.5;
-    float v = nl+.32*patchTone;
-    float shadeW = 1.-smoothstep(-.10,.36,v);
+    float penLit = nl+.32*patchTone;
+    float shadeW = 1.-smoothstep(-.10,.36,penLit);
     float black = 1.-smoothstep(.14,.86,value);
     float tone = black*.46 + shadeW*.59 + patchTone*.23;
     if (hair) tone = .40+.46*black+.27*shadeW+.31*patchTone;

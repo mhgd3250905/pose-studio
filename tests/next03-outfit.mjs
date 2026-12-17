@@ -111,8 +111,8 @@ async function checkFit(poses) {
     const i=clothes.indexOf(m);
     return m.geometry.attributes.position.array.reduce((max,x,k)=>Math.max(max,Math.abs(ref[i][k]-x)),0);
   };
-  if(w.selection.top==='fitted-tee') ensure(delta(tee)>.002,'Missing axilla relief');
-  if(w.selection.bottom==='loose-pants') ensure(delta(pants)>.012,'Missing cuff relief');
+  if(w.selection.top==='fitted-tee' || w.selection.top==='puffer-jacket' || w.selection.top==='oversized-long') ensure(delta(tee)>.002,'Missing axilla relief');
+  if(w.selection.bottom==='loose-pants' || w.selection.bottom==='parachute-pants' || w.selection.bottom==='baggy-denim') ensure(delta(pants)>.012,'Missing cuff relief');
   rest();
   ensure(residual(ref)<.00001,'Non-deterministic reset');
   return {resets,peak,soleMm:floor*1000};
@@ -195,6 +195,25 @@ async function exercise(browser,origin,phone) {
       for(const id of [top,bottom]) assert.ok(requests.includes(id+'.glb'),'Missing '+id);
       if(!phone) console.log('Fit',look,await p.evaluate(checkFit,samples));
     }
+    await click(selector+' .wd-chip[data-slot="bottom"][data-id="parachute-pants"]');
+    await settled();
+    assert.equal((await state()).selection.bottom,'parachute-pants');
+    assert.ok(requests.includes('parachute-pants.glb'),'Missing parachute-pants');
+    await click(selector+' .wd-chip[data-slot="top"][data-id="puffer-jacket"]');
+    await settled();
+    assert.equal((await state()).selection.top,'puffer-jacket');
+    assert.ok(requests.includes('puffer-jacket.glb'),'Missing puffer-jacket');
+    if(!phone) console.log('Fit puffer+parachute',await p.evaluate(checkFit,samples));
+    await click(selector+' .wd-chip[data-slot="bottom"][data-id="baggy-denim"]');
+    await settled();
+    assert.equal((await state()).selection.bottom,'baggy-denim');
+    assert.ok(requests.includes('baggy-denim.glb'),'Missing baggy-denim');
+    if(!phone) console.log('Fit puffer+baggy-denim',await p.evaluate(checkFit,samples));
+    await click(selector+' .wd-chip[data-slot="top"][data-id="oversized-long"]');
+    await settled();
+    assert.equal((await state()).selection.top,'oversized-long');
+    assert.ok(requests.includes('oversized-long.glb'),'Missing oversized-long');
+    if(!phone) console.log('Fit oversized+baggy-denim',await p.evaluate(checkFit,samples));
     await click(selector+' [data-look="flow-03"]');
     await settled();
     assert.deepEqual(await state(),baseline);

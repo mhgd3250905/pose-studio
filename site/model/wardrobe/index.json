@@ -4,10 +4,14 @@
     "top": [
       { "id": "fitted-tee", "name": "修身短袖", "file": "fitted-tee.glb" },
       { "id": "fitted-tank", "name": "贴身背心", "file": "fitted-tank.glb" },
-      { "id": "fitted-long", "name": "贴身长袖", "file": "fitted-long.glb" }
+      { "id": "fitted-long", "name": "贴身长袖", "file": "fitted-long.glb" },
+      { "id": "puffer-jacket", "name": "薄款羽绒服", "file": "puffer-jacket.glb" },
+      { "id": "oversized-long", "name": "宽松街舞长袖", "file": "oversized-long.glb" }
     ],
     "bottom": [
       { "id": "loose-pants", "name": "宽松长裤", "file": "loose-pants.glb" },
+      { "id": "parachute-pants", "name": "伞兵长裤", "file": "parachute-pants.glb" },
+      { "id": "baggy-denim", "name": "宽松牛仔裤", "file": "baggy-denim.glb" },
       { "id": "loose-shorts", "name": "宽松短裤", "file": "loose-shorts.glb" }
     ],
     "footwear": [

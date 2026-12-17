@@ -143,6 +143,8 @@ const TOP_COVERAGE = {
   'fitted-tee': { sleeveX: 0.293, hemY: 0.972, waistCutY: 1.007, frontDrop: 0.060, backDrop: 0.026 },
   'fitted-tank': { hemY: 0.972, waistCutY: 1.007, frontDrop: 0.111, backDrop: 0.052, armholeY: 1.243 },
   'fitted-long': { sleeveX: 0.610, hemY: 0.972, waistCutY: 1.007, frontDrop: 0.060, backDrop: 0.026 },
+  'puffer-jacket': { sleeveX: 0.610, hemY: 0.948, waistCutY: 0.990, frontDrop: 0.015, backDrop: 0.012 },
+  'oversized-long': { sleeveX: 0.610, hemY: 0.900, waistCutY: 0.955, frontDrop: 0.056, backDrop: 0.024 },
   tank: { sleeveX: 0, hemY: 0.967, waistCutY: 1.008, frontDrop: 0.088, backDrop: 0.048, tank: true },
   tee: { sleeveX: 0.278, hemY: 0.979, waistCutY: 1.012, frontDrop: 0.066, backDrop: 0.020 },
   'box-tee': { sleeveX: 0.370, hemY: 0.984, waistCutY: 1.012, frontDrop: 0.064, backDrop: 0.020 },
@@ -154,6 +156,8 @@ const TOP_FALLBACK = { sleeveX: 0.270, hemY: 0.980, waistCutY: 1.012, frontDrop:
 
 const BOTTOM_COVERAGE = {
   'loose-pants': { legY: 0.147 },
+  'parachute-pants': { legY: 0.115 },
+  'baggy-denim': { legY: 0.115 },
   'loose-shorts': { legY: 0.641 },
   shorts: { legY: 0.582 },
   'barrel-pants': { legY: 0.218 },

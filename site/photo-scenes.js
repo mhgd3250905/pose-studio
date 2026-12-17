@@ -113,35 +113,35 @@ export const PHOTO_SCENES = [
   },
   {
     id: 'graffiti-cypher', name: '嘻哈涂鸦墙', short: '涂鸦墙', sceneIdx: 6, dark: false, smoothStage: true,
-    sw: 'linear-gradient(135deg,#ff3b5c 0%,#ffb820 34%,#00d4ff 68%,#262936 100%)',
+    sw: 'linear-gradient(135deg,#e84a27 0%,#d4d0c8 42%,#454a55 76%,#1a1e27 100%)',
     lightLocal: [-0.64, 0.56, 0.52],
-    keyCol: [1.12, 0.99, 0.82],
-    ambTint: [0.84, 0.92, 1.08],
-    bounceCol: [0.18, 0.14, 0.11],
-    rimCol: [0.28, 0.62, 0.82],
+    keyCol: [1.08, 1.02, 0.92],
+    ambTint: [0.88, 0.93, 1.04],
+    bounceCol: [0.16, 0.16, 0.17],
+    rimCol: [0.34, 0.58, 0.76],
     rimDir: [0.76, 0.42],
-    shadowCol: [0.18, 0.17, 0.24],
-    shadowStr: 0.54,
-    contactStr: 0.76,
-    frameBg: 'rgba(24,25,31,0.94)',
-    frameInk: '#fff7ea',
-    frameSub: 'rgba(255,196,120,0.74)',
+    shadowCol: [0.16, 0.18, 0.24],
+    shadowStr: 0.56,
+    contactStr: 0.78,
+    frameBg: 'rgba(24,26,33,0.94)',
+    frameInk: '#f4f2ec',
+    frameSub: 'rgba(232,126,96,0.78)',
   },
   {
     id: 'neon-block', name: '霓虹涂鸦台', short: '霓虹台', sceneIdx: 7, dark: true, hideFloor: true, floorY: -0.20, smoothStage: true,
-    sw: 'linear-gradient(135deg,#ff2a85 0%,#4e24a8 45%,#00e5ff 80%,#ffe02e 100%)',
+    sw: 'linear-gradient(135deg,#26e6ff 0%,#151924 46%,#eef4fa 76%,#ff3b5c 100%)',
     lightLocal: [-0.48, 0.66, 0.58],
-    keyCol: [1.08, 0.92, 0.96],
-    ambTint: [0.72, 0.68, 1.12],
-    bounceCol: [0.16, 0.08, 0.22],
-    rimCol: [0.96, 0.28, 0.62],
+    keyCol: [1.06, 1.03, 0.98],
+    ambTint: [0.76, 0.85, 1.08],
+    bounceCol: [0.08, 0.12, 0.18],
+    rimCol: [0.22, 0.86, 0.98],
     rimDir: [0.82, 0.36],
-    shadowCol: [0.08, 0.05, 0.18],
-    shadowStr: 0.62,
-    contactStr: 0.80,
-    frameBg: 'rgba(18,12,34,0.95)',
-    frameInk: '#fff2fb',
-    frameSub: 'rgba(255,130,204,0.72)',
+    shadowCol: [0.05, 0.07, 0.13],
+    shadowStr: 0.64,
+    contactStr: 0.82,
+    frameBg: 'rgba(12,15,24,0.95)',
+    frameInk: '#f0f5fc',
+    frameSub: 'rgba(130,224,244,0.72)',
   },
   {
     id: 'transparent', name: '纯透明', short: '透明', sceneIdx: -1, dark: false,
@@ -926,29 +926,29 @@ void main() {
     col = mix(col, zaunRust * (0.78 + 0.30 * grit), slash * scuff * 0.52);
     if (uBackWall > 0.5) col *= mix(0.62, 1.0, smoothstep(-2.98, -2.00, lz));
   } else if (uScene > 5.5 && uScene < 6.5) {
-    // 6: 嘻哈涂鸦墙 — 手喷街头 Cypher 竞技圆环地面 + 磨损沥青混凝土 + 暖金街头斜射日光
-    float asph = efbm2(vec2(lx, lz) * 2.4) * 0.62 + evn2(vec2(lx, lz) * 16.0) * 0.38;
-    vec3 outerConcrete = vec3(0.115, 0.120, 0.136) * (0.86 + 0.24 * asph);
-    vec2 cUv = vec2(0.5 + lx / 6.8, 0.5 - lz / 6.8);
-    float inTex = smoothstep(0.0, 0.07, cUv.x) * smoothstep(1.0, 0.93, cUv.x)
-                * smoothstep(0.0, 0.07, cUv.y) * smoothstep(1.0, 0.93, cUv.y);
+    // 6: 嘻哈涂鸦墙 — 清水混凝土街头广场地面 + 锐利街头竞技标线（线性基色精确对齐 #41454F）
+    float asph = efbm2(vec2(lx, lz) * 2.2) * 0.55 + evn2(vec2(lx, lz) * 14.0) * 0.45;
+    vec3 outerConcrete = vec3(0.0528, 0.0600, 0.0782) * (0.95 + 0.10 * asph);
+    vec2 cUv = vec2(0.5 + lx / 6.4, 0.5 - lz / 6.4);
+    float inTex = smoothstep(0.0, 0.06, cUv.x) * smoothstep(1.0, 0.94, cUv.x)
+                * smoothstep(0.0, 0.06, cUv.y) * smoothstep(1.0, 0.94, cUv.y);
     if (uHasCypherFloor > 0.5 && inTex > 0.001) {
       vec3 texCol = texture2D(tCypherFloor, clamp(cUv, 0.002, 0.998)).rgb;
       col = mix(outerConcrete, texCol, inTex);
     } else {
       col = outerConcrete;
     }
-    // Golden-hour urban underpass diagonal sunbeam slash aligned with lightLocal (-0.64, 0.56, 0.52)
+    // Clean architectural daylight diagonal sunbeam wash aligned with lightLocal (-0.64, 0.56, 0.52)
     float uSun = lx * 0.63 + lz * 0.78;
-    float sunSlash = (1.0 - smoothstep(1.1, 2.5, abs(uSun + 0.18))) * smoothstep(4.6, 1.4, r);
-    col = mix(col * vec3(0.84, 0.89, 1.04), col * vec3(1.15, 1.04, 0.86) + vec3(0.024, 0.018, 0.010), sunSlash * 0.78);
-    // Subtle urban concrete grime AO where the curved graffiti wall (r = 4.15m) meets the floor
-    float wallRing = exp(-sq((r - 4.15) / 0.42)) * smoothstep(0.35, -0.45, lz / max(r, 0.01));
-    col *= 1.0 - wallRing * 0.36;
+    float sunSlash = (1.0 - smoothstep(1.3, 2.8, abs(uSun + 0.15))) * smoothstep(4.8, 1.4, r);
+    col = mix(col * vec3(0.92, 0.95, 1.02), col * vec3(1.08, 1.04, 0.97) + vec3(0.012, 0.011, 0.009), sunSlash * 0.65);
+    // Crisp subtle contact AO immediately along the curved concrete wall baseboard (r = 4.07m)
+    float wallRing = exp(-sq((r - 4.08) / 0.24)) * smoothstep(0.35, -0.45, lz / max(r, 0.01));
+    col *= 1.0 - wallRing * 0.24;
   } else {
     // 5/7 fallback (battle-stage & neon-block hide floorMesh and render seamless bowls in photo-stages.js)
     isDark = 1.0;
-    col = uScene < 5.5 ? vec3(0.004, 0.006, 0.013) : vec3(0.007, 0.005, 0.018);
+    col = uScene < 5.5 ? vec3(0.004, 0.006, 0.013) : vec3(0.0052, 0.0070, 0.0132);
   }
 
   // 叠加物理接触硬化阴影（平滑展台统一在 stylizeStage 内完成全 17 画风阴影着色）
@@ -962,7 +962,7 @@ void main() {
   #endif
 
   // 风格化前将远处地面溶入天穹的地平线色。
-  float farFade = uScene > 5.5 && uScene < 6.5 ? smoothstep(5.4, 12.2, r)
+  float farFade = uScene > 5.5 && uScene < 6.5 ? smoothstep(5.6, 12.4, r)
                 : uScene > 2.5 ? smoothstep(2.6, 7.2, r) : smoothstep(4.6, 12.5, r);
   vec3 mist = uScene < 0.5 ? vec3(0.93, 0.90, 0.85)
             : uScene < 1.5 ? vec3(0.99, 0.76, 0.54)
@@ -970,8 +970,8 @@ void main() {
             : uScene < 3.5 ? vec3(0.068, 0.074, 0.104)
             : uScene < 4.5 ? vec3(0.052, 0.115, 0.132)
             : uScene < 5.5 ? vec3(0.0030, 0.0045, 0.0110)
-            : uScene < 6.5 ? vec3(0.46, 0.38, 0.32)
-            : vec3(0.0090, 0.0050, 0.0280);
+            : uScene < 6.5 ? vec3(0.62, 0.66, 0.72)
+            : vec3(0.0055, 0.0075, 0.0155);
   col = mix(col, mist, farFade);
 
   // 统一风格化处理
@@ -1078,23 +1078,23 @@ void main() {
     col += vec3(0.010, 0.078, 0.115) * cyanHaze;
     col += vec3(0.095, 0.014, 0.052) * magHaze;
   } else if (uScene < 6.5) {
-    // 6: 嘻哈涂鸦墙 — 黄金时刻街头高架暮色天穹（低空暖杏金 #F3C288 → 高空暮蓝 #6A8AB5）
-    vec3 warmHaze = vec3(0.896, 0.539, 0.246);
-    vec3 midSky   = vec3(0.560, 0.445, 0.435);
-    vec3 topDusk  = vec3(0.144, 0.254, 0.462);
-    col = mix(warmHaze, midSky, smoothstep(-0.08, 0.24, h));
-    col = mix(col, topDusk, smoothstep(0.18, 0.72, h));
+    // 6: 嘻哈涂鸦墙 — 清透通透的建筑日光都市晴空（浅雾暖灰蓝 → 澄净晴蓝）
+    vec3 horiz   = vec3(0.76, 0.78, 0.82);
+    vec3 midSky  = vec3(0.50, 0.64, 0.82);
+    vec3 topSky  = vec3(0.24, 0.42, 0.68);
+    col = mix(horiz, midSky, smoothstep(-0.08, 0.24, h));
+    col = mix(col, topSky, smoothstep(0.18, 0.72, h));
     vec3 sunDir = normalize(vec3(-0.64, 0.42, 0.64));
     float sd = max(0.0, dot(d, sunDir));
-    col += vec3(1.0, 0.78, 0.45) * pow(sd, 4.5) * 0.36;
+    col += vec3(0.98, 0.92, 0.82) * pow(sd, 5.0) * 0.22;
   } else {
-    // 7: 霓虹涂鸦台 — 蜘蛛宇宙深紫靛夜空 (#1A0E33 → #0A0818) + 赛博洋红/青霓虹都市雾光
+    // 7: 霓虹涂鸦台 — 克制深邃的午夜黑岩靛夜空 + 柔克制冰青/冷白都市雾光
     isDark = 1.0;
-    col = mix(vec3(0.0115, 0.0052, 0.0360), vec3(0.0030, 0.0024, 0.0092), smoothstep(-0.05, 0.72, h));
-    float magGlow  = exp(-sq((d.x + 0.52) * 1.7) - sq((h - 0.15) * 2.0));
-    float cyanGlow = exp(-sq((d.x - 0.50) * 1.7) - sq((h - 0.18) * 2.0));
-    col += vec3(0.120, 0.016, 0.072) * magGlow;
-    col += vec3(0.010, 0.086, 0.118) * cyanGlow;
+    col = mix(vec3(0.0068, 0.0098, 0.0200), vec3(0.0028, 0.0038, 0.0088), smoothstep(-0.05, 0.72, h));
+    float cyanGlow  = exp(-sq((d.x + 0.52) * 1.7) - sq((h - 0.16) * 2.1));
+    float whiteGlow = exp(-sq((d.x - 0.50) * 1.7) - sq((h - 0.18) * 2.1));
+    col += vec3(0.010, 0.072, 0.105) * cyanGlow;
+    col += vec3(0.044, 0.056, 0.082) * whiteGlow;
   }
 
   col = uSmoothStage > 0.5
@@ -1731,7 +1731,8 @@ export function createPhotoSceneEngine({ renderer, scene }) {
     }
     const cfg = PHOTO_SCENE_MAP[liveId];
     if (!cfg) return false;
-    setEnvArt(artIdx);
+    // 画风仅作用于人物：3D 场景始终保持原生干净色彩与清晰投影（ART_STYLE == 0）
+    setEnvArt(0);
     configureStage(cfg);
 
     if (stageGroup.parent !== scene) scene.add(stageGroup);
@@ -1774,7 +1775,8 @@ export function createPhotoSceneEngine({ renderer, scene }) {
     const prevHalf = shadowHalfU.value;
     const prevShadow = tShadowU.value, prevDepth = tShadowDU.value;
 
-    setEnvArt(artIdx);
+    // 画风仅作用于人物：棚拍 3D 场景保持原生干净质感，不被水彩/素描/海报底色染脏
+    setEnvArt(0);
     configureStage(cfg);
 
     // 拍照时若选择「当前机位」且正处于该实时场景，保留编辑世界朝向；否则自动朝向相机呈现最佳构图
@@ -1833,33 +1835,13 @@ export function createPhotoSceneEngine({ renderer, scene }) {
     }
   }
 
-  function postFinish(g, w, renH, { sceneId, artStyle }) {
+  function postFinish(g, w, renH, { sceneId }) {
     const cfg = PHOTO_SCENE_MAP[sceneId];
     if (!cfg || cfg.sceneIdx < 0) return;
-    if (artStyle === 'shinkai') {
-      // 新海诚剧场版空气阳光柔焦光晕（Soft Anime Lens Glow）
-      const gx = sceneId === 'rooftop' ? w * 0.72 : w * 0.24;
-      const gy = sceneId === 'rooftop' ? renH * 0.22 : renH * 0.18;
-      g.save();
-      g.globalCompositeOperation = 'screen';
-      const flare = g.createRadialGradient(gx, gy, 0, gx, gy, Math.max(w, renH) * 0.65);
-      flare.addColorStop(0, sceneId === 'rooftop' ? 'rgba(255,215,155,0.28)' : 'rgba(255,244,218,0.22)');
-      flare.addColorStop(0.42, sceneId === 'rooftop' ? 'rgba(255,165,135,0.10)' : 'rgba(175,215,255,0.08)');
-      flare.addColorStop(1, 'rgba(0,0,0,0)');
-      g.fillStyle = flare;
-      g.fillRect(0, 0, w, renH);
-      g.restore();
-    } else if (artStyle !== 'cel' && artStyle !== 'ghibli' && artStyle !== 'cel-anime' && artStyle !== 'court-ink' && artStyle !== 'pop-noir' && artStyle !== 'risograph' && artStyle !== 'concept-paint' && artStyle !== 'fashion-ink') {
-      const tex = getPaperPattern(artStyle, cfg.dark);
-      g.save();
-      g.globalCompositeOperation = cfg.dark ? 'soft-light' : 'multiply';
-      g.fillStyle = g.createPattern(tex, 'repeat');
-      g.fillRect(0, 0, w, renH);
-      g.restore();
-    }
-    const vig = g.createRadialGradient(w * 0.5, renH * 0.46, Math.min(w, renH) * 0.40, w * 0.5, renH * 0.5, Math.max(w, renH) * 0.80);
+    // 3D 场景保持干净通透，不叠加画风纸纹/泛光污染，只保留克制的光学暗角
+    const vig = g.createRadialGradient(w * 0.5, renH * 0.46, Math.min(w, renH) * 0.42, w * 0.5, renH * 0.5, Math.max(w, renH) * 0.82);
     vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, cfg.dark ? (sceneId === 'battle-stage' || sceneId === 'neon-block' ? 'rgba(6,8,16,0.26)' : 'rgba(4,8,12,0.34)') : (artStyle === 'fashion-ink' ? 'rgba(20,20,18,0.015)' : artStyle === 'concept-paint' ? 'rgba(28,36,48,0.025)' : artStyle === 'pop-noir' || artStyle === 'risograph' ? 'rgba(20,22,42,0.04)' : artStyle === 'arcane' ? 'rgba(20,18,22,0.14)' : artStyle === 'sketch' ? 'rgba(42,32,22,0.18)' : sceneId === 'rooftop' ? 'rgba(42,20,24,0.12)' : 'rgba(28,22,16,0.08)'));
+    vig.addColorStop(1, cfg.dark ? (sceneId === 'battle-stage' || sceneId === 'neon-block' ? 'rgba(6,8,16,0.22)' : 'rgba(4,8,12,0.28)') : (sceneId === 'rooftop' ? 'rgba(42,20,24,0.09)' : 'rgba(28,22,16,0.06)'));
     g.fillStyle = vig;
     g.fillRect(0, 0, w, renH);
   }

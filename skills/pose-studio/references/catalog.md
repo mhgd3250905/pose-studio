@@ -70,7 +70,7 @@
 | `flow-sprint` (轻跑训练) | `fitted-tank` | `loose-shorts` | `flow-shoes` |
 | `flow-warmup` (热身训练) | `fitted-long` | `loose-pants` | `flow-shoes` |
 
-律动训练默认用 `cream / slate / vintage`，轻跑训练用 `sage / slate / vintage`，热身训练用 `navy / stone / vintage`。在 `look.wardrobe.colors` 里改色，上衣和下装还支持自选 `#rrggbb`。
+律动训练默认用 `cream / slate / vintage`，轻跑训练用 `sage / slate / vintage`，热身训练用 `navy / stone / vintage`。Next 03 独立单品支持 `top`（`fitted-tee` / `fitted-tank` / `fitted-long` / `puffer-jacket` 薄款羽绒服 / `oversized-long` 宽松街舞长袖）、`bottom`（`loose-pants` / `parachute-pants` 伞兵长裤 / `baggy-denim` 宽松牛仔裤 / `loose-shorts`）、`footwear`（`flow-shoes`）。在 `look.wardrobe.colors` 里改色，上衣和下装还支持自选 `#rrggbb`。
 
 | 槽位 | 可用配色 ID |
 |---|---|

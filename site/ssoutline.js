@@ -522,6 +522,7 @@ uniform sampler2D tG;
 uniform sampler2D tD;
 uniform vec2 uRes;
 uniform float uArt;
+uniform float uBgKeep;
 uniform vec3 uLight;
 varying vec2 vUv;
 float ah21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -760,8 +761,19 @@ void main() {
   #else
     vec3 col = base.rgb;
   #endif
+  vec3 origCol = col;
   float d0 = texture2D(tD, vUv).x;
   bool onBody = d0 < 0.9995 && texture2D(tG, vUv).b > 0.;
+  // 3D 场景激活时（uBgKeep > 0.5）：画风仅作用于人物，场景背景像素原样保留
+  if (uBgKeep > 0.5 && !onBody) {
+    if (base.a < 0.01) { gl_FragColor = vec4(0.0); return; }
+    gl_FragColor = vec4(clamp(origCol, 0.0, 1.0), base.a);
+    #include <colorspace_fragment>
+    #ifdef INK_POST
+      gl_FragColor.rgb *= base.a;
+    #endif
+    return;
+  }
   #if defined(INK_POST) && ART_STYLE != 3
     // Subpixel coverage on the high-contrast eyes, mouth and ink details.
     // Combine in perceptual space to preserve dark lines on light pigment.
@@ -1216,6 +1228,157 @@ void main() {
   #endif
 }`;
 
+// 光学镜头后处理：真实径向桶形鱼眼畸变（各画幅自适应无黑边）、极边缘轻微色散、
+// 以及基于角色 G-Buffer + 地面交点深度的光学散景景深（人物与脚下接触面始终锐利）
+const LENS_FS = `
+precision highp float;
+uniform sampler2D tColor;
+uniform sampler2D tG;
+uniform sampler2D tD;
+uniform vec2 uRes;
+uniform float uLensDistort;
+uniform float uLensDof;
+uniform float uLensZoom;
+uniform float uLensVig;
+uniform float uLensCA;
+uniform float uFocusDist;
+uniform vec2 uFocusUv;
+uniform float uSrcPremul;
+uniform vec3 uCamPos;
+uniform mat4 uInvVP;
+varying vec2 vUv;
+
+vec2 lensWarp(vec2 uv, float k, out float rn2) {
+  vec2 aspect = vec2(uRes.x / max(uRes.y, 1.0), 1.0);
+  vec2 p = (uv - 0.5) * 2.0 * aspect;
+  float r2 = dot(p, p);
+  float cornerR2 = max(dot(aspect, aspect), 0.0001);
+  rn2 = r2 / cornerR2;
+  if (k <= 0.0001) return uv;
+  float warp = (1.0 + k * rn2 + 0.35 * k * rn2 * rn2) / (1.0 + 1.35 * k);
+  return 0.5 + (uv - 0.5) * warp;
+}
+
+vec4 fetchColor(vec2 uv) {
+  vec4 s = texture2D(tColor, clamp(uv, 0.0005, 0.9995));
+  if (uSrcPremul > 0.5 && s.a > 0.001) s.rgb /= s.a;
+  return s;
+}
+
+void main() {
+  float rn2 = 0.0;
+  vec2 uv = lensWarp(vUv, uLensDistort, rn2);
+  vec4 base = fetchColor(uv);
+  if (base.a < 0.01) { gl_FragColor = vec4(0.0); return; }
+  vec3 col = base.rgb;
+
+  if (uLensCA > 0.0001 && rn2 > 0.14) {
+    vec2 dir = vUv - 0.5;
+    float ca = uLensCA * smoothstep(0.14, 1.0, rn2);
+    float dummy = 0.0;
+    vec2 uvR = lensWarp(vUv + dir * ca, uLensDistort, dummy);
+    vec2 uvB = lensWarp(vUv - dir * ca, uLensDistort, dummy);
+    vec4 sR = fetchColor(uvR);
+    vec4 sB = fetchColor(uvB);
+    if (sR.a > 0.5) col.r = mix(col.r, sR.r, 0.72);
+    if (sB.a > 0.5) col.b = mix(col.b, sB.b, 0.72);
+  }
+
+  if (uLensDof > 0.01 && base.a > 0.5) {
+    float d0 = texture2D(tD, uv).x;
+    bool onBody = d0 < 0.9995 && texture2D(tG, uv).b > 0.0;
+    if (!onBody) {
+      vec4 clip = vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+      vec4 worldFar = uInvVP * clip;
+      vec3 rayDir = normalize(worldFar.xyz / max(abs(worldFar.w), 1e-5) - uCamPos);
+      float coc = 1.0;
+      if (rayDir.y < -0.008 && uCamPos.y > 0.01) {
+        float tFloor = clamp(uCamPos.y / (-rayDir.y), 0.05, 18.0);
+        float nearB = smoothstep(0.42, max(1.05, uFocusDist * 0.70), uFocusDist - tFloor) * 0.65;
+        float farB  = smoothstep(0.42, 2.55, tFloor - uFocusDist);
+        coc = clamp(max(nearB, farB), 0.0, 1.0);
+      }
+      coc *= uLensDof;
+      if (coc > 0.02) {
+        vec2 px = 1.0 / max(uRes, vec2(1.0));
+        float maxRad = clamp(uRes.y / 850.0, 0.75, 2.4) * 9.5;
+        float rad = coc * maxRad;
+        vec3 acc = col;
+        float wSum = 1.0;
+        for (int i = 0; i < 24; i++) {
+          float fi = float(i) + 0.5;
+          float r = sqrt(fi / 24.0) * rad;
+          float ang = fi * 2.39996323;
+          vec2 tUv = clamp(uv + vec2(cos(ang), sin(ang)) * r * px, 0.001, 0.999);
+          float td = texture2D(tD, tUv).x;
+          bool tapBody = td < 0.9995 && texture2D(tG, tUv).b > 0.0;
+          if (tapBody) continue;
+          vec4 s = fetchColor(tUv);
+          if (s.a < 0.5) continue;
+          float lum = dot(s.rgb, vec3(0.2126, 0.7152, 0.0722));
+          float w = 1.0 + smoothstep(0.60, 1.35, lum) * 1.35;
+          acc += s.rgb * w;
+          wSum += w;
+        }
+        col = mix(col, acc / max(wSum, 0.0001), smoothstep(0.02, 0.14, coc));
+      }
+    }
+  }
+
+  if (uLensZoom > 0.01 && base.a > 0.5) {
+    float d0 = texture2D(tD, uv).x;
+    bool onBody = d0 < 0.9995 && texture2D(tG, uv).b > 0.0;
+    if (!onBody) {
+      vec2 fromC = uv - uFocusUv;
+      vec2 aspVec = vec2(uRes.x / max(uRes.y, 1.0), 1.0);
+      float dist = length(fromC * aspVec);
+      float burst = smoothstep(0.10, 0.72, dist) * uLensZoom;
+      if (burst > 0.015) {
+        vec3 acc = col;
+        float wSum = 1.0;
+        float maxPull = 0.145 * burst;
+        for (int i = 1; i <= 14; i++) {
+          float fi = float(i) / 14.0;
+          float w = 1.0 - fi * 0.65;
+          vec2 tUv = clamp(uv - fromC * (fi * maxPull), 0.001, 0.999);
+          float td = texture2D(tD, tUv).x;
+          bool tapBody = td < 0.9995 && texture2D(tG, tUv).b > 0.0;
+          if (tapBody) continue;
+          vec4 s = fetchColor(tUv);
+          if (s.a < 0.5) continue;
+          float lum = dot(s.rgb, vec3(0.2126, 0.7152, 0.0722));
+          float hw = w * (1.0 + smoothstep(0.55, 1.25, lum) * 0.85);
+          acc += s.rgb * hw;
+          wSum += hw;
+        }
+        vec3 zoomCol = acc / max(wSum, 0.0001);
+        if (burst > 0.25) {
+          vec2 uvR = clamp(uv + fromC * (0.014 * burst), 0.001, 0.999);
+          vec2 uvB = clamp(uv - fromC * (0.014 * burst), 0.001, 0.999);
+          if (!(texture2D(tD, uvR).x < 0.9995 && texture2D(tG, uvR).b > 0.0)) {
+            vec4 sR = fetchColor(uvR);
+            if (sR.a > 0.5) zoomCol.r = mix(zoomCol.r, sR.r, 0.42 * burst);
+          }
+          if (!(texture2D(tD, uvB).x < 0.9995 && texture2D(tG, uvB).b > 0.0)) {
+            vec4 sB = fetchColor(uvB);
+            if (sB.a > 0.5) zoomCol.b = mix(zoomCol.b, sB.b, 0.42 * burst);
+          }
+        }
+        col = mix(col, zoomCol, smoothstep(0.015, 0.20, burst));
+      }
+    }
+  }
+
+  if (uLensVig > 0.001 && base.a > 0.5) {
+    float vig = 1.0 - uLensVig * smoothstep(0.30, 1.12, rn2);
+    col *= clamp(vig, 0.55, 1.0);
+  }
+
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), base.a);
+  #include <colorspace_fragment>
+  if (uSrcPremul > 0.5) gl_FragColor.rgb *= base.a;
+}`;
+
 export function installSSOutline({ renderer, scene, bones, meshes, hairMeshes = () => [], OL2, shade, hullMeshes }) {
   // Oil and gouache have no contour pass. Their spare G-buffer width
   // channel records coverage of the visible expression meshes instead.
@@ -1239,7 +1402,7 @@ export function installSSOutline({ renderer, scene, bones, meshes, hairMeshes = 
   linedBindingG.side = linedSleeveG.side = THREE.DoubleSide;
   const inkCol = c => new THREE.Color(c).multiplyScalar(0.42).lerp(new THREE.Color(OL2.ink), 0.38);
   const cols = [...shade.map(inkCol), new THREE.Color(OL2.hairInk), new THREE.Color(OL2.hairInk)];
-  let gRT = null, sA = null, sB = null, colorRT = null; const sz = new THREE.Vector2();
+  let gRT = null, sA = null, sB = null, colorRT = null, lensRT = null; const sz = new THREE.Vector2();
   const isWebGL2 = !!renderer.capabilities?.isWebGL2;
   const canHalfFloat = (() => {
     const ext = renderer.extensions;
@@ -1259,16 +1422,22 @@ export function installSSOutline({ renderer, scene, bones, meshes, hairMeshes = 
     } catch { return 0; }
   })();
   const mk = (w, h) => new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, generateMipmaps: false });
-  function ensure(w, h, useOutline, useArtPost) {
+  function ensure(w, h, useOutline, useColor, useLensRT = false) {
     if (!gRT) { gRT = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
       gRT.depthTexture = new THREE.DepthTexture(w, h); gRT.depthTexture.type = THREE.UnsignedIntType; gRT.depthTexture.minFilter = gRT.depthTexture.magFilter = THREE.NearestFilter;
     } else if (gRT.width !== w || gRT.height !== h) gRT.setSize(w, h);
     // An unused seed pair or colour + depth costs another 8 bytes per pixel.
     // Drop them before allocating the replacements, including after a resize.
-    if (!useArtPost && colorRT) {
+    if (!useColor && colorRT) {
       artPostMat.uniforms.tColor.value = null;
+      lensMat.uniforms.tColor.value = null;
       colorRT.dispose();
       colorRT = null;
+    }
+    if (!useLensRT && lensRT) {
+      lensMat.uniforms.tColor.value = null;
+      lensRT.dispose();
+      lensRT = null;
     }
     if (!useOutline && sA) {
       cu.tS.value = jfaMat.uniforms.tS.value = null;
@@ -1279,10 +1448,12 @@ export function installSSOutline({ renderer, scene, bones, meshes, hairMeshes = 
       else if (sA.width !== w || sA.height !== h) { sA.setSize(w, h); sB.setSize(w, h); }
     }
     if (colorRT && (colorRT.width !== w || colorRT.height !== h)) colorRT.setSize(w, h);
+    if (lensRT && (lensRT.width !== w || lensRT.height !== h)) lensRT.setSize(w, h);
   }
   function ensureColorRT(w, h, samples = 0) {
     if (colorRT && colorRT.samples !== samples) {
       artPostMat.uniforms.tColor.value = null;
+      lensMat.uniforms.tColor.value = null;
       colorRT.dispose();
       colorRT = null;
     }
@@ -1298,6 +1469,20 @@ export function installSSOutline({ renderer, scene, bones, meshes, hairMeshes = 
       colorRT.setSize(w, h);
     }
     return colorRT;
+  }
+  function ensureLensRT(w, h) {
+    if (!lensRT) {
+      lensRT = new THREE.WebGLRenderTarget(w, h, {
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        type: colorType,
+        depthBuffer: false,
+        generateMipmaps: false,
+      });
+    } else if (lensRT.width !== w || lensRT.height !== h) {
+      lensRT.setSize(w, h);
+    }
+    return lensRT;
   }
   const common = { uSeedGrid: { value: 1 }, tG: { value: null }, tD: { value: null }, uRes: { value: new THREE.Vector2() }, uPInv: { value: new THREE.Matrix4() }, uPush: { value: OL2.push } };
   const seedMat = new THREE.ShaderMaterial({ uniforms: common, vertexShader: Q_VS, fragmentShader: SEED_FS, depthTest: false, depthWrite: false });
@@ -1328,14 +1513,54 @@ export function installSSOutline({ renderer, scene, bones, meshes, hairMeshes = 
   const fields = new Map();
   const paperMat = new THREE.ShaderMaterial({ defines: { ART_STYLE: '0' }, uniforms: { uFeet: { value: feet }, uField: { value: null }, uBg: { value: new THREE.Color(0xf4efe6) }, uArt: artU, uRes: common.uRes }, vertexShader: Q_VS, fragmentShader: PAPER_FS,
     depthTest: false, depthWrite: false });
+  const bgKeepU = { value: 0 };
   const artPostMat = new THREE.ShaderMaterial({
     defines: { ART_STYLE: '1' },
-    uniforms: { tColor: { value: null }, tG: common.tG, tD: common.tD, uRes: common.uRes, uArt: artU, uLight: lightU },
+    uniforms: { tColor: { value: null }, tG: common.tG, tD: common.tD, uRes: common.uRes, uArt: artU, uBgKeep: bgKeepU, uLight: lightU },
     vertexShader: Q_VS, fragmentShader: ART_POST_FS, depthTest: false, depthWrite: false,
+  });
+  const INK_POST_STYLES = new Set([2, 3, 7, 9, 10, 11, 12, 13, 14, 15, 16]);
+  const lensCfg = { distort: 0, dof: 0, zoomBlur: 0, vignette: 0, ca: 0, focusDist: 3.2, focusUv: [0.5, 0.5] };
+  const lensMat = new THREE.ShaderMaterial({
+    uniforms: {
+      tColor: { value: null },
+      tG: common.tG,
+      tD: common.tD,
+      uRes: common.uRes,
+      uLensDistort: { value: 0 },
+      uLensDof: { value: 0 },
+      uLensZoom: { value: 0 },
+      uLensVig: { value: 0 },
+      uLensCA: { value: 0 },
+      uFocusDist: { value: 3.2 },
+      uFocusUv: { value: new THREE.Vector2(0.5, 0.5) },
+      uSrcPremul: { value: 0 },
+      uCamPos: { value: new THREE.Vector3() },
+      uInvVP: { value: new THREE.Matrix4() },
+    },
+    vertexShader: Q_VS,
+    fragmentShader: LENS_FS,
+    depthTest: false,
+    depthWrite: false,
   });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), seedMat); quad.frustumCulled = false; const qScene = new THREE.Scene(); qScene.add(quad); const qCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   qScene.userData.__ssPost = true;
-  const st = { enabled: true, frames: 0, ms: 0, art: 0, paperBg: true };
+  const st = {
+    enabled: true, frames: 0, ms: 0, art: 0, paperBg: true,
+    lens: lensCfg,
+    setLens(cfg) {
+      if (!cfg) { lensCfg.distort = lensCfg.dof = lensCfg.zoomBlur = lensCfg.vignette = lensCfg.ca = 0; return; }
+      if (cfg.distort != null) lensCfg.distort = Math.max(0, Number(cfg.distort) || 0);
+      if (cfg.dof != null) lensCfg.dof = Math.max(0, Math.min(1.5, Number(cfg.dof) || 0));
+      if (cfg.zoomBlur != null) lensCfg.zoomBlur = Math.max(0, Math.min(1.5, Number(cfg.zoomBlur) || 0));
+      if (cfg.vignette != null) lensCfg.vignette = Math.max(0, Math.min(0.6, Number(cfg.vignette) || 0));
+      if (cfg.ca != null) lensCfg.ca = Math.max(0, Math.min(0.02, Number(cfg.ca) || 0));
+      if (cfg.focusDist != null && Number.isFinite(+cfg.focusDist)) lensCfg.focusDist = Math.max(0.25, +cfg.focusDist);
+      if (Array.isArray(cfg.focusUv) && cfg.focusUv.length >= 2) {
+        lensCfg.focusUv = [Math.max(0.12, Math.min(0.88, +cfg.focusUv[0] || 0.5)), Math.max(0.12, Math.min(0.88, +cfg.focusUv[1] || 0.5))];
+      }
+    },
+  };
   const inner = renderer.render.bind(renderer);
   const AUX = 1 << 31;
   const noDT = m => Array.isArray(m) ? m.length > 0 && m.every(x => x && x.depthTest === false) : !!m && m.depthTest === false;
@@ -1462,13 +1687,17 @@ export function installSSOutline({ renderer, scene, bones, meshes, hairMeshes = 
     const artInt = Math.round(st.art);
     const useOutline = artInt !== 5 && artInt !== 6 && artInt !== 8 && artInt !== 13 && artInt !== 14 && artInt !== 15 && artInt !== 16;
     const useArtPost = artInt > 0;
+    const isTransparentPass = ca < 0.01 && !bg;
+    const lensActive = !cam.isOrthographicCamera && (lensCfg.distort > 0.001 || lensCfg.dof > 0.001 || lensCfg.zoomBlur > 0.001 || lensCfg.vignette > 0.001);
+    const useLens = lensActive && (!isTransparentPass || lensCfg.distort > 0.001);
     paintFace.value = artInt === 6 || artInt === 8;
+    bgKeepU.value = st.paperBg ? 0.0 : 1.0;
     let rendered = false;
     try {
       for (const h of hullMeshes()) h.visible = false;
-      ensure(w, h, useOutline, useArtPost);
-      const samples = (artInt === 13 || artInt === 14 || artInt === 15 || artInt === 16) ? graphicSamples : 0;
-      const mainTgt = useArtPost ? ensureColorRT(w, h, samples) : tgt;
+      ensure(w, h, useOutline, useArtPost || useLens, useArtPost && useLens);
+      const samples = (artInt === 13 || artInt === 14 || artInt === 15 || artInt === 16 || (!useArtPost && useLens)) ? graphicSamples : 0;
+      const mainTgt = (useArtPost || useLens) ? ensureColorRT(w, h, samples) : tgt;
       const usePaper = bg?.isColor && useArtPost && st.paperBg;
       prepareG();
       prepareStyle(cam, artInt, useOutline, usePaper, mainTgt, tgt);
@@ -1538,12 +1767,33 @@ export function installSSOutline({ renderer, scene, bones, meshes, hairMeshes = 
       inner(sc, cam); sc.background = bgKeep;
       if (useOutline) { quad.material = fringeMat; inner(qScene, qCam); }
       if (useArtPost) {
-        renderer.setRenderTarget(tgt);
+        const artTgt = useLens ? ensureLensRT(w, h) : tgt;
+        renderer.setRenderTarget(artTgt);
         renderer.setClearColor(0, 0);
         renderer.clear();
         renderer.setClearColor(cc, ca);
         artPostMat.uniforms.tColor.value = mainTgt.texture;
         quad.material = artPostMat;
+        inner(qScene, qCam);
+      }
+      if (useLens) {
+        renderer.setRenderTarget(tgt);
+        renderer.setClearColor(0, 0);
+        renderer.clear();
+        renderer.setClearColor(cc, ca);
+        const lu = lensMat.uniforms;
+        lu.tColor.value = useArtPost ? lensRT.texture : mainTgt.texture;
+        lu.uSrcPremul.value = (useArtPost && INK_POST_STYLES.has(artInt)) ? 1.0 : 0.0;
+        lu.uLensDistort.value = lensCfg.distort;
+        lu.uLensDof.value = isTransparentPass ? 0.0 : lensCfg.dof;
+        lu.uLensZoom.value = isTransparentPass ? 0.0 : lensCfg.zoomBlur;
+        lu.uLensVig.value = isTransparentPass ? 0.0 : lensCfg.vignette;
+        lu.uLensCA.value = isTransparentPass ? 0.0 : lensCfg.ca;
+        lu.uFocusDist.value = Math.max(0.25, lensCfg.focusDist || 3.2);
+        lu.uFocusUv.value.set(lensCfg.focusUv[0], lensCfg.focusUv[1]);
+        lu.uCamPos.value.copy(cam.position);
+        lu.uInvVP.value.multiplyMatrices(cam.matrixWorld, cam.projectionMatrixInverse);
+        quad.material = lensMat;
         inner(qScene, qCam);
       }
       // 5) 只画辅助物（不清屏、无背景），叠在线外沿之上
@@ -1593,6 +1843,7 @@ export function installSSOutline({ renderer, scene, bones, meshes, hairMeshes = 
     },
     setLightDir(v) { if (v) lightU.value.copy(v); },
     setPaperBg(v) { st.paperBg = !!v; },
+    setLens(cfg) { st.setLens(cfg); },
     setRegionShade(idx, hex) {
       if (idx >= 0 && idx < 4 && cols[idx]) cols[idx].copy(inkCol(hex));
     },

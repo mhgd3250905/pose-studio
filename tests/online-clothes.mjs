@@ -13,7 +13,7 @@ const garments=readdirSync(wardrobe,{recursive:true})
   .filter(name=>name.endsWith('.glb') && name!=='body-next3.glb' && isViewerAsset('model/wardrobe/'+name));
 
 test('all garment transfers preserve the source and reduce the Brotli payload',async t=>{
-  assert.equal(garments.length,23);
+  assert.equal(garments.length,27);
   const app=studioServer({region:'cn',filename:':memory:'});
   const origin=await app.listen();
   t.after(()=>new Promise(resolve=>app.server.close(resolve)));

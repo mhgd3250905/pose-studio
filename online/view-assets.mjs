@@ -20,8 +20,8 @@ const assets = new Set([
   'tissue-thigh.js', 'tissue-spine.js', 'tissue-glute.js', 'tissue-nape.js', 'tissue-neck.js',
   'model/wardrobe/index.json', 'model/wardrobe/body-next3.glb',
   ...[
-    'next3/fitted-tee', 'next3/fitted-tank', 'next3/fitted-long',
-    'next3/loose-pants', 'next3/loose-shorts', 'next3/flow-shoes',
+    'next3/fitted-tee', 'next3/fitted-tank', 'next3/fitted-long', 'next3/puffer-jacket', 'next3/oversized-long',
+    'next3/loose-pants', 'next3/parachute-pants', 'next3/baggy-denim', 'next3/loose-shorts', 'next3/flow-shoes',
     // Next 03 retains these five Next 02 cuts and twelve original garments.
     'next2/tank', 'next2/box-tee', 'next2/shorts', 'next2/barrel-pants', 'next2/low-sneakers',
     'tee', 'sweatshirt', 'jacket', 'raglan', 'joggers', 'wide-pants', 'cargo-pants',
