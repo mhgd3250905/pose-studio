@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { corrWeights, corrWeightsE } from './jointcorr.js';
 import { corrWeightsK } from './jointcorr-knee.js';
+import { installElbowContact } from './jointcorr-elbow.js';
 import { corrWeightsA } from './jointcorr-hipabd.js';
 import { corrWeightsS } from './jointcorr-shoulder.js';
 import { corrWeightsS3, corrWeightsP, scapPE } from './jointcorr-scap.js';
@@ -414,6 +415,7 @@ export function installJointFix({ bones, renderer, skinned, json, meshCorrective
   }
   const CG = GROUPS.filter(g => g.geom && g.fn); if (CG.length || BA_LIST.length || hand) patchMorphChunks();
   const CORR = CG.find(g => g.C === cfg.corr) || null;
+  const elbowContact = installElbowContact(CG.find(g => g.C === cfg.corrE), bones, json);
   let lastSkinnedChildren = -1;
   const byGeom = new Map();
   for (const g of CG) { let s = byGeom.get(g.geom); if (!s) byGeom.set(g.geom, s = []); s.push(g.meshes); }
@@ -438,6 +440,7 @@ export function installJointFix({ bones, renderer, skinned, json, meshCorrective
     for (const g of CG) { for (const S of Object.values(g.C.sides)) for (const src of [S.src, S.scap, S.arm?.src]) { const b = src && bones[src]; if (b) { const q = b.quaternion; g.Q[src] = [q.x, q.y, q.z, q.w]; } } // S3r：corrS3 读本侧肩胛（scap）、corrP 读本侧上臂（arm.src），见 jointcorr-scap.js ③④
       g.w = g.fn(g.C, g.Q);
       const nTot = g.geom.morphAttributes.position.length; for (const m of g.meshes) { let inf = m.morphTargetInfluences; if (inf && inf.length !== nTot) { m.updateMorphTargets(); inf = m.morphTargetInfluences; } if (inf) for (let k = 0; k < g.n; k++) inf[g.base + k] = g.w[k]; } }
+    for (const contact of elbowContact) contact();
     if (BA_LIST.length) {
       const w = backArchWeight();
       for (const ba of BA_LIST) {
