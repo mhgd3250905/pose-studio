@@ -70,7 +70,44 @@
 | `flow-sprint` (轻跑训练) | `fitted-tank` | `loose-shorts` | `flow-shoes` |
 | `flow-warmup` (热身训练) | `fitted-long` | `loose-pants` | `flow-shoes` |
 
-律动训练默认用 `cream / slate / vintage`，轻跑训练用 `sage / slate / vintage`，热身训练用 `navy / stone / vintage`。Next 03 独立单品支持 `top`（`fitted-tee` / `fitted-tank` / `fitted-long` / `puffer-jacket` 薄款羽绒服 / `oversized-long` 宽松街舞长袖）、`bottom`（`loose-pants` / `parachute-pants` 伞兵长裤 / `baggy-denim` 宽松牛仔裤 / `loose-shorts`）、`footwear`（`flow-shoes`）。在 `look.wardrobe.colors` 里改色，上衣和下装还支持自选 `#rrggbb`。
+律动训练默认用 `cream / slate / vintage`，轻跑训练用 `sage / slate / vintage`，热身训练用 `navy / stone / vintage`。在 `look.wardrobe.colors` 里改色，上衣和下装还支持自选 `#rrggbb`。
+
+Next 03 全部专用单品（推荐街头叠穿可直接覆盖 `top` / `bottom`）：
+
+| 槽位 | 单品 ID 与名称 |
+|---|---|
+| `top` | `fitted-tee` 修身短袖、`fitted-tank` 贴身背心、`fitted-long` 贴身长袖、`puffer-jacket` 薄款羽绒服（街头新款）、`oversized-long` 宽松街舞长袖（街头新款） |
+| `bottom` | `loose-pants` 宽松长裤、`parachute-pants` 伞兵长裤（街头新款）、`baggy-denim` 宽松牛仔裤（街头新款）、`loose-shorts` 宽松短裤 |
+| `footwear` | `flow-shoes` 律动板鞋 |
+
+街头穿搭示例（先套 `flow-03` 保留板鞋，再替换为薄款羽绒服 + 伞兵长裤）：
+```json
+{
+  "look": {
+    "art": "pop-noir",
+    "scene": "battle-stage",
+    "wardrobe": {
+      "look": "flow-03",
+      "top": "puffer-jacket",
+      "bottom": "parachute-pants",
+      "colors": { "top": "cobalt", "bottom": "jet", "footwear": "chicago" }
+    }
+  }
+}
+```
+
+## 6 种光学镜头、斜拍与地面机位 `camera`
+
+`camera.lens` 可选 6 种光学镜头（CLI 也可用 `--lens`、`--roll`、`--floor` 快捷参数），斜拍 `camera.roll` 范围为 `-28` 到 `+28` 度，地面防穿地低机位用 `camera.floor`（`true` 或 `{ "heightCm": 14, "aim": "mid", "spot": [x, z] }`）：
+
+| `lens` ID | 焦段名称 | 默认 FOV | 视觉特点与推荐场景 |
+|---|---|---|---|
+| `standard` | 标准 35mm | 35° | 自然透视、默认镜头 |
+| `wide` | 广角 20mm | 64° | 街头纵深与低机位仰拍张力，适合 `battle-stage` / `court` |
+| `fisheye` | 鱼眼 8mm | 104° | 滑板/街舞经典桶形畸变，搭配地面机位与斜拍冲击感最强 |
+| `panoramic` | 全景 14mm | 94° | 超广角视野，适合收录完整 `graffiti-cypher` / `neon-block` 舞台 |
+| `dof` | 景深 85mm | 26° | 人物锐利、背景光学虚化，适合半身肖像与 `concept-paint` |
+| `impact` | 冲击 24mm | 56° | 人物锐利、四周径向冲刺感，适合定格与发力动作 |
 
 | 槽位 | 可用配色 ID |
 |---|---|
@@ -80,8 +117,9 @@
 
 ## 发型与发色
 
-- `look.hair.style` 可选 `spiky` 刺猬头、`buzz` 圆寸、`afro` 爆炸头或 `none` 无发型。
+- `look.hair.style` 精选款（新版 Next 03 v5 工艺）可选：`spiky` 刺猬头、`buzz` 圆寸、`mid` 中分短发、`wolf` 狼尾碎发、`slick` 微分背头、`dreads` 散开脏辫、`afro` 爆炸头、`bun` 潮流丸子头或 `none` 无发型。
 - `look.hair.color` 可选 `black` 酷黑、`brown` 暖棕、`blonde` 亚麻金、`silver` 银白、`navy` 深蓝、`wine` 酒红、`ashgreen` 雾灰绿、`pink` 樱花粉。
+- `look.hair.cap`（用于 `bun` 发圈与 `dreads` 发环配色）可选 `red` 经典红、`charcoal` 炭黑、`navy` 藏蓝、`khaki` 卡其、`cream` 奶油白、`forest` 复古绿。
 
 ## 手型 `hands.left` 和 `hands.right`
 - `open` (张开), `relaxed` (放松), `support` (撑地), `fist` (握拳)

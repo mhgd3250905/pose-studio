@@ -311,6 +311,7 @@ vec3 applyArtShading(vec3 alb, vec3 shc, vec3 n, vec3 geoN, vec3 v, float nl, ve
 `;
 const toonVS = /* glsl */`
 attribute vec4 toonW;
+attribute float layerAO;
 #ifdef FLOW_PANELS
 attribute vec3 _tailoring;
 varying vec3 vCut;
@@ -323,6 +324,7 @@ varying vec2 vEdgeDistance;
 attribute vec3 toonN;
 #endif
 varying vec4 vW;
+varying float vLayerAO;
 varying vec3 vN;
 varying vec3 vGeoN;
 varying vec3 vV;
@@ -331,6 +333,7 @@ varying vec3 vObjPos;
 #include <skinning_pars_vertex>
 void main() {
   vW = toonW;
+  vLayerAO = layerAO;
   #ifdef FLOW_PANELS
   vCut = _tailoring;
   #endif
@@ -378,6 +381,7 @@ uniform vec3 uBounceCol;
 uniform vec3 uRimCol;
 uniform vec2 uRimDir;
 uniform float uArt;
+uniform float uLayerAO;
 #ifdef SEWN_EDGES
 varying vec2 vEdgeDistance;
 uniform vec2 uBandWidth;
@@ -391,6 +395,7 @@ float threadLine(float d, float center, float halfWidth, float aa) {
 uniform vec3 uInk;
 #endif
 varying vec4 vW;
+varying float vLayerAO;
 varying vec3 vN;
 varying vec3 vGeoN;
 varying vec3 vV;
@@ -515,6 +520,11 @@ void main() {
     #endif
   }
   #endif
+  if (uLayerAO > 0.001 && vLayerAO > 0.001) {
+    float aoAmt = clamp(vLayerAO * uLayerAO, 0.0, 0.72);
+    vec3 aoTint = min(lit, shc * uAmbTint * 0.86);
+    lit = mix(lit, aoTint, aoAmt);
+  }
   #ifdef SHOEIN
   if (!gl_FrontFacing) lit = mix(alb * 0.32, uInk, 0.4);   // SS-B：鞋内壁（背面）画暗色，鞋口不再看穿到背景
   #endif
@@ -614,6 +624,7 @@ function makeToonMaterial(pal = PAL, envU = createEnvUniforms({ value: ART_IDX(A
       uRimCol: envU.uRimCol,
       uRimDir: envU.uRimDir,
       uArt: envU.uArt,
+      uLayerAO: { value: 0 },
     },
     vertexShader: toonVS, fragmentShader: toonFS,
   });
@@ -1101,6 +1112,7 @@ function syncOutlineColors() {
       }
     }
     g.setAttribute('toonW', new THREE.BufferAttribute(tw, 4));
+    if (!g.attributes.layerAO) g.setAttribute('layerAO', new THREE.BufferAttribute(new Float32Array(P.count), 1));
     if (!deferNormals || m.visible !== false) runNormalsFor(m);
     else {
       pendingSmooth.add(m);
@@ -1332,6 +1344,8 @@ function syncOutlineColors() {
   };
   info.getHair = () => ({ ...curHair });
   info.hairCatalog = { styles: HAIR_STYLES, colors: HAIR_COLORS, caps: CAP_COLORS };
+  Object.defineProperty(info, 'hairGroup', { get() { return hairRuntime?.grp || null; } });
+  Object.defineProperty(info, 'faceGroup', { get() { return info.face?.root || null; } });
   info.ensureMeshNormals = ensureMeshNormals;
   info.warmIdleNormals = warmIdleNormals;
   info.registerMeshes = newMeshes => {

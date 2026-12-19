@@ -266,7 +266,7 @@ export function createCameraRig({
     return rollDeg;
   }
 
-  function syncLensToRenderer(cam = getCamera?.() || persp, overrideLensId = null, centerOverride = null) {
+  function syncLensToRenderer(cam = getCamera?.() || persp, overrideLensId = null, centerOverride = null, blurOverride = null) {
     const ss = window.__ssOutline;
     if (!ss?.setLens) return;
     const l = getLens(overrideLensId || lensId);
@@ -283,15 +283,23 @@ export function createCameraRig({
         ];
       }
     }
+    let dof = l.dof || 0;
+    let zoomBlur = l.zoomBlur || 0;
+    let ca = l.ca || 0;
+    if (blurOverride === 'off') { dof = 0; zoomBlur = 0; }
+    else if (blurOverride === 'soft') { dof = Math.max(dof, 0.72); }
+    else if (blurOverride === 'cinema') { dof = Math.max(dof, 1.55); }
+    else if (blurOverride === 'burst') { dof = Math.max(dof, 0.55); zoomBlur = Math.max(zoomBlur, 1.55); ca = Math.max(ca, 0.0055); }
     ss.setLens({
       distort: l.distort,
-      dof: l.dof,
-      zoomBlur: l.zoomBlur || 0,
+      dof,
+      zoomBlur,
       vignette: l.vignette,
-      ca: l.ca,
+      ca,
       focusDist,
       focusUv,
     });
+    return { focusDist, focusUv };
   }
 
   function setLens(id, { silent = false } = {}) {
@@ -440,6 +448,28 @@ export function createCameraRig({
     invalidateStage?.();
     if (!silent && wasActive) {
       toast?.(restoreCamera ? '已退出地面机位并还原原视角' : '已退出地面机位，恢复自由视角');
+    }
+  }
+
+  function setFloorActive(on, { silent = true } = {}) {
+    const next = !!on;
+    if (placing) cancelPlacement({ restore: false, silent: true });
+    const wasActive = floorActive;
+    floorActive = next;
+    if (!floorActive) {
+      orbit.maxPolarAngle = Math.PI;
+      savedCamera = null;
+    } else if (getCamera?.() !== persp) {
+      setOrtho?.(false, true);
+    }
+    syncNearPlane();
+    enforceFloorBeforeOrbit();
+    syncHeightUI();
+    syncUI();
+    if (wasActive !== floorActive) onFloorChange?.(floorActive);
+    invalidateStage?.();
+    if (!silent && wasActive !== floorActive) {
+      toast?.(floorActive ? '已进入地面仰拍模式' : '已退出地面机位，恢复自由视角');
     }
   }
 
@@ -1193,6 +1223,7 @@ export function createCameraRig({
     syncLensToRenderer,
     enterFloorCam,
     exitFloorCam,
+    setFloorActive,
     toggleFloorCam,
     restoreSavedCam,
     startPlacement,

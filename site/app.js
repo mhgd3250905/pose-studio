@@ -115,28 +115,59 @@ const SKIN_ALIAS = { leftPatella: 'leftShin', rightPatella: 'rightShin' };
 const PIN_OFF = { leftHand: [0.07, -0.01, 0], rightHand: [-0.07, -0.01, 0], leftFoot: [0, -0.07, 0.05], rightFoot: [0, -0.07, 0.05], head: [0, 0.2, 0] };
 const PART = { pelvis: '臀', spineLower: '腰', spineUpper: '背', torso: '胸背', neck: '颈', head: '头', leftScapula: '左肩', rightScapula: '右肩', leftUpperArm: '左上臂', rightUpperArm: '右上臂', leftForearm: '左前臂', rightForearm: '右前臂', leftHand: '左手', rightHand: '右手', leftThigh: '左大腿', rightThigh: '右大腿', leftShin: '左小腿', rightShin: '右小腿', leftFoot: '左脚', rightFoot: '右脚' };
 const PIN_NAME = { leftHand: '左手', rightHand: '右手', leftFoot: '左脚', rightFoot: '右脚', head: '头顶' };
+const BASE_TIP = structuredClone(TIP);
+const BASE_PIN_OFF = structuredClone(PIN_OFF);
+let activeDisabledJoints = new Set();
+let activeMergedInto = {};
+let activePalmOffsets = null;
+const isJointEditable = id => Boolean(bones[id] && J[id] && !activeDisabledJoints.has(id));
+const activeJointOf = id => activeMergedInto[id] || id;
 
-function registerForefoot(metadata) {
+function syncForefootRegistry(metadata) {
   const point = p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite);
+  // Idempotently reset forefoot entries before registering the active character's toes.
+  for (let i = JOINTS.length - 1; i >= LEGACY_JOINTS.length; i--) {
+    const removed = JOINTS.pop();
+    delete J[removed.id];
+    delete JIDX[removed.id];
+  }
+  const select = $('pinSel');
+  for (const [id, { foot }] of Object.entries(FOREFOOT)) {
+    delete PARENT[id];
+    delete CHILD[foot];
+    delete TIP[id];
+    delete PIN_OFF[id];
+    delete PIN_NAME[id];
+    delete PART[id];
+    const legKey = foot === 'leftFoot' ? 'leftLeg' : 'rightLeg';
+    const li = LIMBS[legKey].indexOf(id);
+    if (li >= 0) LIMBS[legKey].splice(li, 1);
+    const segIdx = GHOST_SEG.findIndex(([a, b]) => a === foot && b === id);
+    if (segIdx >= 0) GHOST_SEG.splice(segIdx, 2, [foot, `TIP:${foot}`]);
+    if (select) {
+      const opt = select.querySelector(`option[value="${id}"]`);
+      if (opt) opt.remove();
+    }
+  }
   for (const [id, { g, name, foot }] of Object.entries(FOREFOOT)) {
     const support = metadata?.[id];
     if (!bones[id] || !bones[foot] || !point(support?.pin) || !point(support?.tip)) continue;
     const joint = { g, id, name, s: name, hinge: true, lim: ROMJ.forefootLimit, ax: ['上翘(-)/下扣(+)'] };
     JIDX[id] = JOINTS.length; J[id] = joint; JOINTS.push(joint);
-    PARENT[id] = foot; CHILD[foot] = id; TIP[id] = support.tip;
-    PIN_NAME[id] = PART[id] = name; PIN_OFF[id] = support.pin;
+    PARENT[id] = foot; CHILD[foot] = id; TIP[id] = support.tip.slice();
+    PIN_NAME[id] = PART[id] = name; PIN_OFF[id] = support.pin.slice();
     LIMBS[foot === 'leftFoot' ? 'leftLeg' : 'rightLeg'].push(id);
     const segment = GHOST_SEG.findIndex(([a, b]) => a === foot && b === `TIP:${foot}`);
     if (segment >= 0) GHOST_SEG.splice(segment, 1, [foot, id], [id, `TIP:${id}`]);
-    const select = $('pinSel');
-    select.add(new Option(name, id), select.querySelector('[value=head]'));
+    if (select) select.add(new Option(name, id), select.querySelector('[value=head]'));
   }
 }
+function registerForefoot(metadata) { syncForefootRegistry(metadata); }
 
 const IKCH = { leftHand: ['leftUpperArm', 'leftForearm', 'leftHand'], rightHand: ['rightUpperArm', 'rightForearm', 'rightHand'], leftFoot: ['leftThigh', 'leftShin', 'leftFoot'], rightFoot: ['rightThigh', 'rightShin', 'rightFoot'] };
 const IK_NAME = { leftHand: '左手', rightHand: '右手', leftFoot: '左脚', rightFoot: '右脚', torso: '胸背（顶背/沉胸）' };
 const FLEX_AX = { leftForearm: [0, -1, 0], rightForearm: [0, 1, 0], leftShin: [1, 0, 0], rightShin: [1, 0, 0] };
-const limbOf = id => (id === 'torso' || id === 'spineUpper') ? 'torso' : (Object.keys(IKCH).find(e => IKCH[e].includes(id)) || null);
+const limbOf = id => ((id === 'torso' || id === 'spineUpper') && isJointEditable('torso')) ? 'torso' : (Object.keys(IKCH).find(e => IKCH[e].includes(id)) || null);
 
 /* ---------- 底版 ---------- */
 const STATIC_ONLY = !!window.__STUDIO_ONLINE__?.staticOnly;
@@ -240,6 +271,7 @@ function createRenderer() {
   throw new Error('WEBGL_UNAVAILABLE');
 }
 const renderer = createRenderer();
+const rawRender = renderer.render.bind(renderer);
 let redraw = true, exporting = false, contextLost = false;
 function invalidateStage() { redraw = true; }
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -265,7 +297,7 @@ const persp = new THREE.PerspectiveCamera(35, 1, 0.05, 50);
 persp.position.set(0, 1.05, 3.6);
 const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -50, 100); ortho.userData.hh = 1.2;
 let camera = persp;
-scene.add(new THREE.HemisphereLight(0xffffff, 0x8890a0, 1.6));
+const hemi = new THREE.HemisphereLight(0xffffff, 0x8890a0, 1.6); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffffff, 1.8); sun.position.set(2, 4, 3); scene.add(sun);
 const rim = new THREE.DirectionalLight(0xffffff, 0.6); rim.position.set(-3, 2, -3); scene.add(rim);
 const grid = new THREE.GridHelper(4, 20, 0x8a93a3, 0xc3c8d2); scene.add(grid);
@@ -334,6 +366,25 @@ const agentWorld = createAgentWorld(scene,bones,()=>{
   invalidateStage();
 });
 let pelvisRest = new V3();
+const nativePelvisRest = new V3();
+let charRootScale = 1;
+const studioAbsToCharPelvis = (v, out = new V3()) => out.copy(v).sub(nativePelvisRest).multiplyScalar(charRootScale).add(pelvisRest);
+const charPelvisToStudioAbs = (v, out = new V3()) => out.copy(v).sub(pelvisRest).divideScalar(charRootScale || 1).add(nativePelvisRest);
+const studioOffsetToCharPelvis = (v, out = new V3()) => out.copy(v).multiplyScalar(charRootScale).add(pelvisRest);
+const charPelvisToStudioOffset = (v, out = new V3()) => out.copy(v).sub(pelvisRest).divideScalar(charRootScale || 1);
+let nativeChar = null, activeChar = null, pendingCharRef = null, nativeOutlineState = null, vrmBusy = false;
+const activeCharCaps = () => activeChar?.caps || {
+  wardrobe: !!wardrobe,
+  hair: !!toonCtrl?.setHair,
+  face: !!toonCtrl?.face,
+  fingers: !!fingerRig || handBindings.length > 0,
+  scapula03: nextBody === 'next3',
+  artStyles: !!toonCtrl,
+  tissue: !!tissue,
+};
+function syncActiveCharacter() {
+  if (activeChar?.kind === 'vrm') activeChar.sync();
+}
 const restWorld = {};
 let selected = null, limitsOn = true /* rom 段按偏好重设 */, tool = 'rotate', snapDeg = 0, pin = '', autoGround = false;
 let gizmoVisible = true, cleanPreview = false, cleanBackup = null;
@@ -365,6 +416,19 @@ const nextBody = wardrobeRequested && previewBodies.includes(RAW_BODY) ? RAW_BOD
 const inspectOnLoad = nextBody === 'next4' || (nextBody === 'next3' ? QS.get('inspect') !== '0' : QS.get('inspect') === '1');
 let tissue = null;
 let wardrobe = null, wardrobeError = null;
+let bodyShape = null, garmentFit = null, layerAO = null;
+const BODY_SHAPE_STORE = 'ps4-body-shape';
+function readStoredBodyShape() {
+  if (QS.get('clean') === '1') return null;
+  try {
+    const raw = localStorage.getItem(BODY_SHAPE_STORE);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+function saveStoredBodyShape(state) {
+  if (QS.get('clean') === '1') return;
+  try { localStorage.setItem(BODY_SHAPE_STORE, JSON.stringify(state)); } catch {}
+}
 let armContact = null;
 let toonCtrl = null;
 const STUDIO_POPS = [
@@ -545,13 +609,13 @@ function setArtStyle(mode, { silent = false, interactive = false } = {}) {
   const id = restoreArt(mode);
   artStyle = AVAILABLE_ART.includes(id) ? id : 'cel';
   stage.dataset.art = artStyle;
-  toonCtrl?.setArtStyle?.(artStyle);
+  if (activeChar?.kind !== 'vrm') toonCtrl?.setArtStyle?.(artStyle);
   applySceneTheme();
   syncArtUI();
   try { localStorage.setItem(ART_STORE, artStyle); } catch {}
   artPending = null;
   stage.removeAttribute('aria-busy');
-  if (isNextStudio && interactive && ready) {
+  if (isNextStudio && interactive && ready && activeChar?.kind !== 'vrm') {
     try {
       const job = window.__ssOutline?.prepareViewport?.(camera, liveScene === 'none' && paperModes.has(artStyle));
       if (job) {
@@ -760,7 +824,7 @@ function syncFaceUI() {
 }
 function restoreFaceExpr(next) {
   faceExpr = normalizeFace(next);
-  toonCtrl?.setFaceExpr?.(faceExpr);
+  if (activeChar?.kind !== 'vrm') toonCtrl?.setFaceExpr?.(faceExpr);
   syncFaceUI();
   dispatchEvent(new Event('ps-face'));
   return { ...faceExpr };
@@ -839,12 +903,14 @@ function restoreHandPose(values, fingers = {}) {
       const pose = { ...preset, ...fingers[side] };
       if (Fingers.digits.some(d => pose[d].some((v,i)=>v!==preset[d][i]))) customFingers[side] = structuredClone(pose);
     }
-    fingerRig.apply(side, fingerAngles(side));
+    if (activeChar?.kind !== 'vrm') fingerRig.apply(side, fingerAngles(side));
   }
-  const weights = HAND_TARGETS.map(({side,preset})=>fingerRig
-    ? Fingers.correction(fingerAngles(side),preset) : Number(handPose[side]===preset));
-  for (const { mesh, indices } of handBindings) {
-    indices.forEach((index,i)=>{ mesh.morphTargetInfluences[index] = weights[i]; });
+  if (activeChar?.kind !== 'vrm') {
+    const weights = HAND_TARGETS.map(({side,preset})=>fingerRig
+      ? Fingers.correction(fingerAngles(side),preset) : Number(handPose[side]===preset));
+    for (const { mesh, indices } of handBindings) {
+      indices.forEach((index,i)=>{ mesh.morphTargetInfluences[index] = weights[i]; });
+    }
   }
 }
 
@@ -912,7 +978,7 @@ function initFingerEditor() {
 const handShapes = {
   presets: HAND_PRESETS,
   sideForJoint: handSideForJoint,
-  get available() { return handBindings.length > 0; },
+  get available() { return handBindings.length > 0 && activeChar?.kind !== 'vrm'; },
   get pose() { return { left:currentHand('left'),right:currentHand('right') }; },
   get panel() { return fingerPanel; },
   get savedCamera() { return fingerFocus?.savedCamera; },
@@ -977,7 +1043,13 @@ async function initModel(gltf, apparel) {
       const { installJointFix } = await import('./jointfix.js');
       window.__jointFix = installJointFix({ bones, renderer, skinned, json: gltf.parser.json,
         neckYaw: QS.get('yawSolver') !== 'original',
-        meshCorrectives: apparel?.meshCorrectives, afterPose: () => tissue?.update() });
+        meshCorrectives: apparel?.meshCorrectives,
+        afterPose: () => {
+          tissue?.update();
+          const drag = !!(fastEdits && drawingEditPreview && !exporting);
+          garmentFit?.update({ interactive: drag });
+          layerAO?.update({ interactive: drag });
+        } });
       if (window.__jointFix) preSkin.push(window.__jointFix.update);
     } catch (e) { console.error('jointfix failed', e); }
   }
@@ -1009,6 +1081,7 @@ async function initModel(gltf, apparel) {
     fingerRig = Fingers.createFingerRig(handMesh,bones);
   }
   pelvisRest.copy(bones.pelvis.position);
+  nativePelvisRest.copy(pelvisRest);
   for (const j of JOINTS) {
     j.restQ = bones[j.id].quaternion.clone();
     const m = new THREE.Mesh(markerGeo, markerMat); m.renderOrder = 999; m.userData.joint = j.id; m.userData.helper = true;
@@ -1016,6 +1089,44 @@ async function initModel(gltf, apparel) {
   }
   setupPicking();
   setupSampling();
+  nativeChar = {
+    kind: 'native',
+    id: 'native',
+    name: nextBody ? previewName(nextBody) : (BODY_CFG.name || 'Next 03'),
+    root,
+    bones: { ...bones },
+    pelvisRest: nativePelvisRest.clone(),
+    restWorld: structuredClone(restWorld),
+    rootScale: 1,
+    boneAxes: {
+      upperArm: bones.leftForearm.position.toArray(),
+      forearm: bones.leftHand.position.toArray(),
+      thigh: bones.leftShin.position.toArray(),
+      shin: bones.leftFoot.position.toArray(),
+    },
+    tip: structuredClone(BASE_TIP),
+    pinOff: structuredClone(BASE_PIN_OFF),
+    palmOffsets: null,
+    forefootMeta: gltf.parser.json.extras?.forefoot || null,
+    disabledJoints: new Set(),
+    mergedInto: {},
+    preSkin: preSkin.slice(),
+    skinned,
+    samples,
+    pickSet,
+    rigidPick,
+    caps: {
+      wardrobe: !!wardrobe,
+      hair: !!toonCtrl?.setHair,
+      face: !!toonCtrl?.face,
+      fingers: !!fingerRig || handBindings.length > 0,
+      scapula03: nextBody === 'next3',
+      artStyles: !!toonCtrl,
+      tissue: !!tissue,
+      forefoot: { leftToe: !!J.leftToe, rightToe: !!J.rightToe },
+    },
+  };
+  activeChar = nativeChar;
   if (wardrobe && previewVersions[nextBody] >= 2) {
     const version = previewVersions[nextBody];
     if (!window.__jointFix || gltf.parser.json.extras?.nextBody?.version !== version) throw new Error(previewName(nextBody) + ' 模型与关节数据不匹配');
@@ -1062,7 +1173,66 @@ async function initModel(gltf, apparel) {
       changed: () => { refreshUI(); scheduleAnalysis(true); window.dispatchEvent(new Event('pose-wardrobe')); },
     });
   }
+  if (wardrobe && previewVersions[nextBody] >= 3) {
+    try {
+      const [{ createBodyColliderSurface }, { createBodyShapeController }, { createLatticeBind, createGarmentFitController }, { createLayerAOController }] = await Promise.all([
+        import('./cloth-contact.js'),
+        import('./body-shape.js'),
+        import('./garment-fit.js'),
+        import('./layer-ao.js'),
+      ]);
+      const baseSkinMeshes = skinned.filter(m => !m.userData?.wardrobe && !m.userData?.__outline);
+      const bodyCollider = createBodyColliderSurface(baseSkinMeshes);
+      const clothFitEnabled = QS.get('clothfit') !== '0';
+      const layerAoEnabled = QS.get('layerao') !== '0';
+      bodyShape = createBodyShapeController({
+        root, bones, skinned, jointFix: window.__jointFix, toonCtrl, fingerRig,
+        createLatticeBind, bodyCollider,
+        onShapeApplied: ({ state, pelvisRestLocal, heightScale, silent }) => {
+          pelvisRest.copy(pelvisRestLocal);
+          if (nativeChar) {
+            nativeChar.pelvisRest.copy(pelvisRestLocal);
+            nativeChar.rootScale = heightScale;
+          }
+          if (activeChar === nativeChar) charRootScale = heightScale;
+          saveStoredBodyShape(state);
+          garmentFit?.invalidate();
+          layerAO?.invalidate();
+          if (ready && activeChar === nativeChar) {
+            // Re-run contact tissue & garment fit cleanly and keep grounded poses flush on Y = 0
+            window.__jointFix?.update?.();
+            garmentFit?.update({ force: true });
+            layerAO?.update({ force: true });
+            if (autoGround && !multiSupportActive() && !isForefoot(pin) && (!lastAnalysis || !lastAnalysis.floating)) {
+              groundNow(true);
+            }
+            photoEngine?.markLiveShadowDirty(true);
+            scheduleAnalysis(true);
+          }
+          if (!silent) window.dispatchEvent(new CustomEvent('ps-body-shape', { detail: state }));
+        },
+      });
+      const onClothVisualChange = () => {
+        if (!ready) return;
+        photoEngine?.markLiveShadowDirty(true);
+        invalidateStage();
+      };
+      garmentFit = createGarmentFitController({
+        bones, skinned, bodyCollider, bodyShape, enabled: clothFitEnabled, onUpdated: onClothVisualChange,
+      });
+      layerAO = createLayerAOController({
+        bones, skinned, bodyShape, enabled: layerAoEnabled, onUpdated: onClothVisualChange,
+      });
+      if (nativeChar) nativeChar.caps.bodyShape = true;
+      const storedShape = readStoredBodyShape();
+      if (storedShape && !STATIC_ONLY) bodyShape.set(storedShape, { silent: true });
+    } catch (e) { console.error('body-shape/garment-fit init failed', e); }
+  }
   if (fingerRig) { restoreHandPose(); initFingerEditor(); }
+  if (nativeChar) {
+    nativeChar.caps.tissue = !!tissue;
+    nativeChar.caps.fingers = !!fingerRig || handBindings.length > 0;
+  }
   setBaseRest();
   anim = await animP; await staticP;
   if (STATIC_ONLY && (!anim?.static || anim.count !== 1)) throw new Error('静态底版加载失败');
@@ -1133,6 +1303,8 @@ async function loadModel() {
         onChange: () => {
           toonCtrl?.ensureMeshNormals?.(skinned.filter(m => m.visible));
           armContact?.update();
+          garmentFit?.invalidate();
+          layerAO?.invalidate();
           photoEngine?.markLiveShadowDirty(true);
           scheduleAnalysis(true);
         },
@@ -1140,7 +1312,12 @@ async function loadModel() {
           for (const m of meshes) { m.frustumCulled = false; skinned.push(m); }
           window.__jointFix?.registerMeshes?.(meshes, correctives);
           toonCtrl?.registerMeshes?.(meshes);
-          for (const m of meshes) { registerPickingMesh(m); registerSampleMesh(m); }
+          for (const m of meshes) {
+            bodyShape?.registerMesh?.(m);
+            registerPickingMesh(m); registerSampleMesh(m);
+          }
+          garmentFit?.invalidate();
+          layerAO?.invalidate();
         },
         onGarmentUnloaded: ({ meshes }) => {
           if (!meshes?.length) return;
@@ -1151,9 +1328,14 @@ async function loadModel() {
           for (let i = samples.length - 1; i >= 0; i--) {
             if (set.has(samples[i].mesh)) samples.splice(i, 1);
           }
-          for (const m of meshes) pickSet.delete(m);
+          for (const m of meshes) {
+            pickSet.delete(m);
+            bodyShape?.unregisterMesh?.(m);
+          }
           window.__jointFix?.unregisterMeshes?.(meshes);
           toonCtrl?.unregisterMeshes?.(meshes);
+          garmentFit?.invalidate();
+          layerAO?.invalidate();
         },
         onColorChange: colors => {
           toonCtrl?.setWardrobeColors?.(colors);
@@ -1269,22 +1451,25 @@ function setJointEuler(id, deg) {
   bones[id].quaternion.setFromEuler(new THREE.Euler(e[0] * R, e[1] * R, e[2] * R, 'XYZ'));
   eulC[id] = { q: bones[id].quaternion.clone(), e: e.slice() };
   if (lim) { applyLimit(id, { quiet: true }); if (said) romNotify(id, said); }
+  syncActiveCharacter();
 }
 // Optional scalar accompanies the already posed joints. Carry it across
 // model switches, but only Next 03 interprets it as shoulder translation.
 const scapulaValue = () => bones.torso?.userData.scapula03 ?? 0;
 function updateGlide(value) {
+  if (!bones.torso) return;
   bones.torso.userData.scapula03 = glideValue(value);
-  if (nextBody === 'next3') window.__jointFix?.updateScapula?.();
+  if (activeCharCaps().scapula03) window.__jointFix?.updateScapula?.();
 }
-const isMoved = id => (id === 'torso' && nextBody === 'next3' && scapulaValue() !== base.scapula03) || bones[id].quaternion.angleTo(base.q[id] || new THREE.Quaternion()) > 1e-3 || (id === 'pelvis' && bones.pelvis.position.distanceTo(base.p) > 1e-4);
+const isMoved = id => (id === 'torso' && activeCharCaps().scapula03 && scapulaValue() !== base.scapula03) || bones[id].quaternion.angleTo(base.q[id] || new THREE.Quaternion()) > 1e-3 || (id === 'pelvis' && bones.pelvis.position.distanceTo(base.p) > 1e-4);
 function setBaseRest() { for (const j of JOINTS) base.q[j.id] = new THREE.Quaternion(); base.p.copy(pelvisRest); base.scapula03 = 0; }
-function setBaseFrame(f) { const fr = curFrames()[f]; for (const j of JOINTS) base.q[j.id] = new THREE.Quaternion().fromArray(fr.q[j.id] || [0, 0, 0, 1]).normalize(); base.p.fromArray(fr.p); base.scapula03 = glideValue(fr.scapula03); }
+function setBaseFrame(f) { const fr = curFrames()[f]; for (const j of JOINTS) base.q[j.id] = new THREE.Quaternion().fromArray(fr.q[j.id] || [0, 0, 0, 1]).normalize(); studioAbsToCharPelvis(new V3().fromArray(fr.p), base.p); base.scapula03 = glideValue(fr.scapula03); }
 function applyBase({ preview = false, rebase = !preview } = {}) {
   if (!preview) parkedForefoot = {};
   for (const j of JOINTS) bones[j.id].quaternion.copy(base.q[j.id]);
   bones.pelvis.position.copy(base.p);
   updateGlide(base.scapula03);
+  syncActiveCharacter();
   if (rebase) rebaseSupport();
 }
 const anyEdited = () => JOINTS.some(j => isMoved(j.id));
@@ -1296,7 +1481,7 @@ function beginEdit() { pushUndo(); pinBegin(); romSnap(); supportAuthored = null
 function endEdit() { editing = false; finishSupportEdit(); if (autoGround && !multiSupportActive() && !isForefoot(pin)) groundNow(true); photoEngine?.markLiveShadowDirty(true); refreshUI(); scheduleAnalysis(true); }
 let supportEnabled = false, supportSelected = null, supportAnchors = [], supportErrors = [];
 let supportAuthored = null, supportEditStart = null;
-const supportAvailable = () => supportOptions(bones, PIN_OFF);
+const supportAvailable = () => supportOptions(bones, PIN_OFF, activePalmOffsets);
 const multiSupportActive = () => supportEnabled && supportAnchors.length > 0;
 function supportState() {
   return { enabled: supportEnabled, selected: supportSelected?.slice() ?? null, anchors: supportAnchors.map(a => ({
@@ -1532,7 +1717,7 @@ function getState(authored = false) {
   return {
     b: ANIM_NAME,
     q,
-    p: bones.pelvis.position.toArray(), f: curFrame,
+    p: charPelvisToStudioAbs(bones.pelvis.position).toArray(), f: curFrame,
     ...(scapulaValue() ? { scapula03: scapulaValue() } : {}),
     hands: { ...handPose }, ...fingerState(), ...agentWorld.snapshot(), face: { ...faceExpr }, support: supportState(),
     // Consecutive undo/redo clicks can arrive while a previous mesh is loading.
@@ -1552,8 +1737,9 @@ function setState(s, { preview = false } = {}) {
   updateTimeline();
   restoreForefoot(s.q);
   for (const [id, q] of Object.entries(s.q)) if (bones[id] && (!isForefoot(id) || J[id])) bones[id].quaternion.fromArray(q);
-  bones.pelvis.position.fromArray(s.p);
+  studioAbsToCharPelvis(new V3().fromArray(s.p), bones.pelvis.position);
   updateGlide(s.scapula03);
+  syncActiveCharacter();
   restoreHandPose(s.hands,s.fingers);
   if (isNextStudio && !preview) agentWorld.load(s.world ?? null).catch(e=>toast('场景恢复失败：'+e.message));
   if ('face' in s) restoreFaceExpr(s.face);
@@ -1674,7 +1860,8 @@ function buildJointList() {
   const P = BM_POS;
   const lines = BM_SEGS.filter(([a, b]) => J[a] && J[b]).map(([a, b, seg]) => {
     const p = P[a], q = P[b], spine = a === 'head' || a === 'neck' || a === 'torso' || a === 'spineUpper' || a === 'spineLower';
-    return `<line class="bone${spine ? ' spine' : ''}" data-seg="${seg}" x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}"/>`;
+    const actSeg = activeJointOf(seg);
+    return `<line class="bone${spine ? ' spine' : ''}" data-seg="${actSeg}" x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}"/>`;
   }).join('');
   bm.innerHTML = `<svg class="bones" viewBox="0 0 ${BM_W} ${BM_H}" aria-hidden="true">
     <line class="axis" x1="92" y1="6" x2="92" y2="288"/>
@@ -1683,6 +1870,7 @@ function buildJointList() {
     <g class="bone-grp">${lines}</g>
   </svg><span class="side r" title="模型的右侧（正面看在左边）">右</span><span class="side l" title="模型的左侧（正面看在右边）">左</span>`;
   for (const j of JOINTS) {
+    if (activeDisabledJoints.has(j.id)) { j.btn = null; continue; }
     const [x, y] = P[j.id], b = document.createElement('button');
     b.className = 'jp' + (/Scapula|neck/.test(j.id) || j.hinge ? ' sm' : ''); b.dataset.id = j.id; b.title = j.name; b.setAttribute('aria-label', j.name);
     b.style.left = (x / BM_W * 100) + '%'; b.style.top = (y / BM_H * 100) + '%';
@@ -1696,12 +1884,13 @@ function buildJointList() {
   if (!isNextStudio) initArtBarDrag();
 }
 function select(id) {
-  if (!bones[id]) return;
+  id = activeJointOf(id);
+  if (!bones[id] || !J[id]) return;
   selected = id;
   if (tool === 'ik') { const e = limbOf(id); if (e) { setIkEnd(e); } else setTool('rotate'); }
   if (tool === 'move' && id !== 'pelvis') setTool('rotate');
   if (tool === 'rotate' || tool === 'note' || tool === 'arrow') attachGizmo();
-  for (const j of JOINTS) j.marker.material = j.id === id ? markerSelMat : markerMat;
+  for (const j of JOINTS) if (j.marker) j.marker.material = j.id === id ? markerSelMat : markerMat;
   buildSliders(); refreshUI(); updateSideUI(); if (invOn()) tintFlash();
 }
 const axSet = [];   // v4r6：当前选中关节三轴的写入函数（手机滑条用）
@@ -1771,10 +1960,10 @@ function buildSliders() {
       if (ikb) ikb.onclick = () => { setTool('ik'); setIkEnd('torso'); };
     }
   }
-  $('scapulaBox').hidden = nextBody !== 'next3' || !['torso', 'spineUpper', 'leftScapula', 'rightScapula'].includes(selected);
+  $('scapulaBox').hidden = !activeCharCaps().scapula03 || !['torso', 'spineUpper', 'leftScapula', 'rightScapula'].includes(selected);
   groundContact?.syncPanelUI();
   const fb = $('faceBox');
-  if (fb) fb.hidden = selected !== 'head' || !toonCtrl?.face;
+  if (fb) fb.hidden = selected !== 'head' || !activeCharCaps().face;
   const jn = $('jointNote'); jn.value = jc[selected] || ''; jn.placeholder = `给「${j.name}」写一句备注（例如：肘要再锁直一点）`;
 }
 $('jointNote').addEventListener('focus', () => { $('jointNote')._before = JSON.stringify(getState()); });
@@ -1817,6 +2006,7 @@ if (nextBody === 'next3') {
 }
 let shadowTimer;
 function refreshUI(live) {
+  syncActiveCharacter();
   invalidateStage();
   if (!selected || !bones.pelvis) return;
   syncScapulaUI();
@@ -1830,10 +2020,11 @@ function refreshUI(live) {
   const j = J[selected], e = jointEuler(selected);
   const handShape = $('handShape'), handSide = handSideForJoint(selected);
   if (handShape) {
-    handShape.parentElement.hidden = !handSide;
-    if (handSide) handShape.value = currentHand(handSide);
+    const showHand = !!handSide && activeCharCaps().fingers;
+    handShape.parentElement.hidden = !showHand;
+    if (showHand) handShape.value = currentHand(handSide);
   }
-  if (!MOBH.on) fingerPanel?.sync(handSide);
+  if (!MOBH.on) fingerPanel?.sync(activeCharCaps().fingers ? handSide : null);
   groundContact?.syncPanelUI();
   const rgs = limitsOn && ROMJ.isLimited(selected) ? romRanges(selected, e) : null;   // rom-r2：滑块范围 = 另两轴固定时这一轴的生理可达段（随另两轴实时变）
   $('sliders').querySelectorAll('.sl').forEach((row, i) => {
@@ -1847,12 +2038,12 @@ function refreshUI(live) {
     rng.value = v.toFixed(1); if (document.activeElement !== num) num.value = v.toFixed(1);
   });
   if (!live) {
-    for (const jj of JOINTS) { jj.btn.classList.toggle('sel', jj.id === selected); jj.btn.classList.toggle('moved', isMoved(jj.id)); jj.btn.classList.toggle('hasnote', !!jc[jj.id]); }
+    for (const jj of JOINTS) { if (!jj.btn) continue; jj.btn.classList.toggle('sel', jj.id === selected); jj.btn.classList.toggle('moved', isMoved(jj.id)); jj.btn.classList.toggle('hasnote', !!jc[jj.id]); }
     romMarks();
     $('jointList').querySelectorAll('line.bone').forEach(ln => ln.classList.toggle('sel', ln.dataset.seg === selected));
     if ($('rfCur')) $('rfCur').textContent = j.s || j.name;
     if (document.activeElement !== $('jointNote')) $('jointNote').value = jc[selected] || '';
-  } else { j.btn.classList.toggle('moved', isMoved(selected)); if (!limitsOn) romMarks(); }
+  } else { j.btn?.classList.toggle('moved', isMoved(selected)); if (!limitsOn) romMarks(); }
   updateInfo(); scheduleAnalysis(!live);
   if (gizmo.object === sideProxy && !gizmo.dragging) syncProxy();
   if (tintGroup.visible) updateSideTint();
@@ -1863,7 +2054,7 @@ function refreshUI(live) {
 function setTool(t) {
   const prev = tool; tool = t;
   document.querySelectorAll('#toolbar [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
-  if (t === 'move') { gizmo.showX = gizmo.showY = gizmo.showZ = true; if (selected !== 'pelvis') { selected = 'pelvis'; for (const j of JOINTS) j.marker.material = j.id === 'pelvis' ? markerSelMat : markerMat; buildSliders(); refreshUI(); } gizmo.setMode('translate'); gizmo.setSpace('world'); gizmo.attach(bones.pelvis); }
+  if (t === 'move') { gizmo.showX = gizmo.showY = gizmo.showZ = true; if (selected !== 'pelvis') { selected = 'pelvis'; for (const j of JOINTS) if (j.marker) j.marker.material = j.id === 'pelvis' ? markerSelMat : markerMat; buildSliders(); refreshUI(); } gizmo.setMode('translate'); gizmo.setSpace('world'); gizmo.attach(bones.pelvis); }
   else if (t === 'ik') { gizmo.setMode('translate'); setIkEnd(limbOf(selected) || ikEnd || 'rightHand'); }
   else { gizmo.showX = gizmo.showY = gizmo.showZ = true; gizmo.setMode('rotate'); gizmo.setSpace($('spaceSel').value); if (selected) attachGizmo(); }
   syncGizmoVisibility();
@@ -1965,12 +2156,12 @@ function syncRomUI(over) {
 function romMarks() {   // 人体图红点 + 3D 关节球变红：只在限位关着（含临时关）时显示超限关节
   if (!bones.pelvis || !JOINTS[0].btn) return;
   const bad = limitsOn ? new Set() : new Set(romOverList().map(o => o.id));
-  for (const jj of JOINTS) { jj.btn.classList.toggle('over', bad.has(jj.id)); if (jj.marker && jj.id !== selected && (jj.marker.material === markerMat || jj.marker.material === markerOverMat)) jj.marker.material = bad.has(jj.id) ? markerOverMat : markerMat; }
+  for (const jj of JOINTS) { jj.btn?.classList.toggle('over', bad.has(jj.id)); if (jj.marker && jj.id !== selected && (jj.marker.material === markerMat || jj.marker.material === markerOverMat)) jj.marker.material = bad.has(jj.id) ? markerOverMat : markerMat; }
   if (!limitsOn) syncRomUI();
 }
 function setRomTable({ prof = romProf, ham = romHam } = {}) {
   prof = ROM_PROFS.includes(prof) ? prof : 'guard';
-  romProf = prof; romHam = ham; lsSet('ps4-rom-prof2', prof); lsSet('ps4-rom-ham', ham ? '1' : '0'); romTable = ROMJ.makeTable({ prof, ham, nextBody }); romFramesDirty = true;
+  romProf = prof; romHam = ham; lsSet('ps4-rom-prof2', prof); lsSet('ps4-rom-ham', ham ? '1' : '0'); romTable = ROMJ.makeTable({ prof, ham, nextBody: activeChar?.kind === 'vrm' ? null : nextBody }); romFramesDirty = true;
   if ($('romProf')) $('romProf').value = prof; if ($('romHam')) $('romHam').checked = ham;
   if ($('romHamRow')) $('romHamRow').hidden = prof === 'guard';
   const pname = ROMJ.PROFILES[prof];
@@ -1993,7 +2184,7 @@ const exitCleanLock = () => {
 };
 const setMarkers = (on, { silent = true } = {}) => {
   const vis = !!on;
-  for (const j of JOINTS) j.marker.visible = vis;
+  for (const j of JOINTS) if (j.marker) j.marker.visible = vis && isJointEditable(j.id);
   $('tgMarkers')?.classList.toggle('on', vis);
   if (vis) exitCleanLock();
   if (!silent) toast(vis ? '已显示关节点' : '已隐藏关节点');
@@ -2044,7 +2235,7 @@ function setCleanPreview(on, { silent = false } = {}) {
     const bk = cleanBackup || { markers: true, gizmo: true, balance: true, contact: true, hud: true, anno: true, ghost: false };
     cleanPreview = false;
     cleanBackup = null;
-    for (const j of JOINTS) j.marker.visible = bk.markers;
+    for (const j of JOINTS) if (j.marker) j.marker.visible = bk.markers && isJointEditable(j.id);
     $('tgMarkers')?.classList.toggle('on', bk.markers);
     gizmoVisible = bk.gizmo;
     $('tgGizmo')?.classList.toggle('on', bk.gizmo);
@@ -2145,6 +2336,7 @@ function groundNow(silent, S = sampleBody()) {
   if (!S.n) return null;
   let minY = Infinity; for (let i = 0; i < S.n; i++) minY = Math.min(minY, S.pos[i * 3 + 1]);
   const P = bones.pelvis, w = P.getWorldPosition(new V3()); w.y -= minY; P.position.copy(P.parent.worldToLocal(w));
+  syncActiveCharacter();
   if (!silent) scheduleAnalysis(true);
   return minY;
 }
@@ -2276,7 +2468,7 @@ const groundContact = createGroundContact({
       balGroup.visible = false;
     } else {
       const showM = !cleanPreview && ($('tgMarkers')?.classList.contains('on') ?? true);
-      for (const j of JOINTS) j.marker.visible = showM;
+      for (const j of JOINTS) if (j.marker) j.marker.visible = showM && isJointEditable(j.id);
       drawBalance();
     }
   },
@@ -2291,7 +2483,16 @@ if ($('contactPlantBtn')) $('contactPlantBtn').onclick = () => groundContact.pla
 if ($('contactFocusBtn')) $('contactFocusBtn').onclick = () => groundContact.enterFocus(selected);
 if ($('contactPinBtn')) $('contactPinBtn').onclick = () => groundContact.togglePinFor(selected);
 const smplxImport = createSmplxImporter({
-  stage, bones, JOINTS, isForefoot, J, sampleBody,
+  stage, bones, JOINTS, isForefoot, J, sampleBody, helpers,
+  alignFrontCamera() {
+    setOrtho(false, true);
+    persp.position.set(0, 1.05, 3.75);
+    orbit.target.set(0, 0.85, 0);
+    persp.up.set(0, 1, 0);
+    persp.lookAt(orbit.target);
+    orbit.update();
+    invalidateStage();
+  },
   preSkinSync() {
     armContact?.update();
     for (const f of preSkin) try { f(); } catch (e) { }
@@ -2326,7 +2527,7 @@ const cameraRig = createCameraRig({
   getBodyCenterAndRadius: bodyCenterAndRadius,
   getBodyBounds: () => bones.pelvis ? bodyBox() : null,
   getCamState: camState,
-  applyCamState,
+  applyCamState: c => applyCamState(c, { keepRig: true }),
   hideLiveAux,
   pauseMain: pause,
   renderFrame: () => drawViewport(),
@@ -2404,7 +2605,7 @@ let ikEnd = null, ikEndQ0 = null, chestSnap = null;
 function setIkEnd(e) {
   ikEnd = e;
   const inLimb = IKCH[e] ? IKCH[e].includes(selected) : (selected === e || (e === 'torso' && selected === 'spineUpper'));
-  if (!inLimb) { selected = e; for (const j of JOINTS) j.marker.material = j.id === e ? markerSelMat : markerMat; buildSliders(); refreshUI(); }
+  if (!inLimb) { selected = e; for (const j of JOINTS) if (j.marker) j.marker.material = j.id === e ? markerSelMat : markerMat; buildSliders(); refreshUI(); }
   bones.pelvis.updateWorldMatrix(true, true); bones[e].getWorldPosition(ikTarget.position);
   if (e === 'torso') {
     bones.torso.getWorldQuaternion(ikTarget.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), Math.PI));
@@ -2415,7 +2616,10 @@ function setIkEnd(e) {
   }
   gizmo.attach(ikTarget);
   syncGizmoVisibility();
-  ikHandles.children.forEach(m => m.material = m.userData.ik === e ? ikHandleSel : (m.userData.ik === 'torso' ? ikChestMat : ikHandleMat));
+  ikHandles.children.forEach(m => {
+    m.visible = m.userData.ik !== 'torso' || isJointEditable('torso');
+    m.material = m.userData.ik === e ? ikHandleSel : (m.userData.ik === 'torso' ? ikChestMat : ikHandleMat);
+  });
   setHint(); updateSideUI();
 }
 function chestBegin() { chestSnap = captureChest(); }
@@ -2646,6 +2850,7 @@ function solveIK(end, T) {
   if (limitsOn) romIK(end, T);
   if ($('ikKeep').checked && ikEndQ0) { setWorldQ(e, ikEndQ0.clone()); if (limitsOn) applyLimit(e); } else if (limitsOn) applyLimit(e);
   pinFix();
+  syncActiveCharacter();
 }
 /* rom-r2：IK 解完若肩/髋、肘/膝超限——① 绕「肩→目标」轴转肘（swivel，手仍在目标上）找合规解（离当前最近）；
  * ② 找不到就夹肩肘后再解一次两骨 IK（中间关节屈角 + 上臂摆向，再夹），最多 3 轮（够不到就停在最近点）。 */
@@ -2672,6 +2877,7 @@ function romIK(end, T, keep = $('ikKeep').checked && ikEndQ0, quiet = false) {
 
 /* ---------- GPU 拾取（悬停与点选） ---------- */
 const pickMat = new THREE.ShaderMaterial({
+  side: THREE.DoubleSide,
   vertexShader: `attribute float pickJ; varying float vJ;
 #include <common>
 #include <skinning_pars_vertex>
@@ -2699,6 +2905,7 @@ function setupPicking() {
   bones.head.traverse(o => { if (o.isMesh && !o.isSkinnedMesh && !o.userData.__outline && !o.userData.helper && o.geometry?.attributes?.position) { const n = o.geometry.attributes.position.count; o.geometry.setAttribute('pickJ', new THREE.BufferAttribute(new Float32Array(n).fill(JIDX.head), 1)); pickSet.add(o); rigidPick.push(o); } });
 }
 function gpuPick(cx, cy) {
+  syncActiveCharacter();
   const [wx, wy] = cameraRig ? cameraRig.warpClientPoint(cx, cy) : [cx, cy];
   const r = renderer.domElement.getBoundingClientRect(), x = wx - r.left, y = wy - r.top;
   if (x < 0 || y < 0 || x >= r.width || y >= r.height) return null;
@@ -2790,13 +2997,14 @@ cvs.addEventListener('pointerup', e => {
     return;
   }
   if (tool === 'ik') { const h = ray.intersectObjects(ikHandles.children, false); if (h.length) { setIkEnd(h[0].object.userData.ik); return; } }
-  if ($('tgMarkers').classList.contains('on')) { const hm = ray.intersectObjects(JOINTS.map(j => j.marker), false); if (hm.length) { select(hm[0].object.userData.joint); return; } }
+  if ($('tgMarkers').classList.contains('on')) { const hm = ray.intersectObjects(JOINTS.filter(j => isJointEditable(j.id) && j.marker).map(j => j.marker), false); if (hm.length) { select(hm[0].object.userData.joint); return; } }
   const id = gpuPick(e.clientX, e.clientY); if (id) select(id);
 });
 const _a = new V3(), _b = new V3(), _l = new THREE.Line3(), _c = new V3();
 function nearestJoint(pt) {
   let best = null, bd = 1e9;
   for (const j of JOINTS) {
+    if (!isJointEditable(j.id)) continue;
     bones[j.id].getWorldPosition(_a);
     if (CHILD[j.id]) bones[CHILD[j.id]].getWorldPosition(_b); else _b.copy(new V3(...TIP[j.id])).applyMatrix4(bones[j.id].matrixWorld);
     _l.set(_a, _b); _l.closestPointToPoint(pt, true, _c);
@@ -2932,6 +3140,13 @@ stage.addEventListener('dragleave', e => { if (e.target === $('dropMask')) $('dr
 stage.addEventListener('drop', e => {
   e.preventDefault(); $('dropMask').hidden = true;
   const files = [...e.dataTransfer.files];
+  if (!window.__STUDIO_ONLINE__) {
+    const vrmFile = files.find(f => /\.(vrm|vroid)$/i.test(f.name));
+    if (vrmFile) {
+      importVrmFile(vrmFile).catch(err => dialog({ title: '导入 VRM 失败', desc: err.message }));
+      return;
+    }
+  }
   const jsonFile = files.find(f => /\.json$/i.test(f.name) || f.type === 'application/json');
   if (jsonFile) {
     smplxImport.loadFile(jsonFile).catch(err => dialog({ title: '导入失败', desc: err.message }));
@@ -2987,6 +3202,7 @@ function fitView(v, { animate } = {}) {
   cameraRig?.enforceFloorBeforeOrbit();
   orbit.update();
   cameraRig?.enforceFloorAfterOrbit();
+  camera.updateMatrixWorld();
 }
 function fitCurrent() { const dir = camera.position.clone().sub(orbit.target); const keep = curView; VIEW_DIR.__cur = dir.toArray(); curView = '__cur'; fitView('__cur'); curView = keep; document.querySelectorAll('[data-view]').forEach(b => b.classList.remove('on')); delete VIEW_DIR.__cur; }
 $('fitBtn').onclick = fitCurrent;
@@ -3007,8 +3223,40 @@ function setOrtho(on, silent) {
   $('orthoBtn').classList.toggle('on', on); if (!silent) toast(on ? '正交视图：没有透视变形' : '透视视图');
 }
 $('orthoBtn').onclick = () => setOrtho(camera !== ortho);
-function camState() { const c = camera === ortho ? (() => { const t = orbit.target, d = (ortho.userData.hh / ortho.zoom) / Math.tan(persp.fov * R / 2); return t.clone().add(ortho.position.clone().sub(t).normalize().multiplyScalar(d)); })() : camera.position; return { p: c.toArray().map(r4), t: orbit.target.toArray().map(r4), f: persp.fov, ...(camera === ortho ? { o: 1 } : {}) }; }
-function applyCamState(c) { if (!c) return; invalidateStage(); setOrtho(false, true); persp.position.fromArray(c.p); orbit.target.fromArray(c.t); if (c.f) { persp.fov = c.f; persp.updateProjectionMatrix(); } orbit.update(); if (c.o) setOrtho(true, true); document.querySelectorAll('[data-view]').forEach(b => b.classList.remove('on')); }
+function camState() {
+  const c = camera === ortho ? (() => { const t = orbit.target, d = (ortho.userData.hh / ortho.zoom) / Math.tan(persp.fov * R / 2); return t.clone().add(ortho.position.clone().sub(t).normalize().multiplyScalar(d)); })() : camera.position;
+  const out = { p: c.toArray().map(r4), t: orbit.target.toArray().map(r4), f: persp.fov, ...(camera === ortho ? { o: 1 } : {}) };
+  if (cameraRig && camera !== ortho) {
+    if (cameraRig.lensId && cameraRig.lensId !== DEFAULT_LENS_ID) out.l = cameraRig.lensId;
+    if (Math.abs(cameraRig.rollDeg) > 0.01) out.r = Math.round(cameraRig.rollDeg);
+    if (cameraRig.floorActive) out.fl = 1;
+  }
+  return out;
+}
+function applyCamState(c, { keepRig = false } = {}) {
+  if (!c) return;
+  invalidateStage();
+  setOrtho(false, true);
+  if (!keepRig && cameraRig) {
+    cameraRig.bulletTime?.stop({ restoreCamera: false, silent: true });
+    cameraRig.setFloorActive(!!c.fl && !c.o, { silent: true });
+    const wantLens = !c.o && c.l && LENS_MAP[c.l] ? c.l : DEFAULT_LENS_ID;
+    if (cameraRig.lensId !== wantLens) cameraRig.setLens(wantLens, { silent: true });
+  }
+  persp.position.fromArray(c.p);
+  orbit.target.fromArray(c.t);
+  if (c.f) { persp.fov = c.f; persp.updateProjectionMatrix(); }
+  cameraRig?.enforceFloorBeforeOrbit();
+  orbit.update();
+  if (!keepRig && cameraRig) {
+    const wantRoll = !c.o && Number.isFinite(c.r) ? c.r : 0;
+    if (cameraRig.rollDeg !== Math.round(wantRoll)) cameraRig.setRollDeg(wantRoll, { silent: true });
+    cameraRig.enforceFloorAfterOrbit();
+    cameraRig.syncLensToRenderer(persp);
+  }
+  if (c.o) setOrtho(true, true);
+  document.querySelectorAll('[data-view]').forEach(b => b.classList.remove('on'));
+}
 
 /* ---------- 镜头方向平移与控制盘 ---------- */
 const _camRight = new V3(), _camUp = new V3(), _camDelta = new V3();
@@ -3210,6 +3458,7 @@ function currentLook() {
     art: artStyle, scene: liveScene,
     wardrobe: wardrobe ? { ...wardrobe.selection, colors: wardrobe.colors } : null,
     hair: { ...hairState },
+    ...(bodyShape && !bodyShape.identity ? { bodyShape: bodyShape.state } : {}),
   };
 }
 let observedLook = null, restoringLook = null, lookRevision = 0, lookReady = Promise.resolve();
@@ -3223,7 +3472,7 @@ function onLookChange() {
   emit('change');
 }
 if (isNextStudio) {
-  for (const type of ['ps-art', 'ps-scene', 'ps-hair']) addEventListener(type, onLookChange);
+  for (const type of ['ps-art', 'ps-scene', 'ps-hair', 'ps-body-shape']) addEventListener(type, onLookChange);
   // A preset updates several slots. Wait for the whole suit before taking one undo step.
   addEventListener('pose-wardrobe', () => queueMicrotask(onLookChange));
 }
@@ -3244,6 +3493,10 @@ function restoreLook(look) {
         setHairStyle({ style, color, cap: validCap ? cap : undefined }, { silent: true });
       }
       if (wardrobe && look.wardrobe) await wardrobe.restoreOutfit(look.wardrobe);
+      if (bodyShape) {
+        if (look.bodyShape && typeof look.bodyShape === 'object') bodyShape.set(look.bodyShape, { silent: true });
+        else if (!bodyShape.identity) bodyShape.reset({ silent: true });
+      }
     } catch (error) {
       console.warn('Look restore failed', error);
       if (revision === lookRevision) toast('部分造型未能恢复，已保留可用款式');
@@ -3281,7 +3534,7 @@ async function whenLookReady() {
 function poseObj() {
   const q = { ...parkedForefoot };
   for (const j of JOINTS) { const b = bones[j.id]; if (b.quaternion.angleTo(new THREE.Quaternion()) > 1e-4) q[j.id] = b.quaternion.toArray().map(r4); }
-  const d = bones.pelvis.position.clone().sub(pelvisRest);
+  const d = charPelvisToStudioOffset(bones.pelvis.position);
   const o = { v: 1, m: MODEL_ID, ...(curFrame != null ? { a: anim.id, b: ANIM_NAME, f: curFrame } : {}), lim: limitsOn ? 1 : 0, rom: 1, q, p: d.toArray().map(r4), c: fingerFocus?.savedCamera ?? groundContact?.savedCamera ?? camState(), n: notes.map(n => ({ b: n.bone, p: n.p.toArray().map(r4), t: n.text })) };
   if (arrows.length) o.ar = arrows.map(a => ({ a: { b: a.a.b, p: a.a.p.toArray().map(r4) }, z: { b: a.z.b, p: a.z.p.toArray().map(r4) }, t: a.t }));
   if (Object.keys(jc).length) o.jc = { ...jc };
@@ -3367,8 +3620,9 @@ function importObj(o, undoable = true, { preview = false, worldReady = false } =
   for (const j of JOINTS) bones[j.id].quaternion.identity();
   restoreForefoot(o.q || {});
   for (const [id, q] of Object.entries(o.q || {})) if (bones[id] && (!isForefoot(id) || J[id])) bones[id].quaternion.fromArray(q).normalize();
-  bones.pelvis.position.copy(pelvisRest).add(new V3(...(o.p || [0, 0, 0])));
+  studioOffsetToCharPelvis(new V3(...(o.p || [0, 0, 0])), bones.pelvis.position);
   updateGlide(o.scapula03);
+  syncActiveCharacter();
   restoreHandPose(o.h,o.fingers);
   restoreFaceExpr(o.fe ? { eye: o.fe.e ?? o.fe.eye, mouth: o.fe.m ?? o.fe.mouth, brow: o.fe.b ?? o.fe.brow } : DEFAULT_FACE);
   if (isNextStudio && !preview && o.look) restoreLook(o.look);
@@ -3396,6 +3650,525 @@ function switchBody(to, { outfit = false } = {}) {
   if (outfit && to === 'next3') q.set('inspect', '0');
   q.set('body', to); location.href = location.pathname + '?' + q.toString();
 }
+
+/* ---------- VRoid / VRM 1.0 角色切换与本机角色库 ---------- */
+let vrmModsPromise = null;
+function loadVrmMods() {
+  if (!vrmModsPromise) {
+    vrmModsPromise = Promise.all([import('./vrm-store.js'), import('./vrm-character.js')])
+      .then(([storeMod, charMod]) => ({ vrmStore: storeMod.vrmStore, loadVrmCharacter: charMod.loadVrmCharacter }));
+  }
+  return vrmModsPromise;
+}
+function getActiveCharRef() {
+  if (activeChar?.kind === 'vrm' && activeChar.storeId) {
+    return { kind: 'vrm', id: activeChar.storeId, name: activeChar.name, mappingVersion: activeChar.mappingVersion || 1 };
+  }
+  return pendingCharRef ? { ...pendingCharRef } : null;
+}
+function getCharacterInfo() {
+  const c = activeChar || nativeChar;
+  return {
+    kind: c?.kind || 'native',
+    id: c?.kind === 'vrm' ? c.storeId : 'native',
+    name: c?.name || (nextBody ? previewName(nextBody) : 'Next 03'),
+    specVersion: c?.specVersion || null,
+    mappingVersion: c?.mappingVersion || null,
+    thumb: c?.thumb || null,
+    rootScale: charRootScale,
+    boneSummary: c?.boneSummary || {
+      corePresent: 20, coreTotal: 20,
+      forefoot: Object.keys(FOREFOOT).filter(id => !!J[id]),
+      merged: [], materialCount: null, rootScale: 1,
+    },
+    coverage: c?.coverage || null,
+    disabledJoints: [...activeDisabledJoints],
+    mergedInto: { ...activeMergedInto },
+    unsupportedCapabilities: c?.unsupportedCapabilities || [],
+    caps: { ...activeCharCaps() },
+    pendingCharRef: pendingCharRef ? { ...pendingCharRef } : null,
+  };
+}
+function applyCharacterLights(kind) {
+  if (kind === 'vrm') {
+    hemi.intensity = 1.05;
+    sun.intensity = 0.95;
+    rim.intensity = 0.18;
+  } else {
+    hemi.intensity = 1.6;
+    sun.intensity = 1.8;
+    rim.intensity = 0.6;
+  }
+}
+function syncCharacterChrome() {
+  const caps = activeCharCaps();
+  const toggleEl = (el, show) => { if (el) el.hidden = !show; };
+  toggleEl($('wardrobePickBtn'), caps.wardrobe);
+  toggleEl(document.querySelector('#artBar [data-sep="wardrobe"]'), caps.wardrobe);
+  toggleEl($('hairPickBtn'), caps.hair);
+  toggleEl(document.querySelector('#artBar [data-sep="hair"]'), caps.hair);
+  toggleEl($('facePickBtn'), caps.face);
+  toggleEl(document.querySelector('#artBar [data-sep="face"]'), caps.face);
+  if ($('bodyName') && !isNextStudio) {
+    $('bodyName').textContent = activeChar?.kind === 'vrm'
+      ? 'VRM · ' + activeChar.name.slice(0, 14)
+      : nextBody ? '模型 ' + previewName(nextBody) : BODY === 'v6j' ? '模型 关节r3' : BODY === 'v5' ? '模型 V5' : '模型 v3r3';
+  }
+  refreshClassicVrmMenu().catch(() => {});
+}
+async function switchCharacter(nextChar, { ref = null, preservePose = true, persistActive = true, keepPendingRef = false, silent = false } = {}) {
+  if (!nextChar || !nativeChar) return;
+  pause();
+  fingerFocus?.exit?.({ restoreCamera: false });
+  fingerPanel?.close?.();
+  groundContact?.exitFocus?.({ restoreCamera: false });
+  if (gizmo.dragging) gizmo.pointerUp?.(null);
+  gizmo.detach();
+  hoverJ = null; hl.visible = false; if ($('hoverTip')) $('hoverTip').hidden = true;
+
+  // 1) Snapshot canonical Studio pose before touching bones.
+  const savedCoreQ = {};
+  for (const j of LEGACY_JOINTS) savedCoreQ[j.id] = bones[j.id]?.quaternion.clone() || new THREE.Quaternion();
+  const savedForefootQ = {};
+  for (const id of Object.keys(FOREFOOT)) {
+    if (J[id] && bones[id]) savedForefootQ[id] = bones[id].quaternion.toArray();
+    else if (parkedForefoot[id]) savedForefootQ[id] = parkedForefoot[id].slice();
+  }
+  const savedPelvisAbs = charPelvisToStudioAbs(bones.pelvis.position);
+  const savedScapula = scapulaValue();
+  const savedSelected = selected, savedPin = pin, savedTool = tool, savedIkEnd = ikEnd;
+  const savedSupportOn = supportEnabled, savedSupportSel = supportSelected?.slice() ?? null;
+  const savedMarkersOn = $('tgMarkers')?.classList.contains('on') ?? true;
+
+  for (const n of notes) { n.obj?.removeFromParent(); n.dot?.removeFromParent(); }
+  for (const j of JOINTS) { j.marker?.removeFromParent(); }
+
+  // 2) Deactivate outgoing character and free VRM GPU resources.
+  const prevChar = activeChar;
+  if (prevChar?.kind === 'native') {
+    nativeOutlineState = toonCtrl?.outlineMode?.() === 'ss' ? !!window.__ssOutline?.enabled : true;
+    prevChar.root.visible = false;
+    for (const fxName of ['v3r7-fx3', 'v3r7-fx-shadow']) {
+      const fxObj = scene.getObjectByName(fxName);
+      if (fxObj) fxObj.visible = false;
+    }
+    window.__wristFix?.setEnabled?.(false);
+    window.__jointFix?.setEnabled?.(false);
+    toonCtrl?.setOutline?.(false);
+    preSkin.length = 0;
+  } else if (prevChar?.kind === 'vrm') {
+    preSkin.length = 0;
+    prevChar.dispose();
+  }
+
+  // 3) Activate incoming character (mutate bones/JOINTS in place so all modules stay bound).
+  for (const k of Object.keys(bones)) delete bones[k];
+  Object.assign(bones, nextChar.bones);
+  pelvisRest.copy(nextChar.pelvisRest);
+  charRootScale = nextChar.rootScale || 1;
+  for (const k of Object.keys(restWorld)) delete restWorld[k];
+  Object.assign(restWorld, nextChar.restWorld);
+  for (const k of Object.keys(TIP)) delete TIP[k];
+  Object.assign(TIP, structuredClone(nextChar.tip || BASE_TIP));
+  for (const k of Object.keys(PIN_OFF)) delete PIN_OFF[k];
+  Object.assign(PIN_OFF, structuredClone(nextChar.pinOff || BASE_PIN_OFF));
+  activePalmOffsets = nextChar.palmOffsets || null;
+  activeDisabledJoints = nextChar.disabledJoints || new Set();
+  activeMergedInto = nextChar.mergedInto || {};
+  syncForefootRegistry(nextChar.forefootMeta);
+  ROMJ.setBoneAxes(nextChar.boneAxes);
+  romTable = ROMJ.makeTable({ prof: romProf, ham: romHam, nextBody: nextChar.kind === 'native' ? nextBody : null });
+  romFramesDirty = true;
+
+  if (nextChar.kind === 'native') {
+    nextChar.root.visible = true;
+    for (const fxName of ['v3r7-fx3', 'v3r7-fx-shadow']) {
+      const fxObj = scene.getObjectByName(fxName);
+      if (fxObj) fxObj.visible = true;
+    }
+    window.__wristFix?.setEnabled?.(true);
+    window.__jointFix?.setEnabled?.(true);
+    preSkin.push(...nextChar.preSkin);
+    skinned = nextChar.skinned;
+    samples = nextChar.samples;
+    pickSet = nextChar.pickSet;
+    rigidPick = nextChar.rigidPick;
+    activeChar = nextChar;
+    applyCharacterLights('native');
+    toonCtrl?.setOutline?.(nativeOutlineState ?? true);
+    setArtStyle(artStyle, { silent: true });
+    toonCtrl?.setFaceExpr?.(faceExpr);
+    restoreHandPose(handPose, customFingers);
+  } else {
+    scene.add(nextChar.root);
+    scene.add(nextChar.proxyRoot);
+    const ps = nextChar.buildPickingAndSampling(JIDX);
+    skinned = ps.skinned;
+    samples = ps.samples;
+    pickSet = ps.pickSet;
+    rigidPick = ps.rigidPick;
+    preSkin.push(nextChar.sync);
+    activeChar = nextChar;
+    applyCharacterLights('vrm');
+  }
+
+  // Re-attach shared 3D joint markers & notes cleanly without duplicates.
+  for (const j of JOINTS) {
+    if (!j.marker) {
+      const m = new THREE.Mesh(markerGeo, markerMat);
+      m.renderOrder = 999; m.userData.joint = j.id; m.userData.helper = true;
+      j.marker = m;
+    }
+    j.restQ = bones[j.id].quaternion.clone();
+    bones[j.id].add(j.marker);
+    j.marker.visible = savedMarkersOn && !cleanPreview && isJointEditable(j.id);
+  }
+  for (const n of notes) {
+    const hostId = bones[activeJointOf(n.bone)] ? activeJointOf(n.bone) : 'pelvis';
+    if (n.obj) bones[hostId].add(n.obj);
+    if (n.dot) bones[hostId].add(n.dot);
+  }
+
+  // 4) Re-apply canonical pose, base frame, support, and live scene shadows.
+  for (const k in eulC) delete eulC[k];
+  if (anim && curFrame != null) setBaseFrame(curFrame); else setBaseRest();
+  if (preservePose) {
+    for (const j of LEGACY_JOINTS) if (bones[j.id]) bones[j.id].quaternion.copy(savedCoreQ[j.id]);
+    restoreForefoot(savedForefootQ);
+    for (const [id, q] of Object.entries(savedForefootQ)) if (bones[id] && J[id]) bones[id].quaternion.fromArray(q).normalize();
+    studioAbsToCharPelvis(savedPelvisAbs, bones.pelvis.position);
+    updateGlide(savedScapula);
+  } else {
+    applyBase({ rebase: false });
+  }
+  syncActiveCharacter();
+  agentWorld.update();
+
+  if (savedPin && (!bones[savedPin] || !isJointEditable(savedPin))) {
+    pin = '';
+    if ($('pinSel')) $('pinSel').value = '';
+  } else {
+    pin = savedPin;
+    if ($('pinSel')) $('pinSel').value = pin;
+  }
+  supportEnabled = savedSupportOn;
+  supportSelected = savedSupportSel;
+  rebaseSupport();
+  smplxImport?.onCharacterChanged?.();
+
+  if (!keepPendingRef) pendingCharRef = null;
+  if (persistActive && !window.__STUDIO_ONLINE__) {
+    loadVrmMods().then(({ vrmStore }) => vrmStore.setActiveRef(nextChar.kind === 'vrm' ? ref : null)).catch(() => {});
+  }
+
+  if (liveScene !== 'none') {
+    getPhotoEngine().setLiveScene(liveScene, { toonCtrl: activeCharCaps().artStyles ? toonCtrl : null });
+    photoEngine?.markLiveShadowDirty(true);
+  }
+  syncCharacterChrome();
+  buildJointList();
+  let nextSel = activeJointOf(savedSelected);
+  if (!isJointEditable(nextSel)) {
+    nextSel = isForefoot(savedSelected) ? FOREFOOT[savedSelected].foot : 'leftForearm';
+  }
+  if (!isJointEditable(nextSel)) nextSel = JOINTS.find(j => isJointEditable(j.id))?.id || 'pelvis';
+  select(nextSel);
+  setTool(savedTool);
+  if (savedTool === 'ik') {
+    const ikTargetId = savedIkEnd && (savedIkEnd !== 'torso' || isJointEditable('torso')) ? savedIkEnd : 'rightHand';
+    setIkEnd(ikTargetId);
+  }
+  romAfterLoad();
+  refreshUI();
+  scheduleAnalysis(true);
+  drawGhost();
+  invalidateStage();
+  dispatchEvent(new CustomEvent('ps-character', { detail: getCharacterInfo() }));
+  emit('change');
+  if (!silent) {
+    toast(nextChar.kind === 'vrm'
+      ? `已切换到 VRoid 角色「${nextChar.name}」（${nextChar.boneSummary.corePresent}/20 主关节${nextChar.forefootPresent.length ? ' + ' + nextChar.forefootPresent.length + ' 前脚掌' : ''}）`
+      : `已切回默认人物「${nextChar.name}」（原有穿搭与表情已恢复）`);
+  }
+}
+
+let vrmPickerInput = null;
+let vrmPickerCallback = null;
+function pickVrmFile(onFile = null) {
+  if (window.__STUDIO_ONLINE__) return;
+  if (!vrmPickerInput) {
+    vrmPickerInput = document.createElement('input');
+    vrmPickerInput.type = 'file';
+    vrmPickerInput.accept = '.vrm';
+    vrmPickerInput.hidden = true;
+    document.body.appendChild(vrmPickerInput);
+    vrmPickerInput.addEventListener('change', e => {
+      const f = e.target.files?.[0];
+      e.target.value = '';
+      const cb = vrmPickerCallback;
+      vrmPickerCallback = null;
+      if (!f) return;
+      if (cb) cb(f);
+      else importVrmFile(f).catch(err => dialog({ title: '导入 VRM 失败', desc: err.message }));
+    });
+  }
+  vrmPickerCallback = onFile;
+  vrmPickerInput.click();
+}
+
+async function importVrmBytes(bytes, { fileName = 'character.vrm', relinkFromId = null, persist = true, silent = false } = {}) {
+  if (window.__STUDIO_ONLINE__) throw new Error('在线演示版暂不支持导入本地 VRM 角色');
+  if (vrmBusy) throw new Error('正在处理另一个角色导入，请稍候');
+  vrmBusy = true;
+  try {
+    const { vrmStore, loadVrmCharacter } = await loadVrmMods();
+    const vrmChar = await loadVrmCharacter({
+      bytes,
+      fileName,
+      renderer,
+      rawRender,
+      nativePelvisRest,
+    });
+    let savedId = null;
+    let deduplicated = false;
+    if (persist) {
+      try {
+        const res = await vrmStore.put({
+          bytes,
+          name: vrmChar.name,
+          fileName,
+          thumb: vrmChar.thumb,
+          boneSummary: vrmChar.boneSummary,
+          specVersion: vrmChar.specVersion,
+          mappingVersion: vrmChar.mappingVersion,
+        });
+        savedId = res.id;
+        deduplicated = res.deduplicated;
+        if (relinkFromId && relinkFromId !== savedId) {
+          await vrmStore.linkAlias(relinkFromId, savedId);
+        }
+      } catch (storeErr) {
+        console.warn('VRM IndexedDB store skipped:', storeErr);
+      }
+    }
+    vrmChar.storeId = savedId;
+    const ref = savedId ? { kind: 'vrm', id: savedId, name: vrmChar.name, mappingVersion: vrmChar.mappingVersion } : null;
+    await switchCharacter(vrmChar, { ref, preservePose: true, persistActive: persist, silent: true });
+    if (!silent) {
+      const mergedNote = vrmChar.boneSummary.merged.length
+        ? ` · 已合并 ${vrmChar.boneSummary.merged.map(m => jointName(m.id)).join('、')}`
+        : '';
+      const toeNote = vrmChar.forefootPresent.length
+        ? ` + ${vrmChar.forefootPresent.length} 前脚掌`
+        : '（无独立前脚掌）';
+      toast(`已导入「${vrmChar.name}」· ${vrmChar.boneSummary.corePresent}/20 主关节${toeNote}${mergedNote}${deduplicated ? ' · 本机库已去重' : ''}`);
+    }
+    return { ...getCharacterInfo(), deduplicated };
+  } finally {
+    vrmBusy = false;
+  }
+}
+
+async function importVrmFile(file, opts = {}) {
+  if (!file) throw new Error('未选择文件');
+  const bytes = await file.arrayBuffer();
+  return importVrmBytes(bytes, { ...opts, fileName: file.name || 'character.vrm' });
+}
+
+async function activateVrmById(id, { preservePose = true, persistActive = true, silent = false } = {}) {
+  if (window.__STUDIO_ONLINE__ || !id) return { ok: false, missing: true };
+  if (activeChar?.kind === 'vrm' && activeChar.storeId === id) {
+    pendingCharRef = null;
+    return { ok: true, id, reused: true };
+  }
+  if (vrmBusy) return { ok: false, busy: true };
+  vrmBusy = true;
+  try {
+    const { vrmStore, loadVrmCharacter } = await loadVrmMods();
+    const record = await vrmStore.get(id);
+    if (!record) return { ok: false, missing: true };
+    const vrmChar = await loadVrmCharacter({
+      bytes: record.bytes,
+      fileName: record.meta.fileName || (record.meta.name + '.vrm'),
+      renderer,
+      rawRender,
+      nativePelvisRest,
+    });
+    vrmChar.name = record.meta.name || vrmChar.name;
+    vrmChar.storeId = record.resolvedId;
+    const ref = { kind: 'vrm', id: record.resolvedId, name: vrmChar.name, mappingVersion: vrmChar.mappingVersion };
+    await switchCharacter(vrmChar, { ref, preservePose, persistActive, silent });
+    return { ok: true, id: record.resolvedId, aliased: record.aliased };
+  } finally {
+    vrmBusy = false;
+  }
+}
+
+async function switchToNative({ preservePose = true, persistActive = true, keepPendingRef = false, silent = false } = {}) {
+  if (!nativeChar) return false;
+  if (activeChar?.kind === 'native') {
+    if (!keepPendingRef) pendingCharRef = null;
+    if (persistActive && !window.__STUDIO_ONLINE__) {
+      loadVrmMods().then(({ vrmStore }) => vrmStore.setActiveRef(null)).catch(() => {});
+    }
+    dispatchEvent(new CustomEvent('ps-character', { detail: getCharacterInfo() }));
+    return true;
+  }
+  await switchCharacter(nativeChar, { ref: null, preservePose, persistActive, keepPendingRef, silent });
+  return true;
+}
+
+async function listVrmCharacters() {
+  if (window.__STUDIO_ONLINE__) return [];
+  try {
+    const { vrmStore } = await loadVrmMods();
+    return await vrmStore.list();
+  } catch {
+    return [];
+  }
+}
+
+async function deleteVrmById(id) {
+  if (window.__STUDIO_ONLINE__ || !id) return false;
+  const { vrmStore } = await loadVrmMods();
+  const wasActive = activeChar?.kind === 'vrm' && activeChar.storeId === id;
+  await vrmStore.del(id);
+  if (wasActive) {
+    await switchToNative({ preservePose: true, persistActive: true, silent: true });
+    toast('已从本机角色库删除该 VRM，并已切回默认人物 Next 03');
+  } else {
+    dispatchEvent(new CustomEvent('ps-character', { detail: getCharacterInfo() }));
+    refreshClassicVrmMenu().catch(() => {});
+    toast('已从本机角色库删除该 VRM');
+  }
+  return true;
+}
+
+function showMissingCharDialog(charRef, { assetName = '' } = {}) {
+  return new Promise(resolve => {
+    const title = `找不到本机角色「${charRef.name || charRef.id}」`;
+    const desc = `${assetName ? `作品「${assetName}」` : '当前项目'}引用了本机 VRM 角色（${charRef.id}），但该模型已从浏览器角色库移除或尚未导入。您的动作、关键帧和镜头已保留，可以重新选择原 .vrm 文件重连，或临时使用 Next 03 继续（保留原角色引用）。`;
+    dialog({
+      title,
+      desc,
+      onClose: () => resolve('fallback'),
+      buttons: [
+        {
+          label: '临时用 Next 03 继续',
+          fn: () => {
+            pendingCharRef = { ...charRef };
+            dispatchEvent(new CustomEvent('ps-character', { detail: getCharacterInfo() }));
+            toast(`已临时回退到 Next 03，并保留角色「${charRef.name || charRef.id}」的引用`);
+            resolve('fallback');
+          },
+        },
+        {
+          label: '重新选择 .vrm',
+          primary: true,
+          fn: () => {
+            pickVrmFile(file => {
+              importVrmFile(file, { relinkFromId: charRef.id })
+                .then(() => { toast(`已重新连接角色「${activeChar.name}」`); resolve('relinked'); })
+                .catch(err => {
+                  pendingCharRef = { ...charRef };
+                  dialog({ title: '重连失败', desc: err.message });
+                  resolve('error');
+                });
+            });
+          },
+        },
+      ],
+    });
+  });
+}
+
+async function restoreCharRef(charRef, { reason = 'asset', assetName = '', silent = false } = {}) {
+  if (!charRef || charRef.kind !== 'vrm' || window.__STUDIO_ONLINE__) return { ok: true, kind: 'native' };
+  const res = await activateVrmById(charRef.id, { preservePose: true, persistActive: true, silent: true });
+  if (res.ok) return { ok: true, kind: 'vrm', id: res.id };
+  if (res.missing) {
+    pendingCharRef = { ...charRef };
+    if (activeChar?.kind !== 'native') {
+      await switchToNative({ preservePose: true, persistActive: false, keepPendingRef: true, silent: true });
+    } else {
+      dispatchEvent(new CustomEvent('ps-character', { detail: getCharacterInfo() }));
+    }
+    if (!silent) await showMissingCharDialog(charRef, { assetName });
+    return { ok: false, missing: true, fallback: 'native', charRef };
+  }
+  return res;
+}
+
+async function restoreLastActiveChar() {
+  if (window.__STUDIO_ONLINE__ || QS.get('clean') === '1') return;
+  try {
+    const { vrmStore } = await loadVrmMods();
+    const ref = vrmStore.getActiveRef();
+    if (!ref) return;
+    const res = await activateVrmById(ref.id, { preservePose: true, persistActive: false, silent: true });
+    if (res.missing) {
+      pendingCharRef = { ...ref };
+      dispatchEvent(new CustomEvent('ps-character', { detail: getCharacterInfo() }));
+      toast(`上次使用的 VRM「${ref.name}」已不在本机库中，已回退到 Next 03`, {
+        label: '重新选择 .vrm',
+        fn: () => showMissingCharDialog(ref),
+      });
+    }
+  } catch (err) {
+    console.warn('Restore last VRM failed:', err);
+  }
+}
+
+async function refreshClassicVrmMenu() {
+  const menu = $('bodyMenu');
+  if (!menu || isNextStudio || window.__STUDIO_ONLINE__) return;
+  menu.querySelectorAll('.vrm-menu-item').forEach(el => el.remove());
+  const hdr = document.createElement('div');
+  hdr.className = 'mh vrm-menu-item';
+  hdr.textContent = 'VRoid / VRM 1.0';
+  menu.append(hdr);
+  const imp = document.createElement('button');
+  imp.className = 'vrm-menu-item';
+  imp.dataset.vrmAction = 'import';
+  imp.textContent = '导入 VRM 1.0 (.vrm)…';
+  imp.onclick = () => { closeMenus(); pickVrmFile(); };
+  menu.append(imp);
+  if (activeChar?.kind === 'vrm') {
+    const back = document.createElement('button');
+    back.className = 'vrm-menu-item';
+    back.dataset.vrmAction = 'native';
+    back.textContent = '切回默认人物（' + (nativeChar?.name || 'Next 03') + '）';
+    back.onclick = () => { closeMenus(); switchToNative(); };
+    menu.append(back);
+  }
+  const list = await listVrmCharacters();
+  for (const item of list) {
+    const b = document.createElement('button');
+    b.className = 'vrm-menu-item' + (activeChar?.kind === 'vrm' && activeChar.storeId === item.id ? ' on' : '');
+    b.dataset.vrmId = item.id;
+    b.textContent = 'VRM · ' + item.name;
+    b.onclick = () => { closeMenus(); activateVrmById(item.id).catch(err => dialog({ title: '加载 VRM 失败', desc: err.message })); };
+    menu.append(b);
+  }
+}
+
+const characterCtrl = {
+  get current() { return getCharacterInfo(); },
+  get isVrm() { return activeChar?.kind === 'vrm'; },
+  get vrm() { return activeChar?.kind === 'vrm' ? activeChar.vrm : null; },
+  get caps() { return activeCharCaps(); },
+  get ref() { return getActiveCharRef(); },
+  get pendingRef() { return pendingCharRef ? { ...pendingCharRef } : null; },
+  pickFile: pickVrmFile,
+  importFile: importVrmFile,
+  importBytes: importVrmBytes,
+  activate: activateVrmById,
+  switchToNative,
+  list: listVrmCharacters,
+  delete: deleteVrmById,
+  restoreRef: restoreCharRef,
+  showMissingDialog: showMissingCharDialog,
+};
 async function inspectBody(value) {
   invalidateStage();
   if (!nextBody || !wardrobe || !toonCtrl?.inspectBody) return;
@@ -3447,9 +4220,12 @@ if (!isNextStudio && BODY && $('bodyBtn')) {
     item.onclick = () => { closeMenus(); inspectBody(!wardrobe?.inspecting); };
     $('bodyMenu').append(item);
   }
+  refreshClassicVrmMenu().catch(() => {});
 }
 function reloadWithBase(b, pend) {
   if (STATIC_ONLY && !STATIC_IDS.includes(b)) throw new Error('在线版仅支持静态姿势');
+  const charRef = getActiveCharRef();
+  if (charRef) pend = { ...pend, charRef };
   if (isNextStudio) pend = { ...pend, anim: b, look: currentLook() };
   sessionStorage.setItem('ps4-pending', JSON.stringify(pend || {}));
   emit('beforeReload');
@@ -3572,6 +4348,7 @@ function makeCam(dir, w, h, { ortho: isO = camera === ortho } = {}) {
 function renderView({ w = 1024, h = 1024, dir = null, view = null, transparent = true, anno = true, cam = null, renderArt = artStyle, backdrop = null } = {}) {
   armContact?.update();
   bones.pelvis.updateWorldMatrix(true, true);
+  syncActiveCharacter();
   agentWorld.update();
   const d = dir || (view && view !== 'video' ? new V3(...VIEW_DIR[view]) : camera.position.clone().sub(orbit.target));
   if (!cam) cam = view === 'video' && anim?.cams?.v0 ? (() => { const c = new THREE.PerspectiveCamera(anim.cams.v0.f || 32, w / h, 0.05, 50); c.position.fromArray(anim.cams.v0.p); c.lookAt(new V3(...anim.cams.v0.t)); c.updateMatrixWorld(); return c; })() : makeCam(d, w, h);
@@ -3579,16 +4356,23 @@ function renderView({ w = 1024, h = 1024, dir = null, view = null, transparent =
   const pr = renderer.getPixelRatio();
   const cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha();
   const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+  if (view) cameraRig?.syncLensToRenderer(cam, DEFAULT_LENS_ID);
   try {
     exporting = true;
-    renderer.setDrawingBufferSize(w, h, 1);
+    const maxTex = Math.min(4096, renderer.capabilities?.maxTextureSize || 4096);
+    const liveDistort = !view ? (cameraRig?.lens?.distort || 0) : 0;
+    const ss = (w >= 900 && liveDistort > 0.35) ? Math.min(1.65, maxTex / Math.max(w, h, 1)) : 1;
+    renderer.setDrawingBufferSize(Math.round(w * ss), Math.round(h * ss), 1);
     if (transparent) renderer.setClearColor(0, 0);
     if (backdrop) scene.background = backdrop;
     agentWorld.render(renderer, cam, toonCtrl);
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
     g.drawImage(renderer.domElement, 0, 0, w, h);
   } finally {
     exporting = false;
     renderer.setClearColor(cc, ca); restore(); resize(pr);
+    if (view) cameraRig?.syncLensToRenderer(camera);
     if (agentWorld.active) invalidateStage(); else renderer.render(scene,camera);
   }
   if (anno && annoOn) drawAnno(g, cam, w, h);
@@ -3667,7 +4451,7 @@ function v5Pose(meta = {}) {
   const joints = LEGACY_JOINTS.map(j => j.id);
   return { format: 'pose-studio-v5pose@1', name: meta.name || '', tags: meta.tags || [], note: meta.note || '', base: ANIM_NAME, baseName: BASE_NAME[ANIM_NAME] || ANIM_NAME, frame: curFrame,
     rig: { model: 'coach-v3r3（= V5 coach-v3r3-wristfix 的 20 关节静止骨架，逐值相同，可 1:1 写入 Pose-Hub V5 spec）', joints, parent: Object.fromEntries(joints.filter(id => PARENT[id]).map(id => [id, PARENT[id]])), restWorld: Object.fromEntries(joints.map(id => [id, restWorld[id]])), restPose: '所有关节静止局部旋转 = 单位四元数（T 字站姿）', axes: '+Z 面朝前，+X 模型左侧，+Y 向上，单位米', quatOrder: '[x,y,z,w]', euler: 'XYZ（three.js），度' },
-    pose: { pelvisWorld: bones.pelvis.position.toArray().map(x => +x.toFixed(5)), pelvisOffsetFromRest: bones.pelvis.position.clone().sub(pelvisRest).toArray().map(x => +x.toFixed(5)), local, eulerXYZdeg: eul, world },
+    pose: { pelvisWorld: charPelvisToStudioAbs(bones.pelvis.position).toArray().map(x => +x.toFixed(5)), pelvisOffsetFromRest: charPelvisToStudioOffset(bones.pelvis.position).toArray().map(x => +x.toFixed(5)), local, eulerXYZdeg: eul, world },
     analysis: { centerOfMass: a.com, lowestPointY: a.minY, contacts: a.contacts, comInsideSupport: a.inside, comMarginM: a.margin == null ? null : +a.margin.toFixed(4), angles: Object.fromEntries(Object.entries(a.angles).map(([k, v]) => [k, +v.toFixed(1)])) },
     annotations: { notes: notes.filter(n => !isForefoot(n.bone)).map(n => ({ joint: n.bone, local: n.p.toArray().map(r4), text: n.text })), arrows: arrows.filter(x => !isForefoot(x.a.b) && !isForefoot(x.z.b)).map(x => ({ from: { joint: x.a.b, local: x.a.p.toArray().map(r4) }, to: { joint: x.z.b, local: x.z.p.toArray().map(r4) }, text: x.t })), jointComments: Object.fromEntries(Object.entries(jc).filter(([id]) => !isForefoot(id))) },
     code: exportCode(), exported: new Date().toISOString() };
@@ -3723,8 +4507,29 @@ document.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => { closeMen
 const PHOTO_THEMES = PHOTO_SCENES;
 const illustratedPaper = id => id === 'ghibli' || id === 'cel-anime' || id === 'court-ink' || id === 'pop-noir' || id === 'risograph' || id === 'concept-paint' || id === 'fashion-ink';
 const PHOTO_LEGACY = { dark: 'stage', sunset: 'rooftop', slate: 'dancehall', studio: 'dancehall', gallery: 'dancehall' };
-const PHOTO_RATIOS = { '3:4': [1440, 1920, 600, 800], '1:1': [1600, 1600, 720, 720], '16:9': [1920, 1080, 880, 495] };
-const photoOpt = { theme: 'dancehall', ratio: innerWidth < 820 ? '3:4' : '1:1', lens: DEFAULT_LENS_ID, roll: 0, keepCam: false, shadow: true, frame: true, anno: false };
+const PHOTO_RATIOS = {
+  '3:4':  [1440, 1920, 600, 800, 2160, 2880],
+  '1:1':  [1600, 1600, 640, 640, 2400, 2400],
+  '16:9': [1920, 1080, 800, 450, 3200, 1800],
+};
+const PHOTO_BLURS = [
+  { id: 'off',    name: '关',     sub: '全画面清晰，仅保留镜头原生透视' },
+  { id: 'soft',   name: '柔焦',   sub: '柔和光学浅景深虚化，人物保持锐利（可叠加鱼眼）' },
+  { id: 'cinema', name: '大光圈', sub: '电影 f/1.2 奶油散景与灯球光斑（可叠加鱼眼）' },
+  { id: 'burst',  name: '冲击',   sub: '径向爆发冲刺模糊 + 边缘色散（人物主体锐利）' },
+];
+const PHOTO_FX = [
+  { id: 'none',   name: '纯净',   sub: '纯净原始画面，仅保留克制暗角' },
+  { id: 'cinema', name: '光晕',   sub: '真实高光泛光 Bloom + 变形宽银幕拉丝炫光' },
+  { id: 'poster', name: '炸场',   sub: '泛光炫光 + 舞台体积光束 + 外圈冲击速度线与景深光斑' },
+  { id: 'neon',   name: '霓虹',   sub: '赛博双色霓虹漏光 + 强化泛光与高对比海报调色' },
+];
+const photoOpt = {
+  theme: 'dancehall', ratio: innerWidth < 820 ? '3:4' : '16:9',
+  lens: DEFAULT_LENS_ID, roll: 0, blur: 'auto', fx: 'none', quality: '2k',
+  keepCam: true, shadow: true, frame: true, anno: false,
+  _touchedRatio: false, _touchedBlur: false, _touchedFx: false,
+};
 let photoEngine = null;
 const getPhotoEngine = () => (photoEngine ||= createPhotoSceneEngine({ renderer, scene }));
 function cloneCurCam(w, h) {
@@ -3736,7 +4541,7 @@ function cloneCurCam(w, h) {
   }
   const c = persp.clone(); c.aspect = asp; c.updateProjectionMatrix(); c.updateMatrixWorld(); return c;
 }
-function renderPhoto({ theme = 'dancehall', ratio = '1:1', lens = null, roll = null, keepCam = false, shadow = true, frame = true, anno = false, hiRes = false, art = null, expr = null, title: customTitle = null, stageOrigin = null } = {}) {
+function renderPhoto({ theme = 'dancehall', ratio = '1:1', lens = null, roll = null, blur = 'auto', fx = 'none', quality = '2k', keepCam = false, shadow = true, frame = true, anno = false, hiRes = false, art = null, expr = null, title: customTitle = null, stageOrigin = null } = {}) {
   const sceneId = PHOTO_SCENE_MAP[theme] ? theme : (PHOTO_LEGACY[theme] || 'dancehall');
   const sceneCfg = PHOTO_SCENE_MAP[sceneId];
   const requestedArt = restoreArt(art);
@@ -3744,14 +4549,16 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', lens = null, roll = n
   const useLensId = LENS_MAP[lens] ? lens : (cameraRig?.lensId || DEFAULT_LENS_ID);
   const lensCfg = LENS_MAP[useLensId] || LENS_MAP[DEFAULT_LENS_ID];
   const useRoll = roll != null ? Math.max(-28, Math.min(28, Number(roll) || 0)) : (cameraRig?.rollDeg || 0);
-  const [hw, hh, pw, ph] = PHOTO_RATIOS[ratio] || PHOTO_RATIOS['1:1'];
-  const w = hiRes ? hw : pw, h = hiRes ? hh : ph;
+  const [hw, hh, pw, ph, uhw, uhh] = PHOTO_RATIOS[ratio] || PHOTO_RATIOS['1:1'];
+  const w = hiRes ? (quality === '4k' ? uhw : hw) : pw;
+  const h = hiRes ? (quality === '4k' ? uhh : hh) : ph;
   const transparent = sceneId === 'transparent';
   const showFrame = frame && !transparent;
   const footH = showFrame ? Math.round(h * 0.086) : 0;
   const renH = h - footH;
   armContact?.update();
   bones.pelvis.updateWorldMatrix(true, true);
+  syncActiveCharacter();
 
   const { center, radius } = bodyCenterAndRadius();
 
@@ -3759,7 +4566,7 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', lens = null, roll = n
   if (keepCam) {
     cam = cloneCurCam(w, renH);
     if (cam.isPerspectiveCamera) {
-      cam.fov = lensCfg.fov;
+      if (LENS_MAP[lens]) cam.fov = lensCfg.fov;
       if (cameraRig?.floorActive) cam.near = 0.02;
       cam.up.set(0, 1, 0);
       cam.lookAt(orbit.target);
@@ -3785,10 +4592,11 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', lens = null, roll = n
     c = document.createElement('canvas'); c.width = w; c.height = h; g = c.getContext('2d');
   }
   const prevArt = artStyle;
-  if (useArt !== prevArt) toonCtrl?.setArtStyle?.(useArt);
+  if (activeCharCaps().artStyles && useArt !== prevArt) toonCtrl?.setArtStyle?.(useArt);
   const prevFace = expr ? { ...faceExpr } : null;
-  if (expr) toonCtrl?.setFaceExpr?.(expr);
-  cameraRig?.syncLensToRenderer(cam, useLensId, center);
+  if (activeCharCaps().face && expr) toonCtrl?.setFaceExpr?.(expr);
+  const blurOverride = (!blur || blur === 'auto') ? null : blur;
+  const lensInfo = cameraRig?.syncLensToRenderer(cam, useLensId, center, blurOverride);
 
   try {
     if (transparent || sceneId === 'none' || agentWorld.background) {
@@ -3806,10 +4614,18 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', lens = null, roll = n
         exporting = true;
         agentWorld.update();
         const origin = agentWorld.origin ?? stageOrigin ?? (agentWorld.active || (keepCam && sceneId === liveScene) ? liveStageOrigin : null);
-        restoreScene = eng.begin({ sceneId, artIdx, cam, center, radius, shadow, keepWorld:agentWorld.active || (keepCam && (sceneId === liveScene || !!stageOrigin)), stageOrigin: origin, toonCtrl });
-        renderer.setDrawingBufferSize(w, renH, 1);
+        restoreScene = eng.begin({ sceneId, artIdx, cam, center, radius, shadow, keepWorld:agentWorld.active || (keepCam && (sceneId === liveScene || !!stageOrigin)), stageOrigin: origin, toonCtrl: activeCharCaps().artStyles ? toonCtrl : null });
+        // 鱼眼 8mm 会把画面中心放大 2.1×，高清导出自动启用内部超采样确保主角线条发丝级锐利！
+        const maxTex = Math.min(4096, renderer.capabilities?.maxTextureSize || 4096);
+        const wantSS = hiRes
+          ? (lensCfg.distort > 0.4 ? 1.75 : (lensCfg.distort > 0.1 ? 1.45 : (quality === '4k' ? 1.15 : 1.35)))
+          : (lensCfg.distort > 0.4 ? 1.35 : 1.0);
+        const ss = Math.max(1, Math.min(wantSS, maxTex / Math.max(w, renH, 1)));
+        renderer.setDrawingBufferSize(Math.round(w * ss), Math.round(renH * ss), 1);
         renderer.setClearColor(0x000000, 1);
-        agentWorld.render(renderer, cam, toonCtrl);
+        agentWorld.render(renderer, cam, activeCharCaps().artStyles ? toonCtrl : null);
+        g.imageSmoothingEnabled = true;
+        g.imageSmoothingQuality = 'high';
         g.drawImage(renderer.domElement, 0, 0, w, renH);
       } finally {
         exporting = false;
@@ -3820,15 +4636,15 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', lens = null, roll = n
         cameraRig?.syncLensToRenderer(camera);
         if (agentWorld.active) invalidateStage(); else renderer.render(scene,camera);
       }
-      eng.postFinish(g, w, renH, { sceneId, artStyle: useArt });
+      eng.postFinish(g, w, renH, { sceneId, artStyle: useArt, fx, focusUv: lensInfo?.focusUv || [0.5, 0.5], rollDeg: useRoll });
     }
   } finally {
     cameraRig?.syncLensToRenderer(camera);
-    if (useArt !== prevArt) {
+    if (activeCharCaps().artStyles && useArt !== prevArt) {
       toonCtrl?.setArtStyle?.(prevArt);
       applySceneTheme();
     }
-    if (prevFace) toonCtrl?.setFaceExpr?.(prevFace);
+    if (activeCharCaps().face && prevFace) toonCtrl?.setFaceExpr?.(prevFace);
   }
 
   if (anno && annoOn) drawAnno(g, cam, w, renH);
@@ -3862,17 +4678,34 @@ function openPhotoStudio() {
   else if (!PHOTO_SCENE_MAP[photoOpt.theme]) photoOpt.theme = 'dancehall';
   photoOpt.lens = cameraRig?.lensId || DEFAULT_LENS_ID;
   photoOpt.roll = cameraRig?.rollDeg || 0;
-  if (cameraRig?.floorActive || cameraRig?.bulletTime?.active) photoOpt.keepCam = true;
+  // 始终保留用户刚刚辛苦摆好的机位与视口横竖画幅，同时对 3D 舞台默认开启大光圈散景与海报光晕
+  photoOpt.keepCam = true;
+  if (!photoOpt._touchedRatio) photoOpt.ratio = innerWidth > innerHeight * 1.25 ? '16:9' : '3:4';
+  const applySmartDefaults = () => {
+    const has3dStage = photoOpt.theme !== 'none' && photoOpt.theme !== 'transparent';
+    const isDarkStage = !!PHOTO_SCENE_MAP[photoOpt.theme]?.dark;
+    if (!photoOpt._touchedBlur) {
+      photoOpt.blur = !has3dStage ? 'off' : (photoOpt.lens === 'impact' ? 'burst' : 'cinema');
+    }
+    if (!photoOpt._touchedFx) {
+      photoOpt.fx = !has3dStage ? 'none' : (isDarkStage ? 'poster' : 'cinema');
+    }
+  };
+  applySmartDefaults();
   const wrap = document.createElement('div'); wrap.className = 'ps-photo';
   const hasAnno = notes.length > 0 || arrows.length > 0;
   wrap.innerHTML = `<div class="ps-ph-stage"><img id="psPhotoImg" alt="姿势拍照预览"><div class="ps-ph-tip">长按图片可直接保存到相册</div></div>
     <div class="ps-ph-ctrl">
       <div class="ps-ph-row"><span class="ps-ph-lab">画风</span><div class="ps-swatches ps-art-sw">${ART_CATALOG.map(a => `<button type="button" data-pa="${a.id}" class="${artStyle === a.id ? 'on' : ''}" title="${a.name}：${a.sub}"><i style="background:${a.sw}"></i><span>${a.short}</span></button>`).join('')}</div></div>
       <div class="ps-ph-row"><span class="ps-ph-lab">场景</span><div class="ps-swatches">${PHOTO_THEMES.map(t => `<button type="button" data-pt="${t.id}" class="${photoOpt.theme === t.id ? 'on' : ''}" title="${t.name}"><i style="background:${t.sw}"></i><span>${t.name}</span></button>`).join('')}</div></div>
-      <div class="ps-ph-row"><span class="ps-ph-lab">镜头</span><div class="ps-rseg ps-lens-seg">${LENS_CATALOG.map(l => `<button type="button" data-pl="${l.id}" class="${photoOpt.lens === l.id ? 'on' : ''}" title="${l.name}：${l.sub}">${l.short} <small>${l.mm}</small></button>`).join('')}<span class="ps-roll-sep"></span>${[-15, 0, 15].map(d => `<button type="button" data-proll="${d}" class="${photoOpt.roll === d ? 'on' : ''}" title="荷式斜拍角度">${d === 0 ? '水平' : (d > 0 ? '+' + d + '°' : d + '°')}</button>`).join('')}</div></div>
+      <div class="ps-ph-row"><span class="ps-ph-lab">镜头</span><div class="ps-rseg ps-lens-seg">${LENS_CATALOG.map(l => `<button type="button" data-pl="${l.id}" class="${photoOpt.lens === l.id ? 'on' : ''}" title="${l.name}：${l.sub}">${l.short} <small>${l.mm}</small></button>`).join('')}<span class="ps-roll-sep"></span><span class="ps-roll-grp">${[-15, 0, 15].map(d => `<button type="button" data-proll="${d}" class="${photoOpt.roll === d ? 'on' : ''}" title="荷式斜拍角度">${d === 0 ? '水平' : (d > 0 ? '+' + d + '°' : d + '°')}</button>`).join('')}</span></div></div>
+      <div class="ps-ph-row split">
+        <div class="ps-ph-grp"><span class="ps-ph-lab">虚化</span><div class="ps-rseg">${PHOTO_BLURS.map(b => `<button type="button" data-pblur="${b.id}" class="${photoOpt.blur === b.id ? 'on' : ''}" title="${b.sub}">${b.name}</button>`).join('')}</div></div>
+        <div class="ps-ph-grp"><span class="ps-ph-lab">质感</span><div class="ps-rseg">${PHOTO_FX.map(f => `<button type="button" data-pfx="${f.id}" class="${photoOpt.fx === f.id ? 'on' : ''}" title="${f.sub}">${f.name}</button>`).join('')}</div></div>
+      </div>
       ${toonCtrl?.face ? `<div class="ps-ph-row"><span class="ps-ph-lab">表情</span><div class="ps-swatches ps-face-sw">${FACE_PRESETS.map(p => `<button type="button" data-pfe="${p.id}" class="${matchFacePreset(faceExpr) === p.id ? 'on' : ''}" title="${p.name}">${faceMiniSvg(p)}<span>${p.name}</span></button>`).join('')}</div></div>` : ''}
       <div class="ps-ph-row split">
-        <div class="ps-ph-grp"><span class="ps-ph-lab">画幅</span><div class="ps-rseg">${['3:4', '1:1', '16:9'].map(r => `<button type="button" data-pr="${r}" class="${photoOpt.ratio === r ? 'on' : ''}">${r}</button>`).join('')}</div></div>
+        <div class="ps-ph-grp"><span class="ps-ph-lab">画幅</span><div class="ps-rseg">${['3:4', '1:1', '16:9'].map(r => `<button type="button" data-pr="${r}" class="${photoOpt.ratio === r ? 'on' : ''}">${r}</button>`).join('')}<span class="ps-roll-sep"></span>${[['2k', '2K'], ['4k', '4K 超清']].map(([id, lbl]) => `<button type="button" data-pq="${id}" class="${photoOpt.quality === id ? 'on' : ''}" title="${id === '4k' ? '4K 超清印刷级分辨率（含鱼眼超采样）' : '2K 高清分辨率（含鱼眼超采样）'}">${lbl}</button>`).join('')}</div></div>
         <div class="ps-ph-tgs">
           <button type="button" data-po="keepCam" class="${photoOpt.keepCam ? 'on' : ''}">当前机位</button>
           <button type="button" data-po="shadow" class="${photoOpt.shadow ? 'on' : ''}">物理投影</button>
@@ -3882,10 +4715,17 @@ function openPhotoStudio() {
       </div>
     </div>`;
   const img = wrap.querySelector('#psPhotoImg');
+  const syncLookBtns = () => {
+    wrap.querySelectorAll('[data-pblur]').forEach(x => x.classList.toggle('on', x.dataset.pblur === photoOpt.blur));
+    wrap.querySelectorAll('[data-pfx]').forEach(x => x.classList.toggle('on', x.dataset.pfx === photoOpt.fx));
+  };
   const redraw = () => {
     const tr = photoOpt.theme === 'transparent';
-    wrap.querySelector('[data-po="shadow"]').disabled = tr || photoOpt.theme === 'none';
+    const noStage = tr || photoOpt.theme === 'none';
+    wrap.querySelector('[data-po="shadow"]').disabled = noStage;
     wrap.querySelector('[data-po="frame"]').disabled = tr;
+    wrap.querySelectorAll('[data-pblur]').forEach(x => x.disabled = tr);
+    wrap.querySelectorAll('[data-pfx]').forEach(x => x.disabled = noStage);
     const cv = renderPhoto({ ...photoOpt, hiRes: false });
     img.src = cv.toDataURL('image/png');
   };
@@ -3896,14 +4736,19 @@ function openPhotoStudio() {
     if (!sceneChosen && liveScene === 'none' && illustratedPaper(artStyle)) {
       photoOpt.theme = 'none';
       wrap.querySelectorAll('[data-pt]').forEach(x => x.classList.toggle('on', x.dataset.pt === 'none'));
+      applySmartDefaults();
+      syncLookBtns();
     }
     redraw();
   });
-  wrap.querySelectorAll('[data-pt]').forEach(b => b.onclick = () => { sceneChosen = true; photoOpt.theme = b.dataset.pt; wrap.querySelectorAll('[data-pt]').forEach(x => x.classList.toggle('on', x === b)); redraw(); });
-  wrap.querySelectorAll('[data-pl]').forEach(b => b.onclick = () => { photoOpt.lens = b.dataset.pl; cameraRig?.setLens(b.dataset.pl, { silent: true }); wrap.querySelectorAll('[data-pl]').forEach(x => x.classList.toggle('on', x === b)); redraw(); });
+  wrap.querySelectorAll('[data-pt]').forEach(b => b.onclick = () => { sceneChosen = true; photoOpt.theme = b.dataset.pt; wrap.querySelectorAll('[data-pt]').forEach(x => x.classList.toggle('on', x === b)); applySmartDefaults(); syncLookBtns(); redraw(); });
+  wrap.querySelectorAll('[data-pl]').forEach(b => b.onclick = () => { photoOpt.lens = b.dataset.pl; cameraRig?.setLens(b.dataset.pl, { silent: true }); wrap.querySelectorAll('[data-pl]').forEach(x => x.classList.toggle('on', x === b)); applySmartDefaults(); syncLookBtns(); redraw(); });
   wrap.querySelectorAll('[data-proll]').forEach(b => b.onclick = () => { photoOpt.roll = +b.dataset.proll; cameraRig?.setRollDeg(photoOpt.roll, { silent: true }); wrap.querySelectorAll('[data-proll]').forEach(x => x.classList.toggle('on', x === b)); redraw(); });
+  wrap.querySelectorAll('[data-pblur]').forEach(b => b.onclick = () => { photoOpt._touchedBlur = true; photoOpt.blur = b.dataset.pblur; wrap.querySelectorAll('[data-pblur]').forEach(x => x.classList.toggle('on', x === b)); redraw(); });
+  wrap.querySelectorAll('[data-pfx]').forEach(b => b.onclick = () => { photoOpt._touchedFx = true; photoOpt.fx = b.dataset.pfx; wrap.querySelectorAll('[data-pfx]').forEach(x => x.classList.toggle('on', x === b)); redraw(); });
+  wrap.querySelectorAll('[data-pq]').forEach(b => b.onclick = () => { photoOpt.quality = b.dataset.pq; wrap.querySelectorAll('[data-pq]').forEach(x => x.classList.toggle('on', x === b)); });
   wrap.querySelectorAll('[data-pfe]').forEach(b => b.onclick = () => { setFacePreset(b.dataset.pfe, { undoable: false, silent: true }); wrap.querySelectorAll('[data-pfe]').forEach(x => x.classList.toggle('on', x === b)); redraw(); });
-  wrap.querySelectorAll('[data-pr]').forEach(b => b.onclick = () => { photoOpt.ratio = b.dataset.pr; wrap.querySelectorAll('[data-pr]').forEach(x => x.classList.toggle('on', x === b)); redraw(); });
+  wrap.querySelectorAll('[data-pr]').forEach(b => b.onclick = () => { photoOpt._touchedRatio = true; photoOpt.ratio = b.dataset.pr; wrap.querySelectorAll('[data-pr]').forEach(x => x.classList.toggle('on', x === b)); redraw(); });
   wrap.querySelectorAll('[data-po]').forEach(b => b.onclick = () => { const k = b.dataset.po; photoOpt[k] = !photoOpt[k]; b.classList.toggle('on', photoOpt[k]); redraw(); });
   const meta = PS.lib?.meta() || {}, nm = safeName(meta.name || BASE_NAME[ANIM_NAME]);
   dialog({
@@ -3916,7 +4761,7 @@ function openPhotoStudio() {
           const cv = renderPhoto({ ...photoOpt, hiRes: true });
           const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
           await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-          toast('高清图片已复制，可直接粘贴发送');
+          toast((photoOpt.quality === '4k' ? '4K 超清图片' : '高清图片') + '已复制，可直接粘贴发送');
         } catch (e) { toast('无法直接复制图片，请点「保存高清图」或长按图片'); }
         return false;
       } },
@@ -3924,8 +4769,8 @@ function openPhotoStudio() {
         const cv = renderPhoto({ ...photoOpt, hiRes: true });
         const size = cv.width + '×' + cv.height;
         try {
-          await downloadPng(nm + '-' + artStyle + '-' + photoOpt.theme + '-' + photoOpt.ratio.replace(':', 'x') + '-' + stamp() + '.png', cv);
-          toast('已保存高清图（' + size + '）');
+          await downloadPng(nm + '-' + artStyle + '-' + photoOpt.theme + '-' + photoOpt.ratio.replace(':', 'x') + '-' + photoOpt.quality + '-' + stamp() + '.png', cv);
+          toast('已保存' + (photoOpt.quality === '4k' ? ' 4K 超清图' : '高清图') + '（' + size + '）');
         } catch { toast('高清图片保存失败，请重试'); }
         return false;
       } },
@@ -3934,7 +4779,8 @@ function openPhotoStudio() {
   $('modal').querySelector('.box').classList.add('photo-box');
   const swatches = wrap.querySelector('.ps-art-sw');
   if (swatches.scrollWidth > swatches.clientWidth) {
-    swatches.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    const onBtn = swatches.querySelector('.on');
+    if (onBtn) swatches.scrollLeft = Math.max(0, onBtn.offsetLeft - (swatches.clientWidth - onBtn.clientWidth) * 0.5);
   }
   requestAnimationFrame(redraw);
 }
@@ -3969,7 +4815,7 @@ async function doExport(k) {
   else if (k === 'hark') { const t = harkText(meta); openModal('发给 Hark', '已复制到剪贴板，直接粘贴到和 Hark 的对话里。资产码里有完整姿势、名称、标签、备注和标注。', t, '', null); copy(t, '已复制，粘贴给 Hark 即可'); }
 }
 $('photoBtn').onclick = () => openPhotoStudio();
-$('importBtn').onclick = () => openModal('导入', STATIC_ONLY ? '粘贴静态姿势分享码（PS1.）、资产码（PSA1.）、SMPL-X JSON 或带 #p= 的链接，也可直接选 SMPL-X 动作文件。' : '粘贴分享码（PS1.）、资产码（PSA1.）、托马斯工程码（PSK1.）、SMPL-X JSON 或带 #p= 的链接，也可直接选 SMPL-X 动作文件。', '', 'PS1.… / PSA1.… / SMPL-X JSON / 链接', text => {
+$('importBtn').onclick = () => openModal('导入', STATIC_ONLY ? '粘贴静态姿势分享码（PS1.）、资产码（PSA1.）、SMPL-X JSON 或带 #p= 的链接，也可直接选 SMPL-X 动作文件。' : '粘贴分享码（PS1.）、资产码（PSA1.）、托马斯工程码（PSK1.）、SMPL-X JSON 或带 #p= 的链接，也可直接选 SMPL-X 动作或 VRM 1.0 角色文件。', '', 'PS1.… / PSA1.… / SMPL-X JSON / 链接', text => {
   if (looksLikeSmplxJson(text)) {
     try { smplxImport.loadData(text, 'SMPL-X'); }
     catch (e) { dialog({ title: '导入失败', desc: e.message }); }
@@ -3981,7 +4827,10 @@ $('importBtn').onclick = () => openModal('导入', STATIC_ONLY ? '粘贴静态�
     else if (r.kind === 'project') toast(r.msg);
     else if (r.kind === 'pose') toast('姿势已载入');
   }).catch(e => { dialog({ title: '导入失败', desc: e.message }); });
-}, [['导入 SMPL-X JSON…', () => { closeModal(false); smplxImport.pickFile(); }]]);
+}, [
+  ...(!window.__STUDIO_ONLINE__ ? [['导入 VRM 1.0…', () => { closeModal(false); pickVrmFile(); }]] : []),
+  ['导入 SMPL-X JSON…', () => { closeModal(false); smplxImport.pickFile(); }],
+]);
 $('helpBtn').onclick = showHelp;
 function showWelcome() {
   const d = document.createElement('div'); d.className = 'help welcome';
@@ -4087,7 +4936,7 @@ addEventListener('keydown', e => {
   else if (k === 'c') openPhotoStudio();
   else if (e.key === '\\') $('focusBtn').click();
   else if (e.key === '?' || (e.shiftKey && e.key === '/')) showHelp();
-  else if (e.key === '[' || e.key === ']') { const i = JIDX[selected] ?? 0; select(JOINTS[(i + (e.key === ']' ? 1 : -1) + JOINTS.length) % JOINTS.length].id); }
+  else if (e.key === '[' || e.key === ']') { const editable = JOINTS.filter(j => isJointEditable(j.id)); const i = Math.max(0, editable.findIndex(j => j.id === selected)); select(editable[(i + (e.key === ']' ? 1 : -1) + editable.length) % editable.length].id); }
   else if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); $('resetOne').click(); }
 });
 
@@ -4135,7 +4984,7 @@ renderer.setAnimationLoop(ts => {
   if (MOBH.on) { gizmo.getHelper().visible = false; gizmo.enabled = false; MOBH.frame?.(); }   // v4r4 手机模式：不画圆环，由 mobile.js 接管触摸
   // The shadow pass also visits jointfix. Both passes must share the same
   // pose. Never use a transient edit for exports or CPU analysis.
-  drawingEditPreview = fastEdits && editing && !playing && !exporting;
+  drawingEditPreview = fastEdits && (editing || !!smplxImport?.playing || !!smplxImport?.scrubbing) && !playing && !exporting;
   const restoreHelpers = fingerFocus?.active && hideLiveAux();
   try { drawViewport(); }
   finally {
@@ -4153,22 +5002,24 @@ renderer.setAnimationLoop(ts => {
 });
 
 function drawViewport() {
+  syncActiveCharacter();
   agentWorld.update();
   cameraRig?.syncLensToRenderer(camera);
+  const activeToon = activeCharCaps().artStyles ? toonCtrl : null;
   if (ready && liveScene !== 'none') {
     const refBehind = !!(ref && ref.url && ref.behind);
     floor.visible = refBehind;
     const { center, radius } = bodyCenterAndRadius();
-    getPhotoEngine().updateLive({ cam: camera, artIdx: artIndex(artStyle), center, radius, stageOrigin: agentWorld.origin ?? liveStageOrigin, toonCtrl, hideAux: hideLiveAux, supressed: refBehind || !!agentWorld.background });
+    getPhotoEngine().updateLive({ cam: camera, artIdx: artIndex(artStyle), center, radius, stageOrigin: agentWorld.origin ?? liveStageOrigin, toonCtrl: activeToon, hideAux: hideLiveAux, supressed: refBehind || !!agentWorld.background });
   }
   // Apply the same paper as the still render only for this viewport frame.
   // Keep the canvas clear when tracing a reference photo or exporting alpha.
   const paper = ready && liveScene === 'none' && !ref?.behind && paperModes.has(artStyle)
-    && toonCtrl?.outlineMode?.() === 'ss' && window.__ssOutline?.enabled;
+    && activeToon?.outlineMode?.() === 'ss' && window.__ssOutline?.enabled;
   const background = scene.background;
   if (paper) scene.background = document.documentElement.dataset.theme === 'dark' ? darkPaper : lightPaper;
   if (agentWorld.background && !ref?.behind) scene.background=agentWorld.background;
-  try { agentWorld.render(renderer, camera, toonCtrl); }
+  try { agentWorld.render(renderer, camera, activeToon); }
   finally { scene.background = background; }
 }
 
@@ -4313,19 +5164,20 @@ function saveKey(auto) {
   pause();
   const o = anim.frames[curFrame], k = { q: {} };
   for (const j of JOINTS) { const cur = bones[j.id].quaternion, oq = _q1.fromArray(o.q[j.id] || [0, 0, 0, 1]).normalize(); if (cur.angleTo(oq) > 0.3 * R) k.q[j.id] = cur.toArray().map(r4); }
-  if (bones.pelvis.position.distanceTo(new V3().fromArray(o.p)) > 1e-3) k.p = bones.pelvis.position.toArray().map(r4);
+  const curCanonicalP = charPelvisToStudioAbs(bones.pelvis.position);
+  if (curCanonicalP.distanceTo(new V3().fromArray(o.p)) > 1e-3) k.p = curCanonicalP.toArray().map(r4);
   // An explicit return to neutral must stop both the scalar and its baked
   // rotations. Otherwise sparse keys interpolate the shoulders through zero.
   const glide = r4(scapulaValue());
-  const nearbyGlide = nextBody === 'next3' && Object.entries(keys).some(([f, key]) =>
+  const nearbyGlide = activeCharCaps().scapula03 && Object.entries(keys).some(([f, key]) =>
     +f !== curFrame && Math.abs(+f - curFrame) <= Math.max(linkGap, blendR) && glideValue(key.scapula03));
-  if (glide !== glideValue(o.scapula03) || nearbyGlide) {
+  if (activeCharCaps().scapula03 && (glide !== glideValue(o.scapula03) || nearbyGlide)) {
     k.scapula03 = glide;
     for (const id of ['pelvis', 'spineLower', 'spineUpper', 'torso', 'neck', 'leftScapula', 'rightScapula',
       'leftUpperArm', 'rightUpperArm', 'leftForearm', 'rightForearm', 'leftHand', 'rightHand', 'leftFoot', 'rightFoot']) {
       k.q[id] ??= bones[id].quaternion.toArray().map(r4);
     }
-    k.p ??= bones.pelvis.position.toArray().map(r4);
+    k.p ??= curCanonicalP.toArray().map(r4);
   }
   if (!Object.keys(k.q).length && !k.p) { if (keys[curFrame]) { delete keys[curFrame]; keysChanged(`第 ${curFrame} 帧和原版一样，已移除关键帧`); } else toast('这一帧和原版一样，没有可保存的改动'); return; }
   keys[curFrame] = k; showEdited = true;
@@ -4408,6 +5260,7 @@ const PS = {
   get restoringOutfit() { return !!restoringLook; }, shareLink, whenLookReady, get lookRestoring() { return !!restoringLook || !!wardrobe?.busy; },
   get base() { return ANIM_NAME; }, get baseName() { return BASE_NAME[ANIM_NAME] || ANIM_NAME; }, BASES, BASE_NAME, STATIC_IDS,
   get isStatic() { return !!anim?.static; }, get ref() { return ref; }, setRef, get edited() { return anyEdited() || hasHandPose() || !isDefaultFace(faceExpr); },
+  getCharRef: getActiveCharRef, restoreCharRef, restoreLastActiveChar, character: characterCtrl,
   exportCode, loadCode, importObj, parseCode, sig, poseObj, assetCode, harkText, changeBase, reloadWithBase, fitView,
   renderView, contactSheet, keypoints2D, v5Pose, analyze, groundNow, toast, dialog, openModal, copy, download, downloadText, stamp, safeName,
   getState, setState, pushUndo, clearAnno() { clearNotes(); clearArrows(); jc = {}; renderJc(); }, showTab, closeMenus,
@@ -4462,14 +5315,21 @@ function agentDescribe() {
     })),
     hands: { sides: HAND_SIDES, presets: HAND_PRESETS },
     ...(isNextStudio ? { world:worldSchema, ...(!STATIC_ONLY ? { cameraTrack:cameraTrackSchema } : {}),
-      camera:{position:'world XYZ metres',target:'world XYZ metres',fov:'vertical degrees',focus:'joint name or object id',operations:['view','state','ortho','fit','orbit','pan','zoom']} } : {}),
+      camera:{
+        position:'world XYZ metres', target:'world XYZ metres', fov:'vertical degrees',
+        focus:'joint name or object id',
+        lenses: LENS_CATALOG.map(({ id, mm, name, sub, fov }) => ({ id, mm, name, sub, fov })),
+        roll: 'Dutch angle degrees (-28..28)',
+        floor: 'true|false or { active?, heightCm: 5..80, aim: "low"|"mid"|"high", spot?: [x,z] }',
+        operations:['view','state','ortho','fit','orbit','pan','zoom','lens','roll','floor'],
+      } } : {}),
     ...(fingerRig ? { fingers:{limits:Fingers.limits, units:'degrees', axes:['base','middle','tip','spread','opposition (thumb only)']} } : {}),
     art: ART_CATALOG.map(({ id, short, name, sub }) => ({ id, short, name, sub })),
     scenes: LIVE_SCENE_CATALOG.map(({ id, short, name, sub }) => ({ id, short, name, sub })),
     photoThemes: PHOTO_SCENES.map(({ id, name, short, dark }) => ({ id, name, short, dark: !!dark })),
     photoRatios: Object.keys(PHOTO_RATIOS),
     wardrobe: agentWardrobe(),
-    hair: { available: !!toonCtrl?.setHair, styles: HAIR_STYLES.filter(x => !isNextStudio || x.featured), colors: HAIR_COLORS, ...(isNextStudio ? {} : { caps: CAP_COLORS }), state: { ...hairState } },
+    hair: { available: !!toonCtrl?.setHair, styles: HAIR_STYLES.filter(x => !isNextStudio || x.featured), colors: HAIR_COLORS, caps: CAP_COLORS, state: { ...hairState } },
     face: { available: !!toonCtrl?.face, presets: FACE_PRESETS, eyes: FACE_EYES.map(({ id, name }) => ({ id, name })), mouths: FACE_MOUTHS.map(({ id, name }) => ({ id, name })), brows: FACE_BROWS, expr: { ...faceExpr } },
     views: Object.keys(VIEW_DIR).concat(['video']),
     romProfiles: ROMJ.PROFILES,
@@ -4489,7 +5349,7 @@ function agentInspect(keySamples = null, onlineKey = false) {
       sparsePose[j.id] = e;
     }
   }
-  const pOff = bones.pelvis ? bones.pelvis.position.clone().sub(pelvisRest).toArray().map(v=>onlineKey?v:r4(v)) : [0, 0, 0];
+  const pOff = bones.pelvis ? charPelvisToStudioOffset(bones.pelvis.position).toArray().map(v=>onlineKey?v:r4(v)) : [0, 0, 0];
   const shareCode = ready && !onlineKey ? exportCode() : '';
   const look = {
     art: artStyle,
@@ -4635,19 +5495,37 @@ function checkAgentSpec(spec) {
   }
   for (const key of ['pelvisOffset','pelvisOffsetDelta']) if (spec[key] != null) vector(key, spec[key], 3);
   const C = spec.camera || {};
-  fields('camera', C, ['state','view','orbit','pan','zoom','ortho','fit','position','target','fov','focus']);
+  fields('camera', C, ['state','view','orbit','pan','zoom','ortho','fit','position','target','fov','focus','lens','roll','floor']);
   for (const key of ['position','target']) if (key in C) vector('camera.'+key,C[key],3);
   if ('fov' in C && (!Number.isFinite(C.fov) || C.fov<=0 || C.fov>=180)) throw new Error('camera.fov 无效');
   if ('focus' in C && (typeof C.focus!=='string' || !C.focus || C.target)) throw new Error('camera.focus 需要关节名或物体 ID，不能与 target 共用');
   if (C.position && C.target && C.position.every((v,i)=>v===C.target[i])) throw new Error('相机位置和目标不能重合');
   choice('camera.view', C.view, [...Object.keys(VIEW_DIR), 'video']);
+  choice('camera.lens', C.lens, LENS_CATALOG.map(x => x.id));
+  if (C.roll != null && (!Number.isFinite(C.roll) || Math.abs(C.roll) > 28)) throw new Error('camera.roll 须在 -28 到 28 度之间');
+  if (C.floor != null && typeof C.floor !== 'boolean') {
+    fields('camera.floor', C.floor, ['active','heightCm','aim','spot']);
+    if (C.floor.active != null && typeof C.floor.active !== 'boolean') throw new Error('camera.floor.active 需要布尔值');
+    if (C.floor.heightCm != null && (!Number.isFinite(C.floor.heightCm) || C.floor.heightCm < 5 || C.floor.heightCm > 80)) {
+      throw new Error('camera.floor.heightCm 须在 5 到 80 cm 之间');
+    }
+    choice('camera.floor.aim', C.floor.aim, ['low','mid','high']);
+    if (C.floor.spot != null) vector('camera.floor.spot', C.floor.spot, 2);
+  }
+  const wantFloor = C.floor === true || (C.floor && typeof C.floor === 'object' && C.floor.active !== false);
+  if (C.ortho === true && ((C.lens && C.lens !== DEFAULT_LENS_ID) || (C.roll != null && Math.abs(C.roll) > 0.01) || wantFloor)) {
+    throw new Error('正交视图不支持光学镜头、荷式斜拍或地面机位');
+  }
   for (const key of ['pan','orbit']) if (C[key] != null) vector('camera.'+key, C[key], 2);
   if (C.state) {
-    fields('camera.state', C.state, ['p','t','f','o']);
+    fields('camera.state', C.state, ['p','t','f','o','l','r','fl']);
     vector('camera.state.p', C.state.p, 3);
     vector('camera.state.t', C.state.t, 3);
     if (C.state.p.every((v,i)=>v===C.state.t[i])) throw new Error('相机位置和目标不能重合');
     if (C.state.f != null && !(Number.isFinite(C.state.f) && C.state.f > 0 && C.state.f < 180)) throw new Error('camera.state.f 视场角无效');
+    choice('camera.state.l', C.state.l, LENS_CATALOG.map(x => x.id));
+    if (C.state.r != null && (!Number.isFinite(C.state.r) || Math.abs(C.state.r) > 28)) throw new Error('camera.state.r 斜拍角度无效');
+    if (C.state.fl != null && ![0, 1, false, true].includes(C.state.fl)) throw new Error('camera.state.fl 地面机位标记无效');
   }
   if (C.zoom != null && !(Number.isFinite(C.zoom) && C.zoom > 0)) throw new Error('camera.zoom 应大于 0');
   const L = spec.look || {};
@@ -4741,16 +5619,12 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
     }
 
     if (Array.isArray(spec.pelvisOffset) && spec.pelvisOffset.length >= 3) {
-      bones.pelvis.position.set(
-        pelvisRest.x + (+spec.pelvisOffset[0] || 0),
-        pelvisRest.y + (+spec.pelvisOffset[1] || 0),
-        pelvisRest.z + (+spec.pelvisOffset[2] || 0),
-      );
+      studioOffsetToCharPelvis(new V3(+spec.pelvisOffset[0] || 0, +spec.pelvisOffset[1] || 0, +spec.pelvisOffset[2] || 0), bones.pelvis.position);
     }
     if (Array.isArray(spec.pelvisOffsetDelta) && spec.pelvisOffsetDelta.length >= 3) {
-      bones.pelvis.position.x += +spec.pelvisOffsetDelta[0] || 0;
-      bones.pelvis.position.y += +spec.pelvisOffsetDelta[1] || 0;
-      bones.pelvis.position.z += +spec.pelvisOffsetDelta[2] || 0;
+      bones.pelvis.position.x += (+spec.pelvisOffsetDelta[0] || 0) * charRootScale;
+      bones.pelvis.position.y += (+spec.pelvisOffsetDelta[1] || 0) * charRootScale;
+      bones.pelvis.position.z += (+spec.pelvisOffsetDelta[2] || 0) * charRootScale;
     }
 
     if (spec.pose && typeof spec.pose === 'object') {
@@ -4859,6 +5733,10 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
       if (dy) for (let i=1;i<keySamples.pos.length;i+=3) keySamples.pos[i]-=dy;
     } else if (spec.ground) groundNow(true);
     if (fresh && !spec.code) {
+      cameraRig?.bulletTime?.stop({ restoreCamera: false, silent: true });
+      cameraRig?.exitFloorCam({ restoreCamera: false, silent: true });
+      cameraRig?.setLens(DEFAULT_LENS_ID, { silent: true });
+      cameraRig?.setRollDeg(0, { silent: true });
       setOrtho(false, true);
       persp.fov = 35;
       persp.updateProjectionMatrix();
@@ -4867,7 +5745,15 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
     if (spec.camera && typeof spec.camera === 'object') {
       const C = spec.camera;
       if (C.state) applyCamState(C.state);
-      if ('ortho' in C) setOrtho(!!C.ortho, true);
+      if (C.lens) cameraRig?.setLens(C.lens, { silent: true });
+      if ('ortho' in C) {
+        if (C.ortho) {
+          cameraRig?.exitFloorCam({ restoreCamera: false, silent: true });
+          cameraRig?.setLens(DEFAULT_LENS_ID, { silent: true });
+          cameraRig?.setRollDeg(0, { silent: true });
+        }
+        setOrtho(!!C.ortho, true);
+      }
       if (C.view) fitView(C.view);
       if (C.position || C.target || C.focus || C.fov) {
         const state=camState();
@@ -4889,6 +5775,30 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
       if (Array.isArray(C.orbit)) orbitCamera(C.orbit[0] || 0, C.orbit[1] || 0);
       if (Array.isArray(C.pan)) panCamera(C.pan[0] || 0, C.pan[1] || 0);
       if (Number.isFinite(C.zoom)) zoomCamera(C.zoom);
+      if (C.floor === false || (C.floor && typeof C.floor === 'object' && C.floor.active === false)) {
+        cameraRig?.exitFloorCam({ restoreCamera: false, silent: true });
+      } else if (C.floor === true || (C.floor && typeof C.floor === 'object')) {
+        const fc = C.floor === true ? {} : C.floor;
+        if (fc.spot) {
+          cameraRig?.placeAt(fc.spot[0], fc.spot[1], {
+            height: fc.heightCm ?? cameraRig.heightCm,
+            aim: fc.aim ?? cameraRig.aimMode,
+            silent: true,
+          });
+        } else if ((C.position || C.target) && fc.heightCm == null && fc.aim == null) {
+          cameraRig?.setFloorActive(true, { silent: true });
+          cameraRig?.enforceFloorAfterOrbit();
+        } else {
+          if (!cameraRig?.floorActive) cameraRig?.enterFloorCam({ silent: true });
+          if (fc.heightCm != null) cameraRig?.setHeightCm(fc.heightCm, { silent: true });
+          if (fc.aim) cameraRig?.setAimMode(fc.aim);
+        }
+      }
+      if (C.roll != null) cameraRig?.setRollDeg(C.roll, { silent: true });
+      if (cameraRig && camera !== ortho) {
+        cameraRig.applyRoll(camera, orbit.target);
+        cameraRig.syncLensToRenderer(camera);
+      }
     }
   }
 
@@ -4920,7 +5830,10 @@ function agentRenderInspectSheet(opts = {}) {
   g.fillStyle = '#1f1a24'; g.font = 'bold ' + F(20); g.textBaseline = 'top';
   g.fillText(opts.title || `AI 自检四视图 · ${BASE_NAME[ANIM_NAME] || ANIM_NAME}`, PAD, 14);
   g.fillStyle = '#736a7a'; g.font = F(12.5);
-  g.fillText(`画风:${ART_NAMES[artStyle] || artStyle}  场景:${LIVE_SCENE_NAMES[liveScene] || liveScene}  表情:${matchFacePreset(faceExpr) || `${faceExpr.eye}/${faceExpr.mouth}`}`, PAD, 38);
+  const rigInfo = cameraRig && (cameraRig.lensId !== DEFAULT_LENS_ID || Math.abs(cameraRig.rollDeg) > 0.01 || cameraRig.floorActive)
+    ? `  镜头:${cameraRig.lens.name}${Math.abs(cameraRig.rollDeg) > 0.01 ? ` 斜${cameraRig.rollDeg > 0 ? '+' : ''}${cameraRig.rollDeg}°` : ''}${cameraRig.floorActive ? ' 地面机位' : ''}`
+    : '';
+  g.fillText(`画风:${ART_NAMES[artStyle] || artStyle}  场景:${LIVE_SCENE_NAMES[liveScene] || liveScene}  表情:${matchFacePreset(faceExpr) || `${faceExpr.eye}/${faceExpr.mouth}`}${rigInfo}`, PAD, 38);
 
   const preview = opts.preview;
   let curCell;
@@ -4971,14 +5884,17 @@ function agentRenderCanvas(opts = {}) {
   if (opts.theme && !Object.hasOwn(PHOTO_SCENE_MAP, opts.theme)) throw new Error('未知拍照场景: ' + opts.theme);
   if (opts.ratio && !Object.hasOwn(PHOTO_RATIOS, opts.ratio)) throw new Error('不支持的构图比例: ' + opts.ratio);
   if (opts.view && opts.view !== 'video' && !Object.hasOwn(VIEW_DIR, opts.view)) throw new Error('未知视角: ' + opts.view);
+  if (opts.lens && !LENS_MAP[opts.lens]) throw new Error('未知光学镜头: ' + opts.lens);
+  if (opts.roll != null && (!Number.isFinite(Number(opts.roll)) || Math.abs(Number(opts.roll)) > 28)) throw new Error('斜拍角度须在 -28 到 28 度之间');
   if (mode === 'inspect') return agentRenderInspectSheet(opts);
   if (mode === 'sheet') return contactSheet({ name: opts.title || '' });
   if (mode === 'photo') {
     const theme = opts.transparent ? 'transparent' : opts.theme || liveScene;
     return renderPhoto({
-      theme, ratio: opts.ratio || '3:4', keepCam: opts.keepCam ?? agentWorld.active,
+      theme, ratio: opts.ratio || '3:4', keepCam: opts.keepCam ?? (agentWorld.active || !!cameraRig?.floorActive),
       shadow: opts.shadow ?? true, frame: opts.frame ?? (theme !== 'none'),
       anno: !!opts.anno, hiRes: !!opts.hiRes, art: art || null, expr: opts.expr || null,
+      lens: opts.lens || null, roll: opts.roll ?? null,
       title: opts.title || null, stageOrigin: opts.stageOrigin || null,
     });
   }
@@ -5446,7 +6362,7 @@ window.__poseStudio = { ready: false, PS, setOutline: v => window.__setOutline?.
           const frames=curFrames(), fps=anim.fps;
           return { fps, duration:(frames.length-1)/fps, rom:{on:false},
             keyframes:frames.map((fr,i)=>({ t:i/fps,
-              pelvisOffset:new V3().fromArray(fr.p).sub(pelvisRest).toArray(),
+              pelvisOffset:new V3().fromArray(fr.p).sub(nativePelvisRest).toArray(),
               pose:Object.fromEntries(JOINTS.map(({id})=>{
                 const q=new THREE.Quaternion().fromArray(fr.q[id] || [0,0,0,1]).normalize();
                 const e=new THREE.Euler().setFromQuaternion(q);
@@ -5484,8 +6400,12 @@ window.__poseStudio = { ready: false, PS, setOutline: v => window.__setOutline?.
   groundContact,
   smplxImport,
   cameraRig,
+  character: characterCtrl,
   get wardrobe() { return wardrobe; },
   get tissue() { return tissue; },
+  get bodyShape() { return bodyShape; },
+  get garmentFit() { return garmentFit; },
+  get layerAO() { return layerAO; },
   inspectBody,
   get armContact() { return armContact; },
   get wardrobeError() { return wardrobeError; },
@@ -5518,10 +6438,10 @@ window.__poseStudio.mob = {
   },
   get camera() { return camera; }, get selected() { return selected; }, get tool() { return tool; }, get ikEnd() { return ikEnd; }, get anim() { return anim; },
   get invOn() { return invOn(); }, get invMode() { return invMode; }, get limitsOn() { return limitsOn; },
-  scapula03: nextBody === 'next3', scapulaValue, scapulaBegin, applyScapula, scapulaEnd,
+  get scap03() { return activeCharCaps().scapula03; }, get scapula03() { return activeCharCaps().scapula03; }, scapulaValue, scapulaBegin, applyScapula, scapulaEnd,
   select, setTool, setIkEnd, ikBegin, solveIK, chestBegin, applyChestDelta, chestEnd() { chestSnap = null; }, segOf, wq, wp, setWorldQ, applyLimit, pinFix, jointEuler, beginEdit, endEdit, pause, refreshUI, updateSideTint, tintFlash,
   sideNames, movingSet, invKey, invDragBegin, invApply(D) { if (!invSnap) return; setWorldQ('pelvis', D.clone().multiply(invSnap.Qp0)); invFromPelvis(invSnap); if (multiSupportActive()) pinFix(); }, invEnd() { invSnap = null; },
   gpuPick, fitView, fitCurrent, panCamera, zoomCamera, setOrtho, updateOrthoFrustum, exportCode, loadCode, toast, openModal, dialog, copy, doExport, closeModal, undo, redo, attachGizmo,
-  unmark() { for (const j of JOINTS) j.marker.material = markerMat; },
+  unmark() { for (const j of JOINTS) if (j.marker) j.marker.material = markerMat; },
   axisSet(i, v) { axSet[i]?.set(v); }, axisEnd(i) { axSet[i]?.end(); }, get snapDeg() { return snapDeg; },
 };

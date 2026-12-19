@@ -59,6 +59,11 @@ function scalpNormals(T, src, idx) {
 }
 
 export function buildBuzz({T, bodyGltf, CRANIUM_CENTER, ease, buildPartCollector, finalizePart}, undercut = false) {
+  const opts = typeof undercut === 'object' && undercut ? undercut : { undercut: !!undercut };
+  const isUndercut = !!opts.undercut;
+  const frontRecessMm = opts.frontRecess ?? 0;
+  const centerRecessMm = opts.centerRecess ?? 0;
+  const crownCap = opts.crownCap ?? 1;
   const center = CRANIUM_CENTER.clone().multiplyScalar(1000);
   const col = buildPartCollector();
   col.groom = [];
@@ -70,7 +75,9 @@ export function buildBuzz({T, bodyGltf, CRANIUM_CENTER, ease, buildPartCollector
     let sample = lookup.get(key);
     if (!sample) {
       const a = Math.atan2(p.x,p.z-center.z);
-      const hairline = undercut ? 4.4*(1-ramp(.55,1.2,Math.abs(a)))+1.2*Math.cos(a*5) : 0;
+      const frontHide = (frontRecessMm ? frontRecessMm*(1-ramp(.68,1.15,Math.abs(a))) : 0)
+        + (centerRecessMm ? centerRecessMm*(1-ramp(.28,.62,Math.abs(a))) : 0);
+      const hairline = (isUndercut ? 4.4*(1-ramp(.55,1.2,Math.abs(a)))+1.2*Math.cos(a*5) : 0) - frontHide;
       sample = {p, angle:Math.abs(a), distance:border(a,p.y+hairline), neighbours:new Set()};
       lookup.set(key,sample);
     }
@@ -81,11 +88,11 @@ export function buildBuzz({T, bodyGltf, CRANIUM_CENTER, ease, buildPartCollector
     const {p, angle, distance:d} = v;
     const side = ramp(.57,1.19,angle), back = ramp(1.85,2.72,angle);
     const fade = ramp(mix(70,35,back),mix(149,123,back),p.y);
-    const density = mix(1,undercut ? .25+.75*ramp(65,132,p.y) : .13+.87*fade,side);
+    const density = mix(1,isUndercut ? .25+.75*ramp(65,132,p.y) : .13+.87*fade,side);
     const edge = Math.min(1,Math.max(0, .5+(d-3.2)/24));
     // Submerge the last row. Only a fraction of a millimetre stands proud
     // in the fade, while the rounded top retains a six-millimetre nap.
-    const top = ramp(100,176,p.y);
+    const top = ramp(100,176,p.y)*crownCap;
     const lift = Math.max(-1,Math.min(.32,(d-.25)*.083))
       + density*(1.6+4.1*top)*ramp(0,22,d);
     const n = p.clone().sub(center).normalize();
@@ -97,10 +104,10 @@ export function buildBuzz({T, bodyGltf, CRANIUM_CENTER, ease, buildPartCollector
     // sweeps down behind the ear. Positive distance is the solid top.
     // Let the long locks break the shaved boundary instead of drawing
     // a second dark strip below them. The standalone buzz stays straight.
-    const under = undercut ? 16*ramp(.68,1.23,angle) : 0;
+    const under = isUndercut ? 16*ramp(.68,1.23,angle) : 0;
     const corner = 136 - 39*ramp(.89,2.94,angle)+under;
     const plane = Math.max((.721-angle)*99,p.y-corner);
-    col.groom[i] = [density,edge,Math.min(1,Math.max(0,.5+plane/72)),undercut?1:0];
+    col.groom[i] = [density,edge,Math.min(1,Math.max(0,.5+plane/72)),isUndercut?1:0];
     return i;
   }
   function tri(a,b,c) {

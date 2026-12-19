@@ -1835,13 +1835,268 @@ export function createPhotoSceneEngine({ renderer, scene }) {
     }
   }
 
-  function postFinish(g, w, renH, { sceneId }) {
+  function postFinish(g, w, renH, { sceneId, fx = 'none', focusUv = [0.5, 0.5], rollDeg = 0 } = {}) {
     const cfg = PHOTO_SCENE_MAP[sceneId];
     if (!cfg || cfg.sceneIdx < 0) return;
-    // 3D 场景保持干净通透，不叠加画风纸纹/泛光污染，只保留克制的光学暗角
-    const vig = g.createRadialGradient(w * 0.5, renH * 0.46, Math.min(w, renH) * 0.42, w * 0.5, renH * 0.5, Math.max(w, renH) * 0.82);
+    const isDark = !!cfg.dark;
+    const isCyber = sceneId === 'battle-stage' || sceneId === 'neon-block' || sceneId === 'stage';
+    const mode = (fx === 'cinema' || fx === 'poster' || fx === 'neon') ? fx : 'none';
+
+    if (mode !== 'none' && w >= 64 && renH >= 64) {
+      const fxX = Math.max(0.15, Math.min(0.85, focusUv?.[0] ?? 0.5)) * w;
+      const fxY = Math.max(0.15, Math.min(0.85, 1 - (focusUv?.[1] ?? 0.5))) * renH;
+      const diag = Math.hypot(w, renH);
+      const minD = Math.min(w, renH);
+      const rollRad = -(Number(rollDeg) || 0) * Math.PI / 180;
+
+      // 1) 三阶高饱和 HDR 高光泛光（Bloom）+ 峰值变形宽银幕拉丝炫光（Anamorphic Flare）
+      try {
+        const bw = Math.max(64, Math.min(480, Math.round(w * 0.25)));
+        const bh = Math.max(48, Math.min(480, Math.round(renH * 0.25)));
+        const bright = document.createElement('canvas');
+        bright.width = bw; bright.height = bh;
+        const bg = bright.getContext('2d', { willReadFrequently: true });
+        bg.drawImage(g.canvas, 0, 0, w, renH, 0, 0, bw, bh);
+        const img = bg.getImageData(0, 0, bw, bh);
+        const d = img.data;
+        const peakCanvas = document.createElement('canvas');
+        peakCanvas.width = bw; peakCanvas.height = bh;
+        const pg = peakCanvas.getContext('2d');
+        const pImg = pg.createImageData(bw, bh);
+        const pd = pImg.data;
+        const thr = isDark ? (mode === 'neon' ? 96 : 108) : 182;
+        const invSpan = 1 / Math.max(1, 255 - thr);
+        const boost = mode === 'neon' ? 1.85 : (mode === 'poster' ? 1.58 : 1.48);
+        const pThr = isDark ? 164 : 214;
+        const pInv = 1 / Math.max(1, 255 - pThr);
+        for (let i = 0; i < d.length; i += 4) {
+          const r = d[i], gr = d[i + 1], b = d[i + 2];
+          const peak = Math.max(r, gr, b);
+          const minC = Math.min(r, gr, b);
+          const sat = (peak - minC) / Math.max(1, peak);
+          const lum = 0.2126 * r + 0.7152 * gr + 0.0722 * b;
+          const m = Math.max(lum, peak * 0.90);
+          // 色度加权泛光门控：彩色射灯/霓虹灯带饱满发光，而主角白衣、白球鞋与面部高光克制不发雾、不冲毁赛璐珞描边！
+          const satRamp = Math.min(1, Math.max(0, (sat - 0.16) / 0.36));
+          const chromaGate = isDark ? (0.14 + 0.86 * satRamp) : (0.24 + 0.76 * satRamp);
+          if (m <= thr) {
+            d[i] = d[i + 1] = d[i + 2] = 0;
+          } else {
+            const k = Math.pow((m - thr) * invSpan, 1.38) * boost * chromaGate;
+            const sr = Math.max(0, r + (r - lum) * 0.42);
+            const sg = Math.max(0, gr + (gr - lum) * 0.42);
+            const sb = Math.max(0, b + (b - lum) * 0.42);
+            d[i] = Math.min(255, Math.round(sr * k));
+            d[i + 1] = Math.min(255, Math.round(sg * k));
+            d[i + 2] = Math.min(255, Math.round(sb * k));
+          }
+          if (m > pThr && (sat > 0.22 || m > 246)) {
+            const flareGate = sat > 0.22 ? (0.35 + 0.65 * satRamp) : 0.25;
+            const pk = Math.pow((m - pThr) * pInv, 1.30) * 1.85 * flareGate;
+            // 变形镜头镀膜偏色：暗舞台冷青拉丝，暖舞台琥珀拉丝
+            const tr = isCyber ? 0.76 : 1.08;
+            const tg = isCyber ? 0.98 : 0.96;
+            const tb = isCyber ? 1.18 : 0.80;
+            pd[i] = Math.min(255, Math.round(r * pk * tr));
+            pd[i + 1] = Math.min(255, Math.round(gr * pk * tg));
+            pd[i + 2] = Math.min(255, Math.round(b * pk * tb));
+            pd[i + 3] = 255;
+          }
+        }
+        bg.putImageData(img, 0, 0);
+        pg.putImageData(pImg, 0, 0);
+
+        const blurPass = (src, tw, th, px) => {
+          const c2 = document.createElement('canvas'); c2.width = tw; c2.height = th;
+          const x2 = c2.getContext('2d');
+          x2.filter = `blur(${Math.max(1, px).toFixed(1)}px)`;
+          x2.drawImage(src, 0, 0, tw, th);
+          x2.filter = 'none';
+          return c2;
+        };
+        const tight = blurPass(bright, bw, bh, Math.max(2, bw * 0.016));
+        const mid = blurPass(tight, Math.max(48, Math.round(bw * 0.55)), Math.max(36, Math.round(bh * 0.55)), Math.max(3, bw * 0.032));
+        const wide = blurPass(mid, Math.max(32, Math.round(bw * 0.32)), Math.max(24, Math.round(bh * 0.32)), Math.max(4, bw * 0.052));
+
+        g.save();
+        g.globalCompositeOperation = 'screen';
+        g.globalAlpha = isDark ? (mode === 'neon' ? 0.78 : mode === 'poster' ? 0.66 : 0.62) : 0.40;
+        g.drawImage(tight, 0, 0, w, renH);
+        g.globalAlpha = isDark ? (mode === 'neon' ? 0.58 : mode === 'poster' ? 0.46 : 0.44) : 0.28;
+        g.drawImage(mid, 0, 0, w, renH);
+        g.globalAlpha = isDark ? (mode === 'neon' ? 0.42 : 0.30) : 0.18;
+        g.drawImage(wide, 0, 0, w, renH);
+
+        // 变形宽银幕横拉炫光（仅针对最亮灯珠/高光点拉出精致横向镜头丝带，随荷式斜拍同步旋转）
+        const sw = Math.max(64, Math.round(bw * 0.75));
+        const sh = Math.max(10, Math.round(bh * 0.10));
+        const streak = blurPass(peakCanvas, sw, sh, Math.max(3, sw * 0.055));
+        g.save();
+        g.translate(w * 0.5, renH * 0.5);
+        g.rotate(rollRad * 0.85);
+        g.globalAlpha = isDark ? (mode === 'neon' ? 0.52 : 0.38) : 0.22;
+        g.drawImage(streak, -w * 0.68, -renH * 0.52, w * 1.36, renH * 1.04);
+        g.restore();
+
+        bright.width = bright.height = 1;
+        peakCanvas.width = peakCanvas.height = 1;
+        tight.width = tight.height = 1;
+        mid.width = mid.height = 1;
+        wide.width = wide.height = 1;
+        streak.width = streak.height = 1;
+        g.restore();
+      } catch {}
+
+      // 2) 柔化高斯羽化体积光束（完全无生硬折线边，保持深邃暗部立体层次）
+      if (mode === 'poster' || mode === 'neon') {
+        try {
+          const rw = Math.max(96, Math.min(320, Math.round(w * 0.18)));
+          const rh = Math.max(64, Math.min(320, Math.round(renH * 0.18)));
+          const rayCv = document.createElement('canvas');
+          rayCv.width = rw; rayCv.height = rh;
+          const rg = rayCv.getContext('2d');
+          const beams = isCyber
+            ? [
+                { x0: rw * 0.16, y0: -rh * 0.12, x1: rw * 0.44, y1: rh * 0.92, spread: rw * 0.20, col: mode === 'neon' ? 'rgba(48,226,255,0.28)' : 'rgba(84,205,255,0.20)' },
+                { x0: rw * 0.86, y0: -rh * 0.10, x1: rw * 0.54, y1: rh * 0.94, spread: rw * 0.22, col: mode === 'neon' ? 'rgba(255,62,165,0.26)' : 'rgba(255,108,168,0.18)' },
+              ]
+            : [
+                { x0: rw * 0.18, y0: -rh * 0.12, x1: rw * 0.56, y1: rh * 0.96, spread: rw * 0.24, col: 'rgba(255,228,168,0.20)' },
+                { x0: rw * 0.78, y0: -rh * 0.10, x1: rw * 0.52, y1: rh * 0.94, spread: rw * 0.18, col: 'rgba(255,204,136,0.14)' },
+              ];
+          rg.filter = `blur(${Math.max(8, Math.round(Math.min(rw, rh) * 0.085))}px)`;
+          for (const b of beams) {
+            const grad = rg.createLinearGradient(b.x0, b.y0, b.x1, b.y1);
+            grad.addColorStop(0, b.col);
+            grad.addColorStop(0.50, b.col.replace(/[\d.]+\)$/, '0.07)'));
+            grad.addColorStop(1, 'rgba(0,0,0,0)');
+            rg.fillStyle = grad;
+            rg.beginPath();
+            rg.moveTo(b.x0 - b.spread * 0.16, b.y0);
+            rg.lineTo(b.x0 + b.spread * 0.16, b.y0);
+            rg.lineTo(b.x1 + b.spread * 1.05, b.y1);
+            rg.lineTo(b.x1 - b.spread * 0.95, b.y1);
+            rg.closePath();
+            rg.fill();
+          }
+          rg.filter = 'none';
+          g.save();
+          g.globalCompositeOperation = 'screen';
+          g.globalAlpha = 0.85;
+          g.drawImage(rayCv, 0, 0, w, renH);
+          g.restore();
+          rayCv.width = rayCv.height = 1;
+        } catch {}
+
+        // 3) 街头动漫聚簇锥形冲击楔线（不规则成簇、外宽内锐、严格避开人物椭圆安全区与底边舞台中线）
+        g.save();
+        g.globalCompositeOperation = 'screen';
+        const clusterCenters = mode === 'neon'
+          ? [-2.68, -2.18, -0.82, -0.34, 0.36, 0.86, 2.38, 2.86]
+          : [-2.62, -0.58, 0.42, 2.54];
+        const perCluster = mode === 'neon' ? 5 : 4;
+        const safeRx = w * 0.43;
+        const safeRy = renH * 0.45;
+        const outerR = diag * 0.72;
+        let idx = 0;
+        for (const cAng of clusterCenters) {
+          for (let j = 0; j < perCluster; j++) {
+            idx++;
+            const h1 = Math.sin(idx * 127.1 + 31.7) * 43758.5453;
+            const h2 = Math.sin(idx * 269.5 + 17.3) * 43758.5453;
+            const r1 = h1 - Math.floor(h1);
+            const r2 = h2 - Math.floor(h2);
+            const ang = cAng + (j - (perCluster - 1) * 0.5) * 0.068 + (r1 - 0.5) * 0.042;
+            const ca = Math.cos(ang), sa = Math.sin(ang);
+            // 按人物椭圆安全区计算每条楔线的安全起点，确保绝不扫到人物及正下方地面
+            const ellR = 1 / Math.hypot(ca / safeRx, sa / safeRy);
+            const r0 = ellR * (0.98 + r2 * 0.24);
+            // 外框处粗锐（6~16px @1080p），向内尖锐收至 0px
+            const halfW = (0.0042 + r1 * 0.0085) * (mode === 'neon' ? 1.25 : 0.92);
+            const alpha = (isDark ? (mode === 'neon' ? 0.28 : 0.18) : 0.11) * (0.50 + 0.50 * r2);
+            const tint = mode === 'neon'
+              ? (idx % 3 === 0 ? `rgba(66,238,255,${alpha.toFixed(3)})` : idx % 3 === 1 ? `rgba(255,74,174,${alpha.toFixed(3)})` : `rgba(255,248,238,${(alpha * 1.1).toFixed(3)})`)
+              : (idx % 4 === 0 && isCyber ? `rgba(110,225,255,${alpha.toFixed(3)})` : `rgba(252,248,242,${alpha.toFixed(3)})`);
+            const gr = g.createLinearGradient(
+              fxX + ca * r0, fxY + sa * r0,
+              fxX + ca * outerR, fxY + sa * outerR,
+            );
+            gr.addColorStop(0, 'rgba(255,255,255,0)');
+            gr.addColorStop(0.28, tint);
+            gr.addColorStop(1, tint);
+            g.fillStyle = gr;
+            g.beginPath();
+            g.moveTo(fxX + ca * r0, fxY + sa * r0);
+            g.lineTo(fxX + Math.cos(ang - halfW) * outerR, fxY + Math.sin(ang - halfW) * outerR);
+            g.lineTo(fxX + Math.cos(ang + halfW) * outerR, fxY + Math.sin(ang + halfW) * outerR);
+            g.closePath();
+            g.fill();
+          }
+        }
+
+        // 4) 边缘漂浮高光微粒与前景虚化光斑（亮白炽芯 + 饱和色晕，仅落在外围四角）
+        const palettes = isCyber
+          ? [[72, 232, 255], [255, 76, 168], [255, 206, 98], [156, 128, 255]]
+          : [[255, 234, 182], [255, 204, 142], [255, 248, 228]];
+        const orbCount = mode === 'neon' ? 20 : 14;
+        for (let i = 0; i < orbCount; i++) {
+          const s1 = Math.sin(i * 91.7 + 13.3) * 43758.5453;
+          const s2 = Math.sin(i * 211.3 + 47.9) * 43758.5453;
+          const s3 = Math.sin(i * 337.9 + 7.1) * 43758.5453;
+          const u1 = s1 - Math.floor(s1), u2 = s2 - Math.floor(s2), u3 = s3 - Math.floor(s3);
+          const ang = u1 * Math.PI * 2;
+          const ca = Math.cos(ang), sa = Math.sin(ang);
+          const ellR = 1 / Math.hypot(ca / (w * 0.44), sa / (renH * 0.44));
+          const dist = ellR * (0.96 + u2 * 0.34);
+          const ox = fxX + ca * dist;
+          const oy = fxY + sa * dist;
+          if (ox < -minD * 0.04 || ox > w + minD * 0.04 || oy < -minD * 0.04 || oy > renH + minD * 0.04) continue;
+          const rad = minD * (0.005 + u3 * 0.020);
+          const [cr, cg, cb] = palettes[i % palettes.length];
+          const oa = (isDark ? (mode === 'neon' ? 0.48 : 0.34) : 0.22) * (0.50 + 0.50 * (1 - u3));
+          const og = g.createRadialGradient(ox, oy, 0, ox, oy, rad);
+          og.addColorStop(0, `rgba(255,255,255,${Math.min(0.85, oa * 1.45).toFixed(3)})`);
+          og.addColorStop(0.26, `rgba(${cr},${cg},${cb},${oa.toFixed(3)})`);
+          og.addColorStop(0.68, `rgba(${cr},${cg},${cb},${(oa * 0.32).toFixed(3)})`);
+          og.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
+          g.fillStyle = og;
+          g.beginPath();
+          g.arc(ox, oy, rad, 0, Math.PI * 2);
+          g.fill();
+        }
+
+        // 5) 霓虹冲击专属双色柔角漏光（左上电青 / 右下品红轻度氛围压边）
+        if (mode === 'neon') {
+          const leakL = g.createRadialGradient(w * 0.04, renH * 0.10, 0, w * 0.04, renH * 0.10, diag * 0.44);
+          leakL.addColorStop(0, 'rgba(38,228,255,0.26)');
+          leakL.addColorStop(0.45, 'rgba(38,228,255,0.07)');
+          leakL.addColorStop(1, 'rgba(0,0,0,0)');
+          g.fillStyle = leakL;
+          g.fillRect(0, 0, w, renH);
+
+          const leakR = g.createRadialGradient(w * 0.96, renH * 0.86, 0, w * 0.96, renH * 0.86, diag * 0.46);
+          leakR.addColorStop(0, 'rgba(255,56,158,0.28)');
+          leakR.addColorStop(0.45, 'rgba(255,56,158,0.07)');
+          leakR.addColorStop(1, 'rgba(0,0,0,0)');
+          g.fillStyle = leakR;
+          g.fillRect(0, 0, w, renH);
+        }
+        g.restore();
+      }
+
+      // 6) 克制电影级 S 曲线对比微调（压实暗部层次，保留白衣与高光细节绝不过曝）
+      g.save();
+      g.globalCompositeOperation = 'soft-light';
+      g.globalAlpha = isDark ? (mode === 'neon' ? 0.16 : 0.11) : 0.08;
+      g.drawImage(g.canvas, 0, 0, w, renH, 0, 0, w, renH);
+      g.restore();
+    }
+
+    // 克制光学暗角（纯净/特效通用）
+    const vig = g.createRadialGradient(w * 0.5, renH * 0.46, Math.min(w, renH) * 0.40, w * 0.5, renH * 0.5, Math.max(w, renH) * 0.82);
     vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, cfg.dark ? (sceneId === 'battle-stage' || sceneId === 'neon-block' ? 'rgba(6,8,16,0.22)' : 'rgba(4,8,12,0.28)') : (sceneId === 'rooftop' ? 'rgba(42,20,24,0.09)' : 'rgba(28,22,16,0.06)'));
+    const darkAlpha = mode === 'neon' ? 0.36 : mode === 'poster' ? 0.32 : (sceneId === 'battle-stage' || sceneId === 'neon-block' ? 0.22 : 0.28);
+    vig.addColorStop(1, isDark ? `rgba(5,7,14,${darkAlpha})` : (sceneId === 'rooftop' ? 'rgba(42,20,24,0.11)' : 'rgba(28,22,16,0.07)'));
     g.fillStyle = vig;
     g.fillRect(0, 0, w, renH);
   }

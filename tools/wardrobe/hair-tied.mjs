@@ -1,4 +1,7 @@
 // Head-local design in millimetres. +Z faces the viewer, +Y is up.
+import { buildBuzz } from './hair-buzz.mjs';
+import { scalpSampler } from './hair-scalp.mjs';
+
 export function buildTied(ctx) {
   const { T, skull, CRANIUM_CENTER, ease, addLock, buildPartCollector, finalizePart } = ctx;
   const { sin, cos, PI, abs, max } = Math, tau = 2 * PI;
@@ -214,76 +217,157 @@ export function buildTied(ctx) {
 
   function bun() {
     const hair = buildPartCollector(), band = buildPartCollector(), trim = buildPartCollector();
-    const axis = V(0,.846,-.53).normalize(), east = V(1,0,0), north = east.clone().cross(axis);
-    // Sweep each section along the great circle from its hairline to the tie.
-    // The changing azimuth carries the nape UP the back, never over the crown.
-    function pulled(a, t, d = 0) {
-      a = Math.atan2(sin(a),cos(a));
-      const el = ctx.anatomicalHairlineEl(a,{
-        frontY:.142, templeY:.115, sideburnY:.078, earArchY:.091, behindEarY:.052, napeY:.036,
-      }) + .028*sin(4*a+.4);
-      const start = skull.unitFromAzEl(a,el);
-      const angle = start.angleTo(axis);
-      const radial = start.clone().addScaledVector(axis,-start.dot(axis)).normalize();
-      radial.applyAxisAngle(axis, .38*t + .10*sin(PI*t));
-      const dir = axis.clone().multiplyScalar(cos(angle*(1-t))).addScaledVector(radial,sin(angle*(1-t)));
-      const az = Math.atan2(dir.x,dir.z), elev = Math.asin(dir.y);
-      const r = skull.skullR(az,elev)*1000;
-      const wave = 1.4*cos(12*a+.6*sin(5*a)) + 1.3*sin(5*a+.3) + 3*max(0,cos(a));
-      const lift = 4 + (6+wave)*sin(PI*t) + 9*ease((t-.76)/.24);
-      return head.clone().addScaledVector(dir, r+lift+d);
-    }
-    loft(hair,104,[[0,-11],[0,-3],[.009,-.5], ...steps(24).slice(1,-1).map(t=>[t,0])],
-      (a,[t,d]) => pulled(a,t,d),{comb:.56,start:head,end:pulled(0,1)});
-    // Raised sections stay broad through the temples and soften into the tie.
-    for (let i=0;i<17;i++) {
-      const a = (i+.32)*tau/17, w = sin(i*2.3);
-      const path = steps(8).map(t => pulled(a + .045*sin(PI*t),.012+t*.91,
-        -3.8 + 5.7*sin(PI*t) + w*1.5));
-      lock(hair,path,17+3*w,5.5+w,8*w,15);
-    }
-    // Loose, off-centre part and a small counter-sweep.
-    lock(hair,[[-31,151,87],[-16,143,105],[13,136,112],[43,137,99],[65,143,75]],15,7,-15,15);
-    lock(hair,[[-30,149,88],[-20,138,103],[-2,129,115],[16,122,117]],7,4,-14);
-    lock(hair,[[-25,151,89],[-39,139,100],[-57,127,94],[-71,112,82]],14,6,17);
-    for (const s of [-1,1]) {
-      const side = (pts,w,h,t) => lock(hair,pts.map(([x,y,z])=>[x*s,y,z]),w,h,s*t);
-      side([[50,132,77],[65,116,83],[69,98,79],[65,s>0?83:89,85]],12,5,20);
-      side([[61,129,72],[74,110,70],[78,90,62],[74,78,67],[70,s>0?69:64,74]],11,5,15);
-      side([[72,113,42],[85,91,43],[84,70,44],[78,57,52]],12,5,-7);
-      side([[79,101,-23],[87,82,-32],[85,62,-37],[84,50,-48]],7,4,-11);
-      side([[54,67,-60],[53,53,-72],[40,37,-74],[33,s>0?30:25,-69]],9,4,20);
-    }
-    lock(hair,[[-15,34,-75],[3,38,-85],[18,52,-90],[23,78,-94]],13,5,10);
-    // Hair compresses into a short stem, then folds out and back into itself.
-    const knot = head.clone().addScaledVector(axis,111);
-    const local = (x,y,z) => knot.clone().addScaledVector(east,x).addScaledVector(axis,y).addScaledVector(north,z);
-    const round = (a,h,r) => local(r*sin(a),h,r*cos(a));
-    const bunRows = [
-      [-27,24],[-15,23],[0,21],[7,22],[10,32],[14,39],[19,43],[25,46],[32,46],
-      [38,45],[44,42],[49,39],[53,34],[56,28],[58,21],[58,14],[56,8],
-    ];
-    loft(hair,64,bunRows,(a,[h,r]) => {
-      const t = ease((h-5)/55), b = a+2.35*t;
-      const ridge = sin(a*5+.5*sin(a)) + .55*cos(3*a);
-      const radius = r + ridge*2.7*sin(PI*t);
-      return local(radius*sin(b)*1.02-3*t, h + (2*ridge-4*sin(b))*t, radius*cos(b)*.96+2*t);
-    }, {comb:.22,start:local(0,-27,0),end:local(-5,55,3)});
+    const surface = scalpSampler(ctx);
+    const axis = V(0, .916, -.401).normalize(), east = V(1, 0, 0), north = east.clone().cross(axis);
+    const knot = head.clone().addScaledVector(axis, 107);
+    const local = (x, y, z) => knot.clone().addScaledVector(east, x).addScaledVector(axis, y).addScaledVector(north, z);
+    const round = (a, h, r) => local(r * sin(a), h, r * cos(a));
 
-    for (let i=0;i<5;i++) {
-      const a = tau*i/5, w = sin(1.6*i);
-      const pts = [[0,7,19],[.4,14,33],[.87,22,41],[1.32,37,43],[1.82,51,33],[2.24,56,15],[2.6,48,4]]
-        .map(([b,h,r]) => round(a+b,h+2*w,r+w));
-      lock(hair,pts,10+w,7,16*w,16);
+    // Matches buildBuzz(true)'s exact forehead & temple-corner hairline (131.1mm center ->
+    // 133.3mm temple corner) so ZERO exposed buzz strip or temple U-notch can ever show!
+    function hairlineY(a) {
+      const absA = abs(a);
+      if (absA < .72) {
+        const buzzLine = 137.0 - .8 * ease((absA - .42) / .30);
+        const buzzShift = 4.4 * (1 - ease((absA - .55) / .65)) + 1.2 * cos(absA * 5);
+        return buzzLine - buzzShift - .35;
+      }
+      if (absA < 1.05) return 133.27 + 1.13 * ease((absA - .72) / .33);
+      return 134.4 - 26.0 * ease((absA - 1.05) / 1.95);
     }
-    const free = (points,w,h,t) => lock(hair,points.map(p=>local(...p)),w,h,t);
-    free([[-10,17,-23],[-39,28,-24],[-48,36,-8],[-46,34,12]],8,4,20);
-    free([[3,23,-30],[24,30,-38],[41,24,-27],[46,18,-21]],8,4,-15);
-    free([[-26,48,4],[-15,55,22],[7,58,18],[20,51,0]],8,4,12);
-    loft(band,40,[[-9,20],[-8,25],[-6,27],[-2,28],[4,28],[7,27],[9,24],[8,19],[-6,18]],
-      (a,[h,r]) => round(a,h+1.3*sin(2*a),r),{loop:true});
-    cord(trim,t=>round(t*tau,-2.5+2*sin(t*tau),27.8),44,1.7,up,true);
-    return finish('bun', [[hair,0,.4],[band,2],[trim,4]]);
+
+    function pulled(a, t, off = 0) {
+      a = Math.atan2(sin(a), cos(a));
+      const startY = hairlineY(a);
+      const root = surface(a, startY * .001, -.0012).multiplyScalar(1000);
+      const startDir = root.clone().sub(head).normalize();
+      const angle = startDir.angleTo(axis);
+      const radial = startDir.clone().addScaledVector(axis, -startDir.dot(axis)).normalize();
+      const dir = axis.clone().multiplyScalar(cos(angle * (1 - t))).addScaledVector(radial, sin(angle * (1 - t)));
+      const az = Math.atan2(dir.x, dir.z), elev = Math.asin(Math.max(-1, Math.min(1, dir.y)));
+      const r = skull.skullR(az, elev) * 1000;
+      // Steps cleanly through buildBuzz before flutes begin (t <= 0.065), then stays >= +1.5mm
+      // above buildBuzz(true)'s crown lift everywhere -> zero melting-wax lines or hem dashes!
+      const lift = -1.4 * (1 - ease(t / .035))
+        + (3.4 + 4.3 * ease(t / .24) + 1.6 * sin(PI * t) + 2.8 * ease((t - .72) / .28)) * ease(t / .075);
+      return head.clone().addScaledVector(dir, r + lift + off);
+    }
+
+    // 1. ONE SILKY, FULL-LENGTH CONTINUOUS FLUTED CROWN SURFACE:
+    // Flush on buildBuzz(true)'s forehead/temple hairline, smooth crossing at undercut fade,
+    // and clear of buildBuzz everywhere above t=0.065 -> zero melting-wax lines or temple notch!
+    {
+      const n = 128;
+      const tSteps = [0, .02, .05, .085, .13, .19, .26, .34, .43, .52, .61, .70, .79, .87, .94, 1.0];
+      const grain = hair.groom ??= [];
+      const rings = tSteps.map((t, rIdx) => {
+        const u = rIdx / (tSteps.length - 1);
+        // Zero flute wobble while crossing buildBuzz (t <= 0.065) -> razor-clean rear & temple hem!
+        const fluteAmp = 1.25 * ease((t - .065) / .14) * (1 - .40 * ease((t - .70) / .30));
+        return Array.from({ length: n }, (_, k) => {
+          const a = (k / n - .5) * tau;
+          const swirl = .06 * sin(PI * t) * (a >= 0 ? 1 : -1);
+          const phi = a + swirl;
+          const primary = sin(phi * 22 + .35 * sin(phi * 5));
+          const secondary = .45 * cos(phi * 44 - .8);
+          const flute = .72 * primary + .28 * secondary;
+          const pt = pulled(a, t, fluteAmp * flute);
+          const id = vertex(hair, pt);
+          // Encode clean STREET_CUT ridge/valley contrast continuously from hairline to tie
+          const ridge01 = Math.max(0, Math.min(1, .52 + .42 * flute * ease(t / .12)));
+          grain[id] = [Math.abs(k * 2 / n - 1), u, .50 + .12 * sin(phi * 11), t < .015 ? .02 : .36 + .56 * ridge01];
+          return id;
+        });
+      });
+      for (let i = 1; i < rings.length; i++) {
+        const a = rings[i - 1], b = rings[i];
+        for (let j = 0; j < n; j++) {
+          const k = (j + 1) % n;
+          hair.addQuad(a[j], a[k], b[k], b[j]);
+        }
+      }
+      const c0 = vertex(hair, head), c1 = vertex(hair, pulled(0, 1, -.5));
+      grain[c0] = [.5, 0, .50, .02];
+      grain[c1] = [.5, 1, .50, .70];
+      for (let j = 0; j < n; j++) {
+        const k = (j + 1) % n;
+        hair.addTri(rings[0][k], rings[0][j], c0);
+        hair.addTri(rings.at(-1)[j], rings.at(-1)[k], c1);
+      }
+    }
+
+    // 2. Compact, sculpted graphic anime topknot bun core.
+    {
+      const bunRows = [
+        [-20, 17], [-11, 16.5], [0, 16], [6, 19.5], [10, 28], [15, 34.5], [21, 38.5],
+        [27, 39.5], [33, 37.5], [39, 32.5], [44, 25.5], [47, 16], [48, 7.5],
+      ];
+      const n = 56;
+      const grain = hair.groom ??= [];
+      const rings = bunRows.map(([h, r], rIdx) => {
+        const u = rIdx / (bunRows.length - 1);
+        const t = ease((h - 3) / 45);
+        return Array.from({ length: n }, (_, k) => {
+          const a = k * tau / n;
+          const b = a + 1.75 * t;
+          const ridge = sin(a * 5) + .42 * cos(3 * a + .6);
+          const rad = r + ridge * 2.2 * sin(PI * t);
+          const pt = local(rad * sin(b) * 1.02 - 1.5 * t, h + (1.6 * ridge - 2.0 * sin(b)) * t, rad * cos(b) * .98 + 1.5 * t);
+          const id = vertex(hair, pt);
+          const ridge01 = Math.max(0, Math.min(1, .5 + .35 * ridge));
+          grain[id] = [Math.abs(k * 2 / n - 1), u, .62, .42 + .48 * ridge01];
+          return id;
+        });
+      });
+      for (let i = 1; i < rings.length; i++) {
+        const a = rings[i - 1], b = rings[i];
+        for (let j = 0; j < n; j++) {
+          const k = (j + 1) % n;
+          hair.addQuad(a[j], a[k], b[k], b[j]);
+        }
+      }
+      const c0 = vertex(hair, local(0, -20, 0)), c1 = vertex(hair, local(-2, 48, 1.5));
+      grain[c0] = [.5, 0, .5, .35];
+      grain[c1] = [.5, 1, .6, .85];
+      for (let j = 0; j < n; j++) {
+        const k = (j + 1) % n;
+        hair.addTri(rings[0][k], rings[0][j], c0);
+        hair.addTri(rings.at(-1)[j], rings.at(-1)[k], c1);
+      }
+    }
+
+    // 8 varied graphic wrapping locks spiraling tightly around the topknot (organic rounded knot,
+    // no stacked finger-like protrusions on the right edge in Front 0°).
+    for (let i = 0; i < 8; i++) {
+      const a = tau * i / 8 + .15 * sin(i * 2.3), w = sin(1.9 * i);
+      const pts = [[0, 6, 17], [.44, 14, 30.5], [.94, 23, 38.5], [1.44, 34, 37.5], [1.92, 43, 25], [2.30, 46, 9]]
+        .map(([b, h, r]) => round(a + b, h + 1.8 * w, r + 1.2 * w).multiplyScalar(.001));
+      addLock(hair, pts, {
+        width: (14 + 1.4 * w) * .001, thick: .0066, segs: 16,
+        twistDeg: 12 * w, rootFraction: .70, taperPower: 1.36, crest: .0008,
+      });
+    }
+    // Two compact asymmetric tail flicks tucked behind the bun (never sticking sideways like fingers!).
+    for (const [pts, w, th, tw] of [
+      [[[4, 28, -22], [14, 32, -38], [20, 28, -46]], 11, 5.2, -13],
+      [[[-6, 24, -22], [-15, 28, -36], [-20, 22, -44]], 10, 4.8, 13],
+    ]) {
+      addLock(hair, pts.map(p => local(...p).multiplyScalar(.001)), {
+        width: w * .001, thick: th * .001, segs: 12, twistDeg: tw,
+        rootFraction: .54, taperPower: 1.56, crest: .0007,
+      });
+    }
+
+    // Crisp streetwear double-wrap hair tie lifted slightly (+2.5mm) so it catches light
+    // even from low-angle front shots (respects CAP_COLORS).
+    loft(band, 44, [[-4.5, 17], [-3.5, 22.8], [-.5, 25.5], [3.5, 25.5], [7.5, 24.2], [9.5, 21.5], [8.5, 17], [-2.5, 16]],
+      (a, [h, r]) => round(a, h + .9 * sin(2 * a), r), { loop: true });
+    cord(trim, t => round(t * tau, 1.2 + 1.3 * sin(t * tau), 25.6), 44, 1.6, up, true);
+
+    return [
+      ...buildBuzz(ctx, true).buzz,
+      ...finish('bun', [[hair, 7, .74], [band, 2, .25], [trim, 4, .25]]),
+    ];
   }
 
   return {bun:bun(),cap:baseball(),beanie:beanie()};

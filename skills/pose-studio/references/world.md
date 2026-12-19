@@ -77,6 +77,37 @@ node tools/pose-cli.mjs animate skills/pose-studio/references/grip-curl.json --r
 - `apply/patch/animate --world set.json` 读取纯场地对象，文件不包外层 world，不能和内联 world 同用。静态成片另存 `--spec-out` 或 `--code-out`，保留人物、造型、机位与场地。完整动画保留原序列 JSON。
 - GLB 复制到本机 `site/props/`，用文件内容的 SHA-256 命名。这个目录由站点提供访问且已被 Git 忽略。分享码和 JSON 只保存相对路径，换机器要把授权模型一并交付并重新导入同一文件。
 
+## 光学镜头、荷式斜拍与地面仰拍机位
+
+除了常规的 `position` / `target` / `fov` / `focus`，`camera` 还支持 6 种光学镜头（`standard` 35mm / `wide` 20mm / `fisheye` 8mm / `panoramic` 14mm / `dof` 85mm / `impact` 24mm）、荷式斜拍 `roll`（`-28..28` 度）和防穿地地面低机位 `floor`（相机高度锁在地面以上 `>= 4.5 cm`，地板永不消失）。
+
+```json
+{
+  "base": "bboy-onehand",
+  "ground": true,
+  "look": {
+    "art": "pop-noir",
+    "scene": "battle-stage",
+    "wardrobe": { "look": "flow-03", "top": "puffer-jacket", "bottom": "parachute-pants" }
+  },
+  "camera": {
+    "floor": { "heightCm": 14, "aim": "mid", "spot": [0.35, 1.65] },
+    "lens": "fisheye",
+    "roll": 14
+  }
+}
+```
+
+```powershell
+node tools/pose-cli.mjs apply --recipe battle-puffer-freeze --lens fisheye --roll -12 --out out/battle.png
+node tools/pose-cli.mjs patch --floor --lens wide --roll 10 --out out/low-angle.png
+node tools/pose-cli.mjs render --photo --lens dof --roll 0 --out out/portrait.png
+```
+
+- `camera.floor` 传 `true` 时按当前方位角进入低机位仰拍；传对象时可设 `heightCm`（`5..80`，默认 14 cm）、`aim`（`low` / `mid` / `high`）、`spot`（`[x, z]` 地面落点，单位米）；传 `false` 退出地面机位恢复自由视角。
+- 启用地面机位时，CLI 拍照默认保持当前仰拍机位（等同 `--keep-cam`）。正交视图（`ortho: true`）不能与非默认镜头、非零 `roll` 或地面机位同时使用。
+- 镜头、斜拍与地面机位状态都会随 `--spec-out`、分享码（`PS1` / `PSA1`）和 `webUrl` 完整保存，并在打开工作台或切到其他会话时自动复原。`--inspect` 四视图中第 1 格按镜头与斜拍渲染，其余三视图自动去畸变以便核对结构。
+
 ## 动态镜头
 
 动画顶层写 cameraTrack，人物姿势写 keyframes。只做运镜可用单个 t=0 的人物帧和 duration。多帧时镜头键时间落在首末人物帧的时间区间，单位秒。跟拍示例如下。
@@ -86,10 +117,23 @@ node tools/pose-cli.mjs animate skills/pose-studio/references/grip-curl.json --r
   "duration":2, "fps":24,
   "keyframes":[{"t":0},{"t":2,"pelvisOffset":[0.4,0,0]}],
   "cameraTrack":{"follow":"pelvis","orbit":30,"keys":[
-    {"t":0,"p":[0,0.3,4],"target":[0,0.1,0],"f":32},
-    {"t":2,"p":[0,0.1,2.5],"f":28,"ease":"inout"}
+    {"t":0,"p":[0,0.3,4],"target":[0,0.1,0],"f":32,"roll":-8},
+    {"t":2,"p":[0,0.1,2.5],"f":28,"roll":12,"ease":"inout"}
   ]}
 }
 ```
 
-镜头键用 p、target、f，省略项沿用上一键。到达该键的插值可设 linear、in、out、inout。follow 使 p 和 target 变为相对该帧关节的世界轴偏移。orbit 是整个区间绕注视点的总角度，正值从 +Z 朝 +X。单用 `{"orbit":360}` 即可环拍。切勿让机位穿过注视点。分步图仅抽样，长镜头还要检查成片中途是否有穿墙、遮挡和裁切。
+360° 子弹时间波浪环拍（定格姿势 + 地面机位 + 光学镜头 + 无缝高低起伏）：
+
+```json
+{
+  "base": "bboy-airchair-a",
+  "duration": 3, "fps": 24,
+  "look": { "art": "pop-noir", "scene": "neon-block" },
+  "camera": { "floor": { "heightCm": 16, "aim": "mid" }, "lens": "fisheye", "roll": 10 },
+  "keyframes": [{ "t": 0, "ground": true }],
+  "cameraTrack": { "orbit": 360, "wave": 0.35 }
+}
+```
+
+镜头键用 `p`、`target`、`f`、`roll`（`-28..28°`），省略项沿用上一键。到达该键的插值可设 `linear`、`in`、`out`、`inout`。`follow` 使 `p` 和 `target` 变为相对该帧关节的世界轴偏移。`orbit` 是整个区间绕注视点的总角度，正值从 +Z 朝 +X。`wave`（`0..1.5` 米）在环绕期间叠加首尾无缝的竖直波浪起伏，低机位下自动防穿地。初始 `camera` 的 `lens`、`roll` 和 `floor` 会在整段动画中自动保持。切勿让机位穿过注视点。分步图仅抽样，长镜头还要检查成片中途是否有穿墙、遮挡和裁切。

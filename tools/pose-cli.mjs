@@ -343,11 +343,12 @@ function parseCliArgs(argv) {
   const pos = [];
   const VALUE_FLAGS = new Set([
     'json', 'recipe', 'out', 'inspect', 'mode', 'ratio', 'theme', 'art',
+    'lens', 'roll',
     'title', 'view', 'w', 'h', 'section', 'format', 'name', 'code-out', 'web-url',
     'gif', 'mp4', 'strip', 'frames-dir', 'fps', 'hold-start', 'hold-end', 'cols',
     'session', 'spec-out', 'code-file', 'world',
   ]);
-  const SWITCHES = new Set(['photo','hires','keep-cam','no-frame','keep-frame','transparent','anno','no-daemon','help']);
+  const SWITCHES = new Set(['photo','hires','keep-cam','no-frame','keep-frame','transparent','anno','floor','no-daemon','help']);
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === '-' || !a.startsWith('--')) { pos.push(a); continue; }
@@ -369,6 +370,13 @@ function parseCliArgs(argv) {
   if (pos.length > 1 || (pos.length && flags.json)) throw new Error('请只传入一份 JSON，使用文件、- 或 --json');
   if (pos.length && !['apply','patch','animate','import-glb'].includes(cmd)) throw new Error('此命令不需要文件参数');
   if (flags.world && !['apply','patch','animate'].includes(cmd)) throw new Error('--world 只用于 apply、patch 和 animate');
+  if (flags.lens && !['standard','wide','fisheye','panoramic','dof','impact'].includes(flags.lens)) {
+    throw new Error('--lens 可用 standard、wide、fisheye、panoramic、dof、impact');
+  }
+  if (flags.roll != null && (!Number.isFinite(+flags.roll) || Math.abs(+flags.roll) > 28)) {
+    throw new Error('--roll 须为 -28 到 28 之间的度数');
+  }
+  if (flags.floor && !['apply','patch','animate'].includes(cmd)) throw new Error('--floor 只用于 apply、patch 和 animate');
   if (flags.ratio && !['3:4','1:1','16:9'].includes(flags.ratio)) throw new Error('--ratio 可用 3:4、1:1、16:9');
   if (flags['code-file'] && !['apply','patch'].includes(cmd)) throw new Error('--code-file 只用于 apply 或 patch');
   if (flags.recipe && !['apply','patch'].includes(cmd)) throw new Error('--recipe 只用于 apply 或 patch');
@@ -473,7 +481,19 @@ function readInputSpec(pos, flags) {
     if (flags.art) merged.look.art = flags.art;
     if (flags.theme && flags.theme !== 'transparent') merged.look.scene = flags.theme;
   }
-  if (flags.view) merged.camera = { view: flags.view };
+  if (flags.view || flags.lens || flags.roll != null || flags.floor) {
+    merged.camera = { ...(merged.camera && typeof merged.camera === 'object' ? merged.camera : {}) };
+    if (flags.view) {
+      delete merged.camera.state;
+      delete merged.camera.position;
+      delete merged.camera.target;
+      delete merged.camera.focus;
+      merged.camera.view = flags.view;
+    }
+    if (flags.lens) merged.camera.lens = flags.lens;
+    if (flags.roll != null) merged.camera.roll = Number(flags.roll);
+    if (flags.floor) merged.camera.floor = merged.camera.floor ?? true;
+  }
   return { spec: merged, recipeMeta };
 }
 
@@ -494,6 +514,8 @@ function buildRenderOptions(flags, recipeMeta = null, defaultMode = null) {
   if (flags.ratio) opts.ratio = flags.ratio;
   else if (recipeMeta?.photo?.ratio && mode === 'photo') opts.ratio = recipeMeta.photo.ratio;
   if (flags.art) opts.art = flags.art;
+  if (flags.lens) opts.lens = flags.lens;
+  if (flags.roll != null) opts.roll = Number(flags.roll);
   if (flags.title) opts.title = flags.title;
   else if (recipeMeta?.title && (mode === 'photo' || mode === 'sheet')) opts.title = recipeMeta.title;
   if (flags.view) opts.view = flags.view;
@@ -537,6 +559,7 @@ function summarizeSchema(desc, section = 'summary') {
     joints: desc.joints.map(j => ({ id: j.id, name: j.name, axes: j.axes, hinge: j.hinge || undefined })),
     handPresets: Object.keys(desc.hands.presets),
     world:desc.world?.objects?.types, camera:desc.camera, cameraTrack:!!desc.cameraTrack,
+    lenses: desc.camera?.lenses?.map(l => `${l.id}(${l.name})`),
     fingers: desc.fingers,
     artStyles: desc.art.map(a => `${a.id}(${a.name})`),
     scenes: desc.scenes.map(s => `${s.id}(${s.name})`),
@@ -575,7 +598,8 @@ function printHelp() {
   --no-daemon                   独立运行一次，不保留现场
   --out 图.png --inspect 四视图.png --code-out 分享码.txt --spec-out 复用.json  (apply/patch)
   --photo --theme dancehall|rooftop|court|stage|battle-stage|graffiti-cypher|neon-block|transparent
-  --art 画风ID --ratio 3:4|1:1|16:9 --hires --keep-cam --no-frame|--keep-frame --title 标题
+  --art 画风ID --lens standard|wide|fisheye|panoramic|dof|impact --roll -28..28 --floor
+  --ratio 3:4|1:1|16:9 --hires --keep-cam --no-frame|--keep-frame --title 标题
   --view front|right|back|left|top|q34|video --w 宽 --h 高 --transparent --anno  (view)
   --web-url 工作台地址          网页链接前缀，默认 ${WEB_BASE}
   --json JSON对象               也可将 UTF-8 文件路径或 - 传给 apply、patch、animate
@@ -760,7 +784,8 @@ async function main() {
       const { spec, recipeMeta } = readInputSpec(pos, flags);
       const report = await rpc('applySpec', { spec, reset: cmd === 'apply' });
       const options = buildRenderOptions(flags, recipeMeta, 'photo');
-      if (spec.camera?.position || spec.camera?.target || spec.camera?.focus || spec.camera?.fov) options.keepCam=true;
+      const floorOn = spec.camera?.floor === true || (spec.camera?.floor && typeof spec.camera.floor === 'object' && spec.camera.floor.active !== false);
+      if (spec.camera?.position || spec.camera?.target || spec.camera?.focus || spec.camera?.fov || floorOn) options.keepCam=true;
       const outputs = [];
       if (flags.out) {
         const rendered = await rpc('render', { options });
@@ -814,6 +839,12 @@ async function main() {
         seqRaw.look ??= {};
         if (flags.art) seqRaw.look.art = flags.art;
         if (flags.theme && flags.theme !== 'transparent') seqRaw.look.scene = flags.theme;
+      }
+      if (flags.lens || flags.roll != null || flags.floor) {
+        seqRaw.camera = { ...(seqRaw.camera && typeof seqRaw.camera === 'object' ? seqRaw.camera : {}) };
+        if (flags.lens) seqRaw.camera.lens = flags.lens;
+        if (flags.roll != null) seqRaw.camera.roll = Number(flags.roll);
+        if (flags.floor) seqRaw.camera.floor = seqRaw.camera.floor ?? true;
       }
       const seqInfo = await rpc('loadSequence', { seq: seqRaw, opts: loadOpts });
       const outputs = [];

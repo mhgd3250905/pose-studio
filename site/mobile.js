@@ -269,7 +269,7 @@ function buildDom(wardrobe, hasHair, artCatalog) {
     // One shared looks panel follows the breakpoint. Retire the old local
     // controls before wire() so they never bind to the same actions twice.
     $('mPaneWardrobe').replaceChildren(el(`<div id="mStudioSections" role="group" aria-label="造型分类">
-      ${[['wear','穿搭'],['hair','发型'],['face','表情'],['art','画风'],['scene','场景']].map(([id, title]) =>
+      ${[['wear','穿搭'],['body','体型'],['hair','发型'],['face','表情'],['art','画风'],['scene','场景']].map(([id, title]) =>
         `<button type="button" data-studio-section="${id}" aria-pressed="${id === 'wear'}" aria-controls="mStudioMount">${title}</button>`).join('')}
     </div>`), el('<div id="mStudioMount"></div>'));
     document.querySelectorAll('#mPaneTool .m-art-row, #mFaceToolRow, #mFaceCard').forEach(row => row.remove());

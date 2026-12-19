@@ -15,6 +15,7 @@ import { glideAngle, glideValue } from './scapula03.js';
 import * as THREE from 'three';
 import { corrWeights, corrWeightsE } from './jointcorr.js';
 import { corrWeightsK } from './jointcorr-knee.js';
+import { installElbowContact } from './jointcorr-elbow.js';
 import { corrWeightsA } from './jointcorr-hipabd.js';
 import { corrWeightsS } from './jointcorr-shoulder.js';
 import { corrWeightsS3, corrWeightsP, scapPE } from './jointcorr-scap.js';
@@ -156,6 +157,9 @@ export function installJointFix({ bones, renderer, skinned, json, meshCorrective
   // dedicated Next 03 channel supplies the rest of the 118 mm glide arc.
   // Resolve it separately before IK, without running the skin solvers.
   const scapula03 = json.extras?.nextBody?.version === 3;
+  function syncRestPositions() {
+    for (const S of SCAP_GLIDE) S.p0.copy(S.b.position);
+  }
   function updateScapula() {
     const u = scapula03 ? glideValue(bones.torso.userData.scapula03) : 0;
     const arc = glideAngle(u) * Math.PI / 180;
@@ -481,10 +485,116 @@ export function installJointFix({ bones, renderer, skinned, json, meshCorrective
   }
   const CG = GROUPS.filter(g => g.geom && g.fn); if (CG.length || BA_LIST.length || hand) patchMorphChunks();
   const CORR = CG.find(g => g.C === cfg.corr) || null;
+  const elbowContact = installElbowContact(CG.find(g => g.C === cfg.corrE), bones, json);
   let lastSkinnedChildren = -1;
   const byGeom = new Map();
   for (const g of CG) { let s = byGeom.get(g.geom); if (!s) byGeom.set(g.geom, s = []); s.push(g.meshes); }
   for (const ba of BA_LIST) { let s = byGeom.get(ba.geom); if (!s) byGeom.set(ba.geom, s = []); s.push(ba.meshes); }
+  // On the R3 hand the two dorsal surfaces crowd together in extension.
+  // Measure opposing pads on the bind mesh, then drive a shared compression
+  // profile by their signed separation. Nothing is written to the skeleton
+  // or the position buffer (the ground contact solver also uses that buffer).
+  function wristPads(group) {
+    const next = json.extras?.nextBody;
+    if (next && next.version !== 3) return [];
+    const mesh = group?.meshes.values().next().value;
+    if (!mesh || !mesh.geometry.morphTargetsRelative) return [];
+    const { geometry: g, skeleton: sk } = mesh;
+    const { position, normal } = g.attributes;
+    const targets = g.morphAttributes;
+    const pads = [];
+    const smooth = THREE.MathUtils.smoothstep;
+    for (const side of ['left', 'right']) {
+      const joint = bones[side + 'Hand'];
+      const id = sk.bones.indexOf(joint);
+      if (id < 0 || !bones[side + 'WristBend2'] || !bones[side + 'ForearmTwist6']) continue;
+      const bind = sk.boneInverses[id].clone().multiply(mesh.bindMatrix);
+      const fromLocal = new THREE.Matrix3().setFromMatrix4(bind).invert();
+      const axis = joint.position.clone().normalize();
+      const dorsal = new THREE.Vector3(0, 1, 0).addScaledVector(axis, -axis.y).normalize();
+      const lateral = new THREE.Vector3().crossVectors(axis, dorsal);
+      const p = new THREE.Vector3(), delta = new THREE.Vector3();
+      const span = .018, halfWidth = .0255;
+      const probes = [-.008, 0, .008].map(z => ({ z, r: [0, 0] }));
+      const shift = new THREE.Vector2(), du = shift.clone(), dv = shift.clone(), tmp = shift.clone();
+
+      // R3 bend rings, fitted in mm. Share compression between the two
+      // flanks. Slide skin along the crease to avoid collapsing triangles;
+      // release the proximal ridge before reaching the shared wrist seam.
+      function profile(x, y, out) {
+        const u = THREE.MathUtils.clamp(x / halfWidth, -1, 1);
+        const mask = smooth(y, .001, .016);
+        const gain = mask * (1 - u * u) ** 2;
+        const crush = smooth(y, .015, .021);
+        const slide = .5 + 7 * u + 12 * u ** 3 + crush * (.5 - u * u);
+        const lift = 8.5 - 1.5 * u + 12 * u * u + 1.5 * u ** 3 + crush * (-2.75 + u - 1.5 * u * u);
+        const relief = 1.35 * mask * smooth(-x, .012, .019) * (1 - smooth(-x, .019, halfWidth));
+        return out.set(slide * gain - .52 * relief, lift * gain - relief).multiplyScalar(.001);
+      }
+
+      const shape = new THREE.BufferAttribute(new Float32Array(position.count * 3), 3);
+      const normals = targets.normal?.length && new THREE.BufferAttribute(new Float32Array(normal.count * 3), 3);
+      const toNormal = new THREE.Matrix3().getNormalMatrix(bind);
+      const backNormal = toNormal.clone().invert();
+      for (let i = 0; i < position.count; i++) {
+        p.fromBufferAttribute(position, i).applyMatrix4(bind);
+        const s = p.dot(axis), y = p.dot(dorsal);
+        const x = s + .0015; // bias toward the forearm, short of the duplicated rim
+        if (p.y <= 0 || Math.abs(p.x) >= .028 || Math.abs(x) >= halfWidth || y <= .001) continue;
+        // Roll an 8 mm probe along the two opposed surfaces. Measure
+        // each flank separately so a high point on one edge cannot
+        // set the contact distance across the entire wrist.
+        const z = p.dot(lateral);
+        for (const probe of probes) {
+          const distance2 = (Math.abs(s) - span) ** 2 + (z - probe.z) ** 2;
+          const j = Number(s > 0);
+          probe.r[j] = Math.max(probe.r[j], y - distance2 / .016);
+        }
+        profile(x, y, shift);
+        delta.copy(dorsal).multiplyScalar(shift.y).addScaledVector(axis, shift.x).applyMatrix3(fromLocal);
+        shape.setXYZ(i, delta.x, delta.y, delta.z);
+        if (normals) {
+          // Inverse transpose of the contact deformation, evaluated
+          // once at bind time so the skin and its shading stay together.
+          const step = .00005;
+          const dx = profile(x + step, y, du).sub(profile(x - step, y, tmp)).multiplyScalar(.5 / step);
+          const dy = profile(x, y + step, dv).sub(profile(x, y - step, tmp)).multiplyScalar(.5 / step);
+          const xx = 1 + dx.x, xy = dy.x, yx = dx.y, yy = 1 + dy.y;
+          const det = xx * yy - xy * yx;
+          p.fromBufferAttribute(normal, i);
+          delta.copy(p).applyMatrix3(toNormal);
+          const nx = delta.dot(axis), ny = delta.dot(dorsal);
+          delta.addScaledVector(axis, (yy * nx - yx * ny) / det - nx)
+            .addScaledVector(dorsal, (xx * ny - xy * nx) / det - ny)
+            .applyMatrix3(backNormal).normalize().lerp(p, .38).normalize().sub(p);
+          normals.setXYZ(i, delta.x, delta.y, delta.z);
+        }
+      }
+      if (!probes.every(probe => probe.r.every(r => r > .008 && r < .03))) continue;
+      shape.name = side + 'WristContact';
+      const slot = targets.position.push(shape) - 1;
+      if (normals) targets.normal.push(normals);
+      const inverse = new THREE.Quaternion();
+      pads.push(() => {
+        // In hand coordinates the forearm approaches along the bisector.
+        // Use this frame's rotation, independent of helper update order.
+        p.copy(axis).applyQuaternion(inverse.copy(joint.quaternion).invert()).add(axis);
+        p.normalize();
+        const separation = 2 * span * p.dot(axis), bend = -p.dot(dorsal);
+        let pressure = 0;
+        for (const { r } of probes) {
+          const gap = separation - (r[0] + r[1]) * bend;
+          pressure += 1 - smooth(gap, .008, .022);
+        }
+        const load = pressure / probes.length * smooth(bend, .12, .30);
+        for (const m of group.meshes) if (m.morphTargetInfluences) m.morphTargetInfluences[slot] = load;
+      });
+    }
+    if (pads.length) for (const m of group.meshes) m.updateMorphTargets();
+    return pads;
+  }
+  const wristContact = wristPads(hand);
+  if (wristContact.length) byGeom.set(hand.geom, [...(byGeom.get(hand.geom) || []), hand.meshes]);
   function syncCloneMeshes() {
     let childSum = 0;
     for (let i = 0; i < skinned.length; i++) childSum += skinned[i].children.length;
@@ -502,9 +612,11 @@ export function installJointFix({ bones, renderer, skinned, json, meshCorrective
   }
   function corrUpdate(scene) {
     if (scene && byGeom.size) syncCloneMeshes();
+    for (const contact of wristContact) contact();
     for (const g of CG) { for (const S of Object.values(g.C.sides)) for (const src of [S.src, S.scap, S.arm?.src]) { const b = src && bones[src]; if (b) { const q = b.quaternion; g.Q[src] = [q.x, q.y, q.z, q.w]; } } // S3r：corrS3 读本侧肩胛（scap）、corrP 读本侧上臂（arm.src），见 jointcorr-scap.js ③④
       g.w = g.fn(g.C, g.Q);
       const nTot = g.geom.morphAttributes.position.length; for (const m of g.meshes) { let inf = m.morphTargetInfluences; if (inf && inf.length !== nTot) { m.updateMorphTargets(); inf = m.morphTargetInfluences; } if (inf) for (let k = 0; k < g.n; k++) inf[g.base + k] = g.w[k]; } }
+    for (const contact of elbowContact) contact();
     if (BA_LIST.length) {
       const w = backArchWeight();
       for (const ba of BA_LIST) {
@@ -572,6 +684,7 @@ export function installJointFix({ bones, renderer, skinned, json, meshCorrective
     }
     lastSkinnedChildren = -1;
   }
+  let enabled = true;
   const render = renderer.render.bind(renderer);
   function pose(scene) {
     update();
@@ -580,11 +693,11 @@ export function installJointFix({ bones, renderer, skinned, json, meshCorrective
   }
   renderer.render = function (scene, camera) {
     // Jump flood and colour grading use a full-screen quad without a rig.
-    if (!scene.userData?.__ssPost) pose(scene);
+    if (enabled && !scene.userData?.__ssPost) pose(scene);
     return render(scene, camera);
   };
   update(); corrUpdate(null);
   const info = { version: cfg.version, backArch: BA_LIST.length ? { meshes: BA_LIST.length, verts: BA_LIST.reduce((a, b) => a + b.touched, 0), state: () => ({ ...baState }), setBias: v => { baState.bias = Math.max(-0.3, Math.min(1.3, Number(v) || 0)); } } : null, limbTwist: LTC ? { skeletons: ltSk, share: LTC.share, rho: LTC.rho, phiDeg: () => Object.fromEntries(LTC.pairs.map((p, k) => [p.dst, +(ltPhi[k] * 180 / Math.PI).toFixed(2)])) } : null, spineTwist: STC ? { skeletons: stSk, share: STC.share, phiDeg: () => stPhi.map(v => +(v * 180 / Math.PI).toFixed(2)) } : null, neckTwist: NT ? { skeletons: ntSk, share: NT.share, mode: NT.mode || 'lin', phiDeg: () => +(ntPhi * 180 / Math.PI).toFixed(2) } : null, helpers: H.length, dqsVerts: nDq, segments: cfg.segments, corr: CORR ? { targets: CORR.n, meshes: CORR.meshes.size } : null, corrE: (g => g ? { targets: g.n, meshes: g.meshes.size } : null)(CG.find(g => g.C === cfg.corrE)), corrK: (g => g ? { targets: g.n, meshes: g.meshes.size, base: g.base } : null)(CG.find(g => g.C === cfg.corrK)), corrA: (g => g ? { targets: g.n, meshes: g.meshes.size, base: g.base } : null)(CG.find(g => g.C === cfg.corrA)), corrS: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrS)), corrS3: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrS3)), corrP: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrP)), corrW: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrW)), corrHS: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrHS)), corrSL: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrSL)), corrST: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrST)), corrSA: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrSA)), corrSF: (gs => gs.length ? { targets: gs[0].n, prims: gs.map(g => g.pi), meshes: gs.reduce((a, g) => a + g.meshes.size, 0), base: gs.map(g => g.base) } : null)(CG.filter(g => g.C === cfg.corrSF)) };
-  const upd = () => pose(null); // CPU sampling, contact and drawing use the same surface.
-  return { update: upd, updateScapula, registerMeshes, unregisterMeshes, info, cpuPatch, corrWeights: () => CORR ? CORR.w.slice() : null, corrWeightsE: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrE)), corrWeightsK: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrK)), corrWeightsA: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrA)), corrWeightsS: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrS)), corrWeightsS3: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrS3)), corrWeightsP: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrP)), corrWeightsW: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrW)), corrWeightsHS: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrHS)), corrWeightsSL: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrSL)), corrWeightsST: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrST)), corrWeightsSA: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrSA)), corrWeightsSF: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrSF)) };
+  const upd = () => { if (enabled) pose(null); }; // CPU sampling, contact and drawing use the same surface.
+  return { update: upd, setEnabled(v) { enabled = !!v; }, updateScapula, syncRestPositions, registerMeshes, unregisterMeshes, info, cpuPatch, corrWeights: () => CORR ? CORR.w.slice() : null, corrWeightsE: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrE)), corrWeightsK: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrK)), corrWeightsA: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrA)), corrWeightsS: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrS)), corrWeightsS3: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrS3)), corrWeightsP: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrP)), corrWeightsW: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrW)), corrWeightsHS: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrHS)), corrWeightsSL: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrSL)), corrWeightsST: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrST)), corrWeightsSA: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrSA)), corrWeightsSF: () => (g => g ? g.w.slice() : null)(CG.find(g => g.C === cfg.corrSF)) };
 }

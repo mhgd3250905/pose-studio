@@ -46,18 +46,19 @@ online/          区域服务、账号、私有工程、管理记录、流量保
 deploy/studio/   私有版打包、验包、受限服务和电脑连接工具
 site/            离线应用和在线编辑器共用资源。静态托管只用于原静态站
   studio.js（V4 工作台） studio-state.js（新版状态与兼容入口） studio*.css（工作台布局）
-  index.html  app.js（主逻辑） lib.js（姿势库/草稿/备份） store.js（IndexedDB） ui.js（界面组件） mobile.js（触屏模式）
-  art-catalog.js（画风目录） art-primitives.js（共享风格化 GLSL 原语） art-media.js、art-summer.js、art-court.js、toon*.js（按固定 ART_STYLE 编号编译画风） face-expr.js（12×12×5 豆豆眼漫画表情 3D 构造与目录） ssoutline.js（HalfFloat/MSAA、屏幕空间描边/无外框内部墨线/G-Buffer 衣缝/画纸与笔触后期） photo-scenes.js、photo-stages.js、stage-graffiti.js（3D 实时场景、街舞与嘻哈涂鸦展台及接触硬化投影） fx.js（特效） style.css  seed-assets.json（种子姿势）
+  index.html  app.js（主逻辑） lib.js（姿势库/草稿/本机目录同步） store.js（IndexedDB/本地目录存储） ui.js（界面组件） mobile.js（触屏模式）
+  body-shape.js（Next 03 参数化体型与 Pin-Height） cloth-contact.js（可更新三角形 BVH 碰撞代理） garment-fit.js（22 mm 格网迁移与 40 mm 保褶防穿模） layer-ao.js（体素层间接触阴影 AO） vrm-character.js、vrm-store.js（VRoid VRM 1.0 导入与骨骼映射）
+  art-catalog.js（画风目录） art-primitives.js（共享风格化 GLSL 原语） art-media.js、art-summer.js、art-court.js、toon*.js（按固定 ART_STYLE 编号编译画风） face-expr.js（12×12×5 豆豆眼漫画表情 3D 构造与目录） ssoutline.js（HalfFloat/MSAA、屏幕空间描边/无外框内部墨线/G-Buffer 衣缝/景深与笔触后期） photo-scenes.js、photo-stages.js、stage-graffiti.js（3D 实时场景、街舞与嘻哈涂鸦展台、4K 棚拍与接触硬化投影） fx.js（特效） style.css  seed-assets.json（种子姿势）
   anim/          底版动画 JSON（基础姿态、托马斯全旋各版本、Breaking 定格）
   model/         人体模型 GLB（新版默认 wardrobe/body-next3，旧版默认 coach-v6j，coach-v3r3-wristfix 为 V5），独立换装在 wardrobe/，发型在 hair-v5.glb
-  jointfix.js wristfix-r3.js wristfix-r2.js toon-r6.js   r3 关节与手腕驱动、V5 腕修复、卡通与绘画着色
-  vendor/        three.js r170 + addons、lz-string
+  jointfix.js jointcorr-elbow.js wristfix-r3.js wristfix-r2.js toon-r6.js   r3 关节/手腕/肘窝软组织修形、V5 腕修复、卡通与绘画着色
+  vendor/        three.js r170 + addons、@pixiv/three-vrm、lz-string
   _headers robots.txt   noindex
-docs/            WORKBENCH.md（V4 工作台）、NEXT-03.md（人体）、ART-AND-SCENES.md（美术）、FACE-EXPRESSIONS.md（表情）
+docs/            WORKBENCH.md（V4 工作台）、NEXT-03.md（人体/体型/防穿模）、ART-AND-SCENES.md（美术）、FACE-EXPRESSIONS.md（表情）
                  CHANGELOG.md（唯一台账）、VERSIONS.md（版本索引与部署号）、DEPLOY.md（部署、校验、回滚）
 deploy/md5/      每次 joint 预览部署的逐文件 md5 清单
 tests/           Playwright 无头回归脚本 + fixtures/
-tools/           pose-cli.mjs（AI Agent 暖机 CLI/守护进程）、decode.mjs（分享码/资产码/库文件解码）、rest-v3.json（解码用静止骨盆位置）、pages_upload.py（旧部署脚本）
+tools/           studio-server.mjs（支持跨浏览器本机姿势库目录同步的本地服务）、pose-cli.mjs（AI Agent 暖机 CLI/守护进程）、decode.mjs（分享码/资产码/库文件解码）、rest-v3.json（解码用静止骨盆位置）、pages_upload.py（旧部署脚本）
   deploy/        部署工具（环境变量读账号/令牌/项目/分支；deploy.sh 上传→latest_stage→回读→noindex 检查）
   joint/         关节优化 r3 构建/扫描/验证脚本，按部位分目录（见 tools/joint/README.md）
 skills/          AI Agent 技能包（pose-studio/SKILL.md + 关节轴向字典 + 美学/服装目录 + 预置配方）
@@ -66,15 +67,15 @@ package.json     playwright、lz-string 开发依赖与脚本
 
 ## 本地运行
 
-在项目根目录运行以下命令，打开 [V4 工作台](http://127.0.0.1:8989/?studio=next)。已经启动时直接访问即可。
+在项目根目录运行 `npm start`（启动内置 `tools/studio-server.mjs`，监听 `127.0.0.1:8000` 并默认将姿势库读写同步至项目根目录 `pose-library/`，跨浏览器共享且可手动切换目录），打开 [V4 工作台](http://127.0.0.1:8000/)。纯静态模式亦可运行以下命令打开 [8989 工作台](http://127.0.0.1:8989/?studio=next)：
 
 ```powershell
+npm start
+# 或纯静态服务（作品仅存当前浏览器 IndexedDB）：
 python -m http.server 8989 --bind 127.0.0.1 --directory site
 ```
 
-请固定浏览器配置、主机名和端口。换成 `localhost`、换端口或切到旧版都会看到独立的作品库。迁移前先导出库文件，再在目标工作台导入。直接用 `file://` 打开无法加载模块和模型。
-
-备用命令 `npm start` 使用 8000 端口。若使用 [备用地址](http://127.0.0.1:8000/?studio=next)，同步设置下文的 CLI 地址。
+纯静态模式下不同浏览器配置、主机名与端口各自独立；迁移前可先导出库文件或改用 `npm start` 的本地目录模式。直接用 `file://` 打开无法加载模块和模型。若使用 [8000 端口](http://127.0.0.1:8000/?studio=next)，同步设置下文的 CLI 地址。
 
 ## AI Agent 调用
 
@@ -99,8 +100,13 @@ CLI 自动启动独立浏览器，渲染不占用用户的工作台页面。返�
 ```bash
 npm install
 npx playwright install chromium      # Linux 缺系统库时：npx playwright install --with-deps chromium
-node tests/workbench.mjs            # V4 桌面和手机视口、作品库、导出与恢复
-npm run test:edit                    # 连续编辑、裤装和衣摆接触
+node tests/workbench.mjs                  # V4 桌面和手机视口、作品库、导出与恢复
+node tests/body-shape-and-cloth-fit.mjs   # Next 03 参数化体型、锁定身高、BVH 防穿模与 Layer AO
+node tests/elbow-contact.mjs site/model/wardrobe/body-next3.glb  # Next 03 肘窝修形回归
+node tests/wrist-contact.mjs              # 手腕背伸软组织挤压回归
+node tests/vrm-import.mjs                 # VRoid VRM 1.0 导入与骨骼映射
+node tests/local-library-dir.mjs          # 跨浏览器本机姿势库目录同步
+npm run test:edit                         # 连续编辑、裤装和衣摆接触
 npm run test:ink                     # 运动中的领口、肩部描边
 npm run test:paint                   # 油画与水粉五官、遮挡和透明度
 npm run test:pose-cli                # Agent 配方、交接和动作序列
@@ -148,4 +154,4 @@ Git `main` 管理源码。Pages 通过 Direct Upload 独立发布。本地保存
 
 ## 坐标与分享码约定（摘要）
 
-模型面朝 +Z，+X 为模型左侧，Y 向上，单位米；静止姿势为 T 字站姿，所有骨骼局部旋转为单位四元数，所以分享码里的四元数就是「相对静止姿势的局部旋转」，欧拉顺序 XYZ。右侧骨骼与左侧镜像（同一动作右侧 Y、Z 分量符号相反）。`PS1.` = `PS1.` + `LZString.compressToEncodedURIComponent(JSON)`，基础字段见 `docs/v4/RELEASE.md` 第四节。Next 03 在肩胛滑动量非零时另存可选字段 `scapula03`（−1 至 1，旧码缺省为 0）。旋转已经保存在关节数据中，读入时无需再次旋转。
+模型面朝 +Z，+X 为模型左侧，Y 向上，单位米；静止姿势为 T 字站姿，所有骨骼局部旋转为单位四元数，所以分享码里的四元数就是「相对静止姿势的局部旋转」，欧拉顺序 XYZ。右侧骨骼与左侧镜像（同一动作右侧 Y、Z 分量符号相反）。`PS1.` = `PS1.` + `LZString.compressToEncodedURIComponent(JSON)`，基础字段见 `docs/v4/RELEASE.md` 第四节。Next 03 在肩胛滑动量非零时另存可选字段 `scapula03`（−1 至 1，旧码缺省为 0），在参数化体型非默认时另存可选字段 `bodyShape`（旧码缺省为标准默认）。旋转已经保存在关节数据中，读入时无需再次旋转。

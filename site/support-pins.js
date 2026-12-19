@@ -4,10 +4,10 @@ import { forefootLimit } from './rom.js';
 // The palm points are pad vertices from coach-v6j's planted hands, in wrist-local metres.
 const PALM_OFFSETS = { leftHand: [0.04572, -0.02605, 0.03023], rightHand: [-0.04588, -0.02584, 0.03034] };
 
-export function supportOptions(bones, forefootOffsets) {
+export function supportOptions(bones, forefootOffsets, palmOffsets = PALM_OFFSETS) {
   return [
-    { id: 'leftHand', end: 'leftHand', label: '左手掌', offset: PALM_OFFSETS.leftHand },
-    { id: 'rightHand', end: 'rightHand', label: '右手掌', offset: PALM_OFFSETS.rightHand },
+    { id: 'leftHand', end: 'leftHand', label: '左手掌', offset: palmOffsets?.leftHand ?? PALM_OFFSETS.leftHand },
+    { id: 'rightHand', end: 'rightHand', label: '右手掌', offset: palmOffsets?.rightHand ?? PALM_OFFSETS.rightHand },
     { id: 'leftToe', end: 'leftFoot', label: '左前脚掌', offset: forefootOffsets.leftToe },
     { id: 'rightToe', end: 'rightFoot', label: '右前脚掌', offset: forefootOffsets.rightToe },
   ].filter(({ id, end, offset }) => bones[id] && bones[end] && offset);

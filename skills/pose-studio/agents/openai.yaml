@@ -1,4 +1,4 @@
 interface:
   display_name: "Pose Studio V4"
-  short_description: "用工作台和 CLI 编辑人体与手指，搭建 3D 场景、布光并拍摄动画"
+  short_description: "用工作台和 CLI 编辑 Next 03 人体、街头穿搭与手指，搭配 16 种画风、7 个实景、光学镜头、斜拍与地面机位拍摄动画"
   default_prompt: "使用 $pose-studio 在新版工作台制作一组运动姿势，检查四视图并交付成片和可编辑源文件。"

@@ -11,6 +11,7 @@ test-results/
 tests/out/
 site/props/
 out/
+pose-library/
 # 备份与临时
 *.bak*
 *~

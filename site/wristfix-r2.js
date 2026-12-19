@@ -65,13 +65,14 @@ export function installWristFix({ bones, renderer }) {
       finally { return prevHook.apply(this, args); }
     };
   }
+  let enabled = true;
   const render = renderer.render.bind(renderer);
   renderer.render = function (scene, camera) {
-    if (scene.userData?.__ssPost) return render(scene, camera);
+    if (!enabled || scene.userData?.__ssPost) return render(scene, camera);
     if (!hubOn()) { drive(); return render(scene, camera); }   // 无 hub：与 r1 完全一致（render 前驱动）
     for (const s of sides) { S[s].snapF.copy(S[s].fa.quaternion); S[s].snapH.copy(S[s].hand.quaternion); }
     armed = true; hook(scene);
     try { return render(scene, camera); } finally { armed = false; }
   };
-  return { update: drive, stats, sides };
+  return { update: drive, setEnabled(v) { enabled = !!v; }, stats, sides };
 }

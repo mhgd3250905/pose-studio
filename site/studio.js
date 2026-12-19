@@ -20,7 +20,7 @@ const colors = (kind, list, custom = false) => `<div class="nx-swatches">${list.
   return `<button type="button" data-kind="${kind}" data-id="${c.id}" title="${c.name}" aria-label="${c.name}" aria-pressed="false" style="--fill:${fill}"></button>`;
 }).join('')}${custom ? `<label class="nx-custom" title="自选颜色">${icon('plus')}<input type="color" data-color="${kind}" aria-label="自选颜色"></label>` : ''}</div>`;
 const slots = [['top','上衣','shirt'],['bottom','下装','pants'],['footwear','鞋子','shoe']];
-const looks = {wear:'穿搭', hair:'发型', face:'表情', art:'画风', scene:'场景'};
+const looks = {wear:'穿搭', body:'体型', hair:'发型', face:'表情', art:'画风', scene:'场景'};
 const isPortrait = key => key === 'hair' || key === 'face';
 const preferred = ['court-ink','pop-noir','risograph','concept-paint','fashion-ink','ghibli','cel-anime','indie','pen','oil-classic','arcane'];
 const preferredScenes = ['battle-stage','graffiti-cypher','neon-block','dancehall','rooftop','court','stage'];
@@ -44,6 +44,45 @@ function garmentPanel(w) {
         ${colors(key,w.palettes[key],key!=='footwear')}</div>`;
     }).join('')}`;
 }
+function bodyPanel(bs, gf, lao) {
+  if (!bs) return '<p>当前兼容模型不支持参数化体型调节，请切换至 Next 03。</p>';
+  const frameParams = bs.params.filter(p => p.group === 'frame');
+  const contourParams = bs.params.filter(p => p.group === 'contour');
+  const sliderRow = p => `<div class="nx-body-row">
+    <label for="nxBs_${p.id}"><span>${p.label}</span><output data-bs-out="${p.id}">0%</output></label>
+    <input id="nxBs_${p.id}" type="range" min="${p.min}" max="${p.max}" step="${p.step}" value="0" data-body-param="${p.id}">
+  </div>`;
+  return `<div class="nx-body-stats" id="nxBodyStats">
+      <div><small>身高</small><b data-bm="stature">—</b></div>
+      <div><small>肩宽</small><b data-bm="shoulder">—</b></div>
+      <div><small>腿长</small><b data-bm="leg">—</b></div>
+      <div><small>头身比</small><b data-bm="ratio">—</b></div>
+    </div>
+    <div class="nx-body-toolbar">
+      <label class="nx-body-pin" title="开启后调节腿长、躯干长或头身比时自动保持总身高不变">
+        <input type="checkbox" id="nxPinHeight" checked><span>锁定身高</span>
+      </label>
+      <button type="button" id="nxBodyReset" class="nx-link-btn">重置默认</button>
+    </div>
+    <div class="nx-subhead">体型预设</div>
+    <div class="nx-body-presets">${bs.presets.map(p =>
+      `<button type="button" class="nx-body-preset" data-body-preset="${p.id}" title="${p.sub}" aria-pressed="false"><b>${p.name}</b><small>${p.sub}</small></button>`
+    ).join('')}</div>
+    <div class="nx-piece">
+      <div class="nx-subhead">骨架与比例</div>
+      <div class="nx-body-sliders">${frameParams.map(sliderRow).join('')}</div>
+    </div>
+    <div class="nx-piece">
+      <div class="nx-subhead">围度与肌群</div>
+      <div class="nx-body-sliders">${contourParams.map(sliderRow).join('')}</div>
+    </div>
+    <div class="nx-piece nx-cloth-fit-box">
+      <div class="nx-subhead">服装防穿模与贴合</div>
+      <label class="nx-body-toggle"><input type="checkbox" id="nxClothFit" ${gf?.enabled !== false ? 'checked' : ''}><span>BVH 保褶防穿模</span></label>
+      <label class="nx-body-toggle"><input type="checkbox" id="nxLayerAO" ${lao?.enabled !== false ? 'checked' : ''}><span>层间接触阴影 AO</span></label>
+      <div class="nx-cloth-stats" id="nxClothStats">等待服装检测…</div>
+    </div>`;
+}
 function buildLooks(s) {
   const pane=document.createElement('div');
   pane.id='studioLooks';
@@ -51,7 +90,15 @@ function buildLooks(s) {
   const order = x => preferred.includes(x.id) ? preferred.indexOf(x.id) : preferred.length;
   const sceneOrder = x => preferredScenes.includes(x.id) ? preferredScenes.indexOf(x.id) : preferredScenes.length;
   const grid = (kind,items,cls='') => '<div class="nx-grid '+cls+'">'+items.map(x=>card(kind,x)).join('')+'</div>';
-  pane.innerHTML = `<section data-shelf="wear">${garmentPanel(s.wardrobe)}</section>
+  pane.innerHTML = `${!window.__STUDIO_ONLINE__ ? `<div id="nxCharPanel" class="nx-char-panel">
+      <div class="nx-subhead"><span>人物角色</span><button id="nxImportVrm" type="button" class="nx-vrm-btn" title="读取带内嵌资源的 VRM 1.0 (.vrm)；请另行保留可编辑的 .vroid 工程">${icon('upload')}导入 VRM</button></div>
+      <div id="nxCharList" class="nx-char-list"></div>
+      <div id="nxCharMissing" class="nx-char-missing" hidden><span></span><button type="button" id="nxCharRelink">重新选择 .vrm</button></div>
+      <p class="nx-char-hint">支持选文件或拖入 VRM 1.0 (.vrm)，请保留可编辑的 .vroid 原工程；仅存于本机浏览器。</p>
+    </div>
+    <div id="nxVrmInfo" class="nx-vrm-info" hidden></div>` : ''}
+    <section data-shelf="wear">${garmentPanel(s.wardrobe)}</section>
+    <section data-shelf="body" hidden>${bodyPanel(s.bodyShape, s.garmentFit, s.layerAO)}</section>
     <section data-shelf="hair" hidden>
       <div class="nx-subhead">精选发型</div>${grid('hair',h.styles.filter(x=>x.featured),'nx-heads')}
       <div class="nx-piece" id="nxHairTint"><div class="nx-subhead">发色</div>${colors('color',h.colors)}</div>
@@ -62,7 +109,7 @@ function buildLooks(s) {
       <div class="nx-piece">${[['eye','眼睛',f.eyes],['brow','眉毛',f.brows],['mouth','嘴巴',f.mouths]].map(([key,label,items])=>
         `<label>${label}<select data-feature="${key}">${options(items)}</select></label>`).join('')}</div>
     </section>
-    <section data-shelf="art" hidden>${grid('art',[...s.art.catalog].sort((a,b)=>order(a)-order(b)),'nx-tiles')}</section>
+    <section data-shelf="art" hidden><div id="nxVrmArtNote" class="nx-vrm-note" hidden>当前为 VRoid 角色（保留原 MToon 材质），画风滤镜仅作用于 Next 03，切回后自动恢复。</div>${grid('art',[...s.art.catalog].sort((a,b)=>order(a)-order(b)),'nx-tiles')}</section>
     <section data-shelf="scene" hidden>${grid('scene',[...s.scene.catalog].sort((a,b)=>sceneOrder(a)-sceneOrder(b)),'nx-tiles')}</section>`;
   return pane;
 }
@@ -78,7 +125,7 @@ function mountEditor(s) {
     <a href="?studio=classic" title="打开旧版工作台">${icon('history')}旧版</a></nav>
     <aside id="nxSide">
       <header><h2 id="nxTitle">角色造型</h2><span id="nxVersion">${w?.catalog.body==='body-next3.glb'?'Next 03':'兼容模式'}</span></header>
-      <div id="nxTabs">${['wear','hair','face'].map(k=>`<button data-part="${k}">${looks[k]}</button>`).join('')}</div>
+      <div id="nxTabs">${['wear','body','hair','face'].filter(k=>k!=='body'||!!s.bodyShape).map(k=>`<button data-part="${k}">${looks[k]}</button>`).join('')}</div>
       <div id="nxScroll"></div>
     </aside>`);
   stage.insertAdjacentHTML('beforeend',`<div id="nxMedia" class="ov">
@@ -141,15 +188,20 @@ function mountEditor(s) {
     section=key;
     if(!['art','scene'].includes(key))part=key;
     const tabbed=part===key;
+    const isVrm=!!s.character?.isVrm;
     $('nxTitle').textContent=tabbed?'角色造型':key==='art'?'美术画风':'场景背景';
-    $('nxVersion').textContent=tabbed?(w?.catalog.body==='body-next3.glb'?'Next 03':'兼容模式'):
+    $('nxVersion').textContent=tabbed?(isVrm?'VRM 1.0':w?.catalog.body==='body-next3.glb'?'Next 03':'兼容模式'):
       (key==='art'?s.art.catalog.length+' 种画风':s.scene.catalog.length+' 个场景');
-    $('nxTabs').hidden=!tabbed;
+    $('nxTabs').hidden=!tabbed || isVrm;
     for(const b of $('nxTabs').children)b.setAttribute('aria-pressed',b.dataset.part===key);
-    for(const p of pane.children)p.hidden=p.dataset.shelf!==key;
+    const charPanel=pane.querySelector('#nxCharPanel');
+    const vrmInfo=pane.querySelector('#nxVrmInfo');
+    if(charPanel)charPanel.hidden=!tabbed || key==='body';
+    if(vrmInfo)vrmInfo.hidden=!(tabbed && isVrm);
+    for(const p of pane.querySelectorAll('[data-shelf]'))p.hidden=p.dataset.shelf!==key || (tabbed && isVrm);
     pane.parentElement.scrollTop=0;
     edit(false);
-    if(isPortrait(key))frameHead();else endPortrait();
+    if(isPortrait(key) && !isVrm)frameHead();else endPortrait();
     sync();
   }
   function navigate(next){
@@ -209,6 +261,104 @@ function mountEditor(s) {
     }
     $('nxMedia').querySelector('[data-jump="art"] span').textContent=s.art.names[s.art.style];
     $('nxMedia').querySelector('[data-jump="scene"] span').textContent=s.scene.names[s.scene.id];
+    const bs = s.bodyShape;
+    if (bs) {
+      const st = bs.state, activePreset = bs.matchPreset(), m = bs.measurements();
+      const setBm = (k, txt) => { const el = pane.querySelector(`[data-bm="${k}"]`); if (el) el.textContent = txt; };
+      setBm('stature', m.statureCm + ' cm');
+      setBm('shoulder', m.shoulderCm + ' cm');
+      setBm('leg', m.legCm + ' cm');
+      setBm('ratio', m.headRatio + ' 头');
+      const pinEl = pane.querySelector('#nxPinHeight');
+      if (pinEl) pinEl.checked = !!st.pinHeight;
+      for (const b of pane.querySelectorAll('[data-body-preset]')) {
+        b.setAttribute('aria-pressed', String(b.dataset.bodyPreset === activePreset));
+      }
+      for (const inp of pane.querySelectorAll('[data-body-param]')) {
+        const id = inp.dataset.bodyParam, val = st[id] ?? 0;
+        if (document.activeElement !== inp) inp.value = String(val);
+        const out = pane.querySelector(`[data-bs-out="${id}"]`);
+        if (out) out.textContent = (val > 0 ? '+' : '') + val + '%';
+      }
+      const cfEl = pane.querySelector('#nxClothFit');
+      if (cfEl && s.garmentFit) cfEl.checked = !!s.garmentFit.enabled;
+      const aoEl = pane.querySelector('#nxLayerAO');
+      if (aoEl && s.layerAO) aoEl.checked = !!s.layerAO.enabled;
+      const csEl = pane.querySelector('#nxClothStats');
+      if (csEl) {
+        const gs = s.garmentFit?.stats, as = s.layerAO?.stats;
+        if (!gs?.enabled) csEl.textContent = 'BVH 防穿模已关闭';
+        else if (!gs.activeGarments) csEl.textContent = '当前为素体（无服装）';
+        else csEl.textContent = `已护航 ${gs.activeGarments} 件服装 · 推离 ${gs.pushedVerts} 点（最大 ${gs.maxPushMm} mm）` + (as?.enabled ? ` · 接触阴影 ${as.shadedVerts} 点` : '');
+      }
+    }
+    const vrmArtNote=pane.querySelector('#nxVrmArtNote');
+    if(vrmArtNote)vrmArtNote.hidden=!s.character?.isVrm;
+    syncCharacterUI();
+  }
+  const escHtml = str => String(str ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  let charSyncSeq = 0;
+  async function syncCharacterUI() {
+    const listBox = pane.querySelector('#nxCharList');
+    if (!listBox || !s.character || window.__STUDIO_ONLINE__) return;
+    const seq = ++charSyncSeq;
+    const info = s.character.current;
+    const isVrm = info.kind === 'vrm';
+    const tabbed = !['art', 'scene'].includes(section);
+    if (tabbed) {
+      $('nxVersion').textContent = isVrm ? 'VRM 1.0' : (w?.catalog.body === 'body-next3.glb' ? 'Next 03' : '兼容模式');
+      $('nxTabs').hidden = isVrm;
+      const charPanel = pane.querySelector('#nxCharPanel');
+      if (charPanel) charPanel.hidden = section === 'body';
+      const vrmInfo = pane.querySelector('#nxVrmInfo');
+      if (vrmInfo) vrmInfo.hidden = !isVrm;
+      for (const p of pane.querySelectorAll('[data-shelf]')) p.hidden = p.dataset.shelf !== section || isVrm;
+    }
+    const missEl = pane.querySelector('#nxCharMissing');
+    if (missEl) {
+      missEl.hidden = !info.pendingCharRef;
+      if (info.pendingCharRef) {
+        missEl.querySelector('span').textContent = `当前作品引用的 VRM「${info.pendingCharRef.name || info.pendingCharRef.id}」不在本机库中`;
+      }
+    }
+    const vrmInfo = pane.querySelector('#nxVrmInfo');
+    if (vrmInfo && isVrm) {
+      const bs = info.boneSummary || {};
+      const toeTxt = bs.forefoot?.length ? `${bs.forefoot.length}/2 前脚掌已启用` : '无独立前脚掌（已保留原通道）';
+      const mergeTxt = bs.merged?.length
+        ? `已合并缺省骨：${bs.merged.map(m => `${m.id}→${m.target}`).join('、')}`
+        : '20/20 核心主关节完整';
+      vrmInfo.innerHTML = `<div class="nx-vrm-head">
+          ${info.thumb ? `<img src="${escHtml(info.thumb)}" alt="">` : `<div class="nx-vrm-ph">${icon('person')}</div>`}
+          <div><b>${escHtml(info.name)}</b><small>VRM 1.0 · ${bs.materialCount ?? '—'} 材质 · 髋高 ${bs.hipHeightCm ?? '—'} cm</small></div>
+        </div>
+        <div class="nx-vrm-meta">${escHtml(mergeTxt)} · ${escHtml(toeTxt)}</div>
+        <div class="nx-vrm-sub">仅限 Next 03（切回时自动恢复原数据）：</div>
+        <ul class="nx-vrm-caps">${(info.unsupportedCapabilities || []).map(x => `<li>${escHtml(x)}</li>`).join('')}</ul>
+        <div class="nx-vrm-actions">
+          <button type="button" data-char-action="pose" class="primary">去摆姿编辑</button>
+          <button type="button" data-char-action="native">切回 Next 03</button>
+        </div>`;
+    }
+    const items = await s.character.list();
+    if (seq !== charSyncSeq) return;
+    const cards = [`<div class="nx-char-item${!isVrm ? ' on' : ''}">
+      <button type="button" class="nx-char-sel" data-char-id="native" aria-pressed="${!isVrm}">
+        <span class="nx-char-av"><img src="./studio-previews/wear-flow-03.webp" alt=""></span>
+        <span class="nx-char-tx"><b>Next 03</b><small>默认人物</small></span>
+      </button></div>`];
+    for (const item of items) {
+      const active = isVrm && info.id === item.id;
+      const total = (item.boneSummary?.corePresent ?? 20) + (item.boneSummary?.forefoot?.length ?? 0);
+      cards.push(`<div class="nx-char-item${active ? ' on' : ''}">
+        <button type="button" class="nx-char-sel" data-char-id="${escHtml(item.id)}" aria-pressed="${active}">
+          <span class="nx-char-av">${item.thumb ? `<img src="${escHtml(item.thumb)}" alt="">` : icon('person')}</span>
+          <span class="nx-char-tx"><b>${escHtml(item.name)}</b><small>VRM · ${total} 控点</small></span>
+        </button>
+        <button type="button" class="nx-char-del" data-char-del="${escHtml(item.id)}" title="从本机角色库删除" aria-label="删除角色">${icon('x')}</button>
+      </div>`);
+    }
+    listBox.innerHTML = cards.join('');
   }
   let scheduled=false;
   function queueSync(){
@@ -225,7 +375,27 @@ function mountEditor(s) {
   }
   pane.addEventListener('click',e=>{
     const b=e.target.closest('button');if(!b)return;
+    if(b.id==='nxImportVrm'){s.character?.pickFile();return;}
+    if(b.id==='nxCharRelink'){const ref=s.character?.pendingRef;if(ref)s.character.showMissingDialog(ref);return;}
+    if(b.dataset.charAction==='pose'){navigate('pose');return;}
+    if(b.dataset.charAction==='native'){s.character?.switchToNative().catch(err=>s.PS.dialog({title:'切换失败',desc:err.message}));return;}
+    if(b.dataset.charDel){
+      const id=b.dataset.charDel;
+      s.PS.dialog({title:'从本机角色库删除该 VRM？',desc:'删除后可随时重新导入原 .vrm 文件；已保存作品中的动作与角色引用会保留。',buttons:[
+        {label:'取消'},
+        {label:'删除',danger:true,fn:()=>{s.character?.delete(id);}},
+      ]});
+      return;
+    }
+    if(b.dataset.charId){
+      const id=b.dataset.charId;
+      if(id==='native')s.character?.switchToNative().catch(err=>s.PS.dialog({title:'切换失败',desc:err.message}));
+      else s.character?.activate(id).catch(err=>s.PS.dialog({title:'加载 VRM 失败',desc:err.message}));
+      return;
+    }
     if(b.id==='nxInspect'){s.inspectBody(!w.inspecting).then(sync);return;}
+    if(b.id==='nxBodyReset'){s.bodyShape?.reset();sync();return;}
+    if(b.dataset.bodyPreset){s.bodyShape?.setPreset(b.dataset.bodyPreset);sync();return;}
     if(b.hasAttribute('data-reload')){location.reload();return;}
     const {kind,id}=b.dataset;
     if(kind==='wear')wear(()=>w.applyLook(id));
@@ -235,11 +405,30 @@ function mountEditor(s) {
     else if(kind==='hair'||kind==='color'||kind==='cap')s.hair.set({[kind==='hair'?'style':kind]:id},{silent:true});
     else if(kind)wear(()=>w.setColor(kind,id));
   });
+  pane.addEventListener('input',e=>{
+    const pid = e.target.dataset?.bodyParam;
+    if (pid && s.bodyShape) {
+      const v = Number(e.target.value);
+      s.bodyShape.set({ [pid]: v }, { silent: true });
+      const out = pane.querySelector(`[data-bs-out="${pid}"]`);
+      if (out) out.textContent = (v > 0 ? '+' : '') + v + '%';
+      const m = s.bodyShape.measurements();
+      const setBm = (k, txt) => { const el = pane.querySelector(`[data-bm="${k}"]`); if (el) el.textContent = txt; };
+      setBm('stature', m.statureCm + ' cm');
+      setBm('shoulder', m.shoulderCm + ' cm');
+      setBm('leg', m.legCm + ' cm');
+      setBm('ratio', m.headRatio + ' 头');
+    }
+  });
   pane.addEventListener('change',e=>{
-    const {garment,feature,color}=e.target.dataset,value=e.target.value;
+    const {garment,feature,color,bodyParam}=e.target.dataset,value=e.target.value;
     if(garment)wear(()=>w.setGarment(garment,value));
     else if(color)wear(()=>w.setColor(color,value));
     else if(feature)s.face.set({[feature]:value},{silent:true});
+    else if(bodyParam && s.bodyShape){s.bodyShape.set({[bodyParam]:Number(value)});sync();}
+    else if(e.target.id==='nxPinHeight' && s.bodyShape){s.bodyShape.set({pinHeight:e.target.checked});sync();}
+    else if(e.target.id==='nxClothFit' && s.garmentFit){s.garmentFit.setEnabled(e.target.checked);s.layerAO?.update({force:true});sync();}
+    else if(e.target.id==='nxLayerAO' && s.layerAO){s.layerAO.setEnabled(e.target.checked);sync();}
   });
   $('nxRail').onclick=e=>{const b=e.target.closest('button');if(b)navigate(b.dataset.area);};
   $('nxTabs').onclick=e=>{const b=e.target.closest('button');if(b)renderSection(b.dataset.part);};
@@ -258,11 +447,12 @@ function mountEditor(s) {
   };
   $('panelToggle').addEventListener('click',()=>navigate(area==='pose'?'style':'pose'));
   $('libToggle').addEventListener('click',()=>navigate(area==='library'?'style':'library'));
+  addEventListener('studio-open-library',()=>{ if(phone()) document.querySelector('[data-mm2="lib"]')?.click(); else navigate('library'); });
   $('tabs').addEventListener('click',e=>{
     const t=e.target.closest('[data-tab]')?.dataset.tab;
     if(t) navigate(t==='joint'?'pose':t);
   });
-  for(const type of ['ps-art','ps-hair','ps-scene','ps-face','pose-wardrobe'])addEventListener(type,queueSync);
+  for(const type of ['ps-art','ps-hair','ps-scene','ps-face','pose-wardrobe','ps-character','ps-body-shape'])addEventListener(type,queueSync);
   addEventListener('studio-section',e=>renderSection(e.detail));
   addEventListener('studio-edit',e=>edit(e.detail));
   addEventListener('studio-mobile-ready',mount);

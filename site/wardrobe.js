@@ -96,9 +96,10 @@ const sameMatrix = (a, b) => a?.elements.every((value, i) => Math.abs(value - b?
 
 function sharesBind(source, body) {
   const a = source.skeleton, b = body.skeleton;
+  const bInverses = b.userData?.canonicalBoneInverses || b.boneInverses;
   return sameMatrix(source.bindMatrix, body.bindMatrix)
     && a.bones.length === b.bones.length
-    && a.bones.every((bone, i) => bone.name === b.bones[i].name && sameMatrix(a.boneInverses[i], b.boneInverses[i]));
+    && a.bones.every((bone, i) => bone.name === b.bones[i].name && sameMatrix(a.boneInverses[i], bInverses[i]));
 }
 
 function bindGarment(source, body, slot, entry) {
@@ -210,6 +211,7 @@ function createCoverageMasker(body, meshes, variants, fixed = false) {
     }
     const maskedArray = new original.array.constructor(original.array.length);
     const maskedAttr = new BufferAttribute(maskedArray, 1);
+    mesh.userData.__origIndex = original;
     bodyParts.push({
       prim,
       geometry: g,

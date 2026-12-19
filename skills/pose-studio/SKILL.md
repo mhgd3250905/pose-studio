@@ -2,7 +2,7 @@
 name: pose-studio
 metadata:
   version: "4.7.0"
-description: 用 3D-Pose-Studio 的 Pose Studio V4 工作台和 pose-cli 制作或接手 Next 03 人体姿势、运动动作、Breaking 定格、角色换装、卡通插画、透明 PNG、分解图及关键帧动画。支持搭建 3D 场景、制作道具、导入 GLB、手持物体、布光、自由镜头和跟拍运镜。适用于从配方、JSON、PS1 或 PSA1 继续编辑和检查多视角结果，导出 MP4、GIF、序列帧或可回到工作台的分享链接。
+description: 用 3D-Pose-Studio 的 Pose Studio V4 工作台和 pose-cli 制作或接手 Next 03 人体姿势、运动动作、Breaking 定格、街头与训练换装、16 种卡通/海报/手绘画风、7 个实景舞台、透明 PNG、分解图及关键帧动画。支持搭建 3D 场景、制作道具、导入 GLB、手持物体、布光、6 种光学镜头（标准/广角/鱼眼/全景/景深/冲击）、荷式斜拍、防穿地地面仰拍机位和 360° 环拍跟拍运镜。适用于从配方、JSON、PS1 或 PSA1 继续编辑和检查多视角结果，导出 MP4、GIF、序列帧或可回到工作台的分享链接。
 ---
 
 # Pose Studio V4
@@ -86,14 +86,15 @@ node tools/pose-cli.mjs export --format asset --name 招手 --out out/wave01/ass
 
 - 写关节前查看[关节方向和构图](references/joint-axes.md)。局部角度为 XYZ 度数，`pose` 赋值，`poseDelta` 增量。骨盆位移和手脚 IK 用米。直臂肩胛控制使用 `ik.scapula03`。导出的顶层 `scapula03` 配合已求解关节直接回放，重新用 IK 创作时去掉该字段。
 - 手型用 `hands`，逐指调整用 `fingers`。先运行 `node tools/pose-cli.mjs schema --section fingers` 查看预设和角度范围。[手指示例](references/joint-axes.md#手型和手指)说明如何只改一根手指。用 `inspect` 查看两手全部角度。
-- 选衣服、发型、表情、画风或背景看[新版目录](references/catalog.md)，精确枚举来自 `schema --section look`。造型写入 `look` 便于下一次复用。
+- 选衣服、发型、表情、画风或背景看[新版目录](references/catalog.md)，精确枚举来自 `schema --section look`。Next 03 单件支持 4 款新街头服饰（`puffer-jacket` 薄款羽绒服、`oversized-long` 宽松街舞长袖、`parachute-pants` 伞兵长裤、`baggy-denim` 宽松牛仔裤）与训练单品混搭，新造型配方可参考 `battle-puffer-freeze`、`cypher-street-stance`、`neon-risograph-airchair`、`concept-paint-portrait`。造型写入 `look` 便于下一次复用。
 - `look.scene` 可选 `dancehall`（默认）、`battle-stage`、`graffiti-cypher`、`neon-block`、`rooftop`、`court`、`stage`。拍照时 `--theme` 可指定这七个场景，另可用 `--theme transparent` 导出透明图。
+- 镜头与构图可在 `camera` 或命令行指定 6 种光学镜头 `--lens standard|wide|fisheye|panoramic|dof|impact`、荷式斜拍 `--roll -28..28` 和防穿地地面低机位 `--floor`（或在 JSON 中写 `camera.floor: { heightCm, aim, spot }`）；启用地面机位时拍照默认保留当前仰拍构图。
 - 先看 JSON 的 `rom.overCount`、`analysis.contacts`、`minY_cm`、`insideSupport`，再实际打开四视图和成片，检查穿插、裁切、支撑手脚和镜头。腾空与动态偏重心按动作意图判断。贴地只校正高度。
-- `apply/patch --out` 默认拍照，画幅可选 `3:4`、`1:1`、`16:9`。拍照默认自动适配全身，保留镜头平移和缩放用 `--keep-cam`。无脚签用 `--no-frame`，海报用 `--keep-frame --title 标题`。单独 `render` 默认是视图，带背景需加 `--photo`。六视图拼图用 `--mode sheet`。
+- `apply/patch --out` 默认拍照，画幅可选 `3:4`、`1:1`、`16:9`。拍照默认自动适配全身，保留镜头平移和缩放用 `--keep-cam`。无脚签用 `--no-frame`，海报用 `--keep-frame --title 标题`。单独 `render` 默认是视图，带背景需加 `--photo`，也可临时叠加 `--lens` 和 `--roll`。六视图拼图用 `--mode sheet`。
 
 ## 搭景、持物与运镜
 
-先看[场地与镜头操作](references/world.md)和[天台环绕样例](references/rooftop-freeze.json)。用 `schema --section world` 查几何体、GLB 和灯光，用 `schema --section camera` 查机位和轨迹。场景写在顶层 `world` 或通过 `--world` 读取。使用场景或指定绝对机位时，拍照保留当前构图。
+先看[场地与镜头操作](references/world.md)和[天台环绕样例](references/rooftop-freeze.json)。用 `schema --section world` 查几何体、GLB 和灯光，用 `schema --section camera` 查光学镜头、地面低机位、斜拍和轨迹。场景写在顶层 `world` 或通过 `--world` 读取。使用场景、地面机位或指定绝对机位时，拍照保留当前构图。`cameraTrack` 支持 `orbit`、`wave`（竖直波浪起伏，搭配 `orbit: 360` 实现 360° 子弹时间环拍）以及关键帧 `roll` 斜拍插值。
 
 用 `inspect` 的 `world.objects` 和 `jointPositions` 对齐接触面。静态支撑用摆位、IK 和手指。圆柱握把用[标准抓握模板](references/world.md#标准抓握模板)，直径 32 mm、长度 165 mm，根道具写 `"grip":"right"` 或 `"grip":"left"`。参考[哑铃弯举](references/grip-curl.json)。普通跟随用 `attach`。检查掌心、侧面和动画中间帧，系统不模拟碰撞或自动落座。
 

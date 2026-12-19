@@ -43,7 +43,12 @@ try {
   assert.deepEqual(schema.photoThemes.map(s=>s.split('(')[0]),[...sceneIds,'transparent']);
   assert.equal(schema.defaults.look.scene,'dancehall');
   assert.deepEqual(schema.outfits.map(x=>x.id), ['flow-03','flow-sprint','flow-warmup']);
-  assert.deepEqual(schema.hair.styles, ['spiky','buzz','afro','none']);
+  assert.deepEqual(schema.hair.styles, ['spiky','buzz','mid','wolf','slick','dreads','afro','bun','none']);
+  assert.deepEqual(schema.lenses.map(s=>s.split('(')[0]), ['standard','wide','fisheye','panoramic','dof','impact']);
+  const camSchema = run(['schema','--section','camera']).schema;
+  assert.equal(camSchema.camera.lenses.length, 6);
+  assert.ok(camSchema.camera.operations.includes('lens') && camSchema.camera.operations.includes('roll') && camSchema.camera.operations.includes('floor'));
+  assert.ok(camSchema.cameraTrack.wave && camSchema.cameraTrack.roll);
   const looks = run(['schema','--section','look']).schema.wardrobe;
   assert.equal(looks.body, 'body-next3.glb');
   assert.equal(looks.inspecting, false);
@@ -53,11 +58,12 @@ try {
     const outfit = looks.palettes.looks.find(l=>l.id===item.look.wardrobe.look);
     assert.ok(outfit && schema.hair.styles.includes(item.look.hair.style) && sceneIds.includes(item.look.scene), item.id);
     const r = run(['apply','--recipe',item.id,'--out',file(item.id+'.png')]);
-    assert.equal(r.look.wardrobe.top, outfit.top);
+    assert.equal(r.look.wardrobe.top, item.look.wardrobe.top ?? outfit.top, item.id);
+    assert.equal(r.look.wardrobe.bottom, item.look.wardrobe.bottom ?? outfit.bottom, item.id);
     assert.equal(r.look.hair.style, item.look.hair.style);
     assert.equal(r.look.art, item.look.art);
     assert.equal(r.look.scene, item.look.scene);
-    if (['dancehall-sit','stage-airchair','stage-handstand'].includes(item.id)) {
+    if (['dancehall-sit','stage-airchair','stage-handstand','battle-puffer-freeze','neon-risograph-airchair'].includes(item.id)) {
       assert.equal(r.analysis.insideSupport, true, item.id);
       assert.ok(Math.abs(r.analysis.minY_cm)<0.1, item.id);
     }
@@ -89,10 +95,11 @@ try {
   assert.equal(run(['export','--format','kp2d']).value.image.width,1600);
   run(['patch','-'], {look:{wardrobe:{top:'tee'}}}, /wardrobe.top/);
   run(['patch','-'], {pose:{misspelled:[0,0,0]}}, /misspelled/);
-  const patched = run(['patch','-'],{look:{hair:{style:'afro'}}});
+  const patched = run(['patch','-'],{look:{hair:{style:'bun',cap:'navy'}}});
   assert.equal(patched.backend.pid,shot.backend.pid);
   assert.equal(patched.look.hair.color,'brown');
-  assert.equal(patched.look.hair.style,'afro');
+  assert.equal(patched.look.hair.style,'bun');
+  assert.equal(patched.look.hair.cap,'navy');
   assert.equal(patched.look.wardrobe.top,'fitted-long');
   assert.equal(run(['patch','-'],{look:{art:'sketch'}}).look.art,'pen','retired charcoal in a saved spec');
   assert.equal(run(['status','--session',dir+'-other']).running,false);
@@ -104,6 +111,41 @@ try {
   assert.equal(fresh.scapula03,0);
   assert.equal(fresh.rom.profile,'guard');
   assert.equal(fresh.camera.o,undefined);
+  assert.equal(fresh.camera.l,undefined);
+  assert.equal(fresh.camera.r,undefined);
+  assert.equal(fresh.camera.fl,undefined);
+
+  // Optical lens, Dutch roll, and floor low-angle camera CLI flags + spec/code round-trip + validation.
+  run(['apply','--lens','bad-lens'], undefined, /--lens/);
+  run(['apply','--roll','45'], undefined, /--roll/);
+  run(['apply','-'], {camera:{ortho:true,lens:'fisheye'}}, /正交/);
+  const rigShot = run(['apply','--recipe','battle-puffer-freeze','-','--lens','fisheye','--roll','-15',
+    '--web-url',url,'--spec-out',file('rig-pose.json'),'--code-out',file('rig-code.txt'),
+    '--out',file('rig-poster.png'),'--inspect',file('rig-inspect.png')], {
+    camera: { floor: { heightCm: 12, aim: 'high', spot: [0.3, 1.7] } },
+  });
+  assert.equal(rigShot.camera.l,'fisheye');
+  assert.equal(rigShot.camera.r,-15);
+  assert.equal(rigShot.camera.fl,1);
+  assert.equal(rigShot.camera.f,104);
+  assert.ok(Math.abs(rigShot.camera.p[1]-0.12)<0.015,`expected 12cm floor cam, got ${rigShot.camera.p[1]}`);
+  const rigRestored = run(['apply','--code-file',file('rig-code.txt')]);
+  assert.deepEqual(rigRestored.camera, rigShot.camera);
+  const rigPatched = run(['patch','-'], { camera: { floor: false, lens: 'dof', roll: 0 } });
+  assert.equal(rigPatched.camera.fl, undefined);
+  assert.equal(rigPatched.camera.l, 'dof');
+  assert.equal(rigPatched.camera.r, undefined);
+  const bullet = run(['animate','-','--strip',file('bullet-strip.png'),'--ratio','16:9'], {
+    base: 'bboy-airchair-a', duration: 0.25, fps: 8,
+    look: { art: 'pop-noir', scene: 'neon-block' },
+    camera: { floor: { heightCm: 15, aim: 'mid' }, lens: 'fisheye', roll: -12 },
+    keyframes: [{ t: 0, ground: true }],
+    cameraTrack: { orbit: 360, wave: 0.3, keys: [{ t: 0, roll: -12 }, { t: 0.25, roll: 12 }] },
+  });
+  assert.equal(bullet.totalFrames, 3);
+  assert.equal(bullet.camera.l, 'fisheye');
+  assert.equal(bullet.camera.fl, 1);
+
   for (const args of [[file('pose.json')],['--code-file',file('asset.txt')],['--code-file',file('code.txt')]]) {
     const restored = run(['apply',...args]);
     assert.deepEqual(restored.look,shot.look);

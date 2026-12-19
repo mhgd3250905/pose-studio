@@ -1,14 +1,14 @@
 export const HAIR_STYLES = Object.freeze([
   { id: 'spiky', name: '刺猬头', sub: '上扬短刺 · 短鬓角', featured: true },
   { id: 'buzz', name: '圆寸', sub: '贴颅短发 · 利落收边', featured: true },
-  { id: 'mid', name: '中分短发', sub: '弧形中分刘海' },
-  { id: 'wolf', name: '狼尾碎发', sub: '日系层次长尾' },
-  { id: 'slick', name: '微分背头', sub: '利落街头背头' },
+  { id: 'mid', name: '中分短发', sub: '弧形中分刘海', featured: true },
+  { id: 'wolf', name: '狼尾碎发', sub: '日系层次长尾', featured: true },
+  { id: 'slick', name: '微分背头', sub: '利落街头背头', featured: true },
   { id: 'curly', name: '蓬松微卷', sub: '空气感卷短发' },
-  { id: 'dreads', name: '散开脏辫', sub: '错落双股短辫' },
+  { id: 'dreads', name: '散开脏辫', sub: '错落双股短辫', featured: true },
   { id: 'ekko', name: '侧扫脏辫', sub: '侧扫宽辫与发环' },
   { id: 'afro', name: '爆炸头', sub: '圆弧轮廓 · 蓬松短卷', featured: true },
-  { id: 'bun', name: '潮流丸子头', sub: '束发顶髻+发圈' },
+  { id: 'bun', name: '潮流丸子头', sub: '束发顶髻+发圈', featured: true },
   { id: 'cap', name: '街头棒球帽', sub: '弯檐潮帽+碎发' },
   { id: 'beanie', name: '毛线帽', sub: '翻边罗纹与碎发' },
   { id: 'none', name: '无发型', sub: '显示完整头形', featured: true },
@@ -44,12 +44,12 @@ export const CAPC = Object.freeze(
   Object.fromEntries(CAP_COLORS.map(c => [c.id, [c.hex, c.shade]])),
 );
 
-export const CAP_COLOR_STYLES = new Set(['beanie', 'cap', 'bun', 'ekko']);
+export const CAP_COLOR_STYLES = new Set(['beanie', 'cap', 'bun', 'dreads', 'ekko']);
 
 export function capColorLabel(style) {
   if (style === 'beanie') return '毛线帽配色';
   if (style === 'cap') return '棒球帽配色';
   if (style === 'bun') return '发圈配色';
-  if (style === 'ekko') return '发环配色';
+  if (style === 'dreads' || style === 'ekko') return '发环配色';
   return '帽饰配色';
 }

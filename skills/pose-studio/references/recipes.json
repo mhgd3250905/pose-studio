@@ -295,6 +295,169 @@
         },
         "camera": { "view": "q34", "orbit": [6, -4], "zoom": 1.1 }
       }
+    },
+    {
+      "id": "battle-puffer-freeze",
+      "title": "决战台羽绒定格",
+      "tags": ["Breaking", "街头", "先锋海报", "地面机位"],
+      "description": "街舞决战台，先锋海报画风。薄款羽绒服配伞兵长裤，14cm 地面低机位 + 20mm 广角与 +12° 斜拍仰拍单手倒立定格。",
+      "photo": { "theme": "battle-stage", "ratio": "3:4" },
+      "spec": {
+        "base": "bboy-onehand",
+        "pose": {
+          "neck": [-8, -10, 0],
+          "head": [-4, -12, 0]
+        },
+        "hands": { "left": "open", "right": "support" },
+        "ground": true,
+        "look": {
+          "art": "pop-noir",
+          "scene": "battle-stage",
+          "wardrobe": {
+            "look": "flow-03",
+            "top": "puffer-jacket",
+            "bottom": "parachute-pants",
+            "colors": { "top": "cobalt", "bottom": "jet", "footwear": "chicago" }
+          },
+          "hair": { "style": "slick", "color": "black" },
+          "face": "cool"
+        },
+        "camera": {
+          "view": "front",
+          "orbit": [-14, 4],
+          "floor": { "heightCm": 14, "aim": "mid" },
+          "lens": "wide",
+          "roll": 12
+        }
+      }
+    },
+    {
+      "id": "cypher-street-stance",
+      "title": "涂鸦墙鱼眼潮姿",
+      "tags": ["街头", "嘻哈", "潮漫线稿", "鱼眼"],
+      "description": "嘻哈涂鸦墙，潮漫线稿画风。宽松街舞长袖配宽松牛仔裤，18cm 地面低机位 + 8mm 鱼眼与 -10° 斜拍呈现街舞张力。",
+      "photo": { "theme": "graffiti-cypher", "ratio": "3:4" },
+      "spec": {
+        "base": "bboy-stand",
+        "pose": {
+          "pelvis": [4, 18, -3],
+          "spineLower": [-4, -6, 3],
+          "torso": [-4, -10, 4],
+          "neck": [4, 10, -2],
+          "head": [2, 14, -3],
+          "leftUpperArm": [10, 18, -64],
+          "leftForearm": [12, -56, 0],
+          "rightUpperArm": [-14, -10, 62],
+          "rightForearm": [-8, 46, 0],
+          "leftThigh": [-18, 16, 12],
+          "leftShin": [26, 0, 0],
+          "leftFoot": [-10, 0, 0],
+          "rightThigh": [4, -12, -10],
+          "rightShin": [8, 0, 0],
+          "rightFoot": [-10, 0, 0]
+        },
+        "hands": { "left": "fist", "right": "open" },
+        "ground": true,
+        "look": {
+          "art": "fashion-ink",
+          "scene": "graffiti-cypher",
+          "wardrobe": {
+            "look": "flow-03",
+            "top": "oversized-long",
+            "bottom": "baggy-denim",
+            "colors": { "top": "cream", "bottom": "denim", "footwear": "panda" }
+          },
+          "hair": { "style": "wolf", "color": "black" },
+          "face": "cool"
+        },
+        "camera": {
+          "view": "q34",
+          "orbit": [14, -6],
+          "floor": { "heightCm": 18, "aim": "mid" },
+          "lens": "fisheye",
+          "roll": -10
+        }
+      }
+    },
+    {
+      "id": "neon-risograph-airchair",
+      "title": "霓虹台孔版 Air Chair",
+      "tags": ["Breaking", "定格", "孔版印画", "冲击镜头"],
+      "description": "霓虹涂鸦台，孔版印画画风。酒红薄款羽绒服配原牛宽松牛仔裤，24mm 冲击镜头与 +14° 斜拍定格 Air Chair。",
+      "photo": { "theme": "neon-block", "ratio": "1:1" },
+      "spec": {
+        "base": "bboy-airchair-a",
+        "pose": {
+          "neck": [2, -14, 0],
+          "head": [2, -15, 0]
+        },
+        "hands": { "left": "open", "right": "support" },
+        "ground": true,
+        "look": {
+          "art": "risograph",
+          "scene": "neon-block",
+          "wardrobe": {
+            "look": "flow-03",
+            "top": "puffer-jacket",
+            "bottom": "baggy-denim",
+            "colors": { "top": "crimson", "bottom": "indigo", "footwear": "stealth" }
+          },
+          "hair": { "style": "afro", "color": "black" },
+          "face": "effort"
+        },
+        "camera": {
+          "view": "video",
+          "orbit": [58, -6],
+          "lens": "impact",
+          "roll": 14
+        }
+      }
+    },
+    {
+      "id": "concept-paint-portrait",
+      "title": "概念手绘景深肖像",
+      "tags": ["肖像", "街头", "概念手绘", "景深"],
+      "description": "阳光练舞室，概念手绘画风。赤陶宽松长袖配卡其伞兵长裤，85mm 景深镜头虚化背景突出上半身神态。",
+      "photo": { "theme": "dancehall", "ratio": "3:4" },
+      "spec": {
+        "base": "bboy-stand",
+        "pose": {
+          "spineLower": [-2, 10, 2],
+          "spineUpper": [-4, 14, 2],
+          "torso": [-4, 14, 2],
+          "neck": [2, -20, -3],
+          "head": [-4, -18, -3],
+          "leftUpperArm": [-10, 8, -72],
+          "leftForearm": [0, -24, 0],
+          "rightUpperArm": [8, -6, 74],
+          "rightForearm": [0, 18, 0],
+          "leftThigh": [-6, 8, 5],
+          "leftShin": [10, 0, 0],
+          "rightThigh": [4, -6, -4],
+          "rightShin": [4, 0, 0]
+        },
+        "hands": { "left": "relaxed", "right": "relaxed" },
+        "ground": true,
+        "look": {
+          "art": "concept-paint",
+          "scene": "dancehall",
+          "wardrobe": {
+            "look": "flow-03",
+            "top": "oversized-long",
+            "bottom": "parachute-pants",
+            "colors": { "top": "terracotta", "bottom": "khaki", "footwear": "vintage" }
+          },
+          "hair": { "style": "mid", "color": "brown" },
+          "face": "smile"
+        },
+        "camera": {
+          "view": "q34",
+          "orbit": [-18, 2],
+          "pan": [0, 0.12],
+          "zoom": 1.35,
+          "lens": "dof"
+        }
+      }
     }
   ]
 }

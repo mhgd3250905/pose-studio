@@ -113,24 +113,89 @@ function edgeLocks(ctx, col, surface) {
     ctx.addLock(col,path,{width:.021,thick:.006,rootFraction:.73,
       twistDeg:10*direction,taperPower:1.42});
   }
-  for(const [a,b] of [[-26,-43],[-13,-26],[-2,-12],[11,31],[26,54]]) {
-    ctx.addLock(col,[point(a,134,-.4),point(a,150,5.6),point(b,165,8.4),point(b,178,12)],
-      {width:.014,thick:.0054,rootFraction:.54,twistDeg:b/3,taperPower:1.6});
+  // Enrich upper-back crown & whorl join so high-back views in light hair cover
+  // the flat rear bases of forward-tilting crown spikes and seal the upper-left/center cap.
+  for (const [pts, w, tw] of [
+    [[[-34,196,  4],[-40,204,-24],[-46,188,-64],[-40,156,-92]], 22, -9],
+    [[[-16,200,  2],[-20,210,-28],[-22,192,-70],[-16,156,-98]], 23, -6],
+    [[[  0,202,  2],[  0,212,-30],[  2,194,-74],[  6,156,-102]], 23,  5],
+    [[[ 18,200,  0],[ 24,208,-30],[ 28,190,-72],[ 30,154,-98]], 22, -7],
+    [[[ 34,194, -4],[ 46,198,-32],[ 52,180,-68],[ 50,150,-92]], 21,  8],
+    [[[-24,186,-16],[-32,196,-48],[-36,178,-84],[-30,148,-100]], 22, -8],
+    [[[  6,188,-18],[ 10,198,-50],[ 14,178,-86],[ 18,148,-102]], 22,  7],
+    [[[-50,178,-14],[-60,182,-46],[-62,162,-82],[-54,136,-94]], 20, -9],
+    [[[ 50,178,-14],[ 62,180,-44],[ 66,160,-78],[ 60,136,-90]], 20,  8],
+  ]) {
+    ctx.addLock(col, pts.map(p => new ctx.T.Vector3(...p).multiplyScalar(.001)), {
+      width: w * .001, thick: .0080, segs: 15, rootFraction: .74, taperPower: 1.42, twistDeg: tw,
+    });
   }
-  for(const sign of [-1,1]) {
-    // azimuth and height at root, shoulder and tip, then half-width.
+  for(const [a,b] of [[-26,-43],[-13,-26],[-2,-12],[11,31],[26,54]]) {
+    ctx.addLock(col,[point(a,131.5,-1.2),point(a,148,6.2),point(b,165,9.0),point(b,178,12.5)],
+      {width:.022,thick:.0066,rootFraction:.74,twistDeg:b/3,taperPower:1.48});
+  }
+  // Low, broad under-bridge spikes sealing the Row 1 <-> Row 2 front-crown triangular valleys
+  // and Row 2 <-> Row 3 center strip (12-18mm lower than outer crest tips -> outer silhouette intact!).
+  for (const [pts, w, tw] of [
+    [[[-42,148,66],[-48,174,56],[-54,194,24]], 22, -7],
+    [[[-27,150,74],[-31,178,66],[-34,200,32]], 23, -6],
+    [[[-12,152,78],[-14,182,70],[-12,204,36]], 24, -5],
+    [[[  2,152,79],[  4,182,71],[  8,205,36]], 24,  5],
+    [[[ 16,152,77],[ 20,180,68],[ 26,202,34]], 24,  6],
+    [[[ 30,150,72],[ 36,176,62],[ 44,198,28]], 23,  7],
+    [[[ 42,148,64],[ 50,174,52],[ 58,193,20]], 22,  8],
+    // Uniform Row 2.5 crown spikes smoothly bridging Row 2 (y=216..221, z=32..36) and
+    // Row 3 (y=235..239, z=-34..-37): eliminates both the side-profile saddle dip AND the
+    // top-down horizontal valley strip so the entire crown reads crisp & evenly spaced!
+    [[[-32,174,46],[-38,204,28],[-44,222, -6]], 21, -9],
+    [[[-16,178,48],[-18,211,30],[-20,229, -4]], 22, -8],
+    [[[  0,179,50],[  2,213,32],[  5,231, -2]], 22,  6],
+    [[[ 16,178,48],[ 20,210,29],[ 26,228, -6]], 22,  9],
+    [[[ 32,174,44],[ 40,202,26],[ 48,220,-10]], 21, -7],
+    // Subtle low interstitial crown pads sealing roots directly under Row 2.5
+    [[[ -9,173,54],[ -9,195,28],[ -8,208,-18]], 23, -5],
+    [[[  9,173,54],[ 11,195,28],[ 14,208,-18]], 23,  5],
+  ]) {
+    ctx.addLock(col, pts.map(p => new ctx.T.Vector3(...p).multiplyScalar(.001)), {
+      width: w * .001, thick: .0078, segs: 14, rootFraction: .74, taperPower: 1.50, twistDeg: tw, crest: .0011,
+    });
+  }
+  for (const sign of [-1, 1]) {
+    // Upper front-side crown shoulder & divergence bridges (both sides symmetric).
+    for (const [pts, w, tw] of [
+      [[[sign*36,166,48],[sign*46,193,30],[sign*56,209,-10]], 20,  9*sign],
+      [[[sign*44,152,54],[sign*57,178,34],[sign*68,196, -6]], 21,  8*sign],
+      [[[sign*52,154,36],[sign*66,176,12],[sign*76,190,-32]], 20, -7*sign],
+      [[[sign*56,144,44],[sign*71,164,20],[sign*83,174,-26]], 20,  9*sign],
+    ]) {
+      ctx.addLock(col, pts.map(p => new ctx.T.Vector3(...p).multiplyScalar(.001)), {
+        width: w * .001, thick: .0080, segs: 14, rootFraction: .68, taperPower: 1.48, twistDeg: tw, crest: .0010,
+      });
+    }
+    // Broad overlapping temple-to-side scalp-conforming spikes sealing the lower-side pocket.
+    for (const [a, y, b, h, c, k, w] of [
+      [ 46,138, 62,151, 82,162, 18],
+      [ 56,136, 74,146, 96,154, 18],
+      [ 66,134, 86,142,110,145, 17],
+    ]) {
+      const path = [point(sign*a, y, .8), point(sign*b, h, 8.6), point(sign*c, k, 13.5)];
+      ctx.addLock(col, path, {
+        width: w * .001, thick: .0068, segs: 14, rootFraction: .64, twistDeg: 8*sign, taperPower: 1.42, crest: .0008,
+      });
+    }
+    // azimuth and height at root, shoulder and tip, then width.
     for(const [a,y,b,h,c,k,w] of [
-      [ 31,136, 46,152, 68,173,11],
-      [ 41,137, 55,149, 83,165,13],
-      [ 48,134, 67,145, 99,161,11],
-      [ 60,132, 80,139,110,146,10],
-      [ 73,130, 94,135,123,136,10],
-      [ 86,125,107,129,134,123,10],
-      [ 99,123,118,123,143,113,10],
-      [113,128,130,116,148,101,11],
+      [ 31,136, 46,152, 68,173,16],
+      [ 41,137, 55,149, 83,165,17],
+      [ 48,134, 67,145, 99,161,16],
+      [ 60,132, 80,139,110,146,15],
+      [ 73,130, 94,135,123,136,15],
+      [ 86,125,107,129,134,123,14],
+      [ 99,123,118,123,143,113,14],
+      [113,128,130,116,148,101,14],
     ]) {
       const path=[point(sign*a,y,-.65),point(sign*b,h,7.4),point(sign*c,k+sign*1.6,13)];
-      ctx.addLock(col,path,{width:w*.001,thick:.0054,rootFraction:.31,twistDeg:8*sign,taperPower:1.36});
+      ctx.addLock(col,path,{width:w*.001,thick:.0058,rootFraction:.58,twistDeg:8*sign,taperPower:1.36});
     }
   }
   // Follow the curvature behind the ears, dropping the ends to slightly
@@ -157,12 +222,12 @@ export function buildStreet(ctx) {
     // line beneath it. The curved second ring merges into the tall tips.
     const front=y<143 && z>55;
     if(front) {
-      const a=atan2(x,z-8), start=132.9+1.8*abs(sin(a*4.5))+.77*sin(a*13);
-      pts[0]=surface(a,start*.001,-.001);
-      pts.splice(1,0,surface(a+.16*(atan2(bx,bz-8)-a),(start+10)*.001,.0062));
+      const a=atan2(x,z-8), start=131.2+1.4*abs(sin(a*4.5))+.6*sin(a*13);
+      pts[0]=surface(a,start*.001,-.0015);
+      pts.splice(1,0,surface(a+.16*(atan2(bx,bz-8)-a),(start+10)*.001,.0065));
     }
-    ctx.addLock(tips,pts,{width:width*.001,thick:.0085,segs:14,rootFraction:front ? .43 : .44,
-      taperPower:1.62,twistDeg:roll,crest:z < -23 ? 0 : .0013});
+    ctx.addLock(tips,pts,{width:(front ? width+3.2 : width)*.001,thick:.0085,segs:14,rootFraction:front ? .62 : .50,
+      taperPower:1.58,twistDeg:roll,crest:z < -23 ? 0 : .0013});
   }
   edgeLocks(ctx,tips,surface);
   const top={name:'hair_spiky',materialIndex:7,...ctx.finalizePart(tips,{radialBlend:.72})};
