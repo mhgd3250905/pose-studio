@@ -43,7 +43,7 @@ try {
   assert.deepEqual(schema.scenes.map(s=>s.split('(')[0]),sceneIds);
   assert.deepEqual(schema.photoThemes.map(s=>s.split('(')[0]),[...sceneIds,'transparent']);
   assert.equal(schema.defaults.look.scene,'dancehall');
-  assert.deepEqual(schema.outfits.map(x=>x.id), ['flow-03','flow-sprint','flow-warmup']);
+  assert.deepEqual(schema.outfits.map(x=>x.id), ['flow-03','flow-sprint','flow-warmup','flow-dragon']);
   assert.deepEqual(schema.hair.styles, HAIR_STYLES.map(x=>x.id));
   const body = run(['schema','--section','body']).schema.bodyShape;
   assert.equal(body.available,true);

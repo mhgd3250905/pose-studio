@@ -6,7 +6,8 @@
       { "id": "fitted-tank", "name": "贴身背心", "file": "fitted-tank.glb" },
       { "id": "fitted-long", "name": "贴身长袖", "file": "fitted-long.glb" },
       { "id": "puffer-jacket", "name": "薄款羽绒服", "file": "puffer-jacket.glb" },
-      { "id": "oversized-long", "name": "宽松街舞长袖", "file": "oversized-long.glb" }
+      { "id": "oversized-long", "name": "宽松街舞长袖", "file": "oversized-long.glb" },
+      { "id": "jumpsuit", "name": "功夫连体服", "file": "jumpsuit.glb", "fullBody": true }
     ],
     "bottom": [
       { "id": "loose-pants", "name": "宽松长裤", "file": "loose-pants.glb" },
@@ -15,7 +16,10 @@
       { "id": "loose-shorts", "name": "宽松短裤", "file": "loose-shorts.glb" }
     ],
     "footwear": [
-      { "id": "flow-shoes", "name": "律动板鞋", "file": "flow-shoes.glb" }
+      { "id": "flow-shoes", "name": "律动板鞋", "file": "flow-shoes.glb" },
+      { "id": "retro-runner", "name": "阿甘复古跑鞋", "file": "retro-runner.glb" },
+      { "id": "court-af", "name": "空军厚底板鞋", "file": "court-af.glb" },
+      { "id": "shell-toe", "name": "经典贝壳头", "file": "shell-toe.glb" }
     ]
   },
   "slots": {

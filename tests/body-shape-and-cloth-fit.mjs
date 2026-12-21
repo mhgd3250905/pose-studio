@@ -87,6 +87,20 @@ console.log('[1/4] Testing body-shape proportion field & Pin-Height solver...');
     else assert.equal(field.warp(0,jawY,headZ)[1], headFree.warp(0,jawY,headZ)[1]);
   }
 
+  // Shrinking headSize couples the neck base smoothly without altering shoulder width or chest depth.
+  {
+    const { shoulderX, shoulderY, shoulderZ, chestY, neckY } = NEXT3_LANDMARKS;
+    const small = createProportionField({ pinHeight: true, headSize: -15 }, NEXT3_LANDMARKS);
+    const large = createProportionField({ pinHeight: true, headSize: 15 }, NEXT3_LANDMARKS);
+    assert.ok(Math.abs(small.warp(shoulderX, shoulderY, shoulderZ)[0] - shoulderX) < 1e-6, 'headSize must not shift shoulder width');
+    assert.ok(Math.abs(small.warp(0.06, chestY, 0.11)[2] - 0.11) < 1e-6, 'headSize must not alter chest depth');
+    const neckBaseX = small.warp(0.06, neckY, 0)[0];
+    const neckTopX = small.warp(0.06, jawY, 0)[0];
+    assert.ok(neckBaseX < 0.058 && neckBaseX > neckTopX, 'neck base should narrow gently with smaller head');
+    assert.ok(neckTopX / neckBaseX > 0.90, `neck taper too steep: ${(neckTopX / neckBaseX).toFixed(3)}`);
+    assert.ok(large.warp(0.06, neckY, 0)[0] > 0.06, 'neck base should widen gently with larger head');
+  }
+
   // Unpinned mode allows vertical proportion edits to change stature freely
   const unpinned = createProportionField({ pinHeight: false, height: 0, legLength: 20 }, NEXT3_LANDMARKS);
   assert.ok(unpinned.measure().statureCm > f0.measure().statureCm + 5, 'Unpinned +20% legs should raise stature');

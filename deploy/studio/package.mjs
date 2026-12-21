@@ -19,7 +19,7 @@ const previews = {
   hair: 'afro beanie bun buzz cap curly dreads ekko mid none slick spiky wolf',
   pose: staticBases.join(' '),
   scene: 'battle-stage court dancehall graffiti-cypher neon-block none rooftop stage zaun',
-  wear: 'flow-03 flow-sprint flow-warmup',
+  wear: 'flow-03 flow-sprint flow-warmup flow-dragon',
 };
 
 export const releaseFiles = Object.freeze([
@@ -59,7 +59,7 @@ function releases(root, create=false) {
 }
 
 export function buildRelease(root=workspace) {
-  if (models.size !== 28 || staticBases.length !== 10) throw Error('Review changed static asset catalog');
+  if (models.size !== 32 || staticBases.length !== 10) throw Error('Review changed static asset catalog');
   const output = resolve(releases(root,true));
   const staging = mkdtempSync(join(output,'.stage-'));
   const files = [];

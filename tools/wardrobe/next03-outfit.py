@@ -137,7 +137,7 @@ class Pattern:
 
     def export(self, name, p, follow, response, finish, binding, rims, **extra):
         form = self.form
-        slot = 'top' if (name.startswith('fitted-') or name in ('puffer-jacket', 'oversized-long')) else 'bottom'
+        slot = 'top' if (name.startswith('fitted-') or name in ('puffer-jacket', 'oversized-long', 'jumpsuit')) else 'bottom'
         ids = np.array(self.ids)
         original_count = len(ids)-sum(map(len,self.splits))
         tris = np.asarray(self.faces)
@@ -167,7 +167,7 @@ class Pattern:
             out = np.cross(tangent,n[rim])
             out /= np.linalg.norm(out,axis=1)[:,None]
             prev = rim
-            radius = 2.2 if name=='baggy-denim' else (1.85 if name=='puffer-jacket' else (1.25 if slot=='top' else 1.9))
+            radius = 2.2 if name=='baggy-denim' else (1.85 if name=='puffer-jacket' else (1.4 if name=='jumpsuit' else (1.25 if slot=='top' else 1.9)))
             for angle in (np.pi/3,2*np.pi/3,np.pi):
                 normal = n[rim]*np.cos(angle)+out*np.sin(angle)
                 rolled.append(p[rim]+radius*(normal-n[rim]))
@@ -188,8 +188,11 @@ class Pattern:
         for key in list(d):
             if key not in ('scene','scenes','nodes','skins','accessors','bufferViews'):
                 del d[key]
+        wardrobe_meta = {'id':name, 'slot':slot, 'fit':'next3'}
+        if name == 'jumpsuit':
+            wardrobe_meta['fullBody'] = True
         d.update(asset={'version':'2.0','generator':'Pose Studio / Next 03'},
-                 buffers=[{}], extras={'wardrobe':{'id':name, 'slot':slot, 'fit':'next3'}})
+                 buffers=[{}], extras={'wardrobe':wardrobe_meta})
         for node in d['nodes']:
             if 'mesh' in node:
                 node['name'] = name
@@ -900,13 +903,201 @@ def loose_pants(form, *, shorts=False, parachute=False, denim=False):
     cut.export(name,p,follow,cuff,finish,bind,[loops[0],*hems],_TAILORING=tailoring*.001)
 
 
+def jumpsuit(form, name='jumpsuit'):
+    """Seamless one-piece athletic martial-arts training jumpsuit (iconic Bruce Lee silhouette):
+    low stand-up zip collar, sleek fitted torso/sleeves/legs with zero waist seam, ribbed cuffs
+    at wrists & ankles, and 1:1 soft-tissue tracking across hips, knees, elbows & shoulders."""
+    cut = Pattern(form)
+    # Continuous trunk from hip-crotch join (y=870) up to chest (y=1270), dense 5 mm near hips/waist.
+    hip_row = row = cut.row(form.trunk(870))
+    for y in [*range(875, 1025, 5), *range(1030, 1271, 10)]:
+        new = cut.row(form.trunk(y))
+        cut.sew(row, new)
+        row = new
+
+    # Front & back chest panels (identical manifold join to fitted_top).
+    panels = []
+    start = form.upper + 21*120
+    for panel in range(2):
+        step = np.arange(-9, 10)
+        seam = [row[30 - step if panel else step]]
+        for k in range(1, 14, 2):
+            edge = cut.row(start + 37*k + np.arange(0, 37, 2))
+            cut.sew(seam[-1], edge, reverse=bool(panel), closed=False)
+            seam.append(edge)
+        panels.append(np.asarray(seam))
+        start += 14*37
+    front, back = panels
+
+    # Full-length fitted sleeves to the wrist cuff.
+    caps, sleeves = [], []
+    for side, k in [(1, -1), (-1, 0)]:
+        cap = np.r_[front[-1, k], cut.row(start + np.arange(1, 11, 2)), back[-1, k]]
+        caps.append(cap)
+        loop = np.r_[cap[3::-1], front[-2::-1, k], row[side*np.arange(10, 21)],
+                     back[:-1, k], cap[-1:3:-1]]
+        start += 11
+        for j in range(1, 20, 2):
+            nxt = cut.row(start + j*64 + np.arange(0, 64, 2))
+            cut.sew(loop, nxt, reverse=side < 0)
+            loop = nxt
+        start += 20*64
+        for anchors in sleeve_stations(form, side, True):
+            nxt = cut.row(anchors)
+            cut.sew(loop, nxt, reverse=side < 0)
+            loop = nxt
+        sleeves.append(loop)
+
+    # Neck yoke + 4 sleek low stand-collar rings anchored to ring j=6 so head turns glide freely.
+    collar = np.r_[front[-1, :-1], caps[0][:-1], back[-1, :0:-1], caps[1][:0:-1]]
+    neck = [collar]
+    for j in range(7):
+        loop = cut.row(start + j*96 + np.arange(0, 96, 2))
+        cut.sew(neck[-1], loop)
+        neck.append(loop)
+    stand_anchors = start + 6*96 + np.arange(0, 96, 2)
+    stand_rows = []
+    for _ in range(4):
+        loop = cut.row(stand_anchors)
+        cut.sew(neck[-1], loop)
+        neck.append(loop)
+        stand_rows.append(loop)
+
+    # Single continuous crotch arch + sleek fitted legs straight down to ribbed ankle cuff (y=115 mm).
+    arch = cut.row(7200 + np.arange(1, 19, 2))
+    hem_height = 115
+    leg_levels = [*range(860, 619, -10), *range(615, 389, -5), *range(380, 209, -10),
+                  *range(205, 149, -5), 143, 136, 129, 122, 115]
+    hems = []
+    for sign in (1, -1):
+        loop = np.r_[hip_row[sign*np.arange(31)], arch]
+        stations = np.flatnonzero((abs(form.p[:, 1] - 700) < .001) & (sign*form.p[:, 0] > 0))
+        assert len(stations) == 80 and stations[-1] - stations[0] == 79
+        first = stations[0]
+        for h in leg_levels:
+            offset = (700 - h)//5 if h >= 150 else 110 + (150 - h)//7
+            leg_row = cut.row(first + 80*offset + np.arange(0, 80, 2))
+            cut.sew(loop, leg_row, reverse=sign > 0)
+            loop = leg_row
+        hems.append(loop)
+
+    ids = np.asarray(cut.ids)
+    body = form.p[ids]
+    x, y, z = body.T
+    ax = abs(x)
+
+    # Athletic stretch-jersey ease: sleek body-hugging contour without vacuum-sealed skin creases.
+    torso_mask = (1 - ramp(ax, 195, 240)) * ramp(y, 840, 960)
+    sleeve_mask = ramp(ax, 225, 265) * ramp(y, 1240, 1310)
+    leg_mask = 1 - ramp(y, 830, 910)
+
+    slack = np.full(len(ids), 5.2)
+    # Bridge sternum, upper-spine & lumbar hollows cleanly on torso.
+    slack += 3.6*bell(x, 0, 38)*bell(y, 1295, 115)*ramp(z, 10, 68)
+    slack += 3.2*bell(x, 0, 44)*bell(y, 1270, 110)*ramp(-z, 10, 65)
+    slack += 3.0*bell(x, 0, 46)*bell(y, 1055, 95)*ramp(-z, 12, 65)
+    slack += 1.8*bell(y, 1070, 85)*torso_mask
+    # Subtle crotch/glute ease so athletic tracksuit drapes cleanly during splits & high kicks.
+    crotch_zone = bell(y, 835, 62)*bell(x, 0, 55)
+    slack += 4.2*crotch_zone + 2.2*bell(y, 865, 55)*ramp(-z, 15, 75)*(1 - ramp(ax, 55, 105))
+    # Sleek tapered track legs: slight athletic ease on thigh/calf + gentle rear-shin bridge,
+    # tapering into a crisp ribbed ankle cuff right above the sneakers.
+    ankle_taper = 1 - ramp(y, 115, 168)
+    slack += (1.2*bell(y, 640, 145) + 2.2*bell(y, 285, 110)*ramp(-z, 5, 58) - 1.6*ankle_taper) * leg_mask
+    slack += (1.1*bell(y, 132, 7) - 0.7*bell(y, 120, 5)) * leg_mask
+    # Sleek fitted sleeves tapering cleanly to a ribbed wrist cuff.
+    cuff_taper = ramp(ax, 555, 626)
+    slack += (0.8*bell(ax, 446, 38)*(1 - ramp(z, -48, -14)) - 2.2*cuff_taper) * sleeve_mask
+    slack += (1.1*bell(ax, 602, 7) - 0.7*bell(ax, 616, 5)) * sleeve_mask
+    # Crisp subtle vertical center-front zipper channel (runs from stand collar down past waist).
+    front_zip = bell(x, 0, 9.5)*ramp(z, 25, 68)*ramp(y, 925, 960)*(1 - ramp(y, 1435, 1465))
+    slack -= 1.8*front_zip
+
+    # Smooth yoke ease before rising into the sleek athletic stand-up collar.
+    neck_arr = np.asarray(neck[:8])
+    slack[neck_arr] = np.array([5.4, 5.4, 5.5, 5.7, 6.0, 6.4, 6.8, 6.6])[:, None]
+
+    p = body + form.normal[ids]*slack[:, None]
+
+    # Relax the inner crotch/gluteal cleft smoothly without pulling below the body surface.
+    edges = np.asarray(cut.faces)
+    a, b = np.unique(np.sort(np.vstack([edges[:, [k, (k + 1) % 3]] for k in range(3)]), axis=1), axis=0).T
+    degree = np.bincount(a, minlength=len(p)) + np.bincount(b, minlength=len(p))
+    relax_mix = 0.42*bell(body[:, 1], 832, 54)*bell(body[:, 0], 0, 48)
+    for _ in range(8):
+        total = np.zeros_like(p)
+        np.add.at(total, a, p[b])
+        np.add.at(total, b, p[a])
+        p += (total/degree[:, None] - p)*relax_mix[:, None]
+    # Guarantee every crotch vertex remains at least 3.5 mm outside the body surface.
+    clearance = np.sum((p - body)*form.normal[ids], axis=1)
+    need = np.maximum(0.0, 3.5 - clearance)*(relax_mix > 0.01)
+    p += form.normal[ids]*need[:, None]
+
+    # Sculpt 4 sleek low athletic stand-collar rings (rising to ~1462 mm front, ~1474 mm sides/back).
+    base_ring = p[neck[7]].copy()
+    ang = np.arctan2(base_ring[:, 0], base_ring[:, 2])
+    cs, sn = np.cos(ang), np.sin(ang)
+    front_fac = ramp(cs, -0.15, 0.90)
+    collar_base_y = base_ring[:, 1]
+    c_rx, c_zf, c_zb = 72.5, 68.5, -63.5
+    oval_x = c_rx * sn
+    oval_z = 0.5*(c_zf + c_zb) + 0.5*(c_zf - c_zb) * cs
+    rad = np.column_stack((oval_x/c_rx, np.zeros_like(oval_x), (oval_z - 2.5)/66.0))
+    rad /= np.linalg.norm(rad, axis=1)[:, None]
+    zip_dip = 1.6*np.exp(-(oval_x/9.5)**2)*ramp(cs, 0.35, 0.95)
+    stand_spec = [
+        (0.22,  4.0, -1.0),
+        (0.55, 12.5,  1.2),
+        (0.84, 21.5,  1.0),
+        (1.00, 28.5, -0.8),
+    ]
+    for loop, (blend_oval, dy, puff) in zip(stand_rows, stand_spec):
+        rise_scale = 1.0 - 0.16*front_fac
+        tx = (1.0 - blend_oval)*base_ring[:, 0] + blend_oval*oval_x
+        tz = (1.0 - blend_oval)*base_ring[:, 2] + blend_oval*oval_z
+        ty = collar_base_y + dy*rise_scale
+        p[loop] = np.column_stack((tx, ty, tz)) + rad*(puff - zip_dip)[:, None]
+
+    # Square off wrist cuffs cleanly at ax = 628 mm & ankle cuffs cleanly at y = 115 mm.
+    end = 628.0
+    p[:, 0] += np.sign(x)*(end - ax)*ramp(ax, 618, 626)*sleeve_mask
+    p[:, 1] += (hem_height - p[:, 1])*(1 - ramp(y, 115, 124))*leg_mask
+
+    # Measure edge distances from collar rim (col 0) and wrist/ankle cuffs (col 1).
+    distance = np.full(len(ids), 80.0)
+    distance[neck[-1]] = 0.0
+    for u, v in zip(neck[-2::-1], neck[:0:-1]):
+        distance[u] = distance[v] + np.linalg.norm(p[u] - p[v], axis=1)
+    cuff_edge = np.minimum(np.where(ax > 250, end - abs(p[:, 0]), 80.0), np.where(y < 400, p[:, 1] - hem_height, 80.0))
+    finish = np.column_stack((distance, cuff_edge))
+    bind = np.minimum(distance, cuff_edge) < 8.5
+
+    # Underarm fold compression so snug sleeves never clip side ribs when arms rest down.
+    fold = ramp(ax, 85, 128)*ramp(y, 1065, 1150)*(1 - ramp(y, 1320, 1365))
+    fold *= 1 - ramp(abs(z + 6), 28, 66)
+    fold *= 1 - ramp(ax, 325, 375)
+
+    cut.export(name, p, np.ones(len(ids)), 0.88*fold, finish, bind, [neck[-1], *sleeves, *hems],
+               _TAILORING=p*.001)
+
+
 if __name__ == '__main__':
+    import sys
+    targets = set(sys.argv[1:])
     dummy = Form()
-    for style in ['fitted-tee','fitted-tank','fitted-long']:
-        fitted_top(dummy, style)
-    puffer_jacket(dummy)
-    oversized_long(dummy)
-    loose_pants(dummy)
-    loose_pants(dummy, shorts=True)
-    loose_pants(dummy, parachute=True)
-    loose_pants(dummy, denim=True)
+    builders = [
+        ('fitted-tee', lambda: fitted_top(dummy, 'fitted-tee')),
+        ('fitted-tank', lambda: fitted_top(dummy, 'fitted-tank')),
+        ('fitted-long', lambda: fitted_top(dummy, 'fitted-long')),
+        ('puffer-jacket', lambda: puffer_jacket(dummy)),
+        ('oversized-long', lambda: oversized_long(dummy)),
+        ('jumpsuit', lambda: jumpsuit(dummy)),
+        ('loose-pants', lambda: loose_pants(dummy)),
+        ('loose-shorts', lambda: loose_pants(dummy, shorts=True)),
+        ('parachute-pants', lambda: loose_pants(dummy, parachute=True)),
+        ('baggy-denim', lambda: loose_pants(dummy, denim=True)),
+    ]
+    for bid, fn in builders:
+        if not targets or bid in targets:
+            fn()

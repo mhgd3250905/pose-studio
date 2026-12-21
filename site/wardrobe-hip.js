@@ -89,6 +89,13 @@ export function createHipDrape(mesh, bones, base) {
     position.array[i+2] += p.z + share*(base[i+2]-position.array[i+2]);
   }
 
+  function skinBase(id, out) {
+    out.fromArray(base, id * 3);
+    const sd = mesh.userData.__shapeDelta;
+    if (sd) { out.x += sd[id * 3]; out.y += sd[id * 3 + 1]; out.z += sd[id * 3 + 2]; }
+    return mesh.__applyBoneTransformRaw ? mesh.__applyBoneTransformRaw(id, out) : mesh.applyBoneTransform(id, out);
+  }
+
   function drapeHem(panel, bone, x, z, reach, lateral) {
     for (const n of panel) {
       const across = n.rest.x*z-n.rest.z*x;
@@ -99,7 +106,7 @@ export function createHipDrape(mesh, bones, base) {
       const depth = Math.max(0,thighRadius-hemHeight*reach+(n.rest.x*x+n.rest.z*z)*axis.y);
       const patch = ramp(Math.abs(across),.090,.010)*ramp(n.rest.dot(axis),-.015,.038);
       const squeeze = share*patch*.005*Math.tanh(depth/.030);
-      mesh.applyBoneTransform(n.id,p.fromArray(base,n.id*3)).applyMatrix4(local).sub(bone.position);
+      skinBase(n.id, p).applyMatrix4(local).sub(bone.position);
       p.subVectors(n.rest,p).multiplyScalar(share);
       // Press towards the waist and let the cloth spread along the fold.
       p.x += (z*across*4-x)*squeeze;
@@ -142,9 +149,9 @@ export function createHipDrape(mesh, bones, base) {
         const bend = n.x*x + n.z*z;
         const rolled = bend + (inward.x*n.x + inward.z*n.z - bend)*n.roll;
         const target = rolled + Math.max(0,thighRadius-rolled)*ramp(rolled,.030,.085)*n.seat;
-        // Measure the skinned cut itself. Feeding the soft-body correction
-        // back into this field would spread skin cache error to neighbours.
-        mesh.applyBoneTransform(n.id,p.fromArray(base,n.id*3)).applyMatrix4(local).sub(bone.position);
+        // Measure the skinned cut itself. Feeding the soft-body or BVH push-out
+        // back into this field would spread cache error to neighbours.
+        skinBase(n.id, p).applyMatrix4(local).sub(bone.position);
         const depth = p.dot(normal), along = p.dot(axis);
         const overlap = (1+axis.y)*Math.max(0,target)-along*reach;
         const pressure = (.5+.20*Math.max(axis.y,0))*(overlap+Math.hypot(overlap,.024));

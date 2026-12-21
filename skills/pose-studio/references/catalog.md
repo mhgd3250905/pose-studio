@@ -87,16 +87,17 @@
 | `flow-03` (律动训练) | `fitted-tee` | `loose-pants` | `flow-shoes` |
 | `flow-sprint` (轻跑训练) | `fitted-tank` | `loose-shorts` | `flow-shoes` |
 | `flow-warmup` (热身训练) | `fitted-long` | `loose-pants` | `flow-shoes` |
+| `flow-dragon` (功夫连体) | `jumpsuit` | `none` | `retro-runner` |
 
-律动训练默认用 `cream / slate / vintage`，轻跑训练用 `sage / slate / vintage`，热身训练用 `navy / stone / vintage`。在 `look.wardrobe.colors` 里改色，上衣和下装还支持自选 `#rrggbb`。
+律动训练默认用 `cream / slate / vintage`，轻跑训练用 `sage / slate / vintage`，热身训练用 `navy / stone / vintage`，功夫连体用 `yellow / jet / dragon`。在 `look.wardrobe.colors` 里改色，上衣和下装还支持自选 `#rrggbb`。
 
 Next 03 全部专用单品（推荐街头叠穿可直接覆盖 `top` / `bottom`）：
 
 | 槽位 | 单品 ID 与名称 |
 |---|---|
-| `top` | `fitted-tee` 修身短袖、`fitted-tank` 贴身背心、`fitted-long` 贴身长袖、`puffer-jacket` 薄款羽绒服（街头新款）、`oversized-long` 宽松街舞长袖（街头新款） |
+| `top` | `fitted-tee` 修身短袖、`fitted-tank` 贴身背心、`fitted-long` 贴身长袖、`puffer-jacket` 薄款羽绒服（街头新款）、`oversized-long` 宽松街舞长袖（街头新款）、`jumpsuit` 功夫连体服（无缝一体连体，穿上自动清空下装槽） |
 | `bottom` | `loose-pants` 宽松长裤、`parachute-pants` 伞兵长裤（街头新款）、`baggy-denim` 宽松牛仔裤（街头新款）、`loose-shorts` 宽松短裤 |
-| `footwear` | `flow-shoes` 律动板鞋 |
+| `footwear` | `flow-shoes` 律动板鞋、`retro-runner` 阿甘复古跑鞋、`court-af` 空军厚底板鞋、`shell-toe` 经典贝壳头 |
 
 街头穿搭示例（先套 `flow-03` 保留板鞋，再替换为薄款羽绒服 + 伞兵长裤）：
 ```json
@@ -116,9 +117,9 @@ Next 03 全部专用单品（推荐街头叠穿可直接覆盖 `top` / `bottom`�
 
 | 槽位 | 可用配色 ID |
 |---|---|
-| `top` | `cream`、`obsidian`、`cobalt`、`crimson`、`sage`、`terracotta`、`heather`、`navy`、`mustard`、`lavender` |
+| `top` | `cream`、`obsidian`、`cobalt`、`crimson`、`sage`、`terracotta`、`heather`、`navy`、`mustard`、`yellow`、`lavender` |
 | `bottom` | `slate`、`denim`、`jet`、`khaki`、`olive`、`stone`、`indigo`、`mocha`、`burgundy`、`ice` |
-| `footwear` | `vintage`、`chicago`、`stealth`、`panda`、`forest`、`sand` |
+| `footwear` | `vintage`、`chicago`、`stealth`、`panda`、`forest`、`sand`、`dragon`、`triple-white`、`classic-rb` |
 
 ## 6 种光学镜头、斜拍与地面机位 `camera`
 

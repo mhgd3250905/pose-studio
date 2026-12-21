@@ -118,6 +118,53 @@ export const panelFinish = /* glsl */`
     mark = 0.0;
     accent = 0.0;
     value = 1.0 - 0.18 * oversizedSeam - 0.08 * cuff * band.y - 0.06 * band.x;
+    #elif defined(FLOW_JUMPSUIT)
+    // Iconic one-piece martial-arts training jumpsuit (Game of Death silhouette):
+    // bold continuous contrast stripe from collar across outer shoulder/sleeve to wrist cuff,
+    // bold continuous contrast stripe from underarm down outer torso, hip & outer leg to ankle cuff,
+    // full center-front zipper with pull tab, stand-collar stitch & ribbed wrist/ankle cuffs.
+    float x = abs(mm.x), h = mm.y;
+    float front = smoothstep(24.0, 60.0, mm.z);
+    float back = smoothstep(-24.0, -60.0, mm.z);
+
+    // 1. Continuous shoulder-to-wrist outer arm stripe along top-outer ridge
+    float armZ = mix(2.0, -9.0, smoothstep(92.0, 240.0, x)) - 15.0 * exp(-pow((x - 445.0) / 85.0, 2.0));
+    float armTop = smoothstep(1344.0, 1370.0, h + 0.045 * (x - 260.0));
+    float armMask = armTop * smoothstep(82.0, 96.0, x) * smoothstep(25.0, 31.0, hem.x) * smoothstep(15.0, 19.0, hem.y);
+    float armStripe = (1.0 - smoothstep(10.6, 12.4, abs(mm.z - armZ))) * armMask;
+    float armStripeEdge = tape(abs(mm.z - armZ) - 11.5, 1.25) * armMask;
+
+    // 2. Continuous armpit-to-ankle outer torso & outer leg stripe (tracks calf centerline cleanly)
+    float flankZ = 10.0 - 27.0 * (1.0 - smoothstep(320.0, 520.0, h)) - 11.0 * exp(-pow((h - 360.0) / 75.0, 2.0));
+    float outerFlank = smoothstep(88.0, 104.0, x) * (1.0 - smoothstep(188.0, 212.0, x));
+    float sideMask = outerFlank * (1.0 - smoothstep(1258.0, 1278.0, h)) * smoothstep(15.0, 19.0, hem.y);
+    float sideHalfW = mix(10.0, 13.0, smoothstep(140.0, 480.0, h));
+    float sideStripe = (1.0 - smoothstep(sideHalfW - 1.0, sideHalfW + 1.0, abs(mm.z - flankZ))) * sideMask;
+    float sideStripeEdge = tape(abs(mm.z - flankZ) - sideHalfW, 1.25) * sideMask;
+
+    // 3. Full center-front zipper (stand collar down past waist), pull tab, collar seam & cuffs
+    float zipTrack = tape(mm.x, 2.5) * front * smoothstep(2.0, 6.0, hem.x) * smoothstep(932.0, 942.0, h);
+    float zipPlacket = (tape(mm.x - 8.5, 1.0) + tape(mm.x + 8.5, 1.0)) * front
+                     * smoothstep(5.0, 10.0, hem.x) * smoothstep(936.0, 946.0, h);
+    float zipPull = span(h, 1438.0, 1456.0) * span(mm.x, -4.0, 4.0) * front;
+    float collarBase = tape(hem.x - 28.5, 1.6) * (1.0 - span(mm.x, -7.0, 7.0) * front);
+    float cuffStitch = tape(hem.y - 16.5, 1.35) * smoothstep(11.0, 15.0, hem.y);
+    float backCenter = tape(mm.x, 1.3) * back * smoothstep(28.0, 36.0, hem.x) * smoothstep(825.0, 845.0, h);
+
+    // Rich jet-black stripe & zipper on bright/yellow/light colors; crisp warm-white on dark colors
+    float contrastStripe = clamp(armStripe + sideStripe, 0.0, 1.0);
+    float isBright = smoothstep(0.18, 0.42, dot(alb, vec3(0.21, 0.72, 0.07)));
+    vec3 jsContrastAlb = mix(vec3(0.86, 0.85, 0.80), vec3(0.032, 0.034, 0.042), isBright);
+    vec3 jsContrastShc = mix(vec3(0.54, 0.54, 0.58), vec3(0.012, 0.013, 0.018), isBright);
+    alb = mix(alb, jsContrastAlb, clamp(contrastStripe + zipTrack * 0.90 + zipPull, 0.0, 1.0));
+    shc = mix(shc, jsContrastShc, clamp(contrastStripe + zipTrack * 0.90 + zipPull, 0.0, 1.0));
+
+    float jumpsuitSeam = clamp(
+      (armStripeEdge + sideStripeEdge) * 0.55 + zipTrack * 0.85 + zipPlacket * 0.45
+      + collarBase * 0.75 + cuffStitch * 0.55 + backCenter * 0.40, 0.0, 1.0);
+    mark = 0.0;
+    accent = 0.0;
+    value = 1.0 - 0.22 * jumpsuitSeam - 0.07 * band.y - 0.05 * band.x;
     #else
     // Crew binding, raglan seam and two offset tabs on the left chest.
     float x = abs(mm.x), h = mm.y;

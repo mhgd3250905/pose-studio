@@ -38,7 +38,8 @@ async function checkFit(poses) {
   };
   const wear = slot => clothes.filter(m => m.userData.wardrobe.slot === slot);
   const tee = wear('top')[0], pants = wear('bottom')[0], shoes = wear('footwear');
-  ensure(body.length === 3 && clothes.length === 5 && shoes.length === 3,'Missing meshes');
+  const expectClothes = w.selection.bottom === 'none' ? 4 : 5;
+  ensure(body.length === 3 && clothes.length === expectClothes && shoes.length === 3,'Missing meshes');
   for (const m of clothes) {
     const g = m.geometry, a = g.attributes;
     const {slot,id} = m.userData.wardrobe;
@@ -111,7 +112,7 @@ async function checkFit(poses) {
     const i=clothes.indexOf(m);
     return m.geometry.attributes.position.array.reduce((max,x,k)=>Math.max(max,Math.abs(ref[i][k]-x)),0);
   };
-  if(w.selection.top==='fitted-tee' || w.selection.top==='puffer-jacket' || w.selection.top==='oversized-long') ensure(delta(tee)>.002,'Missing axilla relief');
+  if(w.selection.top==='fitted-tee' || w.selection.top==='puffer-jacket' || w.selection.top==='oversized-long' || w.selection.top==='jumpsuit') ensure(delta(tee)>.002,'Missing axilla relief');
   if(w.selection.bottom==='loose-pants' || w.selection.bottom==='parachute-pants' || w.selection.bottom==='baggy-denim') ensure(delta(pants)>.012,'Missing cuff relief');
   rest();
   ensure(residual(ref)<.00001,'Non-deterministic reset');
@@ -214,6 +215,25 @@ async function exercise(browser,origin,phone) {
     assert.equal((await state()).selection.top,'oversized-long');
     assert.ok(requests.includes('oversized-long.glb'),'Missing oversized-long');
     if(!phone) console.log('Fit oversized+baggy-denim',await p.evaluate(checkFit,samples));
+    await click(selector+' [data-look="flow-dragon"]');
+    await settled();
+    assert.deepEqual((await state()).selection,{top:'jumpsuit',bottom:'none',footwear:'retro-runner'});
+    assert.deepEqual((await state()).colors,{top:'yellow',bottom:'jet',footwear:'dragon'});
+    assert.ok(requests.includes('jumpsuit.glb'),'Missing jumpsuit');
+    assert.ok(requests.includes('retro-runner.glb'),'Missing retro-runner');
+    if(!phone) console.log('Fit flow-dragon',await p.evaluate(checkFit,samples));
+    await click(selector+' .wd-chip[data-slot="bottom"][data-id="loose-pants"]');
+    await settled();
+    assert.deepEqual((await state()).selection,{top:'fitted-tee',bottom:'loose-pants',footwear:'retro-runner'});
+    for (const [shoe,color] of [['court-af','triple-white'],['shell-toe','panda'],['retro-runner','classic-rb']]) {
+      await click(selector+' .wd-chip[data-slot="footwear"][data-id="'+shoe+'"]');
+      await settled();
+      await click(selector+' [data-color-slot="footwear"][data-color-id="'+color+'"]');
+      assert.equal((await state()).selection.footwear,shoe);
+      assert.equal((await state()).colors.footwear,color);
+      assert.ok(requests.includes(shoe+'.glb'),'Missing '+shoe);
+      if(!phone) console.log('Fit',shoe,await p.evaluate(checkFit,samples));
+    }
     await click(selector+' [data-look="flow-03"]');
     await settled();
     assert.deepEqual(await state(),baseline);

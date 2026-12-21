@@ -13,7 +13,7 @@ const garments=readdirSync(wardrobe,{recursive:true})
   .filter(name=>name.endsWith('.glb') && name!=='body-next3.glb' && isViewerAsset('model/wardrobe/'+name));
 
 test('all garment transfers preserve the source and reduce the Brotli payload',async t=>{
-  assert.equal(garments.length,27);
+  assert.equal(garments.length,31);
   const app=studioServer({region:'cn',filename:':memory:'});
   const origin=await app.listen();
   t.after(()=>new Promise(resolve=>app.server.close(resolve)));
@@ -54,7 +54,7 @@ test('all garment transfers preserve the source and reduce the Brotli payload',a
       await denied.arrayBuffer();
     }
   }
-  t.diagnostic('23 garments, Brotli bytes '+before+' -> '+after);
+  t.diagnostic(garments.length+' garments, Brotli bytes '+before+' -> '+after);
 
   const original=readFileSync(new URL('next3/fitted-tee.glb',wardrobe));
   for (const prefix of ['edit','viewer']) {

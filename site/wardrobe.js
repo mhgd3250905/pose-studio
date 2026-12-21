@@ -74,6 +74,7 @@ function readCatalog(raw,transfer) {
       ids.add(entry.id);
       const cut = { id: entry.id, name: entry.name, file: entry.file };
       if (dedicated.includes(entry)) cut.fit = 'next3';
+      if (entry.fullBody) cut.fullBody = true;
       return Object.freeze(cut);
     });
     const preferred = NEXT3_LOOKS[0][slot];
@@ -120,7 +121,9 @@ function bindGarment(source, body, slot, entry) {
     geometry.setAttribute('_region', new Float32BufferAttribute(new Float32Array(count).fill(slots[slot].region), 1));
   }
   if (!geometry.hasAttribute('_dqs')) geometry.setAttribute('_dqs', new Float32BufferAttribute(new Float32Array(count), 1));
-  return makeGarmentMesh(body, geometry, source.material, source.matrixWorld, source.bindMatrix, { slot, id: entry.id });
+  return makeGarmentMesh(body, geometry, source.material, source.matrixWorld, source.bindMatrix, {
+    slot, id: entry.id, ...(entry.fullBody ? { fullBody: true } : {}),
+  });
 }
 
 function makeGarmentMesh(body, geometry, material, matrix, bindMatrix, wardrobe) {
@@ -146,6 +149,7 @@ const TOP_COVERAGE = {
   'fitted-long': { sleeveX: 0.610, hemY: 0.972, waistCutY: 1.007, frontDrop: 0.060, backDrop: 0.026 },
   'puffer-jacket': { sleeveX: 0.610, hemY: 0.948, waistCutY: 0.990, frontDrop: 0.015, backDrop: 0.012 },
   'oversized-long': { sleeveX: 0.610, hemY: 0.900, waistCutY: 0.955, frontDrop: 0.056, backDrop: 0.024 },
+  jumpsuit: { fullBody: true, sleeveX: 0.610, hemY: 0.115, legY: 0.142, waistCutY: 99, frontDrop: 0.016, backDrop: 0.014 },
   tank: { sleeveX: 0, hemY: 0.967, waistCutY: 1.008, frontDrop: 0.088, backDrop: 0.048, tank: true },
   tee: { sleeveX: 0.278, hemY: 0.979, waistCutY: 1.012, frontDrop: 0.066, backDrop: 0.020 },
   'box-tee': { sleeveX: 0.370, hemY: 0.984, waistCutY: 1.012, frontDrop: 0.064, backDrop: 0.020 },
@@ -172,6 +176,9 @@ const BOTTOM_FALLBACK = { legY: 0.580 };
 
 const FOOTWEAR_COVERAGE = {
   'flow-shoes': { topY: 0.078, vampY: 0.092 },
+  'retro-runner': { topY: 0.076, vampY: 0.088 },
+  'court-af': { topY: 0.082, vampY: 0.095 },
+  'shell-toe': { topY: 0.078, vampY: 0.092 },
   'low-sneakers': { topY: 0.082, vampY: 0.096 },
   'chunky-runners': { topY: 0.098, vampY: 0.112 },
   'high-tops': { topY: 0.130, vampY: 0.140 },
@@ -271,8 +278,9 @@ function createCoverageMasker(body, meshes, variants, fixed = false) {
     const botSpec = enabled ? specFor(BOTTOM_COVERAGE, BOTTOM_FALLBACK, selection.bottom) : null;
     const legY = variants.bottom.get(selection.bottom)?.[0]?.userData.wardrobe.legY ?? botSpec?.legY;
     const shoeSpec = enabled ? specFor(FOOTWEAR_COVERAGE, FOOTWEAR_FALLBACK, selection.footwear) : null;
-    const bridgeWaist = !!(topSpec && botSpec);
+    const bridgeWaist = !!(topSpec && (botSpec || topSpec.fullBody));
     const bridgeAnkle = !!(botSpec && shoeSpec && botSpec.legY <= shoeSpec.topY + 0.055);
+    const bridgeSuitAnkle = !!(topSpec?.fullBody && shoeSpec && topSpec.legY <= shoeSpec.topY + 0.068);
 
     for (const part of bodyParts) {
       const { prim, geometry, original, raw, maskedArray, maskedAttr, pos, count, covered } = part;
@@ -309,6 +317,10 @@ function createCoverageMasker(body, meshes, variants, fixed = false) {
               if (belowCollar && ax < topSpec.sleeveX) hit = true;
             }
           }
+        }
+        if (!hit && topSpec?.fullBody) {
+          const minY = bridgeSuitAnkle ? 0.0 : topSpec.legY;
+          if (y >= minY && y <= 1.05 && ax < 0.22) hit = true;
         }
         if (!hit && botSpec) {
           const maxY = bridgeWaist ? 1.05 : 0.985;
@@ -655,6 +667,17 @@ function makeWardrobe({ catalog, selection, colors, variants, failures, body, li
         evictSlot(slot, selection[slot]);
         variants[slot].set(id, bound);
         selection[slot] = id;
+        if (slot === 'top' && entry.fullBody && !restoringSlot) {
+          const pendBot = pending.get('bottom');
+          if (pendBot && pendBot.id !== none.id) {
+            pendBot.controller.abort();
+            pending.delete('bottom');
+          }
+          if (selection.bottom !== none.id) {
+            evictSlot('bottom', selection.bottom);
+            selection.bottom = none.id;
+          }
+        }
         if (!restoringSlot) saveStored(catalog, WARDROBE_STORE, selection);
         updateCoverage();
         onChange?.();
@@ -720,7 +743,26 @@ function makeWardrobe({ catalog, selection, colors, variants, failures, body, li
       pending.delete(slot);
       const retry = failures.get(slot)?.id === id;
       failures.delete(slot);
-      if (selection[slot] === id && variants[slot].has(id)) return true;
+      if (selection[slot] === id && variants[slot].has(id)) {
+        if (slot === 'top' && entryMap.top.get(id)?.fullBody && !restoringSlot && selection.bottom !== none.id) {
+          evictSlot('bottom', selection.bottom);
+          selection.bottom = none.id;
+          saveStored(catalog, WARDROBE_STORE, selection);
+          updateCoverage();
+          onChange?.();
+          reportWardrobe();
+        }
+        return true;
+      }
+      let exitSuitJob = null;
+      if (slot === 'bottom' && id !== none.id && !restoringSlot) {
+        const activeTop = pending.get('top')?.id ?? selection.top;
+        if (entryMap.top.get(activeTop)?.fullBody) {
+          const fallbackTop = catalog.defaults.top && !entryMap.top.get(catalog.defaults.top)?.fullBody
+            ? catalog.defaults.top : none.id;
+          exitSuitJob = this.setGarment('top', fallbackTop);
+        }
+      }
       if (id === none.id || (deferred && !restoringSlot)) {
         evictSlot(slot, selection[slot]);
         selection[slot] = id;
@@ -728,6 +770,7 @@ function makeWardrobe({ catalog, selection, colors, variants, failures, body, li
         updateCoverage();
         onChange?.();
         reportWardrobe();
+        if (exitSuitJob) await exitSuitJob;
         return true;
       }
       const entry = slotMap.get(id);
@@ -739,6 +782,10 @@ function makeWardrobe({ catalog, selection, colors, variants, failures, body, li
       pending.set(slot, { id, controller, job });
       loadingCount++;
       reportWardrobe();
+      if (exitSuitJob) {
+        const [res] = await Promise.all([job, exitSuitJob]);
+        return res;
+      }
       return job;
     },
     setColor(slot, value) {

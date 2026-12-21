@@ -31,13 +31,13 @@ export function createDrape(skinned, bones) {
     for (const mesh of skinned) {
       const { position, _drape: links, _stitch: stitch, dqsW: blend } = mesh.geometry.attributes;
       if (!links || mesh.userData.wardrobe?.fit !== 'next3') continue;
-      const { slot } = mesh.userData.wardrobe;
+      const { slot, fullBody } = mesh.userData.wardrobe;
       const top = slot === 'top';
       let pattern = patterns.get(mesh);
       if (!pattern) {
         if (reset) continue;
         pattern = { base: position.array.slice() };
-        if (top || slot === 'bottom') pattern.hips = createHipDrape(mesh, bones, pattern.base);
+        if (!fullBody && (top || slot === 'bottom')) pattern.hips = createHipDrape(mesh, bones, pattern.base);
         patterns.set(mesh, pattern);
       }
       const hips = trousers ? pattern.hips : null;
@@ -47,7 +47,7 @@ export function createDrape(skinned, bones) {
       if (pattern.version === version && pattern.dq === dqsW.version &&
           pattern.left === left && pattern.right === right &&
           pattern.hipContact === hips && !hips?.changed()) continue;
-      const syncHip = !top && pattern.dq !== dqsW.version;
+      const syncHip = (!top || fullBody) && pattern.dq !== dqsW.version;
       Object.assign(pattern, { version, left, right, dq:dqsW.version, hipContact:hips });
       const base = pattern.base, out = position.array;
       for (let i = 0; i < links.count; i++) {

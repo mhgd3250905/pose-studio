@@ -28,7 +28,7 @@ try {
       await saveImage(key,cv.toDataURL('image/webp',.92));
     };
     s.face.set({eye:'dot',mouth:'smile',brow:'up'},{silent:true,undoable:false});
-    for(const id of ['flow-03','flow-warmup','flow-sprint']){
+    for(const id of ['flow-03','flow-warmup','flow-sprint','flow-dragon']){
       await s.wardrobe.applyLook(id);
       await shot('wear-'+id,198,298,.87,1.95,.45);
     }

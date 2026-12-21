@@ -14,7 +14,7 @@ const { ceil, floor, max, min, sqrt } = Math;
 const RECEIVERS = {
   top:      { skin: 0.022, bottom: 0.026 },
   bottom:   { skin: 0.020 },
-  footwear: { skin: 0.018, bottom: 0.022 },
+  footwear: { skin: 0.018, bottom: 0.022, top: 0.022 },
 };
 
 function deposit(grid, n, stride, x, y, z, a) {

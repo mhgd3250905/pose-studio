@@ -289,10 +289,13 @@ export function createProportionField(rawShape, lm = NEXT3_LANDMARKS) {
     const torsoW = mix(mix(hip, waist, mWaist), chest * 0.78 + muscle * 0.24, mChest);
     const torsoD = mix(mix(hip * 0.78 + muscle * 0.16, waist * 0.82, mWaist), chest + muscle * 0.30, mChest);
 
-    // Collar/shoulder frame blend (proportional neck width avoids thick-neck pinch on petite builds,
-    // and top-edge taper rounds the acromion slope naturally on broad builds)
-    const mCollar = smooth(chestY - 0.02, shoulderY + 0.03, y) * (1 - mSkull);
-    const neckW = clamp(muscle * 0.22 + chest * 0.16 + shoulder * 0.28, -0.14, 0.16);
+    // Collar/shoulder frame blend: keep neck base width coupled gently to headSize
+    // so shrinking the head avoids a conical neck taper without shifting shoulder width.
+    const mCollar = smooth(chestY - 0.02, shoulderY + 0.03, y);
+    const neckBodyW = clamp(muscle * 0.22 + chest * 0.16 + shoulder * 0.28, -0.14, 0.16);
+    const headNeck = head < 0 ? head * 0.55 : head * 0.20;
+    const neckW = clamp(neckBodyW + headNeck, -0.22, 0.20);
+    const neckHeadDelta = neckW - neckBodyW;
     const shoulderTaper = shoulder * (1 - 0.16 * smooth(shoulderY, neckY, y));
     const frameW = mix(neckW, shoulderTaper, smooth(shoulderX * 0.22, shoulderX * 0.95, ax));
 
@@ -310,9 +313,14 @@ export function createProportionField(rawShape, lm = NEXT3_LANDMARKS) {
     const xLeg = legCenterX + hipCenterShift + (ax - legCenterX) * (1 + legW * smooth(0, thighX * 0.55, ax));
     let X = mix(xTrunk, xLeg, mLeg);
 
-    // Subtle chest pectoral / upper-back muscle forward relief
+    // Subtle chest pectoral / upper-back muscle forward relief; couple neck-column depth
+    // around headZ over the full collar-to-jaw span so shrinking the head avoids a nape
+    // pinch, throat crease, or forward-tilted neck shelf.
     const pecRelief = muscle * 0.016 * bell((y - (chestY + 0.06)) / 0.09) * smooth(0, 0.04, z) * (1 - smooth(shoulderX * 0.8, shoulderX * 1.15, ax));
-    const zTrunk = z * (1 + mix(torsoD, neckW * 0.7, mNeck)) + pecRelief;
+    const mNeckHeadZ = smooth(shoulderY - 0.02, jawY - 0.02, y) * (1 - smooth(shoulderX * 0.32, shoulderX * 0.90, ax));
+    const zTrunk = z * (1 + mix(torsoD, neckBodyW * 0.7, mNeck))
+      + (z - headZ) * (neckHeadDelta * 0.85 * mNeckHeadZ)
+      + pecRelief;
     const zLeg = z * (1 + legD);
     let Z = mix(zTrunk, zLeg, mLeg);
 
@@ -464,6 +472,7 @@ export function ensureBodyDeltaAttribute(mesh) {
   if (!mesh.__bodyDeltaCpu) {
     mesh.__bodyDeltaCpu = true;
     const prev = mesh.applyBoneTransform.bind(mesh);
+    mesh.__applyBoneTransformRaw = prev;
     mesh.applyBoneTransform = function (index, vector) {
       const d = this.geometry.attributes.aBodyDelta;
       if (d) {
@@ -674,6 +683,7 @@ export function createBodyShapeController({
     } else {
       for (let i = 0; i < out.length; i++) out[i] = sd[i] + cp[i];
     }
+    mesh.userData.__shapeDelta = hasS ? sd : null;
     attr.needsUpdate = true;
   }
 

@@ -489,6 +489,10 @@ void main() {
   // Preserve crisp streetwear panel seams, dropped shoulder & twin-needle hem across ALL 16 art styles.
   lit *= 1.0 - 0.34 * oversizedSeam;
   #endif
+  #ifdef FLOW_JUMPSUIT
+  // Preserve crisp jumpsuit zipper, stand-collar seam, cuff stitch & stripe edges across ALL 16 art styles.
+  lit *= 1.0 - 0.36 * jumpsuitSeam;
+  #endif
   #ifdef FLOW_DENIM
   // Smooth post-shade denim thigh/seat wash + crisp 5-pocket topstitching, J-fly, back yoke/pockets & rivets across ALL 16 art styles!
   float denimLuma = dot(lit, vec3(0.2126, 0.7152, 0.0722));
@@ -1140,10 +1144,11 @@ function syncOutlineColors() {
         if (garment === 'fitted-long') m.material.defines.FLOW_LONG = 1;
         if (garment === 'puffer-jacket') m.material.defines.FLOW_PUFFER = 1;
         if (garment === 'oversized-long') m.material.defines.FLOW_OVERSIZED = 1;
+        if (garment === 'jumpsuit') m.material.defines.FLOW_JUMPSUIT = 1;
         if (garment === 'parachute-pants') m.material.defines.FLOW_PARACHUTE = 1;
         if (garment === 'baggy-denim') m.material.defines.FLOW_DENIM = 1;
         m.material.uniforms.uBandWidth = { value: garment === 'tee' || (wd.fit === 'next3' && wd.slot === 'top')
-          ? new THREE.Vector2(0.014, garment === 'fitted-long' || garment === 'oversized-long' ? 0.028 : garment === 'puffer-jacket' ? 0.022 : 0.021)
+          ? new THREE.Vector2(0.014, garment === 'fitted-long' || garment === 'oversized-long' ? 0.028 : garment === 'puffer-jacket' || garment === 'jumpsuit' ? 0.022 : 0.021)
           : new THREE.Vector2(0.018, 0.030) };
       }
       // Keep the authored inner fabric visible through the hems in bent poses.

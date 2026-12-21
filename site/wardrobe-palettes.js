@@ -10,6 +10,7 @@ export const TOP_COLORS = Object.freeze([
   { id: 'heather', name: '燕麦麻灰', base: '#c9c4bc', shade: '#928d85', trimBase: '#535863', trimShade: '#323640' },
   { id: 'navy', name: '深藏青', base: '#2a3b5c', shade: '#172238', trimBase: '#e6dfd2', trimShade: '#b6ae9f' },
   { id: 'mustard', name: '芥末姜黄', base: '#d8a13e', shade: '#926520', trimBase: '#2a2c34', trimShade: '#16171d' },
+  { id: 'yellow', name: '功夫明黄', base: '#f2c21a', shade: '#b5840c', trimBase: '#1d1e24', trimShade: '#0e0f14' },
   { id: 'lavender', name: '雾霾紫灰', base: '#8f84ad', shade: '#584e73', trimBase: '#efeaf6', trimShade: '#c2b9cf' },
 ].map(Object.freeze));
 
@@ -33,6 +34,9 @@ export const FOOTWEAR_THEMES = Object.freeze([
   { id: 'panda', name: '黑白熊猫', upper: ['#f5f4f1', '#c7c5c0'], trim: ['#25262d', '#121318'], sole: ['#e9e7e1', '#b9b5ac'], swatch: ['#f5f4f1', '#25262d', '#e9e7e1'] },
   { id: 'forest', name: '白绿复古', upper: ['#f2efe7', '#c3bfb5'], trim: ['#316a4f', '#1d4231'], sole: ['#ccb58e', '#947d5a'], swatch: ['#f2efe7', '#316a4f', '#ccb58e'] },
   { id: 'sand', name: '沙色机能', upper: ['#cbb99e', '#958268'], trim: ['#5d4d3e', '#392e25'], sole: ['#e4d9c8', '#b0a28d'], swatch: ['#cbb99e', '#5d4d3e', '#e4d9c8'] },
+  { id: 'dragon', name: '黄黑功夫', upper: ['#f2c21a', '#b5840c'], trim: ['#1c1e24', '#0e0f14'], sole: ['#26272e', '#131419'], swatch: ['#f2c21a', '#1c1e24', '#26272e'] },
+  { id: 'triple-white', name: '纯白经典', upper: ['#f7f7f5', '#cfd1d6'], trim: ['#ecece8', '#c2c4ca'], sole: ['#e6e6e2', '#b9bbc2'], swatch: ['#f7f7f5', '#e4e4e0', '#d2d3d8'] },
+  { id: 'classic-rb', name: '红白蓝复古', upper: ['#f5f3ee', '#cac6be'], trim: ['#cf2e32', '#82181c'], sole: ['#2856a8', '#17346c'], swatch: ['#f5f3ee', '#cf2e32', '#2856a8'] },
 ].map(t => Object.freeze({
   ...t,
   upper: Object.freeze(t.upper),
@@ -65,6 +69,9 @@ export const NEXT3_LOOKS = Object.freeze([
   Object.freeze({ id: 'flow-warmup', name: '热身训练', sub: '贴身长袖 · 宽松长裤 · 律动板鞋',
     top: 'fitted-long', bottom: 'loose-pants', footwear: 'flow-shoes',
     colors: Object.freeze({ top: 'navy', bottom: 'stone', footwear: 'vintage' }) }),
+  Object.freeze({ id: 'flow-dragon', name: '功夫连体', sub: '明黄连体服 · 黄黑阿甘跑鞋',
+    top: 'jumpsuit', bottom: 'none', footwear: 'retro-runner',
+    colors: Object.freeze({ top: 'yellow', bottom: 'jet', footwear: 'dragon' }) }),
   ...OUTFIT_LOOKS,
 ]);
 
