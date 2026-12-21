@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { browser, open, serve } from './harness.mjs';
+import { HAIR_STYLES, CAP_COLOR_STYLES } from '../site/hair-catalog.js';
 
 mkdirSync('tests/out', {recursive:true});
 const dir = mkdtempSync(join('tests/out', 'pose-cli-'));
@@ -43,16 +44,77 @@ try {
   assert.deepEqual(schema.photoThemes.map(s=>s.split('(')[0]),[...sceneIds,'transparent']);
   assert.equal(schema.defaults.look.scene,'dancehall');
   assert.deepEqual(schema.outfits.map(x=>x.id), ['flow-03','flow-sprint','flow-warmup']);
-  assert.deepEqual(schema.hair.styles, ['spiky','buzz','mid','wolf','slick','dreads','afro','bun','none']);
+  assert.deepEqual(schema.hair.styles, HAIR_STYLES.map(x=>x.id));
+  const body = run(['schema','--section','body']).schema.bodyShape;
+  assert.equal(body.available,true);
+  assert.equal(body.params.length,12);
+  assert.equal(body.presets.length,6);
+  assert.equal(body.params.find(x=>x.id==='headSize').min,-25);
   assert.deepEqual(schema.lenses.map(s=>s.split('(')[0]), ['standard','wide','fisheye','panoramic','dof','impact']);
   const camSchema = run(['schema','--section','camera']).schema;
   assert.equal(camSchema.camera.lenses.length, 6);
   assert.ok(camSchema.camera.operations.includes('lens') && camSchema.camera.operations.includes('roll') && camSchema.camera.operations.includes('floor'));
   assert.ok(camSchema.cameraTrack.wave && camSchema.cameraTrack.roll);
-  const looks = run(['schema','--section','look']).schema.wardrobe;
+  const catalog = run(['schema','--section','look']).schema;
+  assert.deepEqual(catalog.hair.capStyles, [...CAP_COLOR_STYLES]);
+  assert.deepEqual(catalog.bodyShape, body);
+  assert.deepEqual(catalog.photo.sizes['16:9'].preview, [800,450]);
+  const looks = catalog.wardrobe;
   assert.equal(looks.body, 'body-next3.glb');
   assert.equal(looks.inspecting, false);
   for (const slot of Object.values(looks.slots)) assert.ok(slot.every(x=>x.fit==='next3' || x.id==='none'));
+  // A downloaded workbench item, a raw spec and share codes all follow the
+  // same path for body shape, including formerly non-featured hairstyles.
+  const download = {type:'pose',format:'apply',name:'body handoff',payload:{
+    base:'bboy-airchair-a',pose:{neck:[-3,-50,1]},rom:{on:false},pelvisOffset:[.05,-.6,-.12]}};
+  const original = run(['apply','-','--body-preset','petite','--head-size','-12','--ground',
+    '--code-out',file('body.txt'),'--spec-out',file('body.json')],download);
+  assert.equal(original.bodyShape.state.height,-8);
+  assert.equal(original.look.bodyShape.headSize,-12);
+  assert.ok(Math.abs(original.analysis.minY_cm)<0.10);
+  const patch = run(['patch','-','--head-size','-15'],{look:{hair:{style:'cap',cap:'#526986'}}});
+  assert.deepEqual(patch.look.bodyShape,{...original.look.bodyShape,headSize:-15});
+  assert.equal(patch.look.hair.style,'cap');
+  assert.equal(patch.bodyShape.measurements.statureCm,original.bodyShape.measurements.statureCm);
+  run(['export','--format','asset','--out',file('shaped-asset.txt')]);
+  for (const value of [-26,29,0.3,'-15',null]) run(['patch','-'],{look:{bodyShape:{headSize:value}}},/headSize/);
+  run(['patch','-'],{look:{bodyShape:{preset:'typo'}}},/preset/);
+  run(['patch','-'],{look:{bodyShape:{pinHeight:0}}},/pinHeight/);
+  run(['patch','-'],{look:{bodyShape:{head:1}}},/bodyShape/);
+  run(['patch','-'],{look:{hair:{cap:'unknown'}}},/hair.cap/);
+  run(['apply','-'],{...download,format:'hand'},/type/);
+  run(['apply','-'],{format:'pose-studio-v5pose@1'},/code/);
+  run(['apply','--head-size','0.25'],undefined,/head-size/);
+  run(['render','--fx','unknown'],undefined,/--fx/);
+  assert.deepEqual(run(['inspect']).look,patch.look,'invalid input changed the live character');
+  const v5 = {format:'pose-studio-v5pose@1',pose:{local:{}},code:original.shareCode};
+  for(const [args,input] of [[[file('body.json')]], [['--code-file',file('body.txt')]], [['-'], v5]]) {
+    assert.equal(run(['apply']).bodyShape.preset,'standard');
+    const result=run(['apply',...args],input);
+    assert.deepEqual(result.look,original.look);
+    assert.deepEqual(result.pelvisOffset,original.pelvisOffset);
+    assert.deepEqual(result.camera,original.camera);
+    assert.equal(result.rom.on,false);
+  }
+  const justHead=run(['apply','-','--head-size','-8','--keep-cam','--quality','2k','--ratio','16:9',
+    '--out',file('small-head.png'),'--spec-out',file('small-head.json')],v5);
+  assert.deepEqual(justHead.look,{...original.look,bodyShape:{...original.look.bodyShape,headSize:-8}});
+  assert.deepEqual(justHead.pelvisOffset,original.pelvisOffset);
+  assert.deepEqual(justHead.camera,original.camera);
+  assert.deepEqual(justHead.rom,original.rom);
+  assert.deepEqual([justHead.outputs[0].width,justHead.outputs[0].height],[1920,1080]);
+  const before = readFileSync(file('small-head.json'),'utf8');
+  run(['apply',file('small-head.json'),'--spec-out',file('small-head.json')],undefined,/同一文件/);
+  run(['apply','--out',file('dupe.png'),'--inspect',file('dupe.png')],undefined,/同一文件/);
+  assert.equal(readFileSync(file('small-head.json'),'utf8'),before);
+  const asset=run(['apply','--code-file',file('shaped-asset.txt')]);
+  assert.deepEqual(asset.look,patch.look);
+  const selected=run(['apply','-','--head-size','-9'],{look:{bodyShape:{preset:'athletic',armLength:1}}});
+  assert.equal(selected.bodyShape.state.armLength,1);
+  assert.equal(selected.bodyShape.state.headSize,-9);
+  assert.equal(selected.bodyShape.state.shoulderWidth,10);
+  const poster=run(['render','--out',file('body-fx.png'),'--ratio','1:1','--blur','soft','--fx','poster','--no-shadow']);
+  assert.deepEqual([poster.output.width,poster.output.height],catalog.photo.sizes['1:1'].preview);
   const { recipes } = run(['recipes']);
   for (const item of recipes) {
     const outfit = looks.palettes.looks.find(l=>l.id===item.look.wardrobe.look);
@@ -154,8 +216,20 @@ try {
     assert.deepEqual(restored.hands,shot.hands);
   }
   run(['render','--photo','--theme','transparent','--hires','--ratio','1:1','--out',file('cutout.png')]);
+  const keys = [{t:0},{t:0.25,poseDelta:{head:[0,20,0]},ease:'inout'}];
+  const project = {type:'project',format:'project',name:'动画',payload:{
+    look:{bodyShape:{preset:'lean'},art:'pen'},sequence:{duration:0.25,fps:24,keyframes:keys}}};
+  run(['apply','-'],project,/animate/);
+  run(['animate','-','--code-out',file('invalid.txt')],project,/--code-out/);
   const motion = run(['animate','-','--strip',file('strip.png'),'--ratio','3:4','--theme','transparent',
-    '--frames-dir',file('frames')], {duration:0.25,fps:8,keyframes:[{t:0},{t:0.25,poseDelta:{head:[0,20,0]}}]});
+    '--fps','8','--head-size','-10','--frames-dir',file('frames'),'--spec-out',file('motion.json')], project);
+  const storedMotion=JSON.parse(readFileSync(file('motion.json'),'utf8'));
+  assert.deepEqual(storedMotion.keyframes,keys);
+  assert.equal(storedMotion.fps,8);
+  assert.equal(motion.look.bodyShape.headSize,-10);
+  const replay = run(['animate',file('motion.json')]);
+  for(const k of ['look','camera','keyframes','fps','totalFrames']) assert.deepEqual(replay[k],motion[k]);
+  assert.equal(motion.look.art,'pen');
   assert.equal(motion.totalFrames,3);
   assert.equal(readdirSync(file('frames')).length,3);
   assert.equal(motion.outputs[1].height,800);
@@ -170,7 +244,7 @@ try {
   assert.deepEqual(handoff.camera,shot.camera);
   assert.equal(handoff.scapula03,shot.scapula03);
   assert.deepEqual(errs,[]);
-  for (const [name,w,h,alpha] of [['poster.png',600,800,255],['cutout.png',1600,1600,0],['frames/frame_0001.png',600,800,0]]) {
+  for (const [name,w,h,alpha] of [['small-head.png',1920,1080,255],['poster.png',600,800,255],['cutout.png',1600,1600,0],['frames/frame_0001.png',600,800,0]]) {
     const px = await p.evaluate(async encoded=>{
       const im = new Image();
       im.src='data:image/png;base64,'+encoded;

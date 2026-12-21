@@ -1737,13 +1737,13 @@ function setState(s, { preview = false } = {}) {
   updateTimeline();
   restoreForefoot(s.q);
   for (const [id, q] of Object.entries(s.q)) if (bones[id] && (!isForefoot(id) || J[id])) bones[id].quaternion.fromArray(q);
+  if (isNextStudio && !preview && s.look) restoreLook(s.look);
   studioAbsToCharPelvis(new V3().fromArray(s.p), bones.pelvis.position);
   updateGlide(s.scapula03);
   syncActiveCharacter();
   restoreHandPose(s.hands,s.fingers);
   if (isNextStudio && !preview) agentWorld.load(s.world ?? null).catch(e=>toast('场景恢复失败：'+e.message));
   if ('face' in s) restoreFaceExpr(s.face);
-  if (isNextStudio && !preview && s.look) restoreLook(s.look);
   restoreSupport(s.support);
   clearNotes(); for (const n of s.n || []) addNote(n.b, new V3(...n.p), n.t);
   clearArrows(); for (const a of s.ar || []) addArrow(a.a.b, new V3(...a.a.p), a.z.b, new V3(...a.z.p), a.t);
@@ -3483,6 +3483,17 @@ function restoreLook(look) {
   restoringLook = look;
   lookReady = (async () => {
     try {
+      // Restore bone lengths synchronously, before interpreting a saved pelvis
+      // offset. Clothing can finish loading later without moving the skeleton.
+      if (bodyShape) {
+        const shape = { ...bodyShape.defaults, ...look.bodyShape };
+        const previous = bodyShape.state;
+        if (Object.keys(previous).some(key => previous[key] !== shape[key])) {
+          // The look restore guard suppresses a second undo step. Still notify
+          // the panel so undo, redo and imported poses refresh the slider.
+          bodyShape.set(shape);
+        }
+      }
       const art = restoreArt(look.art);
       if (AVAILABLE_ART.includes(art) && artStyle !== art) setArtStyle(art, { silent: true });
       const sceneId = restoreSceneId(look.scene);
@@ -3493,15 +3504,6 @@ function restoreLook(look) {
         setHairStyle({ style, color, cap: validCap ? cap : undefined }, { silent: true });
       }
       if (wardrobe && look.wardrobe) await wardrobe.restoreOutfit(look.wardrobe);
-      if (bodyShape) {
-        const shape = { ...bodyShape.defaults, ...look.bodyShape };
-        const previous = bodyShape.state;
-        if (Object.keys(previous).some(key => previous[key] !== shape[key])) {
-          // The look restore guard suppresses a second undo step. Still notify
-          // the panel so undo, redo and imported poses refresh the slider.
-          bodyShape.set(shape);
-        }
-      }
     } catch (error) {
       console.warn('Look restore failed', error);
       if (revision === lookRevision) toast('部分造型未能恢复，已保留可用款式');
@@ -3625,12 +3627,12 @@ function importObj(o, undoable = true, { preview = false, worldReady = false } =
   for (const j of JOINTS) bones[j.id].quaternion.identity();
   restoreForefoot(o.q || {});
   for (const [id, q] of Object.entries(o.q || {})) if (bones[id] && (!isForefoot(id) || J[id])) bones[id].quaternion.fromArray(q).normalize();
+  if (isNextStudio && !preview && o.look) restoreLook(o.look);
   studioOffsetToCharPelvis(new V3(...(o.p || [0, 0, 0])), bones.pelvis.position);
   updateGlide(o.scapula03);
   syncActiveCharacter();
   restoreHandPose(o.h,o.fingers);
   restoreFaceExpr(o.fe ? { eye: o.fe.e ?? o.fe.eye, mouth: o.fe.m ?? o.fe.mouth, brow: o.fe.b ?? o.fe.brow } : DEFAULT_FACE);
-  if (isNextStudio && !preview && o.look) restoreLook(o.look);
   rebaseSupport();
   if (o.c) applyCamState(o.c);
   clearNotes(); for (const n of o.n || []) if (bones[n.b]) addNote(n.b, new V3(...n.p), n.t);
@@ -5335,8 +5337,16 @@ function agentDescribe() {
     scenes: LIVE_SCENE_CATALOG.map(({ id, short, name, sub }) => ({ id, short, name, sub })),
     photoThemes: PHOTO_SCENES.map(({ id, name, short, dark }) => ({ id, name, short, dark: !!dark })),
     photoRatios: Object.keys(PHOTO_RATIOS),
+    photo: {
+      sizes: Object.fromEntries(Object.entries(PHOTO_RATIOS).map(([id, v]) =>
+        [id, { preview: v.slice(2,4), '2k': v.slice(0,2), '4k': v.slice(4,6) }])),
+      blur: ['auto', ...PHOTO_BLURS.map(x => x.id)], fx: PHOTO_FX.map(x => x.id), shadow: true,
+    },
     wardrobe: agentWardrobe(),
-    hair: { available: !!toonCtrl?.setHair, styles: HAIR_STYLES.filter(x => !isNextStudio || x.featured), colors: HAIR_COLORS, caps: CAP_COLORS, state: { ...hairState } },
+    bodyShape: bodyShape ? { available:true, params:bodyShape.params, presets:bodyShape.presets,
+      defaults:bodyShape.defaults, state:bodyShape.state, measurements:bodyShape.measurements() } : { available:false },
+    hair: { available: !!toonCtrl?.setHair, styles: HAIR_STYLES, colors: HAIR_COLORS, caps: CAP_COLORS,
+      capStyles: [...CAP_COLOR_STYLES], state: { ...hairState } },
     face: { available: !!toonCtrl?.face, presets: FACE_PRESETS, eyes: FACE_EYES.map(({ id, name }) => ({ id, name })), mouths: FACE_MOUTHS.map(({ id, name }) => ({ id, name })), brows: FACE_BROWS, expr: { ...faceExpr } },
     views: Object.keys(VIEW_DIR).concat(['video']),
     romProfiles: ROMJ.PROFILES,
@@ -5358,16 +5368,11 @@ function agentInspect(keySamples = null, onlineKey = false) {
   }
   const pOff = bones.pelvis ? charPelvisToStudioOffset(bones.pelvis.position).toArray().map(v=>onlineKey?v:r4(v)) : [0, 0, 0];
   const shareCode = ready && !onlineKey ? exportCode() : '';
-  const look = {
-    art: artStyle,
-    scene: liveScene,
-    wardrobe: wardrobe ? { ...wardrobe.selection, colors: { ...wardrobe.colors } } : null,
-    hair: { ...hairState },
-    face: { ...faceExpr, preset: matchFacePreset(faceExpr) },
-  };
+  const look = { ...currentLook(), face: { ...faceExpr, preset: matchFacePreset(faceExpr) } };
   return {
     base: ANIM_NAME,
     baseName: BASE_NAME[ANIM_NAME] || ANIM_NAME,
+    ...(bodyShape && !onlineKey ? { bodyShape: { preset:bodyShape.matchPreset(), state:bodyShape.state, measurements:bodyShape.measurements() } } : {}),
     scapula03: scapulaValue(),
     rom: {
       on: limitsOn,
@@ -5431,9 +5436,9 @@ function mergeDeltaInput(val) {
 }
 // Resolve a complete outfit before making any changes. The drawer also exposes
 // historical items, but new Agent jobs should only select the verified cuts.
-function agentOutfit(input) {
-  // A saved online project can use any built-in item from the drawer.
-  const { slots, palettes } = window.__STUDIO_ONLINE__ ?
+function agentOutfit(input, saved = false) {
+  // Round-trip existing outfits with legacy cuts; recommend Next 03 for new looks.
+  const { slots, palettes } = (saved || window.__STUDIO_ONLINE__) ?
     { slots:wardrobe.catalog.slots, palettes:wardrobe.palettes } : agentWardrobe();
   const preset = input.look && palettes.looks.find(x => x.id === input.look);
   if (input.look && !preset) throw new Error('未知套装 look.wardrobe.look: ' + input.look);
@@ -5536,13 +5541,36 @@ function checkAgentSpec(spec) {
   }
   if (C.zoom != null && !(Number.isFinite(C.zoom) && C.zoom > 0)) throw new Error('camera.zoom 应大于 0');
   const L = spec.look || {};
-  fields('look', L, ['art','scene','wardrobe','hair','face']);
+  fields('look', L, ['art','scene','wardrobe','hair','face','bodyShape']);
+  const shape = L.bodyShape;
+  let shapePatch;
+  if (shape !== undefined) {
+    if (!bodyShape) throw new Error('look.bodyShape 需要 Next 03 体型功能');
+    if (shape === null) throw new Error('look.bodyShape 需要 JSON 对象');
+    fields('look.bodyShape', shape, ['preset', 'pinHeight', ...bodyShape.params.map(p => p.id)]);
+    const { preset, ...values } = shape;
+    const base = bodyShape.presets.find(p => p.id === preset);
+    if (preset !== undefined && !base) throw new Error('look.bodyShape.preset 无效: ' + preset);
+    if ('pinHeight' in values && typeof values.pinHeight !== 'boolean') throw new Error('look.bodyShape.pinHeight 需要布尔值');
+    for (const {id,min,max,step} of bodyShape.params) {
+      if (!Object.hasOwn(values,id)) continue;
+      const v = values[id];
+      if (!Number.isFinite(v) || v < min || v > max || !Number.isInteger(v / step)) {
+        throw new Error(`look.bodyShape.${id} 需要 ${min} 到 ${max} 之间的数值，步长 ${step}`);
+      }
+    }
+    shapePatch = { ...base?.values, ...values };
+  }
   choice('look.art', restoreArt(L.art), AVAILABLE_ART);
   choice('look.scene', restoreSceneId(L.scene), LIVE_SCENE_IDS);
   fields('look.wardrobe', L.wardrobe, ['look','top','bottom','footwear','colors','topColor','bottomColor','footwearColor']);
   fields('look.wardrobe.colors', L.wardrobe?.colors, ['top','bottom','footwear']);
   fields('look.hair', L.hair, ['style','color','cap']);
-  choice('look.hair.style', L.hair?.style, HAIR_STYLES.filter(x=>x.featured || window.__STUDIO_ONLINE__).map(x=>x.id));
+  choice('look.hair.style', L.hair?.style, HAIR_STYLES.map(x=>x.id));
+  const cap = L.hair?.cap;
+  if (cap !== undefined && !CAP_COLORS.some(c => c.id === cap) && !(typeof cap === 'string' && /^#?[0-9a-f]{6}$/i.test(cap))) {
+    throw new Error('look.hair.cap 需要帽饰色 ID 或六位十六进制颜色');
+  }
   choice('look.hair.color', L.hair?.color, HAIR_COLORS.map(x=>x.id));
   if (typeof L.face === 'string') choice('look.face', L.face, FACE_PRESETS.map(x=>x.id));
   else if (L.face != null) {
@@ -5552,6 +5580,7 @@ function checkAgentSpec(spec) {
       choice('look.face.'+key, L.face[key], items.map(x=>x.id));
     }
   }
+  return shapePatch;
 }
 async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}) {
   if (!ready || !bones.pelvis) throw new Error('模型尚未就绪');
@@ -5560,18 +5589,23 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
   let keySamples;
   const warnings = [];
   const fresh = isNextStudio && reset && !poseOnly;
-  let outfit;
+  let outfit, shapePatch;
   if (isNextStudio) {
     if (!wardrobe || nextBody !== 'next3') throw new Error('新版工作台缺少 Next 03 服装资源');
-    checkAgentSpec(spec);
+    shapePatch = checkAgentSpec(spec);
     if (spec.code) {
       const parsed = parseCode(spec.code);
       if (!parsed.pose || (codeBase(parsed.pose) && !STATIC_IDS.includes(codeBase(parsed.pose)))) {
         throw new Error('请使用静态姿势的 PS1 或 PSA1，动画请使用 animate 和序列 JSON');
       }
+      // A freely posed joint must remain editable after a CLI code hand-off.
+      // Only the active pose is affected, never the user's stored preference.
+      if (parsed.pose.rom === 1 && parsed.pose.lim === 0) {
+        spec = { ...spec, rom: { on:false, ...spec.rom } };
+      }
       if (parsed.pose.look) {
         checkAgentSpec({look:parsed.pose.look});
-        if (parsed.pose.look.wardrobe) agentOutfit(parsed.pose.look.wardrobe);
+        if (parsed.pose.look.wardrobe) agentOutfit(parsed.pose.look.wardrobe, true);
       }
     }
     if (fresh) {
@@ -5611,6 +5645,15 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
       if (staticCache[spec.base] && anim?.static) switchBaseSync(spec.base, { keepPose: false });
       else warnings.push(`未知或非静态底版: ${spec.base}`);
       romSnap();
+    }
+
+    // A full spec starts at standard proportions. Patches and code overrides
+    // retain the live shape. Baked animation keys must never reset the cast.
+    const freshShape = fresh && !spec.code;
+    if (!poseOnly && bodyShape && (freshShape || shapePatch)) {
+      const current = bodyShape.state;
+      const target = { ...(freshShape ? bodyShape.defaults : current), ...shapePatch };
+      if (Object.keys(current).some(k => target[k] !== current[k])) bodyShape.set(target);
     }
 
     if (spec.rom && typeof spec.rom === 'object') {
@@ -5896,11 +5939,16 @@ function agentRenderCanvas(opts = {}) {
   if (mode === 'inspect') return agentRenderInspectSheet(opts);
   if (mode === 'sheet') return contactSheet({ name: opts.title || '' });
   if (mode === 'photo') {
+    if (opts.quality != null && !['2k','4k'].includes(opts.quality)) throw new Error('未知拍照质量: ' + opts.quality);
+    if (opts.blur != null && opts.blur !== 'auto' && !PHOTO_BLURS.some(x => x.id === opts.blur)) throw new Error('未知景深: ' + opts.blur);
+    if (opts.fx != null && !PHOTO_FX.some(x => x.id === opts.fx)) throw new Error('未知拍照特效: ' + opts.fx);
+    if (opts.shadow != null && typeof opts.shadow !== 'boolean') throw new Error('shadow 需要布尔值');
     const theme = opts.transparent ? 'transparent' : opts.theme || liveScene;
     return renderPhoto({
       theme, ratio: opts.ratio || '3:4', keepCam: opts.keepCam ?? (agentWorld.active || !!cameraRig?.floorActive),
       shadow: opts.shadow ?? true, frame: opts.frame ?? (theme !== 'none'),
-      anno: !!opts.anno, hiRes: !!opts.hiRes, art: art || null, expr: opts.expr || null,
+      anno: !!opts.anno, hiRes: opts.hiRes ?? !!opts.quality, quality: opts.quality, blur: opts.blur, fx: opts.fx,
+      art: art || null, expr: opts.expr || null,
       lens: opts.lens || null, roll: opts.roll ?? null,
       title: opts.title || null, stageOrigin: opts.stageOrigin || null,
     });

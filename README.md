@@ -84,16 +84,27 @@ python -m http.server 8989 --bind 127.0.0.1 --directory site
 在项目根目录让接手的 Agent 读取 [Pose Studio V4 技能](skills/pose-studio/SKILL.md)，再运行 [命令行工具](tools/pose-cli.mjs)。CLI 直接使用新版工作台的 Next 03 人体、独立服装、发型和画风，每个任务使用单独的 `--session`。项目中的 [动作配方](skills/pose-studio/references/recipes.json)、[关节指南](skills/pose-studio/references/joint-axes.md)、[素材目录](skills/pose-studio/references/catalog.md) 和 [关键帧示例](skills/pose-studio/references/webster-flip.json) 可直接复用。
 
 ```powershell
-$env:POSE_CLI_SESSION = 'demo01'
-node tools/pose-cli.mjs schema --section summary
 node tools/pose-cli.mjs recipes
-node tools/pose-cli.mjs apply --recipe studio-stand --out out/demo01/stand.png --inspect out/demo01/check.png --spec-out out/demo01/pose.json --code-out out/demo01/pose.txt
-node tools/pose-cli.mjs render --photo --theme transparent --hires --ratio 1:1 --out out/demo01/alpha.png
-node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --strip out/demo01/strip.png
-node tools/pose-cli.mjs stop
+node tools/pose-cli.mjs schema --section body --no-daemon
+node tools/pose-cli.mjs apply --recipe stage-airchair --body-preset petite --head-size -8 --ground --no-daemon --out out/demo/air.png --spec-out out/demo/pose.json --code-out out/demo/pose.txt
 ```
 
-CLI 自动启动独立浏览器，渲染不占用用户的工作台页面。返回的 `webUrl` 默认指向 [本机工作台](http://127.0.0.1:8989/?studio=next)，需要对应的网页服务。使用其他端口时，传 `--web-url http://127.0.0.1:8000/` 或设置 `POSE_STUDIO_URL`。可用 `apply --code-file out/demo01/pose.txt` 在新会话恢复造型、动作及镜头。动画交接保留序列 JSON，编码 MP4 和 GIF 另需 FFmpeg。运行 `npm run test:pose-cli` 可回归验证 CLI 和动画。
+已有工作台下载的姿势、静态工程或 V5 姿势 JSON，可以直接用 `apply "文件.json"`。若只想缩小头部，使用 `--head-size -8`，省略体型预设。保留原机位加 `--keep-cam`。只有动作的文件不含机位和造型。多步调整在同一会话顺序运行，结束后关闭该会话。
+
+```powershell
+$job = 'pose-' + [guid]::NewGuid().ToString('N')
+try {
+  node tools/pose-cli.mjs apply out/demo/pose.json --session $job
+  if ($LASTEXITCODE) { throw '载入失败' }
+  node tools/pose-cli.mjs patch --head-size -15 --ground --session $job --inspect out/demo/check.png --spec-out out/demo/small.json
+  if ($LASTEXITCODE) { throw '调整失败' }
+  node tools/pose-cli.mjs render --photo --theme transparent --quality 2k --ratio 1:1 --session $job --out out/demo/alpha.png
+} finally {
+  node tools/pose-cli.mjs stop --session $job
+}
+```
+
+CLI 自动启动独立浏览器，渲染不占用用户的工作台页面。返回的 `webUrl` 默认指向 [本机工作台](http://127.0.0.1:8989/?studio=next)，需要对应的网页服务。使用其他端口时，传 `--web-url http://127.0.0.1:8000/` 或设置 `POSE_STUDIO_URL`。可用 `apply --code-file out/demo/pose.txt` 在新会话恢复造型、动作及镜头。动画交接保留序列 JSON，编码 MP4 和 GIF 另需 FFmpeg。运行 `npm run test:pose-cli` 可回归验证 CLI 和动画。
 
 ## 测试
 

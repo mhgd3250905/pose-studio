@@ -6,9 +6,9 @@
 import { prefix, draftRefKey } from './studio-state.js';
 
 const DB_NAME = prefix + 'pose-studio-v4', DB_VER = 1;
-const STATIC_ONLY = !!window.__STUDIO_ONLINE__?.staticOnly;
-const LOCAL_FS = (!STATIC_ONLY && window.__STUDIO_LOCAL_FS__?.api && window.__STUDIO_LOCAL_FS__?.token)
-  ? window.__STUDIO_LOCAL_FS__ : null;
+const STATIC_ONLY = !!globalThis.__STUDIO_ONLINE__?.staticOnly;
+const localService = globalThis.__STUDIO_LOCAL_FS__;
+const LOCAL_FS = !STATIC_ONLY && localService?.api && localService?.token ? localService : null;
 const BROWSER_ONLY_KV = new Set(['draftRef', draftRefKey, 'fileHandle', 'dirHandle', 'migrated-to-local-fs']);
 
 let dbp = null;

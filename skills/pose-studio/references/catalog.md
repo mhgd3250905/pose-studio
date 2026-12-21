@@ -1,11 +1,12 @@
 # V4 工作台 · Next 03 素材目录
 
-使用 `node tools/pose-cli.mjs schema --section look` 查看当前项目的套装、配色和表情。`base` 和 `hands` 写在姿势顶层，`art`、`scene`、`wardrobe`、`hair` 和 `face` 写在 `look` 里。
+使用 `node tools/pose-cli.mjs schema --section look --no-daemon` 查看当前项目的套装、配色和表情。`base` 和 `hands` 写在姿势顶层，`art`、`scene`、`bodyShape`、`wardrobe`、`hair` 和 `face` 写在 `look` 里。
 
 ```json
 {
   "look": {
     "art": "court-ink",
+    "bodyShape": { "preset": "petite", "headSize": -8 },
     "scene": "dancehall",
     "wardrobe": { "look": "flow-sprint", "bottom": "loose-pants", "colors": { "top": "#698f81" } },
     "hair": { "style": "afro", "color": "brown" },
@@ -26,6 +27,23 @@
 | Air Chair | `bboy-airchair-a`、`bboy-airchair-b` | 两种单手支撑定格 |
 | 三角撑 | `bboy-sanjiaocheng` | 头和双手支撑 |
 | 倒立 | `bboy-handstand`、`bboy-onehand` | 分别为双手和单手支撑 |
+
+## 体型和头部大小
+
+用 `node tools/pose-cli.mjs schema --section body --no-daemon` 读取当前版本的参数、预设、默认值和测量值。体型写在 `look.bodyShape`。预设有 `standard` 标准默认、`athletic` 运动健美、`lean` 纤瘦高挑、`street-anime` 街舞潮漫、`petite` 娇小轻盈和 `heavy` 壮硕厚实。
+
+`--body-preset` 或 `preset` 会先替换整套体型，再应用本次的单项值。只调已有角色的头时用 `patch --head-size -8`。这是相对于原头大小的绝对百分比，重复执行不会继续缩小。恢复用 `--head-size 0`。在单独的新进程中先用 `apply --code-file 姿势.txt` 恢复用户的分享码。动画仅在序列顶层设置体型。
+
+| 参数 | 百分比范围 | 参数 | 百分比范围 |
+|---|---:|---|---:|
+| 身高 `height` | −15 到 +15 | 头部大小 `headSize` | −25 到 +28 |
+| 肩宽 `shoulderWidth` | −20 到 +25 | 躯干长 `torsoLength` | −15 到 +18 |
+| 腿长 `legLength` | −18 到 +22 | 臂长 `armLength` | −18 到 +20 |
+| 胸廓厚宽 `chestDepth` | −22 到 +30 | 腰围 `waistWidth` | −26 到 +30 |
+| 臀胯宽 `hipWidth` | −22 到 +30 | 肌肉维度 `muscle` | −24 到 +35 |
+| 四肢围度 `limbThickness` | −24 到 +28 | 手脚比例 `handFootScale` | −20 到 +22 |
+
+身高步长 0.5，其余步长 1。默认 `pinHeight:true` 保持目标身高，设为 `false` 可让身高随比例变化。用 `bodyShape.measurements.statureCm` 和 `headRatio` 核对实际身高与头身比。静态支撑姿势换体型后可加 `--ground`，并检查 `analysis.contacts` 和 `analysis.insideSupport`。腾空动作需保留原有离地高度。
 
 ## 16 种画风 `look.art`
 
@@ -52,13 +70,13 @@
 
 `look.scene` 可选 `dancehall` 阳光练舞室（默认）、`battle-stage` 街舞决战台、`graffiti-cypher` 嘻哈涂鸦墙、`neon-block` 霓虹涂鸦台、`rooftop` 日落天台、`court` 街头球场、`stage` 聚光舞台。拍照时 `--theme` 可指定这七个场景，另可用 `--theme transparent` 导出纯透明背景。`transparent` 仅用于导出。
 
-| `--ratio` | 普通 PNG | `--hires` |
-|---|---|---|
-| `3:4` | 600 × 800 | 1440 × 1920 |
-| `1:1` | 720 × 720 | 1600 × 1600 |
-| `16:9` | 880 × 495 | 1920 × 1080 |
+| `--ratio` | 预览 PNG | `--quality 2k` 或 `--hires` | `--quality 4k` |
+|---|---|---|---|
+| `3:4` | 600 × 800 | 1440 × 1920 | 2160 × 2880 |
+| `1:1` | 640 × 640 | 1600 × 1600 | 2400 × 2400 |
+| `16:9` | 800 × 450 | 1920 × 1080 | 3200 × 1800 |
 
-自动取景会为透明人物与完整场景保留不同边距。要叠放两个图层，先锁定镜头，两次用相同画幅、分辨率和 `--keep-cam --no-frame`。预览 MP4 需要偶数高宽，CLI 对奇数边补 1 像素，精确 16:9 视频用高清档。
+`4k` 沿用工作台档位名称。交付时按上表写实际像素，横屏超清为 3200 × 1800。可用 `--blur auto|off|soft|cinema|burst` 控制虚化，`--fx none|cinema|poster|neon` 选择后期，`--no-shadow` 关闭地面投影。叠放人物和场景时用相同机位、画幅、分辨率和 `--keep-cam --no-frame`，避免自动取景改变边距。
 
 ## 套装与单件
 
@@ -96,6 +114,12 @@ Next 03 全部专用单品（推荐街头叠穿可直接覆盖 `top` / `bottom`�
 }
 ```
 
+| 槽位 | 可用配色 ID |
+|---|---|
+| `top` | `cream`、`obsidian`、`cobalt`、`crimson`、`sage`、`terracotta`、`heather`、`navy`、`mustard`、`lavender` |
+| `bottom` | `slate`、`denim`、`jet`、`khaki`、`olive`、`stone`、`indigo`、`mocha`、`burgundy`、`ice` |
+| `footwear` | `vintage`、`chicago`、`stealth`、`panda`、`forest`、`sand` |
+
 ## 6 种光学镜头、斜拍与地面机位 `camera`
 
 `camera.lens` 可选 6 种光学镜头（CLI 也可用 `--lens`、`--roll`、`--floor` 快捷参数），斜拍 `camera.roll` 范围为 `-28` 到 `+28` 度，地面防穿地低机位用 `camera.floor`（`true` 或 `{ "heightCm": 14, "aim": "mid", "spot": [x, z] }`）：
@@ -109,22 +133,15 @@ Next 03 全部专用单品（推荐街头叠穿可直接覆盖 `top` / `bottom`�
 | `dof` | 景深 85mm | 26° | 人物锐利、背景光学虚化，适合半身肖像与 `concept-paint` |
 | `impact` | 冲击 24mm | 56° | 人物锐利、四周径向冲刺感，适合定格与发力动作 |
 
-| 槽位 | 可用配色 ID |
-|---|---|
-| `top` | `cream`、`obsidian`、`cobalt`、`crimson`、`sage`、`terracotta`、`heather`、`navy`、`mustard`、`lavender` |
-| `bottom` | `slate`、`denim`、`jet`、`khaki`、`olive`、`stone`、`indigo`、`mocha`、`burgundy`、`ice` |
-| `footwear` | `vintage`、`chicago`、`stealth`、`panda`、`forest`、`sand` |
-
 ## 发型与发色
 
-- `look.hair.style` 精选款（新版 Next 03 v5 工艺）可选：`spiky` 刺猬头、`buzz` 圆寸、`mid` 中分短发、`wolf` 狼尾碎发、`slick` 微分背头、`dreads` 散开脏辫、`afro` 爆炸头、`bun` 潮流丸子头或 `none` 无发型。
+- `look.hair.style` 可选 `spiky` 刺猬头、`buzz` 圆寸、`mid` 中分短发、`wolf` 狼尾碎发、`slick` 微分背头、`dreads` 散开脏辫、`afro` 爆炸头、`bun` 潮流丸子头、`curly` 蓬松微卷、`ekko` 侧扫脏辫、`cap` 街头棒球帽、`beanie` 毛线帽或 `none` 无发型。
 - `look.hair.color` 可选 `black` 酷黑、`brown` 暖棕、`blonde` 亚麻金、`silver` 银白、`navy` 深蓝、`wine` 酒红、`ashgreen` 雾灰绿、`pink` 樱花粉。
-- `look.hair.cap`（用于 `bun` 发圈与 `dreads` 发环配色）可选 `red` 经典红、`charcoal` 炭黑、`navy` 藏蓝、`khaki` 卡其、`cream` 奶油白、`forest` 复古绿。
+- `look.hair.cap`（适用于 `beanie`、`cap`、`bun`、`dreads`、`ekko`）可选 `red` 经典红、`charcoal` 炭黑、`navy` 藏蓝、`khaki` 卡其、`cream` 奶油白、`forest` 复古绿或自选 `#rrggbb`。
 
 ## 手型 `hands.left` 和 `hands.right`
-- `open` (张开), `relaxed` (放松), `support` (撑地), `fist` (握拳)
 
----
+可用 `open` 张开、`relaxed` 放松、`support` 撑地、`fist` 握拳、`grip` 抓握、`point` 指向、`victory` 剪刀手、`like` 点赞、`pinch` 捏合。要改变单根手指，参见[手型和手指](joint-axes.md#手型和手指)。
 
 ## 表情 `look.face`
 用字符串选择以下预设，例如 `"face": "smile"`。

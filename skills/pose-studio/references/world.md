@@ -1,13 +1,20 @@
 # 场地、道具与镜头
 
-从项目根目录运行，先为任务设一个独立的会话。下面的[天台定格](rooftop-freeze.json)只用内置素材。音箱和路锥由几何体组合，镜头降低机位再抬高，同时环绕人物 36°。
+从项目根目录运行。以下示例各自使用独立的会话或单次出图模式。下面的[天台定格](rooftop-freeze.json)只用内置素材。音箱和路锥由几何体组合，镜头降低机位再抬高，同时环绕人物 36°。
 
 ```powershell
-$env:POSE_CLI_SESSION = 'rooftop01'
-node tools/pose-cli.mjs schema --section world
-node tools/pose-cli.mjs schema --section camera
-node tools/pose-cli.mjs animate skills/pose-studio/references/rooftop-freeze.json --strip out/rooftop01/check.png --cols 2
-node tools/pose-cli.mjs animate skills/pose-studio/references/rooftop-freeze.json --ratio 16:9 --hires --mp4 out/rooftop01/movie.mp4
+$job = 'pose-' + [guid]::NewGuid().ToString('N')
+try {
+  node tools/pose-cli.mjs schema --session $job --section world
+  if ($LASTEXITCODE) { throw '步骤 1 失败' }
+  node tools/pose-cli.mjs schema --session $job --section camera
+  if ($LASTEXITCODE) { throw '步骤 2 失败' }
+  node tools/pose-cli.mjs animate --session $job skills/pose-studio/references/rooftop-freeze.json --strip out/rooftop01/check.png --cols 2
+  if ($LASTEXITCODE) { throw '步骤 3 失败' }
+  node tools/pose-cli.mjs animate --session $job skills/pose-studio/references/rooftop-freeze.json --ratio 16:9 --hires --mp4 out/rooftop01/movie.mp4
+} finally {
+  node tools/pose-cli.mjs stop --session $job
+}
 ```
 
 ## 摆一个台阶并拍照
@@ -32,11 +39,20 @@ node tools/pose-cli.mjs animate skills/pose-studio/references/rooftop-freeze.jso
 ```
 
 ```powershell
-node tools/pose-cli.mjs apply step.json --no-frame --ratio 16:9 --out out/rooftop01/step.png
-node tools/pose-cli.mjs inspect
-'{"world":{"objects":[{"id":"platform","position":[0.75,0,0]}]},"camera":{"focus":"step"}}' | node tools/pose-cli.mjs patch - --no-frame --out out/rooftop01/detail.png
-node tools/pose-cli.mjs export --format world --out out/rooftop01/set.json
-node tools/pose-cli.mjs apply --recipe studio-stand --world out/rooftop01/set.json --spec-out out/rooftop01/pose.json
+$job = 'pose-' + [guid]::NewGuid().ToString('N')
+try {
+  node tools/pose-cli.mjs apply --session $job step.json --no-frame --ratio 16:9 --out out/rooftop01/step.png
+  if ($LASTEXITCODE) { throw '步骤 1 失败' }
+  node tools/pose-cli.mjs inspect --session $job
+  if ($LASTEXITCODE) { throw '步骤 2 失败' }
+  '{"world":{"objects":[{"id":"platform","position":[0.75,0,0]}]},"camera":{"focus":"step"}}' | node tools/pose-cli.mjs patch --session $job - --no-frame --out out/rooftop01/detail.png
+  if ($LASTEXITCODE) { throw '步骤 3 失败' }
+  node tools/pose-cli.mjs export --session $job --format world --out out/rooftop01/set.json
+  if ($LASTEXITCODE) { throw '步骤 4 失败' }
+  node tools/pose-cli.mjs apply --session $job --recipe studio-stand --world out/rooftop01/set.json --spec-out out/rooftop01/pose.json
+} finally {
+  node tools/pose-cli.mjs stop --session $job
+}
 ```
 
 - `camera.position` 和 `target` 用世界坐标。`focus` 可替代 target，传关节名或物体 ID，瞄准关节或物体包围盒中心。关节名优先。调整特写还要移动机位或改垂直视场角 `fov`。已有相机状态可用 `camera.state` 的 `p/t/f` 恢复。单独拍照可用 `render --photo --keep-cam`。
@@ -66,7 +82,7 @@ node tools/pose-cli.mjs apply --recipe studio-stand --world out/rooftop01/set.js
 - 普通跟随用 `attach:"rightHand"`，偏移相对手腕骨骼，不叠加场地偏移。放下时可以 patch 将 grip 或 attach 设为 null，指定物体在场地内的位置、旋转和尺寸并设置张手。动画内暂时不支持中途切换挂点。
 
 ```powershell
-node tools/pose-cli.mjs animate skills/pose-studio/references/grip-curl.json --ratio 1:1 --strip out/grip01/check.png --cols 3 --mp4 out/grip01/curl.mp4
+node tools/pose-cli.mjs animate skills/pose-studio/references/grip-curl.json --ratio 1:1 --strip out/grip01/check.png --cols 3 --mp4 out/grip01/curl.mp4 --no-daemon
 ```
 
 ## 导入与保存
@@ -74,8 +90,8 @@ node tools/pose-cli.mjs animate skills/pose-studio/references/grip-curl.json --r
 用 `node tools/pose-cli.mjs import-glb model.glb` 导入自包含 GLB 2.0，最大 32 MiB。取输出的 object，换成唯一 ID 后放进 objects。保留模型原点和原始尺寸，可用 scale 等比缩放。支持 Meshopt，请避免外部纹理、Draco 和必需的 KTX2。按静态道具加载，不播放模型动画，不导入内置灯光。
 
 - `apply` 重建场景，`patch` 对 objects 和 lights 按 ID 合并。用 `{"id":"rim","remove":true}` 删除单项，删组时同时删除或改挂子物体。空数组清空该列表，`background:null` 恢复实景，`world:null` 清空场地。
-- `apply/patch/animate --world set.json` 读取纯场地对象，文件不包外层 world，不能和内联 world 同用。静态成片另存 `--spec-out` 或 `--code-out`，保留人物、造型、机位与场地。完整动画保留原序列 JSON。
-- GLB 复制到本机 `site/props/`，用文件内容的 SHA-256 命名。这个目录由站点提供访问且已被 Git 忽略。分享码和 JSON 只保存相对路径，换机器要把授权模型一并交付并重新导入同一文件。
+- `apply/patch/animate --world set.json` 可读取纯场地、含 `world` 的 JSON，或工作台下载的场景、物品及带场景的工程。避免和动作文件内的 `world` 同时使用。静态成片另存 `--spec-out` 或 `--code-out`，保留人物、造型、机位与场地。动画用 `--spec-out` 保存合并场地与命令行设置后的可编辑序列。
+- 道具目录以 `POSE_STUDIO_PROPS_DIR` 为准，建议使用绝对路径。源码直调默认存到 `site/props/`，Windows 注册命令和便携版默认存到 `%LOCALAPPDATA%\PoseStudio\props`。导入、渲染和启动工作台时使用同一目录。GLB 按文件内容的 SHA-256 命名。分享码和 JSON 只保存相对路径，换机器要把授权模型一并交付并重新导入同一文件。
 
 ## 光学镜头、荷式斜拍与地面仰拍机位
 
@@ -99,9 +115,16 @@ node tools/pose-cli.mjs animate skills/pose-studio/references/grip-curl.json --r
 ```
 
 ```powershell
-node tools/pose-cli.mjs apply --recipe battle-puffer-freeze --lens fisheye --roll -12 --out out/battle.png
-node tools/pose-cli.mjs patch --floor --lens wide --roll 10 --out out/low-angle.png
-node tools/pose-cli.mjs render --photo --lens dof --roll 0 --out out/portrait.png
+$job = 'pose-' + [guid]::NewGuid().ToString('N')
+try {
+  node tools/pose-cli.mjs apply --session $job --recipe battle-puffer-freeze --lens fisheye --roll -12 --out out/battle.png
+  if ($LASTEXITCODE) { throw '步骤 1 失败' }
+  node tools/pose-cli.mjs patch --session $job --floor --lens wide --roll 10 --out out/low-angle.png
+  if ($LASTEXITCODE) { throw '步骤 2 失败' }
+  node tools/pose-cli.mjs render --session $job --photo --lens dof --roll 0 --out out/portrait.png
+} finally {
+  node tools/pose-cli.mjs stop --session $job
+}
 ```
 
 - `camera.floor` 传 `true` 时按当前方位角进入低机位仰拍；传对象时可设 `heightCm`（`5..80`，默认 14 cm）、`aim`（`low` / `mid` / `high`）、`spot`（`[x, z]` 地面落点，单位米）；传 `false` 退出地面机位恢复自由视角。

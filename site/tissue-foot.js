@@ -148,7 +148,11 @@ function measure(cache, report) {
     const e = m.multiplyMatrices(bone.matrixWorld, inverse).multiply(mesh.bindMatrix).elements;
     rows[4*i] = e[1]; rows[4*i+1] = e[5]; rows[4*i+2] = e[9]; rows[4*i+3] = e[13];
   }
-  const morph = [];
+  // The shader and CPU skin both add the body-shape displacement in bind
+  // space. Measure it here as well, leaving the original pad positions intact
+  // so restoring a contact cannot bake in a second copy of the displacement.
+  const delta = mesh.geometry.attributes.aBodyDelta;
+  const morph = delta ? [{ w: 1, delta }] : [];
   // The body correctives do not reach the feet. Hands and shoes have active
   // relative targets, including the support palm and the bent sneaker sole.
   if (kind !== 'foot') mesh.morphTargetInfluences?.forEach((w, i) => {
@@ -348,7 +352,7 @@ export function createSupportTissue({ bones, skinned }) {
     const key = [];
     for (const side of ['leftHand','rightHand']) key.push(...bones[side].quaternion.toArray());
     for (const c of caches.values()) {
-      key.push(c.mesh.id, c.mesh.visible);
+      key.push(c.mesh.id, c.mesh.visible, c.mesh.geometry.attributes.aBodyDelta?.version);
       for (const {bone} of c.bones) {
         const e = bone.matrixWorld.elements;
         if (c.kind === 'foot') key.push(...e);

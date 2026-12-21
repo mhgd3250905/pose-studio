@@ -3,17 +3,8 @@
 import { store, uid } from './store.js';
 import { isStillProject } from './static-project.js';
 
-const kinds = {
-  pose: ['当前姿势', 'apply', '当前帧的身体和双手，不含造型、场景和机位'],
-  hand: ['双手手型', 'hand', '左右手预设及自定义指节角度'],
-  look: ['人物造型', 'look', '服装、配色、发型、表情和画风'],
-  object: ['所选物品', 'object', '包含所选物品的下级部件和上级变换'],
-  world: ['场景与灯光', 'world', '场景、背景、灯光和全部物品'],
-  camera: ['静态机位', 'camera', '位置、目标、视场角和投影方式'],
-  'camera-track': ['运镜轨迹', 'camera', '已载入序列的机位和运镜'],
-  animation: ['动画', 'animate', '已载入的动作序列，不含造型、场景和机位'],
-  project: ['完整工程', 'project', '当前帧、造型、场景、灯光、机位和已载入序列'],
-};
+import { studioKinds as kinds } from './studio-files.js';
+
 const prefix = 'hub:revision:';
 const label = row => kinds[row.type]?.[0] || row.type;
 const el = (tag, text, cls) => {
@@ -43,8 +34,10 @@ export function captureHubItem(type, snapshot, motion, objectId) {
     case 'pose': return pose;
     case 'hand': return { hands, fingers };
     case 'look': {
-      const { wardrobe, hair, face, art } = look;
-      return { look:{wardrobe,hair,face,art} };
+      // A standard body can be omitted in a fresh project. A saved look is
+      // applied as a patch, so it also needs an explicit neutral shape.
+      const { wardrobe, hair, face, art, bodyShape = snapshot.bodyShape?.state } = look;
+      return { look:{wardrobe,hair,face,art,...(bodyShape ? {bodyShape} : {})} };
     }
     case 'camera': return { camera };
     case 'world': return { look:{scene:look.scene}, world:world ?? null };

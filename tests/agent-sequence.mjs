@@ -26,11 +26,12 @@ try {
     const { width, height, dataUrl } = window.__poseStudio.agent.renderSequenceFrame(0);
     return [width, height, dataUrl.startsWith('data:image/png;base64,')];
   });
-  assert.deepEqual(shot, [880, 495, true]);
+  assert.deepEqual(shot, [800, 450, true]);
 
   const globalSpec = {
     camera: { orbit: [9, -4], pan: [0.025, 0.01], zoom: 0.94 },
-    look: { art: 'cel', scene: 'stage', wardrobe: { look: 'flow-warmup' }, hair: { style: 'buzz' }, face: 'effort' },
+    look: { art: 'cel', scene: 'stage', bodyShape:{preset:'petite',headSize:-12},
+      wardrobe: { look: 'flow-warmup' }, hair: { style: 'buzz' }, face: 'effort' },
   };
   const initial = await p.evaluate(spec => window.__poseStudio.agent.applySpec(spec), globalSpec);
   const meta = await load({
@@ -84,6 +85,8 @@ try {
     assert.deepEqual(f.camera, initial.camera);
     assert.deepEqual(f.look.wardrobe, initial.look.wardrobe);
     assert.deepEqual(f.look.hair, initial.look.hair);
+    assert.deepEqual(f.look.bodyShape, initial.look.bodyShape);
+    assert.equal(f.look.bodyShape.headSize, -12);
     assert.ok(Math.abs(f.y - (i === 4 ? 10 : 0)) < 0.1, `frame ${i} lowest point ${f.y} cm`);
   }
   assert.equal(frames[0].base, 'bboy-stand');

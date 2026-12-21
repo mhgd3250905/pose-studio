@@ -3,6 +3,23 @@ import { chromium } from 'playwright';
 import { open } from './harness.mjs';
 import { authorServer } from '../tools/hub-service/author.mjs';
 import {captureHubItem} from '../site/hub-save.js';
+import {readStudioFile, studioKinds} from '../site/studio-files.js';
+
+const neutral = {pinHeight:true, headSize:0, shoulderWidth:0};
+const poseSnapshot = {spec:{look:{art:'cel',scene:'court',hair:{style:'buzz'},wardrobe:{look:'flow-03'},face:'smile'}},bodyShape:{state:neutral}};
+const captured = captureHubItem('look',poseSnapshot);
+assert.deepEqual(captured.look.bodyShape,neutral);
+assert.equal(captured.look.scene,undefined);
+assert.equal(captureHubItem('pose',poseSnapshot).look,undefined);
+const file = (type,payload) => JSON.stringify({type,format:studioKinds[type][1],payload});
+assert.deepEqual(readStudioFile(file('look',captured)),captured);
+const track = {cameraTrack:{keys:[{t:2}]},duration:2,start:2,camera:{orbit:[8,0]}};
+assert.deepEqual(readStudioFile(file('camera-track',track),'animate'),{
+  cameraTrack:track.cameraTrack,duration:2,keyframes:[{t:2}],camera:track.camera});
+assert.throws(()=>readStudioFile(file('animation',{keyframes:[{}]})),/animate/);
+assert.throws(()=>readStudioFile(file('hand',{}),'animate'),/animate/);
+assert.throws(()=>readStudioFile(JSON.stringify({type:'pose',format:'animate',payload:{}})),/format/);
+assert.throws(()=>readStudioFile(file('pose',{}),'world'),/world/);
 
 const obj = captureHubItem('object',{spec:{world:{objects:[
   {id:'root'},{id:'x',parent:'root'},{id:'y',parent:'root'},{id:'z',parent:'x'}

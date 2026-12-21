@@ -4,7 +4,7 @@
  *
  * 用法：
  *   node tools/pose-cli.mjs status
- *   node tools/pose-cli.mjs schema [--section summary|joints|fingers|world|camera|bases|look|all]
+ *   node tools/pose-cli.mjs schema [--section summary|joints|fingers|world|camera|bases|look|body|all]
  *   node tools/pose-cli.mjs recipes
  *   node tools/pose-cli.mjs apply [spec.json | - | --json '{...}'] [--recipe <id>] [--out out.png] [--inspect sheet.png] [--photo] [...]
  *   node tools/pose-cli.mjs patch [delta.json | - | --json '{...}'] [--out out.png] [--inspect sheet.png] [...]
@@ -23,6 +23,7 @@ import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { readStudioFile, studioCode } from '../site/studio-files.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -343,12 +344,12 @@ function parseCliArgs(argv) {
   const pos = [];
   const VALUE_FLAGS = new Set([
     'json', 'recipe', 'out', 'inspect', 'mode', 'ratio', 'theme', 'art',
-    'lens', 'roll',
+    'lens', 'roll', 'quality', 'blur', 'fx', 'body-preset', 'head-size',
     'title', 'view', 'w', 'h', 'section', 'format', 'name', 'code-out', 'web-url',
     'gif', 'mp4', 'strip', 'frames-dir', 'fps', 'hold-start', 'hold-end', 'cols',
     'session', 'spec-out', 'code-file', 'world',
   ]);
-  const SWITCHES = new Set(['photo','hires','keep-cam','no-frame','keep-frame','transparent','anno','floor','no-daemon','help']);
+  const SWITCHES = new Set(['photo','hires','no-shadow','ground','keep-cam','no-frame','keep-frame','transparent','anno','floor','no-daemon','help']);
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === '-' || !a.startsWith('--')) { pos.push(a); continue; }
@@ -366,6 +367,19 @@ function parseCliArgs(argv) {
     if (key in flags && (!Number.isSafeInteger(+flags[key]) || +flags[key] < 1)) throw new Error('--'+key+' 需要正整数');
   }
   if (flags.mode && !['view','photo','inspect','sheet'].includes(flags.mode)) throw new Error('--mode 可用 view、photo、inspect、sheet');
+  if (flags['head-size'] !== undefined || flags['body-preset']) {
+    if (!['apply','patch','animate'].includes(cmd)) throw new Error('--head-size 和 --body-preset 只用于 apply、patch 和 animate');
+    if (flags['head-size'] !== undefined && !/^[+-]?\d+$/.test(flags['head-size'])) throw new Error('--head-size 需要整数百分比，例如 -8');
+  }
+  if (flags.quality || flags.blur || flags.fx || flags['no-shadow']) {
+    if (!['apply','patch','animate','render','inspect'].includes(cmd) || (flags.mode && flags.mode !== 'photo')) {
+      throw new Error('质量、景深、特效和阴影仅适用于 --mode photo');
+    }
+    if (flags.quality && !['2k','4k'].includes(flags.quality)) throw new Error('--quality 可用 2k、4k');
+    if (flags.blur && !['auto','off','soft','cinema','burst'].includes(flags.blur)) throw new Error('--blur 可用 auto、off、soft、cinema、burst');
+    if (flags.fx && !['none','cinema','poster','neon'].includes(flags.fx)) throw new Error('--fx 可用 none、cinema、poster、neon');
+    flags.photo = true;
+  }
   if (flags['keep-frame'] && flags['no-frame']) throw new Error('不能同时使用 --keep-frame 和 --no-frame');
   if (pos.length > 1 || (pos.length && flags.json)) throw new Error('请只传入一份 JSON，使用文件、- 或 --json');
   if (pos.length && !['apply','patch','animate','import-glb'].includes(cmd)) throw new Error('此命令不需要文件参数');
@@ -376,14 +390,35 @@ function parseCliArgs(argv) {
   if (flags.roll != null && (!Number.isFinite(+flags.roll) || Math.abs(+flags.roll) > 28)) {
     throw new Error('--roll 须为 -28 到 28 之间的度数');
   }
+  if (flags.ground && !['apply','patch'].includes(cmd)) throw new Error('--ground 只用于 apply 或 patch。动画请在着地的关键帧使用 ground:true');
   if (flags.floor && !['apply','patch','animate'].includes(cmd)) throw new Error('--floor 只用于 apply、patch 和 animate');
   if (flags.ratio && !['3:4','1:1','16:9'].includes(flags.ratio)) throw new Error('--ratio 可用 3:4、1:1、16:9');
   if (flags['code-file'] && !['apply','patch'].includes(cmd)) throw new Error('--code-file 只用于 apply 或 patch');
   if (flags.recipe && !['apply','patch'].includes(cmd)) throw new Error('--recipe 只用于 apply 或 patch');
-  if (cmd === 'animate' && flags.out) throw new Error('animate 请指定 --strip、--frames-dir、--gif 或 --mp4');
+  if (cmd === 'animate' && flags.out) throw new Error('animate 请指定 --strip、--frames-dir、--gif、--mp4 或 --spec-out');
+  for (const key of ['inspect','code-out']) if (flags[key] && !['apply','patch'].includes(cmd)) {
+    throw new Error('--'+key+' 只用于 apply 或 patch');
+  }
+  for (const key of ['spec-out','world','json']) if (flags[key] && !['apply','patch','animate'].includes(cmd)) {
+    throw new Error('--'+key+' 只用于 apply、patch 或 animate');
+  }
+  for (const key of ['strip','mp4','gif','frames-dir','fps','hold-start','hold-end','cols']) if (flags[key] && cmd !== 'animate') {
+    throw new Error('--'+key+' 只用于 animate');
+  }
   if (cmd === 'animate' && ['inspect','sheet'].includes(flags.mode)) throw new Error('动画请用 photo 或 view 模式，分步图使用 --strip');
   if (cmd === 'animate' && flags.view) throw new Error('动画机位请写在序列 camera 或 cameraTrack 中');
   if (cmd === 'export' && flags.format && !['spec','asset','share','world','kp2d'].includes(flags.format)) throw new Error('--format 可用 share、asset、spec、world、kp2d');
+  // Keep source poses and editable exports distinct, including relative paths.
+  const used = new Map();
+  const keyFor = file => process.platform === 'win32' ? path.resolve(file).toLowerCase() : path.resolve(file);
+  for (const file of [pos[0], flags['code-file'], flags.world]) {
+    if (file && file !== '-') used.set(keyFor(file),'输入文件');
+  }
+  for (const key of ['out','inspect','spec-out','code-out','strip','mp4','gif']) if (flags[key]) {
+    const target = keyFor(flags[key]);
+    if (used.has(target)) throw new Error('--'+key+' 与'+used.get(target)+' 指向同一文件，请另选输出路径');
+    used.set(target,' --'+key);
+  }
   return { cmd, pos, flags };
 }
 
@@ -415,6 +450,10 @@ function mergeSpec(baseSpec, patchSpec) {
     else delete out.fingers;
   }
   const look = patchSpec.look, prev = baseSpec.look;
+  if (object(look?.bodyShape)) {
+    const shape = look.bodyShape;
+    out.look.bodyShape = { ...(shape.preset === undefined ? prev?.bodyShape : {}), ...shape };
+  }
   if (object(look?.hair)) out.look.hair = { ...prev?.hair, ...look.hair };
   if (object(look?.wardrobe)) {
     const w = look.wardrobe, old = w.look ? {} : prev?.wardrobe;
@@ -424,10 +463,23 @@ function mergeSpec(baseSpec, patchSpec) {
   return out;
 }
 
+function addBodyFlags(spec, flags) {
+  const preset = flags['body-preset'], head = flags['head-size'];
+  if (!preset && head === undefined) return spec;
+  return mergeSpec(spec, {look:{bodyShape:{
+    ...(preset ? {preset} : {}), ...(head !== undefined ? {headSize:Number(head)} : {}),
+  }}});
+}
+
+function readJsonInput(pos, flags, purpose) {
+  const raw = flags.json ?? fs.readFileSync(pos[0] === '-' ? 0 : path.resolve(pos[0]), 'utf8');
+  return readStudioFile(raw, purpose);
+}
+
 function addWorld(spec,flags) {
   if (!flags.world) return;
   if (spec.world!==undefined) throw new Error('--world 与 JSON 中的 world 只能选一个');
-  const input=JSON.parse(fs.readFileSync(path.resolve(flags.world),'utf8').replace(/^\uFEFF/,''));
+  const input=readStudioFile(fs.readFileSync(path.resolve(flags.world),'utf8'), 'world');
   if (input && Object.hasOwn(input,'world')) {
     spec.world=input.world;
     if (input.look?.scene) spec.look={scene:input.look.scene,...spec.look};
@@ -460,19 +512,14 @@ function readInputSpec(pos, flags) {
     if (!recipeMeta) throw new Error(`未找到动作配方: ${flags.recipe}（可用 recipes 命令查看列表）`);
     baseSpec = recipeMeta.spec || {};
   }
-  let overrideSpec = {};
-  if (flags.json) {
-    overrideSpec = JSON.parse(String(flags.json).replace(/^\uFEFF/, ''));
-  } else if (pos[0]) {
-    const raw = pos[0] === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(path.resolve(pos[0]), 'utf8');
-    overrideSpec = JSON.parse(raw.replace(/^\uFEFF/, ''));
-  }
+  const overrideSpec = flags.json || pos[0] ? readJsonInput(pos,flags,'apply') : {};
+  if (baseSpec && overrideSpec.code) throw new Error('含分享码的输入不能与 --recipe 并用');
   if (flags['code-file']) {
     if (baseSpec || overrideSpec?.code) throw new Error('--code-file 与配方或 spec.code 不能并用');
-    overrideSpec.code = fs.readFileSync(path.resolve(flags['code-file']), 'utf8').trim();
-    if (!overrideSpec.code) throw new Error('分享码文件为空');
+    overrideSpec.code = studioCode(fs.readFileSync(path.resolve(flags['code-file']), 'utf8'));
   }
-  const merged = mergeSpec(baseSpec, overrideSpec);
+  const merged = addBodyFlags(mergeSpec(baseSpec, overrideSpec), flags);
+  if (flags.ground) merged.ground = true;
   addWorld(merged,flags);
   // Overrides on an authoring command must survive into the share code and
   // inspection sheet. Alpha is an output property, never a live scene.
@@ -495,6 +542,13 @@ function readInputSpec(pos, flags) {
     if (flags.floor) merged.camera.floor = merged.camera.floor ?? true;
   }
   return { spec: merged, recipeMeta };
+}
+
+function saveSpec(file, spec) {
+  const abs = path.resolve(file);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, JSON.stringify(spec, null, 2) + '\n', 'utf8');
+  return { kind: 'spec', path: abs };
 }
 
 function writePngFromDataUrl(outPath, dataUrl) {
@@ -521,7 +575,9 @@ function buildRenderOptions(flags, recipeMeta = null, defaultMode = null) {
   if (flags.view) opts.view = flags.view;
   if (flags.w) opts.w = Number(flags.w);
   if (flags.h) opts.h = Number(flags.h);
-  if (flags.hires) opts.hiRes = true;
+  if (flags.hires || flags.quality) opts.hiRes = true;
+  for (const key of ['quality','blur','fx']) if (flags[key]) opts[key] = flags[key];
+  if (flags['no-shadow']) opts.shadow = false;
   if (flags['keep-cam']) opts.keepCam = true;
   if (flags['no-frame']) opts.frame = false;
   else if (flags['keep-frame'] || flags.title) opts.frame = true;
@@ -532,7 +588,8 @@ function buildRenderOptions(flags, recipeMeta = null, defaultMode = null) {
 
 function summarizeSchema(desc, section = 'summary') {
   if (section === 'all') return desc;
-  if (!['summary','look','bases','joints','fingers','world','camera'].includes(section)) throw new Error('--section 可用 summary、joints、fingers、world、camera、bases、look、all');
+  if (!['summary','look','body','bases','joints','fingers','world','camera'].includes(section)) throw new Error('--section 可用 summary、joints、fingers、world、camera、bases、look、body、all');
+  if (section === 'body') return { body: desc.body, bodyShape: desc.bodyShape };
   if (section==='world' || section==='camera') return {coordinateSystem:desc.coordinateSystem,
     ...(section==='world'?{world:desc.world}:{camera:desc.camera,cameraTrack:desc.cameraTrack}),
     joints:desc.joints.map(j=>j.id)};
@@ -542,6 +599,7 @@ function summarizeSchema(desc, section = 'summary') {
   if (section === 'look') {
     return {
       defaults: desc.defaults.look,
+      bodyShape: desc.bodyShape, photo: desc.photo,
       art: desc.art,
       scenes: desc.scenes,
       photoThemes: desc.photoThemes,
@@ -558,6 +616,7 @@ function summarizeSchema(desc, section = 'summary') {
     bases: desc.bases.map(b => `${b.id}(${b.name})`),
     joints: desc.joints.map(j => ({ id: j.id, name: j.name, axes: j.axes, hinge: j.hinge || undefined })),
     handPresets: Object.keys(desc.hands.presets),
+    bodyPresets: desc.bodyShape?.presets?.map(({id,name}) => ({id,name})),
     world:desc.world?.objects?.types, camera:desc.camera, cameraTrack:!!desc.cameraTrack,
     lenses: desc.camera?.lenses?.map(l => `${l.id}(${l.name})`),
     fingers: desc.fingers,
@@ -582,16 +641,19 @@ function printHelp() {
   doctor [--offline]            检查安装、渲染器、编码器及素材目录
   studio [--author] [--port N]  启动仅本机工作台，--author 需要本机签名授权
   recipes                       列出配方
-  schema [--section summary|joints|fingers|world|camera|bases|look|all]
+  schema [--section summary|joints|fingers|world|camera|bases|look|body|all]
   import-glb 模型.glb           校验并复制到本机道具目录，返回可用于 world.objects 的 src
   --world 场地.json             apply / patch / animate 共用场地，patch 按 id 合并
   apply [spec.json|-]           使用新版默认值，可加 --recipe ID 或 --code-file 文件
+  --ground                      只沿竖直方向移动静态姿势到地面，腾空动作请省略
+  --body-preset ID --head-size -8    体型预设与头部百分比。完整参数见 schema --section body
   patch [delta.json|-]          微调同一会话的造型和姿势（也支持 --json）
   inspect [--out 四视图.png]    检查角度、姿势、触地、重心、造型
   render --out 图.png           导出当前姿势，--mode view|photo|inspect|sheet
   export --format share|asset|spec|world|kp2d [--out 文件] [--name 标题]
   animate 序列.json             --strip 图.png [--cols N] --mp4 文件 --gif 文件
                                 --frames-dir 目录 --fps 8..60 --hold-start N --hold-end N
+                                --spec-out 可编辑序列.json（含命令行覆盖的造型、机位与时间设置）
   status | stop                 查看或停止指定的后台会话
 
   --session 任务名              多个 Agent 分开制作，默认读取 POSE_CLI_SESSION 或 default
@@ -600,13 +662,15 @@ function printHelp() {
   --photo --theme dancehall|rooftop|court|stage|battle-stage|graffiti-cypher|neon-block|transparent
   --art 画风ID --lens standard|wide|fisheye|panoramic|dof|impact --roll -28..28 --floor
   --ratio 3:4|1:1|16:9 --hires --keep-cam --no-frame|--keep-frame --title 标题
+  --quality 2k|4k --blur auto|off|soft|cinema|burst --fx none|cinema|poster|neon --no-shadow
   --view front|right|back|left|top|q34|video --w 宽 --h 高 --transparent --anno  (view)
   --web-url 工作台地址          网页链接前缀，默认 ${WEB_BASE}
   --json JSON对象               也可将 UTF-8 文件路径或 - 传给 apply、patch、animate
+  apply / patch 可直接读取工作台下载的姿势、静态工程或包含分享码的 V5 JSON。
   动画需要序列 JSON。MP4 和 GIF 需要 ffmpeg。静态图与分步图不需要 ffmpeg。
 
-  node tools/pose-cli.mjs apply --recipe studio-stand --out out/stand.png --inspect out/check.png
-  node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --strip out/flip.png`);
+  node tools/pose-cli.mjs apply --recipe studio-stand --head-size -8 --no-daemon --out out/stand.png --inspect out/check.png
+  node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --no-daemon --strip out/flip.png`);
 }
 
 async function runWithBackend(flags, fn) {
@@ -650,6 +714,7 @@ function summarizeReport(report, webBaseUrl) {
     jointPositions: report.jointPositions,
     pelvisOffset: report.pelvisOffset,
     look: report.look,
+    bodyShape: report.bodyShape,
     ...(report.warnings ? { warnings: report.warnings } : {}),
     shareCode: report.shareCode,
     webUrl: url.href,
@@ -763,6 +828,16 @@ async function main() {
   }
 
   if (!['schema','apply','patch','inspect','render','animate','export'].includes(cmd)) throw new Error('未知命令 ' + cmd + '，请查看 help');
+  // Reject malformed or mismatched files before starting a renderer.
+  const stillInput = cmd === 'apply' || cmd === 'patch' ? readInputSpec(pos, flags) : null;
+  let sequence;
+  if (cmd === 'animate') {
+    if (!flags.json && !pos[0]) throw new Error('animate 命令需要传入序列 JSON 文件路径或 --json');
+    const input = readJsonInput(pos,flags,'animate');
+    const {look,world,camera} = input;
+    sequence = addBodyFlags(input.sequence ? {look,world,camera,...input.sequence} : input, flags);
+    addWorld(sequence,flags);
+  }
   const backendInfo = { studio: WORKBENCH.studio, body: WORKBENCH.body, session: flags['no-daemon'] ? null : session };
   const out = await runWithBackend(flags, async (rpc, backend) => {
     if (cmd === 'schema') {
@@ -774,14 +849,14 @@ async function main() {
       const report = await rpc('inspect', {});
       const outputs = [];
       if (flags.out) {
-        const rendered = await rpc('render', { options: buildRenderOptions({ ...flags, mode: flags.mode || 'inspect' }) });
+        const rendered = await rpc('render', { options: buildRenderOptions({ ...flags, mode: flags.mode || (flags.photo ? 'photo' : 'inspect') }) });
         outputs.push({ kind: rendered.mode, path: writePngFromDataUrl(flags.out, rendered.dataUrl), width: rendered.width, height: rendered.height });
       }
       return { backend, ...summarizeReport(report, flags['web-url']), ...(outputs.length ? { outputs } : {}) };
     }
 
     if (cmd === 'apply' || cmd === 'patch') {
-      const { spec, recipeMeta } = readInputSpec(pos, flags);
+      const { spec, recipeMeta } = stillInput;
       const report = await rpc('applySpec', { spec, reset: cmd === 'apply' });
       const options = buildRenderOptions(flags, recipeMeta, 'photo');
       const floorOn = spec.camera?.floor === true || (spec.camera?.floor && typeof spec.camera.floor === 'object' && spec.camera.floor.active !== false);
@@ -795,12 +870,7 @@ async function main() {
         const sheet = await rpc('render', { options: { mode: 'inspect', preview: options, title: flags.title || recipeMeta?.title || undefined } });
         outputs.push({ kind: 'inspect', path: writePngFromDataUrl(flags.inspect, sheet.dataUrl), width: sheet.width, height: sheet.height });
       }
-      if (flags['spec-out']) {
-        const abs = path.resolve(flags['spec-out']);
-        fs.mkdirSync(path.dirname(abs), { recursive: true });
-        fs.writeFileSync(abs, JSON.stringify(report.spec, null, 2) + '\n', 'utf8');
-        outputs.push({ kind: 'spec', path: abs });
-      }
+      if (flags['spec-out']) outputs.push(saveSpec(flags['spec-out'],report.spec));
       if (flags['code-out'] && report.shareCode) {
         const abs = path.resolve(flags['code-out']);
         fs.mkdirSync(path.dirname(abs), { recursive: true });
@@ -818,17 +888,7 @@ async function main() {
     }
 
     if (cmd === 'animate') {
-      let seqRaw = flags.json
-        ? JSON.parse(String(flags.json).replace(/^\uFEFF/, ''))
-        : pos[0]
-          ? JSON.parse((pos[0] === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(path.resolve(pos[0]), 'utf8')).replace(/^\uFEFF/, ''))
-          : null;
-      if (!seqRaw) throw new Error('animate 命令需要传入序列 JSON 文件路径或 --json');
-      if (seqRaw.sequence) {
-        const {look,world,camera,sequence}=seqRaw;
-        seqRaw={look,world,camera,...sequence};
-      }
-      addWorld(seqRaw,flags);
+      const seqRaw = sequence;
 
       const loadOpts = {};
       if (flags.fps) loadOpts.fps = Number(flags.fps);
@@ -905,6 +965,9 @@ async function main() {
         }
       }
 
+      // Keep editable keys (including IK, contacts and easing) instead of
+      // replacing them with the sampled diagnostic angles in seqInfo.
+      if (flags['spec-out']) outputs.push(saveSpec(flags['spec-out'],{ ...seqRaw, ...loadOpts }));
       return { backend, ...seqInfo, outputs };
     }
 

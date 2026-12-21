@@ -1,6 +1,6 @@
 # V4 工作台 · Next 03 关节与构图
 
-从 [studio-stand 配方](recipes.json) 开始，先摆大关节，再改手腕、手型和表情。用 `node tools/pose-cli.mjs schema --section joints` 核对当前关节 ID。
+从 [studio-stand 配方](recipes.json) 开始，先摆大关节，再改手腕、手型和表情。用 `node tools/pose-cli.mjs schema --section joints --no-daemon` 核对当前关节 ID。
 
 ## 坐标与镜像
 
@@ -63,7 +63,7 @@
 }
 ```
 
-每根指定的手指都要写全角度，单位为度。前三项从指根到指尖依次为三段屈曲角。食指 `index`、中指 `middle`、无名指 `ring`、小指 `pinky` 的第四项是侧摆角 `spread`，正值朝拇指侧。拇指 `thumb` 在这四项后加第五项对掌角 `opposition`，正值向掌心对掌。两手使用同一套符号。范围见 `node tools/pose-cli.mjs schema --section fingers` 返回的 `schema.fingers.limits`。
+每根指定的手指都要写全角度，单位为度。前三项从指根到指尖依次为三段屈曲角。食指 `index`、中指 `middle`、无名指 `ring`、小指 `pinky` 的第四项是侧摆角 `spread`，正值朝拇指侧。拇指 `thumb` 在这四项后加第五项对掌角 `opposition`，正值向掌心对掌。两手使用同一套符号。范围见 `node tools/pose-cli.mjs schema --section fingers --no-daemon` 返回的 `schema.fingers.limits`。
 
 继续调整时，给 `patch` 只传 `{"fingers":{"right":{"thumb":[5,10,5,0,15]}}}` 会保留其他九指。重新指定 `hands.right` 会重置右手五指。用 `inspect` 读取两手完整角度，`export --format spec` 只为自定义过的手保存整侧五指角度。
 

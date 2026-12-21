@@ -102,7 +102,6 @@ foreach ($file in Get-ChildItem "$dest/skills/pose-studio" -Recurse -Filter '*.m
     $doc = $doc -replace '从项目根目录运行','从可写的工作目录运行'
     $doc = $doc -replace 'node tools/pose-cli\.mjs','pose'
     $doc = $doc -replace 'skills/pose-studio/references/([\w-]+\.json)','"$$skillDir/references/$1"'
-    $doc = $doc -replace '同机无服务可运行 [^。]*。','便携包不会自动启动可分享的网页服务。'
     [IO.File]::WriteAllText($file.FullName,$doc)
 }
 $instructions = @'
@@ -111,8 +110,8 @@ Pose Studio Windows x64 · 个人测试版
 将整个文件夹解压到固定的可写位置。PowerShell 进入该目录后运行
   .\pose.cmd --version
   .\pose.cmd doctor
-  .\pose.cmd status --no-daemon
-  .\pose.cmd apply --recipe rooftop-wave --out preview.png --no-daemon
+  .\pose.cmd schema --section body --no-daemon
+  .\pose.cmd apply --recipe rooftop-wave --head-size -8 --ground --out preview.png --spec-out pose.json --no-daemon
 
 默认通过独立测试频道按需获取素材。安装后将 .\pose.cmd 换成 pose。
 可选离线压缩包请解压到单独目录，设置当前 PowerShell 的 $env:POSE_HUB 为其中 hub 文件夹的完整路径。
