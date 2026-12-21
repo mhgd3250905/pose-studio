@@ -4,6 +4,8 @@
 
 **本机邀请版**　可在独立试验库中体验中英文、静态帧编辑和发布。受邀账号可编辑和查看三维作品，游客只能看已发布的图片。参见[本机试用和旧作品导入](docs/STUDIO-LOCAL.md)及[推进计划、费用边界和验收记录](docs/STUDIO-ONLINE.md)。上海试用期间关闭邀请和游客访问。
 
+**当前主线**　从接入 Humanoit 前的 R72 继续开发 Next 03。[直接调头部大小](http://127.0.0.1:8989/?studio=next&body=next3&part=body)（本机服务启动后）。Humanoit 保存在本地分支 `codex/backup/humanoit-r81`，版本关系见[版本索引](docs/VERSIONS.md)。
+
 **离线 V4 工作台**　日常创作继续使用本地 `main` 的静态网页。人体用 Next 03，Agent 接口用 `pose-agent@4`，three.js r170 随站点提供，无需构建。原浏览器里的姿势和草稿不会自动上传。
 
 | 要做的事 | 从这里开始 |

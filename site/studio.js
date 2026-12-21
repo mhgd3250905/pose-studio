@@ -46,7 +46,8 @@ function garmentPanel(w) {
 }
 function bodyPanel(bs, gf, lao) {
   if (!bs) return '<p>当前兼容模型不支持参数化体型调节，请切换至 Next 03。</p>';
-  const frameParams = bs.params.filter(p => p.group === 'frame');
+  const head = bs.params.find(p => p.id === 'headSize');
+  const frameParams = bs.params.filter(p => p.group === 'frame' && p !== head);
   const contourParams = bs.params.filter(p => p.group === 'contour');
   const sliderRow = p => `<div class="nx-body-row">
     <label for="nxBs_${p.id}"><span>${p.label}</span><output data-bs-out="${p.id}">0%</output></label>
@@ -59,10 +60,18 @@ function bodyPanel(bs, gf, lao) {
       <div><small>头身比</small><b data-bm="ratio">—</b></div>
     </div>
     <div class="nx-body-toolbar">
-      <label class="nx-body-pin" title="开启后调节腿长、躯干长或头身比时自动保持总身高不变">
+      <label class="nx-body-pin" title="调节头部大小、腿长或躯干长时保持总身高不变">
         <input type="checkbox" id="nxPinHeight" checked><span>锁定身高</span>
       </label>
       <button type="button" id="nxBodyReset" class="nx-link-btn">重置默认</button>
+    </div>
+    <div class="nx-head-size">
+      ${sliderRow(head)}
+      <div class="nx-head-steps">
+        <button type="button" data-head-size="-15" aria-pressed="false">小头 −15%</button>
+        <button type="button" data-head-size="-8" aria-pressed="false">稍小 −8%</button>
+        <button type="button" data-head-size="0" aria-pressed="false">还原 0%</button>
+      </div>
     </div>
     <div class="nx-subhead">体型预设</div>
     <div class="nx-body-presets">${bs.presets.map(p =>
@@ -118,7 +127,8 @@ function mountEditor(s) {
   const app=$('app'), main=app.querySelector('main'), stage=$('stage');
   const w=s.wardrobe, pane=buildLooks(s);
   const phone=()=>document.documentElement.classList.contains('m-on');
-  let area='style', part='wear', section='wear', previousCamera=null;
+  const openBody = s.bodyShape && new URLSearchParams(location.search).get('part') === 'body';
+  let area='style', part=openBody?'body':'wear', section=part, previousCamera=null;
   app.querySelector('.brand .ver').textContent='V4';
   main.insertAdjacentHTML('afterbegin',`<nav id="nxRail" aria-label="工作区">
     ${rail.map(([id,symbol,text])=>`<button type="button" data-area="${id}" aria-pressed="false">${icon(symbol)}${text}</button>`).join('')}
@@ -226,8 +236,20 @@ function mountEditor(s) {
     host.append(pane);
     if(phone()) {
       endPortrait();
-      dispatchEvent(new CustomEvent('studio-section',{detail:'wear'}));
+      dispatchEvent(new CustomEvent('studio-section',{detail:part}));
     } else navigate('style');
+  }
+  function syncBodyReadouts(bs) {
+    const m = bs.measurements();
+    const setBm = (k, txt) => { pane.querySelector(`[data-bm="${k}"]`).textContent = txt; };
+    setBm('stature', m.statureCm + ' cm');
+    setBm('shoulder', m.shoulderCm + ' cm');
+    setBm('leg', m.legCm + ' cm');
+    setBm('ratio', m.headRatio + ' 头');
+    const { headSize } = bs.state;
+    for (const b of pane.querySelectorAll('[data-head-size]')) {
+      b.setAttribute('aria-pressed', String(Number(b.dataset.headSize) === headSize));
+    }
   }
   function sync(){
     if(!pane.isConnected)return;
@@ -263,12 +285,8 @@ function mountEditor(s) {
     $('nxMedia').querySelector('[data-jump="scene"] span').textContent=s.scene.names[s.scene.id];
     const bs = s.bodyShape;
     if (bs) {
-      const st = bs.state, activePreset = bs.matchPreset(), m = bs.measurements();
-      const setBm = (k, txt) => { const el = pane.querySelector(`[data-bm="${k}"]`); if (el) el.textContent = txt; };
-      setBm('stature', m.statureCm + ' cm');
-      setBm('shoulder', m.shoulderCm + ' cm');
-      setBm('leg', m.legCm + ' cm');
-      setBm('ratio', m.headRatio + ' 头');
+      const st = bs.state, activePreset = bs.matchPreset();
+      syncBodyReadouts(bs);
       const pinEl = pane.querySelector('#nxPinHeight');
       if (pinEl) pinEl.checked = !!st.pinHeight;
       for (const b of pane.querySelectorAll('[data-body-preset]')) {
@@ -276,7 +294,8 @@ function mountEditor(s) {
       }
       for (const inp of pane.querySelectorAll('[data-body-param]')) {
         const id = inp.dataset.bodyParam, val = st[id] ?? 0;
-        if (document.activeElement !== inp) inp.value = String(val);
+        if (shapeFrame && document.activeElement === inp) continue;
+        if (inp.value !== String(val)) inp.value = String(val);
         const out = pane.querySelector(`[data-bs-out="${id}"]`);
         if (out) out.textContent = (val > 0 ? '+' : '') + val + '%';
       }
@@ -394,6 +413,12 @@ function mountEditor(s) {
       return;
     }
     if(b.id==='nxInspect'){s.inspectBody(!w.inspecting).then(sync);return;}
+    if (b.hasAttribute('data-head-size')) {
+      const headSize = Number(b.dataset.headSize);
+      if (headSize !== s.bodyShape.state.headSize) s.bodyShape.set({ headSize });
+      sync();
+      return;
+    }
     if(b.id==='nxBodyReset'){s.bodyShape?.reset();sync();return;}
     if(b.dataset.bodyPreset){s.bodyShape?.setPreset(b.dataset.bodyPreset);sync();return;}
     if(b.hasAttribute('data-reload')){location.reload();return;}
@@ -405,19 +430,21 @@ function mountEditor(s) {
     else if(kind==='hair'||kind==='color'||kind==='cap')s.hair.set({[kind==='hair'?'style':kind]:id},{silent:true});
     else if(kind)wear(()=>w.setColor(kind,id));
   });
+  let shapeFrame = 0;
   pane.addEventListener('input',e=>{
     const pid = e.target.dataset?.bodyParam;
     if (pid && s.bodyShape) {
       const v = Number(e.target.value);
-      s.bodyShape.set({ [pid]: v }, { silent: true });
       const out = pane.querySelector(`[data-bs-out="${pid}"]`);
       if (out) out.textContent = (v > 0 ? '+' : '') + v + '%';
-      const m = s.bodyShape.measurements();
-      const setBm = (k, txt) => { const el = pane.querySelector(`[data-bm="${k}"]`); if (el) el.textContent = txt; };
-      setBm('stature', m.statureCm + ' cm');
-      setBm('shoulder', m.shoulderCm + ' cm');
-      setBm('leg', m.legCm + ' cm');
-      setBm('ratio', m.headRatio + ' 头');
+      // A shape update also refits all garments. Preview at most once per
+      // frame, and only commit the final value to the undo stack.
+      cancelAnimationFrame(shapeFrame);
+      shapeFrame = requestAnimationFrame(() => {
+        shapeFrame = 0;
+        s.bodyShape.set({ [pid]: v }, { silent: true });
+        syncBodyReadouts(s.bodyShape);
+      });
     }
   });
   pane.addEventListener('change',e=>{
@@ -425,7 +452,14 @@ function mountEditor(s) {
     if(garment)wear(()=>w.setGarment(garment,value));
     else if(color)wear(()=>w.setColor(color,value));
     else if(feature)s.face.set({[feature]:value},{silent:true});
-    else if(bodyParam && s.bodyShape){s.bodyShape.set({[bodyParam]:Number(value)});sync();}
+    else if (bodyParam && s.bodyShape) {
+      cancelAnimationFrame(shapeFrame);
+      shapeFrame = 0;
+      if (s.bodyShape.state[bodyParam] === Number(value)) {
+        window.dispatchEvent(new CustomEvent('ps-body-shape', { detail: s.bodyShape.state }));
+      } else s.bodyShape.set({ [bodyParam]:Number(value) });
+      sync();
+    }
     else if(e.target.id==='nxPinHeight' && s.bodyShape){s.bodyShape.set({pinHeight:e.target.checked});sync();}
     else if(e.target.id==='nxClothFit' && s.garmentFit){s.garmentFit.setEnabled(e.target.checked);s.layerAO?.update({force:true});sync();}
     else if(e.target.id==='nxLayerAO' && s.layerAO){s.layerAO.setEnabled(e.target.checked);sync();}

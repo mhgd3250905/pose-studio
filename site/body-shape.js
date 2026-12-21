@@ -15,7 +15,7 @@ const { abs, max, min, sign, hypot } = Math;
 export const BODY_PARAMS = Object.freeze([
   // Frame & skeletal proportions (warp both mesh and skeleton pivots)
   { id: 'height',        group: 'frame',   label: '身高',     min: -15, max: 15, step: 0.5, unit: '%', default: 0 },
-  { id: 'headSize',      group: 'frame',   label: '头身比例', min: -20, max: 28, step: 1,   unit: '%', default: 0 },
+  { id: 'headSize',      group: 'frame',   label: '头部大小', min: -25, max: 28, step: 1,   unit: '%', default: 0 },
   { id: 'shoulderWidth', group: 'frame',   label: '肩宽',     min: -20, max: 25, step: 1,   unit: '%', default: 0 },
   { id: 'legLength',     group: 'frame',   label: '腿长',     min: -18, max: 22, step: 1,   unit: '%', default: 0 },
   { id: 'armLength',     group: 'frame',   label: '臂长',     min: -18, max: 20, step: 1,   unit: '%', default: 0 },
@@ -66,7 +66,7 @@ export const BODY_PRESETS = Object.freeze([
   {
     id: 'lean',
     name: '纤瘦高挑',
-    sub: '九头身 · 修长腿线',
+    sub: '小头 · 修长腿线',
     values: {
       pinHeight: true, height: 5, headSize: -11, shoulderWidth: -4, legLength: 13, armLength: 7, torsoLength: -2,
       chestDepth: -10, waistWidth: -14, hipWidth: -8, muscle: -8, limbThickness: -13, handFootScale: -4,
@@ -86,7 +86,7 @@ export const BODY_PRESETS = Object.freeze([
     name: '娇小轻盈',
     sub: '约 160 cm · 柔美曲线',
     values: {
-      pinHeight: true, height: -8, headSize: 5, shoulderWidth: -9, legLength: 3, armLength: -5, torsoLength: -4,
+      pinHeight: true, height: -8, headSize: -8, shoulderWidth: -9, legLength: 3, armLength: -5, torsoLength: -4,
       chestDepth: -7, waistWidth: -10, hipWidth: 8, muscle: -11, limbThickness: -10, handFootScale: -10,
     },
   },
@@ -167,6 +167,11 @@ export function createProportionField(rawShape, lm = NEXT3_LANDMARKS) {
   const s = normalizeBodyShape(rawShape);
   const identity = isDefaultBodyShape(s);
   const baseHeight = max(0.5, lm.crownY - lm.soleY);
+  // Next 03's chin sits 48.6 mm below the head joint for a 186.9 mm
+  // joint-to-crown span. Finish the neck blend here so the entire face,
+  // scalp, hair and expressions share a single affine transform.
+  const jawY = lm.headY - (lm.crownY - lm.headY) * 0.26;
+  const headSpan = lm.crownY - jawY;
 
   if (identity) {
     return {
@@ -183,7 +188,7 @@ export function createProportionField(rawShape, lm = NEXT3_LANDMARKS) {
           shoulderCm: +(lm.shoulderX * 2 * 100 * 1.18).toFixed(1),
           legCm: +(lm.thighY * 100).toFixed(1),
           armCm: +((lm.wristX - lm.shoulderX) * 100).toFixed(1),
-          headRatio: +(baseHeight / max(0.18, (lm.crownY - lm.headY) * 1.12)).toFixed(2),
+          headRatio: +(baseHeight / headSpan).toFixed(2),
         };
       },
     };
@@ -205,7 +210,6 @@ export function createProportionField(rawShape, lm = NEXT3_LANDMARKS) {
   // Compute raw vertical shifts before Pin-Height compensation.
   const legSpan = lm.thighY - lm.footY;
   const torsoSpan = lm.shoulderY - lm.pelvisY;
-  const headSpan = lm.crownY - lm.headY;
 
   let dLeg = leg * legSpan;
   let dTorso = torso * torsoSpan;
@@ -246,7 +250,7 @@ export function createProportionField(rawShape, lm = NEXT3_LANDMARKS) {
     thighX, thighY,
     pelvisY, waistY, chestY,
     shoulderX, shoulderY, shoulderZ,
-    neckY, headY, headZ, crownY,
+    neckY, headY, headZ,
     elbowX, elbowY, elbowZ,
     wristX, wristY, wristZ,
   } = lm;
@@ -265,7 +269,7 @@ export function createProportionField(rawShape, lm = NEXT3_LANDMARKS) {
     const mWaist = smooth(pelvisY - 0.06, waistY + 0.03, y);
     const mChest = smooth(waistY + 0.01, chestY + 0.08, y);
     const mNeck = smooth(shoulderY - 0.01, neckY + 0.05, y);
-    const mSkull = smooth(neckY + 0.02, headY + 0.02, y);
+    const mSkull = smooth(neckY, jawY, y);
 
     // Arm mask in canonical T-pose (broadened medial blend eliminates sharp shoulder-cuff step)
     const mArm = smooth(shoulderX * 0.62, shoulderX + 0.09, ax) * smooth(1.15, 1.26, y);
@@ -278,15 +282,8 @@ export function createProportionField(rawShape, lm = NEXT3_LANDMARKS) {
       * bell((ax - shoulderX * 0.48) / 0.078) * bell((y - (shoulderY + 0.025)) / 0.055) * (1 - mSkull);
     let Y = y + yShiftBody + trapLift;
 
-    // Head scale around head pivot (keeps chin/neck join smooth while scaling cranium)
-    const skullPivotY = neckY + 0.03;
-    const headSy = 1 + head;
-    const headSx = 1 + head * 0.96;
-    const headSz = 1 + head * 0.96;
-    if (mSkull > 0) {
-      const targetY = skullPivotY + shoulderDy + (y - skullPivotY) * headSy;
-      Y = mix(Y, targetY, mSkull);
-    }
+    // The displacement at the jaw is zero relative to the shoulders.
+    if (mSkull > 0) Y = mix(Y, y + shoulderDy + (y - jawY) * head, mSkull);
 
     // 2. Torso & leg horizontal width / depth (Hermite-like smooth station blending)
     const torsoW = mix(mix(hip, waist, mWaist), chest * 0.78 + muscle * 0.24, mChest);
@@ -332,8 +329,8 @@ export function createProportionField(rawShape, lm = NEXT3_LANDMARKS) {
 
     // Skull X/Z scale
     if (mSkull > 0) {
-      X = mix(X, ax * headSx, mSkull);
-      Z = mix(Z, headZ + (z - headZ) * headSz, mSkull);
+      X = mix(X, ax * (1 + head), mSkull);
+      Z = mix(Z, headZ + (z - headZ) * (1 + head), mSkull);
     }
 
     // 3. Arms & Hands (segment projection along shoulder -> elbow -> wrist)
@@ -405,14 +402,7 @@ export function createProportionField(rawShape, lm = NEXT3_LANDMARKS) {
   // Compute exact head local transform for rigid hair & 3D comic face expressions
   const pHeadOrig = [0, headY, headZ];
   const pHeadNew = warp(0, headY, headZ, [0, 0, 0]);
-  const pHeadTop = warp(0, headY + 0.14, headZ, [0, 0, 0]);
-  const pHeadSide = warp(0.08, headY, headZ, [0, 0, 0]);
-  const pHeadFwd = warp(0, headY, headZ + 0.08, [0, 0, 0]);
-  const headScale = [
-    clamp((pHeadSide[0] - pHeadNew[0]) / 0.08, 0.55, 1.65),
-    clamp((pHeadTop[1] - pHeadNew[1]) / 0.14, 0.55, 1.65),
-    clamp((pHeadFwd[2] - pHeadNew[2]) / 0.08, 0.55, 1.65),
-  ];
+  const headScale = [(1 + head) * xUniform, (1 + head) * yUniform * finalYScale, (1 + head) * zUniform];
 
   const finalHeight = (pCrown[1] - pSole[1]) * finalYScale;
 
@@ -421,8 +411,7 @@ export function createProportionField(rawShape, lm = NEXT3_LANDMARKS) {
     const pWr = warp(wristX, wristY, wristZ, [0, 0, 0]);
     const pTh = warp(thighX, thighY, lm.thighZ, [0, 0, 0]);
     const pFt = warp(footX, lm.soleY, footZ, [0, 0, 0]);
-    const pCr = warp(0, crownY, headZ, [0, 0, 0]);
-    const headLen = max(0.16, (pCr[1] - pHeadNew[1]) * 1.12);
+    const headLen = headSpan * headScale[1];
     return {
       statureCm: +(finalHeight * 100).toFixed(1),
       shoulderCm: +(abs(pSh[0]) * 2 * 100 * 1.18).toFixed(1),

@@ -3,13 +3,13 @@
 //   1) 本机项目服务目录（tools/studio-server.mjs 注入 __STUDIO_LOCAL_FS__，默认 <项目目录>/pose-library，跨浏览器共享）
 //   2) 浏览器直接授权目录（File System Access API showDirectoryPicker，静态站回退）
 //   3) 浏览器 IndexedDB（在线云版 STATIC_ONLY 或无本地目录时兜底）
-import { prefix } from './studio-state.js';
+import { prefix, draftRefKey } from './studio-state.js';
 
 const DB_NAME = prefix + 'pose-studio-v4', DB_VER = 1;
 const STATIC_ONLY = !!window.__STUDIO_ONLINE__?.staticOnly;
 const LOCAL_FS = (!STATIC_ONLY && window.__STUDIO_LOCAL_FS__?.api && window.__STUDIO_LOCAL_FS__?.token)
   ? window.__STUDIO_LOCAL_FS__ : null;
-const BROWSER_ONLY_KV = new Set(['draftRef', 'fileHandle', 'dirHandle', 'migrated-to-local-fs']);
+const BROWSER_ONLY_KV = new Set(['draftRef', draftRefKey, 'fileHandle', 'dirHandle', 'migrated-to-local-fs']);
 
 let dbp = null;
 function openIdb() {

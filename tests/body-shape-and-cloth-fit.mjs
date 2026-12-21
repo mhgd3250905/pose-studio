@@ -62,6 +62,31 @@ console.log('[1/4] Testing body-shape proportion field & Pin-Height solver...');
     }
   }
 
+  // The jaw, expression strokes, temples and crown must move with the same
+  // matrix as the rigid hair/face groups, including when height is unlocked.
+  const { headY, headZ, crownY } = NEXT3_LANDMARKS;
+  const jawY = headY - 0.26 * (crownY - headY);
+  for (const pinHeight of [false, true]) for (const headSize of [-25, -15, -8, 0, 5, 28]) {
+    const shape = { pinHeight, height: -8, shoulderWidth: -9, headSize };
+    const field = createProportionField(shape);
+    const center = field.warp(0, headY, headZ);
+    const headFree = createProportionField({ ...shape, headSize: 0 });
+    for (const [x,y,z] of [[0,jawY,.111], [.034,headY + .041,.1], [-.084,headY,.02], [0,crownY,.01]]) {
+      const relative = [x, y - headY, z - headZ];
+      const p = field.warp(x,y,z);
+      for (let i=0; i<3; i++) {
+        const predicted = center[i] + field.headScale[i] * relative[i];
+        assert.ok(Math.abs(predicted-p[i]) < 1e-7, 'skin and rigid head attachments must stay aligned');
+        assert.ok(Math.abs(field.headScale[i]/headFree.headScale[i] - (1+headSize/100)) < 1e-6);
+      }
+    }
+    const height = field.warp(0,crownY,headZ)[1];
+    const headLength = height - field.warp(0,jawY,headZ)[1];
+    assert.equal(field.measure().headRatio, +(height/headLength).toFixed(2));
+    if (pinHeight) assert.equal(field.measure().statureCm, headFree.measure().statureCm);
+    else assert.equal(field.warp(0,jawY,headZ)[1], headFree.warp(0,jawY,headZ)[1]);
+  }
+
   // Unpinned mode allows vertical proportion edits to change stature freely
   const unpinned = createProportionField({ pinHeight: false, height: 0, legLength: 20 }, NEXT3_LANDMARKS);
   assert.ok(unpinned.measure().statureCm > f0.measure().statureCm + 5, 'Unpinned +20% legs should raise stature');
@@ -140,6 +165,7 @@ const baseUrl = `http://127.0.0.1:${port}/?studio=next&clean=1`;
 
 const browser = await chromium.launch({
   headless: true,
+  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'],
 });
 
@@ -183,6 +209,52 @@ try {
   await page.waitForTimeout(150);
   if (shotsDir) await page.screenshot({ path: path.join(shotsDir, '01b-body-ui-scrolled.png') });
   await page.evaluate(() => { const sc = document.getElementById('nxScroll'); if (sc) sc.scrollTop = 0; });
+
+  // Change only the head. All controls, the actual mesh attachments, the
+  // serialized look and the undo stack must agree after each edit.
+  const readHead = async () => {
+    await page.evaluate(() => window.__poseStudio.PS.whenLookReady());
+    await waitRender();
+    return page.evaluate(() => {
+      const s = window.__poseStudio;
+      const bs = s.bodyShape;
+      const children = s.bones.head.children.filter(x => x.userData.__hair || x.name === 'comic-face');
+      return {
+        value: Number(document.querySelector('#nxBs_headSize').value),
+        output: document.querySelector('[data-bs-out="headSize"]').textContent,
+        pressed: document.querySelector('[data-head-size][aria-pressed=true]')?.dataset.headSize,
+        shape: bs.state, m: bs.measurements(), groupScales: children.map(g => g.scale.toArray()),
+        scale: bs.field.headScale, saved: s.PS.poseObj().look?.bodyShape,
+      };
+    });
+  };
+  await page.click('[data-body-preset="petite"]');
+  const petite = await readHead();
+  assert.equal(petite.value, -8);
+  assert.equal(petite.pressed, '-8');
+  await page.click('[data-head-size="-15"]');
+  const smaller = await readHead();
+  assert.equal(smaller.output, '-15%');
+  assert.deepEqual(smaller.shape, { ...petite.shape, headSize:-15 });
+  assert.deepEqual(smaller.saved, smaller.shape);
+  assert.equal(smaller.m.statureCm, petite.m.statureCm);
+  assert.ok(smaller.m.headRatio > petite.m.headRatio);
+  assert.equal(smaller.groupScales.length, 2);
+  for (const scale of smaller.groupScales) assert.deepEqual(scale, smaller.scale);
+  await page.click('#undo');
+  assert.equal((await readHead()).value, -8);
+  await page.click('#redo');
+  assert.equal((await readHead()).value, -15);
+  await page.locator('#nxBs_headSize').press('ArrowLeft');
+  assert.equal((await readHead()).value, -16);
+  await page.click('[data-head-size="0"]');
+  assert.deepEqual((await readHead()).shape, { ...petite.shape, headSize:0 });
+  await page.click('#nxBodyReset');
+  await page.click('#nxPinHeight');
+  assert.equal((await readHead()).saved.pinHeight, false);
+  await page.click('#nxBodyReset');
+  assert.equal((await readHead()).saved, undefined);
+  console.log('  Head sizing, live groups, undo/redo and reset PASS');
 
   // Verify Pin Height holds stature when changing legLength & headSize
   const pinCheck = await page.evaluate(() => {

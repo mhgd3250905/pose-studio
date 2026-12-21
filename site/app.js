@@ -3458,7 +3458,7 @@ function currentLook() {
     art: artStyle, scene: liveScene,
     wardrobe: wardrobe ? { ...wardrobe.selection, colors: wardrobe.colors } : null,
     hair: { ...hairState },
-    ...(bodyShape && !bodyShape.identity ? { bodyShape: bodyShape.state } : {}),
+    ...(bodyShape && (!bodyShape.identity || !bodyShape.state.pinHeight) ? { bodyShape: bodyShape.state } : {}),
   };
 }
 let observedLook = null, restoringLook = null, lookRevision = 0, lookReady = Promise.resolve();
@@ -3494,8 +3494,13 @@ function restoreLook(look) {
       }
       if (wardrobe && look.wardrobe) await wardrobe.restoreOutfit(look.wardrobe);
       if (bodyShape) {
-        if (look.bodyShape && typeof look.bodyShape === 'object') bodyShape.set(look.bodyShape, { silent: true });
-        else if (!bodyShape.identity) bodyShape.reset({ silent: true });
+        const shape = { ...bodyShape.defaults, ...look.bodyShape };
+        const previous = bodyShape.state;
+        if (Object.keys(previous).some(key => previous[key] !== shape[key])) {
+          // The look restore guard suppresses a second undo step. Still notify
+          // the panel so undo, redo and imported poses refresh the slider.
+          bodyShape.set(shape);
+        }
       }
     } catch (error) {
       console.warn('Look restore failed', error);
@@ -4890,6 +4895,8 @@ addEventListener('keydown', e => {
   if (mod && k === 's') { e.preventDefault(); e.shiftKey ? PS.lib?.saveAs() : PS.lib?.save(); return; }
   if (e.key === 'Escape') { if (!$('modal').hidden) { closeModal(false); return; } if (cameraRig?.handleEscape()) return; if (groundContact?.focusActive) { groundContact.exitFocus(); return; } if (camPanMode) { setCamPanMode(false); return; } closeMenus(); if (tool === 'note' || tool === 'arrow') setTool('rotate'); return; }
   if (typing || !$('modal').hidden) return;
+  // A focused slider owns the arrow keys and normal keyboard navigation.
+  if (e.target.type === 'range' && (e.key.startsWith('Arrow') || e.key === 'Tab')) return;
   if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && k === 'y') { e.preventDefault(); redo(); return; }
   if (mod || e.altKey) return;

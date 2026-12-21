@@ -12,6 +12,9 @@ tests/out/
 site/props/
 out/
 pose-library/
+# 本地建模资产和运行日志，切换旧版分支时保留
+/.humanoit/
+/MUJOCO_LOG.TXT
 # 备份与临时
 *.bak*
 *~

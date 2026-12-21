@@ -94,13 +94,17 @@ function normalizeActiveRef(raw) {
   };
 }
 
+// Other editors can keep non-VRM records in this database. Leave them
+// available to their owner, outside the VRM 1.0 picker and auto-loader.
+const supportsVrm = meta => !meta.specVersion || meta.specVersion === '1.0';
+
 async function resolveId(stores, id) {
   let cur = id;
   const visited = new Set();
   while (cur && !visited.has(cur)) {
     visited.add(cur);
     const direct = await wrapReq(stores.meta.get(cur));
-    if (direct) return { id: cur, meta: direct, aliased: cur !== id };
+    if (direct) return supportsVrm(direct) ? { id: cur, meta: direct, aliased: cur !== id } : null;
     const alias = await wrapReq(stores.aliases.get(cur));
     if (!alias?.toId) break;
     cur = alias.toId;
@@ -115,7 +119,7 @@ export const vrmStore = {
     const items = await runTx('meta', 'readonly', async ({ meta }, set) => {
       set(await wrapReq(meta.getAll()));
     });
-    return (items || []).sort((a, b) => (b.updated || 0) - (a.updated || 0));
+    return (items || []).filter(supportsVrm).sort((a, b) => (b.updated || 0) - (a.updated || 0));
   },
 
   async getMeta(id) {

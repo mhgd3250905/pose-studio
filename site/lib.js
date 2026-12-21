@@ -1,7 +1,7 @@
 // Pose Studio v4：姿势库（长期资产）、当前文档状态、工作草稿自动保存、备份。
 // 资产记录：{ id, name, tags[], note, base, code(PS1), thumb, vthumb, ref?, created, updated, versions[{t, code, vthumb}], deleted? }
 import { store, uid } from './store.js';
-import { isNextStudio, localStorage } from './studio-state.js';
+import { isNextStudio, localStorage, trial, draftRefKey } from './studio-state.js';
 
 const $ = id => document.getElementById(id);
 const ICO = n => `<svg class="i"><use href="#i-${n}"/></svg>`;   // v4r3 内联图标（index.html 里的 symbol）
@@ -20,7 +20,7 @@ let PS, assets = [], trashMode = false, tagFilter = '', lastList = [];
 const doc = { id: null, name: '', tags: [], note: '', created: null, savedSig: null, savedMeta: null };
 let dbOk = true;
 
-const refSig = () => { const r = PS.ref; return r ? [r.src.length, r.src.slice(-24), r.op, r.s, r.x.toFixed(3), r.y.toFixed(3), r.flip ? 1 : 0, r.behind ? 1 : 0].join('|') : ''; };
+const refSig = (r = PS.ref) => { return r ? [r.src.length, r.src.slice(-24), r.op, r.s, r.x.toFixed(3), r.y.toFixed(3), r.flip ? 1 : 0, r.behind ? 1 : 0].join('|') : ''; };
 const charSig = () => { const c = PS.getCharRef?.(); return c?.id ? '@' + c.id : ''; };
 const curSig = () => PS.sig() + '#' + refSig() + charSig();
 const metaSig = () => JSON.stringify([doc.name, doc.tags, doc.note]);
@@ -30,7 +30,7 @@ export function meta() { return { name: doc.name, tags: doc.tags.slice(), note: 
 
 /* ---------- 顶栏 + 资产页 ---------- */
 function updateDocUI() {
-  $('docName').textContent = doc.name || '未命名姿势';
+  $('docName').textContent = (trial ? '试摆 · ' : '') + (doc.name || '未命名姿势');
   $('docName').classList.toggle('muted', !doc.name);
   const d = isDirty(); $('docDirty').hidden = !d;
   document.title = (d ? '● ' : '') + (doc.name || (document.documentElement.lang==='en' ? 'Untitled pose' : '未命名姿势')) + ' · Pose Studio';
@@ -57,7 +57,13 @@ function saveDraft() {
     ...(charRef ? { charRef } : {}),
     ...(isNextStudio ? { dirty: isDirty() } : {}),
   })); } catch (e) { }
-  const rs = refSig(); if (rs !== saveDraft._rs) { saveDraft._rs = rs; store.kvSet('draftRef', PS.ref || null).catch(() => { }); }
+  const rs = refSig();
+  if (rs !== saveDraft._rs) {
+    saveDraft._rs = rs;
+    if (trial) {
+      try { localStorage.setItem('draftRef', JSON.stringify(PS.ref || null)); } catch { }
+    } else store.kvSet(draftRefKey, PS.ref || null).catch(() => { });
+  }
 }
 function setDoc(a, { keepSaved } = {}) {
   doc.id = a?.id || null; doc.name = a?.name || ''; doc.tags = (a?.tags || []).slice(); doc.note = a?.note || ''; doc.created = a?.created || null;
@@ -584,7 +590,17 @@ export async function initLibrary(api, restored) {
       try {
         await PS.loadCode(dr.code, { undoable: false });
         if (dr.charRef) await PS.restoreCharRef?.(dr.charRef, { reason: 'draft', assetName: dr.meta?.name || '' });
-        if (dr.refSig) { try { const r = await store.kvGet('draftRef'); if (r) PS.setRef(r, { silent: true }); } catch (e) { } }
+        if (dr.refSig) try {
+          let r = trial ? JSON.parse(localStorage.getItem('draftRef')) : await store.kvGet(draftRefKey);
+          if (!trial && !r && draftRefKey !== 'draftRef') {
+            const previous = await store.kvGet('draftRef');
+            if (previous && refSig(previous) === dr.refSig) {
+              r = previous;
+              await store.kvSet(draftRefKey, r);
+            }
+          }
+          if (r) PS.setRef(r, { silent: true });
+        } catch { /* A missing reference image should not block pose recovery. */ }
         const a = dr.docId && assets.find(x => x.id === dr.docId && !x.deleted);
         doc.id = a ? a.id : null; Object.assign(doc, { name: dr.meta?.name || '', tags: dr.meta?.tags || [], note: dr.meta?.note || '', created: dr.meta?.created || null });
         // A clean pose can round differently after quaternion normalization on reload.

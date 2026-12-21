@@ -307,6 +307,15 @@ html[lang=en] #stage[aria-busy=true]::after { content:'Preparing style…' }
 .nx-body-preset:hover { border-color:var(--text-3) }
 .nx-body-preset[aria-pressed=true] { border-color:var(--accent);background:var(--accent-soft) }
 .nx-body-preset[aria-pressed=true] b { color:var(--accent-text) }
+.nx-head-size { margin-bottom:18px;padding-bottom:16px;border-bottom:1px solid var(--border) }
+.nx-head-size .nx-body-row label { font-size:13px;font-weight:650;color:var(--text) }
+.nx-head-size .nx-body-row output { font-size:13px }
+.nx-head-size .nx-body-row input[type=range] { height:24px }
+.nx-head-steps { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:5px }
+.nx-head-steps button { min-width:0;min-height:30px;padding:4px 2px;border:1px solid var(--border);border-radius:7px;background:var(--surface-2);color:var(--text-2);font-size:12px;font-variant-numeric:tabular-nums;box-shadow:none;cursor:pointer }
+.nx-head-steps button:hover { border-color:var(--text-3);color:var(--text) }
+.nx-head-steps button[aria-pressed=true] { border-color:var(--accent);background:var(--accent-soft);color:var(--accent-text) }
+html.m-on .nx-head-steps button { min-height:38px }
 .nx-body-sliders { display:flex;flex-direction:column;gap:11px }
 .nx-body-row { display:flex;flex-direction:column;gap:4px }
 .nx-body-row label { display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--text-2);font-weight:500 }

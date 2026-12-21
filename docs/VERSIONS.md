@@ -4,8 +4,11 @@
 
 ## 当前本地主线
 
+本地 `main` 从 `c9898c8`（标签 `pose-studio-v4.7.0-r72-next03`）继续开发 Next 03。R73–R81 保存在 `codex/backup/humanoit-r81`（`c64f8dc`），原台账和标签均保留。试验肖像单独归档于 `codex/archive-humanoit-portrait-r82`（`a64f598`）。如需重开，优先用独立 worktree 和端口，另接本地私有模型资源。工作台保留原作品库，本机主线草稿、参考图、临时跳转和最后选用的角色独立存放。浏览器中尚未导出的角色和草稿仍属于原配置和来源。
+
 | 版本 | 日期 | 内容 | 状态 | 路径 | 校验 | 部署 ID |
 |---|---|---|---|---|---|---|
+| **4.7.0 · R83 Next 03 头部大小** | 2026-12-21 | [第 83 轮](CHANGELOG.md)。从 R72 分线，新增头部独立控制和统一头颈变换。 | 本地，未推送或部署 | [体型面板](NEXT-03.md) | `next03-drafts`、`body-shape-and-cloth-fit`、桌面与手机尺寸交互回读 | — |
 | **4.7.0 · 参数化体型、防穿模、VRoid 与跨浏览器库** | 2026-12-19 | [第 72 轮](CHANGELOG.md)。基于 `199c715`，完成：① Next 03 参数化体型（12 项滑块、6 套预设、Pin-Height 锁定身高、`PS1`/`PSA1` 往返）；② BVH 代理保褶防穿模（~100× 提速至 `45–86 ms`）+ 22 mm 格网换装映射 + 全 17 画风层间接触阴影 Layer AO（参考 Humanoit MIT，已在文件头保留来源注释供发版前审计）；③ VRoid VRM 1.0 导入与骨骼映射；④ 合并手腕背伸（PR #1）与肘窝软组织修形（PR #2）；⑤ Next 03 发型与脏辫精修、4K/景深/海报拍照升级、跨浏览器本机姿势库目录同步（`pose-library/`）及 CLI/Skill 与 SMPL-X 同步优化。 | 本地 `main`，未推送、未部署，未更新上海私有包或 Pages | [Next 03](NEXT-03.md) · [工作台](WORKBENCH.md) · [迭代台账](CHANGELOG.md) | `body-shape-and-cloth-fit`（含 11 张视觉 QA）、`elbow-contact`、`wrist-contact`、`hand-shapes`、`anime-styles`、`workbench`、`online-editor-language`、`local-library-dir` 等全通过 | — |
 | **4.7.0 · 洁净展台、4 款潮服与 6 镜头运镜** | 2026-12-17 | [第 71 轮](CHANGELOG.md)。基于 `6d693f5`，补齐 4 款 Next 03 潮服（羽绒服/落肩长袖/降落伞裤/宽腿牛仔）、洁净舞台贴图重制、地面接触校验、SMPL-X 导入及 6 光学镜头/地面仰拍/360° 环拍运镜系统。 | 本地 `199c715`，未推送、未部署 | [画风与场景](ART-AND-SCENES.md) · [服装标准](NEXT-03-OUTFIT.md) | `camera-lens`、`ground-contact`、`smplx-import`、`next03-outfit` 通过 | — |
 | **4.7.0 · 风格化渲染与街舞涂鸦展台** | 2026-12-15 | [第 70 轮](CHANGELOG.md)。基于 `3644fab`，新增 4 套高工艺画风（`pop-noir` / `risograph` / `concept-paint` / `fashion-ink`，共 16 种）与 3 套街舞嘻哈涂鸦展台（`battle-stage` / `graffiti-cypher` / `neon-block`，共 7 个实景），升级 HalfFloat/MSAA 与阴影抗色带。 | 本地 `6d693f5`，未推送、未部署，未更新上海私有包或 Pages | [画风与场景](ART-AND-SCENES.md) · [工作台](WORKBENCH.md) · [素材目录](../skills/pose-studio/references/catalog.md) | 描边、绘画五官、画风、工作台双端、CLI 与在线样式校验 6 项回归通过 | — |
