@@ -4,24 +4,42 @@
 
 ## 当前本地主线
 
-本地 `main` 从 `c9898c8`（标签 `pose-studio-v4.7.0-r72-next03`）继续开发 Next 03。R73–R81 保存在 `codex/backup/humanoit-r81`（`c64f8dc`），原台账和标签均保留。试验肖像单独归档于 `codex/archive-humanoit-portrait-r82`（`a64f598`）。如需重开，优先用独立 worktree 和端口，另接本地私有模型资源。工作台保留原作品库，本机主线草稿、参考图、临时跳转和最后选用的角色独立存放。浏览器中尚未导出的角色和草稿仍属于原配置和来源。
+**继续开发或制作作品，使用 `main` 的 V4 工作台和 Next 03 自定义连续人体。** R72 是分线点。主线从这里直接进入 R83，R73–R82 保存在下方两个分支。R85 只整理文档，功能版本沿用 R84。
+
+| 轮次 | 日期 | 用途 | 本地定位 |
+|---|---|---|---|
+| R85 | 2026-12-21 | 确认主线，整理使用说明、版本和历史记录 | `git log -1 --oneline --grep="(round 85)"` |
+| R84 | 2026-12-21 | [CLI 与 Skill](../skills/pose-studio/SKILL.md)、工作台文件、体型与接地 | `pose-studio-v4.7.0-r84-next03-cli` · `fbadf2f` |
+| R83 | 2026-12-21 | [头部大小](NEXT-03.md)、头颈变换与本地草稿隔离 | `pose-studio-v4.7.0-r83-next03-head` · `975a0b8` |
+| R72 | 2026-12-19 | [Next 03](NEXT-03.md) 体型、防穿模、肘腕修形、VRM 1.0 和跨浏览器姿势库 | `pose-studio-v4.7.0-r72-next03` · `c9898c8` |
+
+本表记录本地源码，未登记这些轮次的新安装包或站点部署。复现时先用 `git rev-parse HEAD` 确认提交。运行 `node tools/pose-cli.mjs --version` 只能查到包版本。项目、CLI 和 Skill 共用 `4.7.0`，Agent 接口为 `pose-agent@4`。不带轮次的标签 `pose-studio-v4.7.0` 固定在 R66，Hub 个人预览 02 固定在 R67。
+
+## Humanoit 归档
+
+| 范围 | 本地分支 | 归档点 | 与主线的关系 |
+|---|---|---|---|
+| R73–R81 | `codex/backup/humanoit-r81` | `c64f8dc` | 从 R72 分出，保留九轮开发、原台账及标签 |
+| R82 | `codex/archive-humanoit-portrait-r82` | `a64f598` | 从 R81 再分出，单独保存肖像实验 |
+
+在主线只读查阅原记录可用 `git show codex/backup/humanoit-r81:docs/CHANGELOG.md`。如需重开实验，使用独立工作目录和端口，另接本地私有模型资源。浏览器中未导出的角色和草稿仍在原浏览器配置和来源下。已保存的作品库与草稿隔离规则见[工作台说明](WORKBENCH.md)。
+
+## 版本与渠道边界
+
+- **人体**　Next 04 是分段髋部实验模型。旧版 `/?studio=classic` 默认 r3，保留历史链接和旧库。旧工具版 `v4r6`、Pages 预览分支 `v4` 和本地 V4 按入口、日期及部署号区分。
+- **上海私有包（R69 历史记录）**　清单 SHA-256 为 `f7a300aee671a165bfc9fde6f14fd65661fc833eae7763b4d1e8fede9ffc4440`。这是 12 月 14 日部署时核验的应用包摘要。原定试用截止 2026-12-15 22:30。该包版本号为 4.7.0，未另发安装包或 Git 标签。
+- **Pages**　[部署说明](DEPLOY.md)与本表最近一次生产记录均为 2026-12-10 的 r4（`ae74e1ae`，当时源码 `055da45`），上一个生产部署为 r3m（`089ce487`）。这是历史回读记录，现场状态需另行核验。
+
+## R66–R71 工作台、分发与试用记录
 
 | 版本 | 日期 | 内容 | 状态 | 路径 | 校验 | 部署 ID |
 |---|---|---|---|---|---|---|
-| **4.7.0 · R84 CLI 与 Skill** | 2026-12-21 | [第 84 轮](CHANGELOG.md)。接通体型和工作台下载文件，补齐发型、拍照选项与动画另存，统一支撑面测量。 | 本地，未推送或部署 | [技能](../skills/pose-studio/SKILL.md) · [参数目录](../skills/pose-studio/references/catalog.md) | CLI 13 套配方、动画、手脚接地、手指、场景与道具、双端作品库、Windows 开发版和便携版 | — |
-| **4.7.0 · R83 Next 03 头部大小** | 2026-12-21 | [第 83 轮](CHANGELOG.md)。从 R72 分线，新增头部独立控制和统一头颈变换。 | 本地 `975a0b8`，未推送或部署 | [体型面板](NEXT-03.md) | `next03-drafts`、`body-shape-and-cloth-fit`、桌面与手机尺寸交互回读 | — |
-| **4.7.0 · 参数化体型、防穿模、VRoid 与跨浏览器库** | 2026-12-19 | [第 72 轮](CHANGELOG.md)。基于 `199c715`，完成：① Next 03 参数化体型（12 项滑块、6 套预设、Pin-Height 锁定身高、`PS1`/`PSA1` 往返）；② BVH 代理保褶防穿模（~100× 提速至 `45–86 ms`）+ 22 mm 格网换装映射 + 全 17 画风层间接触阴影 Layer AO（参考 Humanoit MIT，已在文件头保留来源注释供发版前审计）；③ VRoid VRM 1.0 导入与骨骼映射；④ 合并手腕背伸（PR #1）与肘窝软组织修形（PR #2）；⑤ Next 03 发型与脏辫精修、4K/景深/海报拍照升级、跨浏览器本机姿势库目录同步（`pose-library/`）及 CLI/Skill 与 SMPL-X 同步优化。 | 本地 `main`，未推送、未部署，未更新上海私有包或 Pages | [Next 03](NEXT-03.md) · [工作台](WORKBENCH.md) · [迭代台账](CHANGELOG.md) | `body-shape-and-cloth-fit`（含 11 张视觉 QA）、`elbow-contact`、`wrist-contact`、`hand-shapes`、`anime-styles`、`workbench`、`online-editor-language`、`local-library-dir` 等全通过 | — |
 | **4.7.0 · 洁净展台、4 款潮服与 6 镜头运镜** | 2026-12-17 | [第 71 轮](CHANGELOG.md)。基于 `6d693f5`，补齐 4 款 Next 03 潮服（羽绒服/落肩长袖/降落伞裤/宽腿牛仔）、洁净舞台贴图重制、地面接触校验、SMPL-X 导入及 6 光学镜头/地面仰拍/360° 环拍运镜系统。 | 本地 `199c715`，未推送、未部署 | [画风与场景](ART-AND-SCENES.md) · [服装标准](NEXT-03-OUTFIT.md) | `camera-lens`、`ground-contact`、`smplx-import`、`next03-outfit` 通过 | — |
 | **4.7.0 · 风格化渲染与街舞涂鸦展台** | 2026-12-15 | [第 70 轮](CHANGELOG.md)。基于 `3644fab`，新增 4 套高工艺画风（`pop-noir` / `risograph` / `concept-paint` / `fashion-ink`，共 16 种）与 3 套街舞嘻哈涂鸦展台（`battle-stage` / `graffiti-cypher` / `neon-block`，共 7 个实景），升级 HalfFloat/MSAA 与阴影抗色带。 | 本地 `6d693f5`，未推送、未部署，未更新上海私有包或 Pages | [画风与场景](ART-AND-SCENES.md) · [工作台](WORKBENCH.md) · [素材目录](../skills/pose-studio/references/catalog.md) | 描边、绘画五官、画风、工作台双端、CLI 与在线样式校验 6 项回归通过 | — |
 | **4.7.0 · 上海站主私有试用** | 2026-12-15 | [第 69 轮](CHANGELOG.md)。基于 `53df5c3`，静态编辑、账号云保存、双语及流量保护。 | 12 月 14 日部署，限时至 12 月 15 日 22:30。仅授权电脑经 SSH 使用，海外暂停。 | [连接与停用](STUDIO-DEPLOY.md) · [推进计划](STUDIO-ONLINE.md) | 私有包清单 SHA-256 前缀 `f7a300aee671`，458 项 | — |
 | **4.7.0 · 本机开发版** | 2026-12-13 | [第 68 轮](CHANGELOG.md)。跨项目调用与作者工作台。 | 本机命令和技能指向 Studio 工作区，基于第 67 轮 `769e09f` 继续开发 | [入口](WORKBENCH.md#本机开发版与独立分发) · [本机配置](HUB-PLAN.md) | 两个命令入口、源码 CLI、Skill 和包版本一致 | — |
 | **4.7.0 · Hub 个人预览 02** | 2026-12-13 | [第 67 轮](CHANGELOG.md)。Windows 包、按需素材和作品回存。 | 本地标签 `pose-studio-v4.7.0-hub-preview-02`，预览 Worker 已部署，网站与 App 保持原状 | [操作与指纹](HUB-PREVIEW.md) · [计划](HUB-PLAN.md) | 目录 8aa44e37，安装包 fe306d70 | — |
 | **V4 · Agent 摄影棚 4.7.0** | 2026-12-13 | [第 66 轮](CHANGELOG.md)。手指、抓握、搭景、道具、灯光、运镜和场景保存。 | 本地 `main`，标签 `pose-studio-v4.7.0`，未部署 | [工作台](WORKBENCH.md) · [Agent 技能](../skills/pose-studio/SKILL.md) · [动画示例](../examples/README.md) | CLI、手指、场景与镜头回归通过 | — |
-
-- **版本含义**　V4 指日常工作台。Next 03 指连续人体，Next 04 是分段髋部实验模型。`package.json`、CLI 和项目 Skill 的版本为 `4.7.0`，Agent 接口为 `pose-agent@4`。用 `node tools/pose-cli.mjs --version` 查询本地包版本。
-- **兼容**　旧版使用 `/?studio=classic`，默认 r3。历史链接及旧库继续保留。早期工具版 `v4r6`、旧预览分支 `v4` 和本地 V4 需按入口、日期及部署号区分。
-- **上海私有包**　清单 SHA-256 为 `f7a300aee671a165bfc9fde6f14fd65661fc833eae7763b4d1e8fede9ffc4440`。这是 12 月 14 日部署时核验的应用包摘要。版本号仍为 4.7.0，未另发安装包或 Git 标签。
-- **Pages**　[部署说明](DEPLOY.md)与本表最近一次生产记录均为 2026-12-10 的 r4（`ae74e1ae`，当时源码 `055da45`），上一个生产部署为 r3m（`089ce487`）。本轮未更新 Pages 预览或生产站点。
 
 ## 历史版本与部署快照
 
