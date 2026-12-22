@@ -58,14 +58,26 @@ export function skinMeshSubsetToWorld(mesh, vertIndices, outPositions, { include
 function _skinMeshCore(mesh, vertIndices, outPositions, includeDelta) {
   const g = mesh.geometry;
   const posAttr = g.attributes.position;
+  const siAttr = g.attributes.skinIndex;
+  const swAttr = g.attributes.skinWeight;
   const sk = mesh.skeleton;
   const totalCount = vertIndices ? vertIndices.length : posAttr.count;
   const posArr = posAttr.array;
-  const siArr = g.attributes.skinIndex.array;
-  const swArr = g.attributes.skinWeight.array;
-  const swScale = swArr instanceof Uint8Array ? 1 / 255 : swArr instanceof Uint16Array ? 1 / 65535 : 1;
-  const deltaArr = includeDelta ? g.attributes.aBodyDelta?.array : null;
-  const dqsArr = g.attributes.dqsW?.array || null;
+  const posDirect = !posAttr.isInterleavedBufferAttribute && !posAttr.normalized && posAttr.itemSize === 3;
+  const siArr = siAttr.array;
+  const siDirect = !siAttr.isInterleavedBufferAttribute && !siAttr.normalized && siAttr.itemSize === 4;
+  const swArr = swAttr.array;
+  const swDirect = !swAttr.isInterleavedBufferAttribute && swAttr.itemSize === 4 &&
+    (!swAttr.normalized || swArr instanceof Uint8Array || swArr instanceof Uint16Array);
+  const swScale = swAttr.normalized
+    ? (swArr instanceof Uint8Array ? 1 / 255 : swArr instanceof Uint16Array ? 1 / 65535 : 1)
+    : 1;
+  const deltaAttr = includeDelta ? g.attributes.aBodyDelta : null;
+  const deltaArr = deltaAttr?.array || null;
+  const deltaDirect = !!deltaAttr && !deltaAttr.isInterleavedBufferAttribute && !deltaAttr.normalized && deltaAttr.itemSize === 3;
+  const dqsAttr = g.attributes.dqsW || null;
+  const dqsArr = dqsAttr?.array || null;
+  const dqsDirect = !!dqsAttr && !dqsAttr.isInterleavedBufferAttribute && !dqsAttr.normalized && dqsAttr.itemSize === 1;
 
   // Collect active morph targets (skip zero-weight targets)
   const morphPos = g.morphAttributes?.position;
@@ -74,7 +86,11 @@ function _skinMeshCore(mesh, vertIndices, outPositions, includeDelta) {
   if (morphPos && morphInf) {
     for (let m = 0; m < morphInf.length; m++) {
       const w = morphInf[m];
-      if (w && morphPos[m]) activeMorphs.push([w, morphPos[m].array]);
+      const ma = morphPos[m];
+      if (w && ma) {
+        const direct = !ma.isInterleavedBufferAttribute && !ma.normalized && ma.itemSize === 3;
+        activeMorphs.push([w, ma, ma.array, direct]);
+      }
     }
   }
   const nMorphs = activeMorphs.length;
@@ -89,7 +105,7 @@ function _skinMeshCore(mesh, vertIndices, outPositions, includeDelta) {
     mesh.userData.__skinPalette = palette;
   }
   let dqPal = mesh.userData.__dqPalette;
-  if (dqsArr && (!dqPal || dqPal.length < nBones * 9)) {
+  if (dqsAttr && (!dqPal || dqPal.length < nBones * 9)) {
     dqPal = new Float32Array(nBones * 9);
     mesh.userData.__dqPalette = dqPal;
   }
@@ -101,7 +117,7 @@ function _skinMeshCore(mesh, vertIndices, outPositions, includeDelta) {
   for (let b = 0; b < nBones; b++) {
     // Raw bone matrix M = bone.matrixWorld * boneInverse (for exact DQS match with jointfix.js)
     _rot.multiplyMatrices(bones[b].matrixWorld, invs[b]);
-    if (dqsArr) {
+    if (dqsAttr) {
       const me = _rot.elements;
       const s = sqrt(me[0] * me[0] + me[1] * me[1] + me[2] * me[2]) || 1;
       matToQuat(me, s, _q);
@@ -126,15 +142,40 @@ function _skinMeshCore(mesh, vertIndices, outPositions, includeDelta) {
     const i = vertIndices ? vertIndices[ii] : ii;
     const k = i * 3;
     const ok = ii * 3;
-    let vx = posArr[k], vy = posArr[k + 1], vz = posArr[k + 2];
-    if (deltaArr) { vx += deltaArr[k]; vy += deltaArr[k + 1]; vz += deltaArr[k + 2]; }
+    let vx, vy, vz;
+    if (posDirect) {
+      vx = posArr[k]; vy = posArr[k + 1]; vz = posArr[k + 2];
+    } else {
+      vx = posAttr.getX(i); vy = posAttr.getY(i); vz = posAttr.getZ(i);
+    }
+    if (deltaAttr) {
+      if (deltaDirect) { vx += deltaArr[k]; vy += deltaArr[k + 1]; vz += deltaArr[k + 2]; }
+      else { vx += deltaAttr.getX(i); vy += deltaAttr.getY(i); vz += deltaAttr.getZ(i); }
+    }
     for (let m = 0; m < nMorphs; m++) {
-      const w = activeMorphs[m][0], ma = activeMorphs[m][1];
-      vx += w * ma[k]; vy += w * ma[k + 1]; vz += w * ma[k + 2];
+      const morph = activeMorphs[m];
+      const w = morph[0];
+      if (morph[3]) {
+        const ma = morph[2];
+        vx += w * ma[k]; vy += w * ma[k + 1]; vz += w * ma[k + 2];
+      } else {
+        const attr = morph[1];
+        vx += w * attr.getX(i); vy += w * attr.getY(i); vz += w * attr.getZ(i);
+      }
     }
     const s = i * 4;
-    const b0 = siArr[s], b1 = siArr[s + 1], b2 = siArr[s + 2], b3 = siArr[s + 3];
-    const w0 = swArr[s] * swScale, w1 = swArr[s + 1] * swScale, w2 = swArr[s + 2] * swScale, w3 = swArr[s + 3] * swScale;
+    let b0, b1, b2, b3;
+    if (siDirect) {
+      b0 = siArr[s]; b1 = siArr[s + 1]; b2 = siArr[s + 2]; b3 = siArr[s + 3];
+    } else {
+      b0 = siAttr.getX(i); b1 = siAttr.getY(i); b2 = siAttr.getZ(i); b3 = siAttr.getW(i);
+    }
+    let w0, w1, w2, w3;
+    if (swDirect) {
+      w0 = swArr[s] * swScale; w1 = swArr[s + 1] * swScale; w2 = swArr[s + 2] * swScale; w3 = swArr[s + 3] * swScale;
+    } else {
+      w0 = swAttr.getX(i); w1 = swAttr.getY(i); w2 = swAttr.getZ(i); w3 = swAttr.getW(i);
+    }
 
     let rx = 0, ry = 0, rz = 0;
     if (w0) { const o = b0 * 12; rx += w0 * (palette[o] * vx + palette[o + 1] * vy + palette[o + 2] * vz + palette[o + 3]); ry += w0 * (palette[o + 4] * vx + palette[o + 5] * vy + palette[o + 6] * vz + palette[o + 7]); rz += w0 * (palette[o + 8] * vx + palette[o + 9] * vy + palette[o + 10] * vz + palette[o + 11]); }
@@ -142,7 +183,7 @@ function _skinMeshCore(mesh, vertIndices, outPositions, includeDelta) {
     if (w2) { const o = b2 * 12; rx += w2 * (palette[o] * vx + palette[o + 1] * vy + palette[o + 2] * vz + palette[o + 3]); ry += w2 * (palette[o + 4] * vx + palette[o + 5] * vy + palette[o + 6] * vz + palette[o + 7]); rz += w2 * (palette[o + 8] * vx + palette[o + 9] * vy + palette[o + 10] * vz + palette[o + 11]); }
     if (w3) { const o = b3 * 12; rx += w3 * (palette[o] * vx + palette[o + 1] * vy + palette[o + 2] * vz + palette[o + 3]); ry += w3 * (palette[o + 4] * vx + palette[o + 5] * vy + palette[o + 6] * vz + palette[o + 7]); rz += w3 * (palette[o + 8] * vx + palette[o + 9] * vy + palette[o + 10] * vz + palette[o + 11]); }
 
-    const dk = dqsArr ? dqsArr[i] : 0;
+    const dk = dqsAttr ? (dqsDirect ? dqsArr[i] : dqsAttr.getX(i)) : 0;
     if (dk > 0) {
       const o0 = b0 * 9, r0x = dqPal[o0], r0y = dqPal[o0 + 1], r0z = dqPal[o0 + 2], r0w = dqPal[o0 + 3], sc0 = dqPal[o0 + 8];
       let brx = w0 * r0x, bry = w0 * r0y, brz = w0 * r0z, brw = w0 * r0w;
@@ -482,16 +523,21 @@ export function createBodyColliderSurface(bodyMeshes) {
     if (!Number.isFinite(minY)) minY = 0;
 
     // Exclude distal regions garments never wrap (face/ears > minY+1.56, fingers |x| > 0.70, soles < minY+0.025)
+    // Pass 1: assign each vertex to a voxel cell and accumulate cell centroids + flat canonical positions.
+    const fullCanonPos = new Float32Array(totalVerts * 3);
     const cellMap = new Map();
     const v2c = new Int32Array(totalVerts).fill(-1);
-    const repsPerPart = parts.map(() => []);
-    const repCanonical = [];
+    const cellSumX = [];
+    const cellSumY = [];
+    const cellSumZ = [];
+    const cellCnt = [];
 
     for (let pi = 0; pi < parts.length; pi++) {
       const part = parts[pi];
       const wp = recordsMap.get(part.mesh).worldPos;
       const vOff = part.vertOffset;
       const vc = part.vertCount;
+      fullCanonPos.set(wp.subarray(0, vc * 3), vOff * 3);
       for (let li = 0; li < vc; li++) {
         const k = li * 3;
         const x = wp[k], y = wp[k + 1], z = wp[k + 2];
@@ -499,17 +545,55 @@ export function createBodyColliderSurface(bodyMeshes) {
         const key = ((Math.floor(x / clusterSize) + 512) * 1024 + (Math.floor(y / clusterSize) + 512)) * 1024 + (Math.floor(z / clusterSize) + 512);
         let c = cellMap.get(key);
         if (c === undefined) {
-          c = repCanonical.length / 3;
+          c = cellCnt.length;
           cellMap.set(key, c);
-          repsPerPart[pi].push({ localIdx: li, clusterIdx: c });
-          repCanonical.push(x, y, z);
+          cellSumX.push(x); cellSumY.push(y); cellSumZ.push(z); cellCnt.push(1);
+        } else {
+          cellSumX[c] += x; cellSumY[c] += y; cellSumZ[c] += z; cellCnt[c]++;
         }
         v2c[vOff + li] = c;
       }
     }
 
-    const nProxyVerts = repCanonical.length / 3;
+    const nProxyVerts = cellCnt.length;
     if (nProxyVerts < 200) return;
+
+    // Pass 2: pick the vertex closest to each cell's centroid for a smooth, symmetric proxy surface.
+    const bestDist = new Float32Array(nProxyVerts).fill(Infinity);
+    const bestPart = new Int32Array(nProxyVerts).fill(-1);
+    const bestLocal = new Int32Array(nProxyVerts).fill(-1);
+    const repCanonical = new Float32Array(nProxyVerts * 3);
+
+    for (let pi = 0; pi < parts.length; pi++) {
+      const part = parts[pi];
+      const wp = recordsMap.get(part.mesh).worldPos;
+      const vOff = part.vertOffset;
+      const vc = part.vertCount;
+      for (let li = 0; li < vc; li++) {
+        const c = v2c[vOff + li];
+        if (c < 0) continue;
+        const k = li * 3;
+        const x = wp[k], y = wp[k + 1], z = wp[k + 2];
+        const invN = 1 / cellCnt[c];
+        const dx = x - cellSumX[c] * invN;
+        const dy = y - cellSumY[c] * invN;
+        const dz = z - cellSumZ[c] * invN;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < bestDist[c]) {
+          bestDist[c] = d2;
+          bestPart[c] = pi;
+          bestLocal[c] = li;
+          repCanonical[c * 3] = x;
+          repCanonical[c * 3 + 1] = y;
+          repCanonical[c * 3 + 2] = z;
+        }
+      }
+    }
+
+    const repsPerPart = parts.map(() => []);
+    for (let c = 0; c < nProxyVerts; c++) {
+      if (bestPart[c] >= 0) repsPerPart[bestPart[c]].push({ localIdx: bestLocal[c], clusterIdx: c });
+    }
 
     const oldToNew = new Int32Array(nProxyVerts);
     const builtParts = [];
@@ -534,16 +618,79 @@ export function createBodyColliderSurface(bodyMeshes) {
       cPos[nc + 2] = repCanonical[oldC * 3 + 2];
     }
 
-    const triOut = [];
-    const seen = new Set();
+    // Pass 3: accumulate area-weighted outward normals from the unclustered canonical body
+    // triangles and deduplicate proxy faces by unordered vertex triple, orienting every
+    // proxy face strictly outward and discarding collapsed sideways sliver fins.
+    const clusterN = new Float32Array(cursor * 3);
+    const triMap = new Map();
     for (let i = 0; i < indices.length; i += 3) {
-      const oa = v2c[indices[i]], ob = v2c[indices[i + 1]], oc = v2c[indices[i + 2]];
+      const i0 = indices[i], i1 = indices[i + 1], i2 = indices[i + 2];
+      const oa = v2c[i0], ob = v2c[i1], oc = v2c[i2];
+      const k0 = i0 * 3, k1 = i1 * 3, k2 = i2 * 3;
+      const e1x = fullCanonPos[k1] - fullCanonPos[k0];
+      const e1y = fullCanonPos[k1 + 1] - fullCanonPos[k0 + 1];
+      const e1z = fullCanonPos[k1 + 2] - fullCanonPos[k0 + 2];
+      const e2x = fullCanonPos[k2] - fullCanonPos[k0];
+      const e2y = fullCanonPos[k2 + 1] - fullCanonPos[k0 + 1];
+      const e2z = fullCanonPos[k2 + 2] - fullCanonPos[k0 + 2];
+      const fnx = e1y * e2z - e1z * e2y;
+      const fny = e1z * e2x - e1x * e2z;
+      const fnz = e1x * e2y - e1y * e2x;
+
+      if (oa >= 0) { const o = oldToNew[oa] * 3; clusterN[o] += fnx; clusterN[o + 1] += fny; clusterN[o + 2] += fnz; }
+      if (ob >= 0) { const o = oldToNew[ob] * 3; clusterN[o] += fnx; clusterN[o + 1] += fny; clusterN[o + 2] += fnz; }
+      if (oc >= 0) { const o = oldToNew[oc] * 3; clusterN[o] += fnx; clusterN[o + 1] += fny; clusterN[o + 2] += fnz; }
+
       if (oa < 0 || ob < 0 || oc < 0 || oa === ob || ob === oc || oc === oa) continue;
       const a = oldToNew[oa], b = oldToNew[ob], c = oldToNew[oc];
-      const tk = (a * 65536 + b) * 65536 + c;
-      if (seen.has(tk)) continue;
-      seen.add(tk);
-      triOut.push(a, b, c);
+      // Canonical unordered triple (u0 < u1 < u2) merges duplicate & opposite-winding twins
+      let u0 = a, u1 = b, u2 = c;
+      if (u0 > u1) { const tmp = u0; u0 = u1; u1 = tmp; }
+      if (u1 > u2) { const tmp = u1; u1 = u2; u2 = tmp; }
+      if (u0 > u1) { const tmp = u0; u0 = u1; u1 = tmp; }
+      const uk = (u0 * 65536 + u1) * 65536 + u2;
+      let entry = triMap.get(uk);
+      if (!entry) {
+        entry = { a: u0, b: u1, c: u2, nx: fnx, ny: fny, nz: fnz };
+        triMap.set(uk, entry);
+      } else {
+        entry.nx += fnx; entry.ny += fny; entry.nz += fnz;
+      }
+    }
+
+    for (let v = 0; v < cursor; v++) {
+      const o = v * 3;
+      const l = sqrt(clusterN[o] * clusterN[o] + clusterN[o + 1] * clusterN[o + 1] + clusterN[o + 2] * clusterN[o + 2]);
+      if (l > 1e-12) { clusterN[o] /= l; clusterN[o + 1] /= l; clusterN[o + 2] /= l; }
+    }
+
+    const triOut = [];
+    for (const entry of triMap.values()) {
+      const { a, b, c } = entry;
+      const ja = a * 3, jb = b * 3, jc = c * 3;
+      const e1x = cPos[jb] - cPos[ja], e1y = cPos[jb + 1] - cPos[ja + 1], e1z = cPos[jb + 2] - cPos[ja + 2];
+      const e2x = cPos[jc] - cPos[ja], e2y = cPos[jc + 1] - cPos[ja + 1], e2z = cPos[jc + 2] - cPos[ja + 2];
+      const pnx = e1y * e2z - e1z * e2y;
+      const pny = e1z * e2x - e1x * e2z;
+      const pnz = e1x * e2y - e1y * e2x;
+      const plen = sqrt(pnx * pnx + pny * pny + pnz * pnz);
+      if (plen < 1e-10) continue;
+
+      // Combine vertex outward normals with contributing source-face area normal
+      let rx = clusterN[ja] + clusterN[jb] + clusterN[jc];
+      let ry = clusterN[ja + 1] + clusterN[jb + 1] + clusterN[jc + 1];
+      let rz = clusterN[ja + 2] + clusterN[jb + 2] + clusterN[jc + 2];
+      let rlen = sqrt(rx * rx + ry * ry + rz * rz);
+      if (rlen < 1e-8) {
+        rx = entry.nx; ry = entry.ny; rz = entry.nz;
+        rlen = sqrt(rx * rx + ry * ry + rz * rz);
+      }
+      if (rlen < 1e-12) continue;
+      const align = (pnx * rx + pny * ry + pnz * rz) / (plen * rlen);
+      // Drop collapsed perpendicular sliver fins that stick sideways across creases
+      if (Math.abs(align) < 0.22) continue;
+      if (align > 0) triOut.push(a, b, c);
+      else triOut.push(a, c, b);
     }
     if (triOut.length < 300) return;
 

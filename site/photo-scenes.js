@@ -586,13 +586,62 @@ vec3 stylizeEnv(vec3 col, vec2 paintUv, float distFade, float shAmt, float isDar
       res = mix(res, vec3(0.12, 0.12, 0.12), gContact * 0.32);
     }
     return clamp(res, 0.0, 1.0);
+  #elif ART_STYLE == 17
+    // Japanese miniature wool-felt craft diorama environment: warm soft matte daylight,
+    // subtle felted-mat micro-texture and cozy warm-umber cast shadows.
+    float matGrain = evn2(sp * 0.56) * 0.55 + evn2(paintUv * 22.0) * 0.45;
+    vec3 creamAir = vec3(0.8632, 0.7991, 0.7011); // #F0E6D7 linear
+    if (isDark > 0.5) {
+      vec3 cozyDark = mix(vec3(0.018, 0.015, 0.014), esat(col, 0.86) * vec3(1.03, 0.97, 0.90), smoothstep(0.06, 0.82, pLum));
+      vec3 res = mix(cozyDark, esat(col, 0.96) * vec3(1.02, 0.98, 0.92), 0.42) * (0.97 + 0.055 * matGrain);
+      if (shAmt > 0.01) {
+        float gSh = smoothstep(0.06, 0.52, shAmt);
+        res = mix(res, vec3(0.008, 0.006, 0.006), gSh * 0.80);
+      }
+      return clamp(res, 0.0, 1.0);
+    }
+    vec3 warmMatte = esat(col, 0.84) * vec3(1.03, 0.99, 0.92);
+    vec3 res = mix(warmMatte, creamAir * (0.76 + 0.28 * pLum), 0.18 + 0.24 * distFade);
+    res *= (0.976 + 0.044 * matGrain);
+    if (shAmt > 0.01) {
+      float gSh = smoothstep(0.05, 0.48, shAmt);
+      float gContact = smoothstep(0.40, 0.78, shAmt);
+      vec3 umberSh = mix(res * vec3(0.64, 0.58, 0.53), vec3(0.28, 0.22, 0.18), 0.34);
+      res = mix(res, umberSh, gSh * 0.76);
+      res = mix(res, vec3(0.11, 0.085, 0.072), gContact * 0.34);
+    }
+    return clamp(res, 0.0, 1.0);
+  #elif ART_STYLE == 18
+    // Designer-toy matte diorama environment: clean neutral gallery light, soft diffused shadow, zero glare.
+    float fineMat = evn2(sp * 0.62) * 0.55 + evn2(paintUv * 24.0) * 0.45;
+    vec3 pearlAir = vec3(0.845, 0.842, 0.832);
+    if (isDark > 0.5) {
+      vec3 matteDark = mix(vec3(0.018, 0.019, 0.023), esat(col, 0.90), smoothstep(0.05, 0.84, pLum));
+      vec3 res = mix(matteDark, esat(col, 0.98), 0.48) * (0.985 + 0.024 * fineMat);
+      if (shAmt > 0.01) {
+        float gSh = smoothstep(0.06, 0.52, shAmt);
+        res = mix(res, vec3(0.008, 0.009, 0.012), gSh * 0.78);
+      }
+      return clamp(res, 0.0, 1.0);
+    }
+    vec3 softClean = esat(col, 0.88) * vec3(1.005, 1.00, 0.992);
+    vec3 res = mix(softClean, pearlAir * (0.78 + 0.25 * pLum), 0.14 + 0.20 * distFade);
+    res *= (0.988 + 0.020 * fineMat);
+    if (shAmt > 0.01) {
+      float gSh = smoothstep(0.05, 0.48, shAmt);
+      float gContact = smoothstep(0.40, 0.78, shAmt);
+      vec3 coolSh = mix(res * vec3(0.64, 0.65, 0.69), vec3(0.28, 0.29, 0.32), 0.30);
+      res = mix(res, coolSh, gSh * 0.72);
+      res = mix(res, vec3(0.11, 0.115, 0.13), gContact * 0.30);
+    }
+    return clamp(res, 0.0, 1.0);
   #endif
   #endif
 }
 
 // Silky anti-banding stage stylizer for smooth 3D display stages (studio-cove, plinth, gallery, stage).
 // Preserves smooth architectural sweeps & skylight falloff (zero pLum posterization blobs) while
-// harmonizing palette & cast shadow tint across all 17 art styles.
+// harmonizing palette & cast shadow tint across all 18 art styles.
 vec3 stylizeStage(vec3 col, vec2 paintUv, float distFade, float shAmt, float isDark) {
   float sh = clamp(shAmt, 0.0, 0.92);
   float shTight = smoothstep(0.36, 0.76, sh);
@@ -745,6 +794,46 @@ vec3 stylizeStage(vec3 col, vec2 paintUv, float distFade, float shAmt, float isD
     vec3 greige = mix(res * vec3(0.72, 0.72, 0.69), vec3(0.52, 0.515, 0.485), 0.34);
     res = mix(res, greige, sh * 0.84);
     res = mix(res, vec3(0.12, 0.12, 0.12), shTight * 0.28);
+    return clamp(res, 0.0, 1.0);
+  #elif ART_STYLE == 17
+    // Japanese miniature wool-felt diorama stage: warm matte craft lighting while preserving vivid street murals/LEDs
+    float cMax = max(col.r, max(col.g, col.b));
+    float cMin = min(col.r, min(col.g, col.b));
+    float vivid = smoothstep(0.24, 0.68, (cMax - cMin) / max(cMax, 0.08));
+    float matGrain = evn2(sp * 0.56) * 0.55 + evn2(paintUv * 18.0) * 0.45;
+    vec3 creamAir = vec3(0.8632, 0.7991, 0.7011);
+    if (isDark > 0.5) {
+      vec3 res = mix(esat(col, 0.86) * vec3(1.03, 0.98, 0.91), esat(col, 1.04) * vec3(1.02, 0.99, 0.94), vivid * 0.68);
+      res *= (0.978 + 0.040 * matGrain);
+      return clamp(mix(res, vec3(0.008, 0.006, 0.006), sh * 0.80), 0.0, 1.0);
+    }
+    vec3 warmMatte = esat(col, 0.84) * vec3(1.03, 0.99, 0.92);
+    vec3 styled = mix(warmMatte, creamAir * (0.76 + 0.28 * pLum), (0.20 + 0.22 * distFade) * (1.0 - vivid * 0.76));
+    vec3 res = mix(styled, esat(col, 1.04) * vec3(1.02, 0.99, 0.93), vivid * 0.62);
+    res *= (0.980 + 0.036 * matGrain);
+    vec3 umber = mix(res * vec3(0.64, 0.58, 0.53), vec3(0.28, 0.22, 0.18), 0.30);
+    res = mix(res, umber, sh * 0.78);
+    res = mix(res, vec3(0.11, 0.085, 0.072), shTight * 0.30);
+    return clamp(res, 0.0, 1.0);
+  #elif ART_STYLE == 18
+    // Designer-toy gallery stage: smooth matte tonal cohesion while preserving vivid murals/LEDs
+    float cMax = max(col.r, max(col.g, col.b));
+    float cMin = min(col.r, min(col.g, col.b));
+    float vivid = smoothstep(0.24, 0.68, (cMax - cMin) / max(cMax, 0.08));
+    float fineMat = evn2(sp * 0.62) * 0.55 + evn2(paintUv * 20.0) * 0.45;
+    vec3 pearlAir = vec3(0.845, 0.842, 0.832);
+    if (isDark > 0.5) {
+      vec3 res = mix(esat(col, 0.90), esat(col, 1.04), vivid * 0.68);
+      res *= (0.988 + 0.020 * fineMat);
+      return clamp(mix(res, vec3(0.008, 0.009, 0.012), sh * 0.78), 0.0, 1.0);
+    }
+    vec3 softClean = esat(col, 0.88) * vec3(1.005, 1.00, 0.992);
+    vec3 styled = mix(softClean, pearlAir * (0.78 + 0.25 * pLum), (0.16 + 0.20 * distFade) * (1.0 - vivid * 0.78));
+    vec3 res = mix(styled, esat(col, 1.04), vivid * 0.62);
+    res *= (0.990 + 0.018 * fineMat);
+    vec3 coolSh = mix(res * vec3(0.64, 0.65, 0.69), vec3(0.28, 0.29, 0.32), 0.28);
+    res = mix(res, coolSh, sh * 0.74);
+    res = mix(res, vec3(0.11, 0.115, 0.13), shTight * 0.28);
     return clamp(res, 0.0, 1.0);
   #endif
   #endif

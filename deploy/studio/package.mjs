@@ -14,7 +14,7 @@ const workspace = fileURLToPath(new URL('../../', import.meta.url));
 const names = (prefix, list, suffix='') => list.trim().split(/\s+/).map(name => prefix + name + suffix);
 const models = new Set([bodySource, ...garments].map(name => 'site/' + name));
 const previews = {
-  art: 'arcane cel-anime cel concept-paint court-ink fashion-ink ghibli gouache indie oil-classic oil pen pop-noir risograph shinkai sketch watercolor',
+  art: 'arcane cel-anime cel concept-paint court-ink fashion-ink ghibli gouache indie oil-classic oil pen pop-noir risograph shinkai sketch vinyl-toy watercolor wool-felt',
   face: 'blank classic cool cry effort furious laugh pout smile sob surprise wink',
   hair: 'afro beanie bun buzz cap curly dreads ekko mid none slick spiky wolf',
   pose: staticBases.join(' '),

@@ -6,7 +6,7 @@ import {mkdirSync,readFileSync} from 'node:fs';
 const server=await serve('site',0);
 const home='http://127.0.0.1:'+server.address().port+'/';
 const out=process.argv[2] || 'out/workbench';
-const artIds=['cel','shinkai','indie','pen','watercolor','oil','oil-classic','gouache','arcane','ghibli','cel-anime','court-ink','pop-noir','risograph','concept-paint','fashion-ink'];
+const artIds=['cel','shinkai','indie','pen','watercolor','oil','oil-classic','gouache','arcane','ghibli','cel-anime','court-ink','pop-noir','risograph','concept-paint','fashion-ink','wool-felt','vinyl-toy'];
 const sceneIds=['dancehall','rooftop','court','stage','battle-stage','graffiti-cypher','neon-block'];
 const studioSceneIds=['battle-stage','graffiti-cypher','neon-block','dancehall','rooftop','court','stage'];
 mkdirSync(out,{recursive:true});
@@ -75,7 +75,7 @@ try{
       await tab('hair');await item('hair','afro');await item('color','brown');
       await capture('hair');await tab('face');await item('face','wink');
       await tab('art');await item('art','ghibli');await p.evaluate(()=>__poseStudio.art.whenReady());await capture('art');
-      assert.equal(await p.locator('#nxVersion').textContent(),'16 种画风');
+      assert.equal(await p.locator('#nxVersion').textContent(),'18 种画风');
       assert.equal(await p.evaluate(()=>__ssOutline.art),10,'Retiring charcoal must not renumber the shaders');
       await tab('scene');
       assert.equal(await p.locator('#nxVersion').textContent(),'7 个场景');
@@ -161,7 +161,7 @@ try{
           for(let i=0;i<41;i++)pick('wear',i%2?'flow-warmup':'flow-sprint');
           await s.PS.whenLookReady();
           document.querySelector('[data-area=art]').click();
-          for(const id of ['indie','pen','ghibli','cel-anime','arcane','pop-noir','risograph','concept-paint','fashion-ink','court-ink'])pick('art',id);
+          for(const id of ['indie','pen','ghibli','cel-anime','arcane','pop-noir','risograph','concept-paint','fashion-ink','wool-felt','vinyl-toy','court-ink'])pick('art',id);
           await s.art.whenReady();
           return [s.wardrobe.selection.top,s.art.style,s.wardrobe.failedGarments.length];
         });

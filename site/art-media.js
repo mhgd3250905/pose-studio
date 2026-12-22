@@ -5,9 +5,9 @@
 import { ART_PRIMITIVES_GLSL } from './art-primitives.js';
 
 export const mediaFunctions = /* glsl */ `
-#if ART_STYLE == 2 || ART_STYLE == 3 || ART_STYLE == 7 || ART_STYLE == 9 || ART_STYLE == 10 || ART_STYLE == 11 || ART_STYLE == 12 || ART_STYLE == 13 || ART_STYLE == 14 || ART_STYLE == 15 || ART_STYLE == 16
+#if ART_STYLE == 2 || ART_STYLE == 3 || ART_STYLE == 7 || ART_STYLE == 9 || ART_STYLE == 10 || ART_STYLE == 11 || ART_STYLE == 12 || ART_STYLE == 13 || ART_STYLE == 14 || ART_STYLE == 15 || ART_STYLE == 16 || ART_STYLE == 17 || ART_STYLE == 18
 #define PAINT_MEDIA
-#if ART_STYLE == 13 || ART_STYLE == 14 || ART_STYLE == 15 || ART_STYLE == 16
+#if ART_STYLE == 13 || ART_STYLE == 14 || ART_STYLE == 15 || ART_STYLE == 16 || ART_STYLE == 17 || ART_STYLE == 18
 ${ART_PRIMITIVES_GLSL}
 #endif
 float cutTone(float v, float edge, float softness) {
@@ -623,6 +623,264 @@ vec3 printColor(vec3 alb, vec3 shade, vec3 n, vec3 geoN, vec3 v, float nl, vec3 
     }
     // 100% pure matte 2D editorial cel — ZERO specular blobs anywhere.
     return clamp(color, 0.0, 1.0);
+  #elif ART_STYLE == 17
+    // Fine Japanese Miniature Needle-Felted Wool (日系微缩手工羊毛毡 · R5):
+    // Clean R3 fine merino aesthetic with smoothed toonN base (masking raw 3D mesh
+    // ripples cleanly without blotchiness) and a tasteful +18% boost in tactile wool
+    // fibers, fibrous terminator feathering, and plush velvet grazing sheen.
+    bool shoe = region == 3;
+    // Uniform screen-space Jacobians before any region-specific branches (FXC-safe).
+    vec3 dPdx = -dFdx(vV);
+    vec3 dPdy = -dFdy(vV);
+    vec3 dOdx = dFdx(p);
+    vec3 dOdy = dFdy(p);
+
+    // Match physical millimeter fiber scale on hair (hairFS passes vL * 2.2) vs body/wardrobe.
+    float pScale = hair ? 0.52 : 1.0;
+    vec3 pf = p * pScale;
+    float pxFoot = (length(dOdx) + length(dOdy)) * pScale;
+    float medFade  = 1.0 - smoothstep(0.015, 0.042, pxFoot);
+    float fineFade = 1.0 - smoothstep(0.0045, 0.017, pxFoot);
+
+    // 1. Clean velvety cotton/wool batting nap (refined, zero dirty blotches)
+    vec4 nap = feltVelvetNap(pf);
+    float microFuzzy = vnoise3(pf * 158.0 + vec3(6.3, 14.1, 8.9)) * 0.56
+                     + vnoise3(pf * 295.0 + vec3(21.4, 9.7, 3.2)) * 0.44;
+
+    // 2. Four crisscrossing short-segment 3D wool fiber layers (crisp fine merino hairs!)
+    mat3 B1 = mat3( 0.866,  0.420,  0.272, -0.450,  0.880,  0.151, -0.220, -0.253,  0.942);
+    mat3 B2 = mat3( 0.340, -0.820,  0.460,  0.880,  0.440,  0.178, -0.332,  0.365,  0.870);
+    mat3 B3 = mat3(-0.620,  0.310,  0.721,  0.260,  0.940, -0.221, -0.740,  0.150, -0.655);
+    mat3 B4 = mat3( 0.210,  0.740, -0.639, -0.790,  0.490,  0.369,  0.576,  0.458,  0.677);
+
+    float fScale = skin ? 1.16 : (hair ? 0.90 : (shoe ? 1.22 : 1.00));
+    vec2 f1 = feltFiberSlab(pf, B1, vec3(86.0,  106.0, 106.0) * fScale, 0.162, 1.1);
+    vec2 f2 = feltFiberSlab(pf, B2, vec3(98.0,  120.0, 120.0) * fScale, 0.158, 2.7);
+    vec2 f3 = feltFiberSlab(pf, B3, vec3(158.0, 190.0, 190.0) * fScale, 0.150, 4.3);
+    vec2 f4 = feltFiberSlab(pf, B4, vec3(182.0, 216.0, 216.0) * fScale, 0.145, 6.1);
+
+    // Combine short tapered fibers into light-catching stray hairs & shadowed micro-strands
+    float strayLight = clamp(
+      max(f1.x * step(0.08, f1.y), f2.x * step(0.08, f2.y)) * 0.72 * medFade
+      + max(f3.x * step(0.04, f3.y), f4.x * step(0.04, f4.y)) * 0.85 * fineFade,
+      0.0, 1.0
+    );
+    float strayDark = clamp(
+      max(f1.x * step(0.08, -f1.y), f2.x * step(0.08, -f2.y)) * 0.74 * medFade
+      + max(f3.x * step(0.04, -f3.y), f4.x * step(0.04, -f4.y)) * 0.82 * fineFade,
+      0.0, 1.0
+    );
+    float fiberCov = clamp(max(max(f1.x, f2.x) * medFade, max(f3.x, f4.x) * fineFade), 0.0, 1.0);
+
+    // Predominantly smoothed toonN base (hides raw 3D surface ripples while preserving clean form!)
+    vec3 nBase = normalize(mix(n, geoN, skin ? 0.06 : (hair ? 0.08 : (shoe ? 0.18 : 0.12))));
+    float bumpAmt = (skin ? 0.0022 : (hair ? 0.0033 : (shoe ? 0.0022 : 0.0029))) * pScale;
+    vec3 nf = feltPerturbNormal(nBase, dPdx, dPdy, dOdx, dOdy, nap.yzw * bumpAmt, 1.0);
+
+    // Cozy miniature diorama studio key light (sculptural 3/4 upper-left softbox + warm fill)
+    vec3 sL = normalize(uLight);
+    vec3 keyDir = normalize(mix(vec3(-0.52, 0.70, 0.49), sL, 0.48));
+    vec3 fillDir = normalize(vec3(0.72, 0.26, 0.64));
+    float nlMacro = dot(nBase, keyDir);
+    float nlSoft  = dot(nf, keyDir);
+    float nlFill  = clamp(dot(nBase, fillDir) * 0.5 + 0.5, 0.0, 1.0);
+    float nv = clamp(dot(nBase, v), 0.0, 1.0);
+    float graze = 1.0 - nv;
+    float skyF = clamp(dot(nBase, normalize(upDir)) * 0.5 + 0.5, 0.0, 1.0);
+    float downF = clamp(-dot(nBase, normalize(upDir)), 0.0, 1.0);
+
+    // Clean warm Japanese merino wool dye calibration (R3's fresh bright cream wool!)
+    float darkMask   = 1.0 - smoothstep(0.14, 0.30, value);
+    float brightMask = smoothstep(0.68, 0.88, value);
+    vec3 feltAlb = satBoost(alb, skin ? 0.98 : 0.95) * vec3(1.01, 0.99, 0.955);
+    if (skin) {
+      feltAlb = mix(feltAlb, feltAlb * vec3(1.03, 0.96, 0.89) + vec3(0.012, 0.004, 0.0), 0.34);
+    } else if (brightMask > 0.01) {
+      feltAlb = mix(feltAlb, feltAlb * vec3(0.875, 0.845, 0.790), brightMask * 0.82);
+    }
+    feltAlb = max(feltAlb, vec3(0.017, 0.0155, 0.0165));
+
+    // Refined heathered wool melange: R3 clarity + gentle +16% presence (zero white-lint noise on darks)
+    float wispGain = skin ? 0.130 : (hair ? 0.145 : (shoe ? 0.120 : 0.145));
+    float lightWispGain = wispGain * mix(1.0, 0.60, darkMask);
+    vec3 lightStrandCol = mix(
+      feltAlb * mix(1.27, 1.50, darkMask) + mix(vec3(0.072, 0.064, 0.053), vec3(0.023, 0.021, 0.021), darkMask),
+      vec3(0.95, 0.91, 0.83),
+      mix(0.25, 0.06, darkMask)
+    );
+    vec3 darkStrandCol = feltAlb * vec3(0.67, 0.61, 0.59);
+    feltAlb = mix(feltAlb, lightStrandCol, strayLight * lightWispGain * (1.0 - brightMask * 0.28));
+    feltAlb = mix(feltAlb, darkStrandCol,  strayDark  * wispGain * (skin ? 0.80 : 1.05));
+
+    // Clean soft wool cotton-batting & powdery nap (R3 + ~15%, zero blotchiness!)
+    feltAlb *= 1.0 + (nap.x - 0.5) * (skin ? 0.080 : (hair ? 0.128 : 0.102))
+                   + (microFuzzy - 0.5) * (skin ? 0.102 : (hair ? 0.132 : 0.118)) * (0.42 + 0.58 * fineFade);
+    // Subtle occasional needle-felting pin-poke dimple
+    float poke = smoothstep(0.86, 0.965, vnoise3(pf * 76.0 + vec3(9.3, 4.1, 12.7))) * medFade;
+    feltAlb *= 1.0 - poke * (skin ? 0.036 : (hair ? 0.090 : 0.072));
+
+    // Rich multiple-scattered warm wool shadow (plump miniature 3D form)
+    vec3 envKey = mix(vec3(1.0), light * vec3(1.04, 0.99, 0.93), 0.44);
+    vec3 envSky = mix(vec3(1.0), sky * vec3(0.95, 0.96, 1.03), 0.36);
+    vec3 mscat = pow(max(feltAlb, vec3(0.004)), vec3(1.28, 1.35, 1.42)) * 0.36 + feltAlb * vec3(0.22, 0.175, 0.185);
+    vec3 shTone = mix(mscat, shade * vec3(0.86, 0.78, 0.82), 0.32);
+    if (skin) {
+      shTone = mix(feltAlb * vec3(0.58, 0.40, 0.37), mscat * vec3(1.10, 0.88, 0.82), 0.42);
+    } else if (brightMask > 0.01) {
+      vec3 oatSh = feltAlb * vec3(0.49, 0.44, 0.40);
+      shTone = mix(shTone, oatSh, brightMask * 0.80);
+    }
+    shTone = max(shTone, vec3(0.0068, 0.0058, 0.0066));
+
+    // Sculptural soft-box diffuse with gentle wool-fiber terminator feathering (softly masks creases)
+    float feltFeather = (nap.x - 0.5) * (skin ? 0.075 : 0.115) + (microFuzzy - 0.5) * 0.055;
+    float wrapNl = nlSoft * 0.64 + nlMacro * 0.36 + feltFeather;
+    float keyDiff = smoothstep(-0.35, 0.82, wrapNl);
+    float coreDiff = pow(clamp(keyDiff, 0.0, 1.0), 1.0);
+    vec3 litCol = feltAlb * envKey * (1.025 + 0.085 * smoothstep(0.32, 0.92, nlSoft));
+    vec3 darkCol = shTone * envSky * mix(vec3(0.80, 0.82, 0.90), vec3(1.06, 1.02, 0.97), skyF);
+    vec3 color = mix(darkCol, litCol, coreDiff);
+
+    // Gentle miniature tabletop fill & warm downward bounce
+    color += feltAlb * vec3(0.070, 0.064, 0.059) * nlFill * (1.0 - coreDiff * 0.64);
+    color += feltAlb * max(uBounceCol, vec3(0.060, 0.047, 0.037)) * downF * (0.45 + 0.42 * (1.0 - coreDiff));
+
+    // Plush Velvet / Charlie Sheen grazing rim glow (R3's elegance + ~16% richer merino halo!)
+    float fuzzMod = 0.76 + 0.30 * microFuzzy + 0.26 * fiberCov;
+    float velvetBroad = pow(graze, 1.92) * fuzzMod;
+    float fuzzRim     = pow(graze, 3.45) * (0.74 + 0.50 * microFuzzy + 0.32 * strayLight);
+    float lightBias   = 0.38 + 0.62 * smoothstep(-0.40, 0.60, nlMacro);
+    float topBias     = 0.75 + 0.25 * skyF;
+    float sheenPow    = (velvetBroad * 0.46 + fuzzRim * 0.62) * lightBias * topBias;
+    float sheenGain   = skin ? 0.72 : (hair ? 0.83 : (shoe ? 0.62 : 0.82));
+    sheenGain *= mix(1.0, 0.62, darkMask);
+    vec3 woolSheenCol = mix(
+      feltAlb * vec3(1.27, 1.23, 1.16) + vec3(0.205, 0.185, 0.160),
+      vec3(0.99, 0.96, 0.90),
+      mix(0.52, 0.27, darkMask)
+    ) * envKey;
+    color = mix(color, max(color, woolSheenCol), clamp(sheenPow * sheenGain, 0.0, 0.85));
+
+    // Subtle sunlit stray wool hair sparkles on lit surfaces (matte downy glints, zero plastic spec!)
+    float downyCatch = smoothstep(0.18, 0.84, nlMacro) * strayLight * (skin ? 0.09 : mix(0.125, 0.058, darkMask));
+    color = mix(color, max(color, woolSheenCol), downyCatch);
+
+    return clamp(color, 0.0, 1.0);
+  #elif ART_STYLE == 18
+    // Matte Soft-Touch Designer Vinyl Toy (亲肤柔雾磨砂潮玩搪胶 · KAWS / Pop Mart matte edition):
+    // Ultra-smooth toonN-dominant shading hides surface ripples even in extreme poses;
+    // fine bead-blasted micro-texture, warm subsurface-like vinyl terminator scatter,
+    // museum softbox lighting, and strictly restrained low-glare matte-satin roll-off.
+    bool shoe = region == 3;
+    vec3 dPdx = -dFdx(vV);
+    vec3 dPdy = -dFdy(vV);
+    vec3 dOdx = dFdx(p);
+    vec3 dOdy = dFdy(p);
+
+    float pScale = hair ? 0.52 : 1.0;
+    vec3 pv = p * pScale;
+    float pxFoot = (length(dOdx) + length(dOdy)) * pScale;
+    float fineFade = 1.0 - smoothstep(0.0035, 0.015, pxFoot);
+    float microFade = 1.0 - smoothstep(0.0018, 0.0085, pxFoot);
+
+    // 1. Predominantly pre-smoothed toonN base (93%–96.5%) so extreme joint bends stay
+    //    cast-vinyl smooth with zero faceted crease flicker or lumpy specular streaks.
+    vec3 nBase = normalize(mix(n, geoN, skin ? 0.035 : (hair ? 0.09 : (shoe ? 0.14 : 0.065))));
+    vec4 bead = vinylBeadGrain(pv);
+    float finePowder = vnoise3(pv * 1400.0 + vec3(9.4, 17.2, 5.1));
+    float beadBump = (skin ? 0.00018 : (hair ? 0.00028 : (shoe ? 0.00038 : 0.00034))) * pScale * fineFade;
+    vec3 nf = feltPerturbNormal(nBase, dPdx, dPdy, dOdx, dOdy, bead.yzw * beadBump, 1.0);
+
+    // 2. Collector-catalog museum lightbox 3-point softbox rig
+    //    (sculptural overhead-left warm-neutral softbox + cool-pearl reflector bounce + back-edge separation)
+    vec3 sL = normalize(uLight);
+    vec3 keyDir  = normalize(mix(vec3(-0.52, 0.72, 0.46), sL, 0.40));
+    vec3 fillDir = normalize(vec3(0.76, 0.18, 0.62));
+    vec3 vRimDir = normalize(vec3(0.62, 0.48, -0.62));
+    float nlMacro = dot(nBase, keyDir);
+    float nlSoft  = dot(nf, keyDir);
+    float nlFill  = clamp(dot(nBase, fillDir) * 0.5 + 0.5, 0.0, 1.0);
+    float nlRim   = clamp(dot(nBase, vRimDir) * 0.5 + 0.5, 0.0, 1.0);
+    float nv      = clamp(dot(nBase, v), 0.0, 1.0);
+    float graze   = 1.0 - nv;
+    float skyF    = clamp(dot(nBase, normalize(upDir)) * 0.5 + 0.5, 0.0, 1.0);
+    float downF   = clamp(-dot(nBase, normalize(upDir)), 0.0, 1.0);
+
+    // 3. Designer-toy powder-matte vinyl pigment calibration (creamy Pantone matte PVC, clean depth)
+    float darkMask   = 1.0 - smoothstep(0.12, 0.28, value);
+    float brightMask = smoothstep(0.70, 0.90, value);
+    vec3 toyAlb = satBoost(alb, skin ? 0.99 : (hair ? 1.06 : 0.98));
+    if (skin) {
+      // Luminous matte Japanese soft-vinyl peach-ivory tone
+      toyAlb = mix(toyAlb, toyAlb * vec3(1.03, 0.975, 0.935) + vec3(0.012, 0.005, 0.002), 0.32);
+    } else if (brightMask > 0.01) {
+      // Smooth matte alabaster/stone PVC (clean highlights, never clipped flat white)
+      toyAlb = mix(toyAlb, toyAlb * vec3(0.895, 0.890, 0.868), brightMask * 0.78);
+    } else if (darkMask > 0.01) {
+      // Matte charcoal-slate PVC floor so dark garments still show crisp sculpted volume
+      toyAlb = mix(toyAlb, max(toyAlb * 1.16, vec3(0.025, 0.027, 0.032)), darkMask * 0.68);
+    }
+    toyAlb = max(toyAlb, vec3(0.019, 0.020, 0.024));
+
+    // Ultra-fine satin-matte soft-touch PVC micro-grain (baby-smooth silicone/PVC feel, zero orange-peel)
+    float grainTone = ((bead.x - 0.5) * 0.55 + (finePowder - 0.5) * 0.45) * (0.25 + 0.75 * microFade);
+    toyAlb *= 1.0 + grainTone * (skin ? 0.011 : (hair ? 0.018 : 0.022));
+
+    // 4. Sculptural museum-softbox wrapped diffuse + translucent soft-vinyl terminator warmth
+    vec3 envKey = mix(vec3(1.0), light * vec3(1.025, 1.005, 0.975), 0.40);
+    vec3 envSky = mix(vec3(1.0), sky * vec3(0.92, 0.96, 1.05), 0.42);
+    float nlMix = nlSoft * 0.58 + nlMacro * 0.42;
+    float keyDiff = smoothstep(skin ? -0.34 : -0.26, 0.84, nlMix);
+    keyDiff = mix(keyDiff, smoothstep(-0.08, 0.92, nlMix), 0.28);
+
+    // Rich chromatic matte PVC core shadow (gives real solid figurine weight, never flat grey)
+    vec3 vinylSh = mix(
+      pow(max(toyAlb, vec3(0.005)), vec3(1.22, 1.24, 1.18)) * 0.40 + toyAlb * vec3(0.16, 0.175, 0.225),
+      shade * vec3(0.76, 0.78, 0.88),
+      0.30
+    );
+    if (skin) {
+      // Warm coral-peach soft-vinyl shadow (signature KAWS/Pop Mart figurine warmth)
+      vinylSh = mix(toyAlb * vec3(0.54, 0.35, 0.33), vinylSh * vec3(1.05, 0.88, 0.86), 0.32);
+    } else if (brightMask > 0.01) {
+      vinylSh = mix(vinylSh, toyAlb * vec3(0.47, 0.485, 0.535), brightMask * 0.80);
+    }
+    vinylSh = max(vinylSh, vec3(0.007, 0.008, 0.011));
+
+    vec3 litCol  = toyAlb * envKey * (1.035 + 0.075 * smoothstep(0.32, 0.95, nlSoft));
+    vec3 darkCol = vinylSh * envSky * mix(vec3(0.78, 0.82, 0.94), vec3(1.04, 1.03, 1.01), skyF);
+    vec3 color   = mix(darkCol, litCol, keyDiff);
+
+    // Translucent soft-vinyl subsurface terminator glow (makes skin & warm vinyl feel thick & tactile)
+    float sssBand = exp(-pow((nlMacro + 0.06) / 0.36, 2.0)) * (1.0 - darkMask * 0.72);
+    if (skin) {
+      color += vec3(0.115, 0.044, 0.028) * sssBand * envKey;
+    } else {
+      color += toyAlb * vec3(0.085, 0.062, 0.052) * sssBand * envKey;
+    }
+
+    // Cool-pearl opposite reflector card bounce (classic toy-catalog dual-tone studio depth!)
+    float fillZone = pow(nlFill, 1.35) * (1.0 - keyDiff * 0.76);
+    color += (toyAlb * 0.65 + vec3(0.032, 0.038, 0.052)) * vec3(0.105, 0.122, 0.148) * fillZone;
+    // Gentle warm tabletop bounce from studio cyclorama floor
+    color += toyAlb * max(uBounceCol, vec3(0.058, 0.055, 0.052)) * downF * (0.42 + 0.44 * (1.0 - keyDiff));
+
+    // 5. Soft-touch silicone/PVC powdery matte-satin roll-off (WIDE & LOW-GLARE — zero sharp shine!)
+    vec3 hKey = normalize(keyDir + v);
+    float nh = clamp(dot(nf, hKey), 0.0, 1.0);
+    float satinExp = skin ? 5.2 : (hair ? 6.8 : (shoe ? 8.5 : 6.0));
+    float satinAmt = skin ? 0.048 : (hair ? 0.072 : (shoe ? 0.082 : 0.058));
+    float satinMask = pow(nh, satinExp) * smoothstep(-0.14, 0.46, nlMacro);
+    vec3 satinTint = mix(toyAlb * 1.22 + vec3(0.068, 0.066, 0.064), vec3(0.95, 0.94, 0.92), 0.26) * envKey;
+    color = mix(color, max(color, satinTint), clamp(satinMask * satinAmt * mix(1.0, 0.75, darkMask), 0.0, 0.15));
+
+    // 6. Velvety soft-touch grazing peach/pearl rim wrap (separates limbs cleanly without glossy glare)
+    float wrapRim = pow(graze, 2.35) * (0.36 + 0.64 * nlRim) * (0.66 + 0.34 * skyF);
+    float rimGain = (skin ? 0.165 : (hair ? 0.195 : (shoe ? 0.175 : 0.180))) * mix(1.0, 0.56, darkMask);
+    vec3 vRimCol = mix(toyAlb * 1.24 + vec3(0.105, 0.112, 0.128), vec3(0.93, 0.95, 0.99), 0.38);
+    color = mix(color, max(color, vRimCol), clamp(wrapRim * rimGain, 0.0, 0.26));
+
+    return clamp(color, 0.0, 1.0);
   #endif
 }
 #endif
@@ -702,6 +960,21 @@ if (r == 0) {
     vec2 fl = (headPt.xy - vec2(0., .016)) / vec2(.0095, .0022);
     float fLip = (1. - smoothstep(.30, .86, length(fl))) * smoothstep(.045, .078, headPt.z);
     lit = mix(lit, vec3(0.012, 0.010, 0.009), front * clamp(fNose * 0.72 + fLip * 0.48, 0., 0.76));
+  #elif ART_STYLE == 17
+    // Japanese miniature needle-felted doll portrait: soft rosy felted wool cheek blush
+    // (modulated by fine wool grain) + ultra-subtle eye-bead pin dimple softness.
+    float wBlushTex = 0.78 + 0.32 * vnoise3(vObjPos * 145.0 + vec3(2.3, 6.1, 4.7));
+    lit = mix(lit, vec3(0.86, 0.34, 0.27), clamp(blush * 0.35 * wBlushTex, 0.0, 0.40));
+    vec2 eyePin = (vec2(abs(headPt.x), headPt.y) - vec2(0.032, 0.069)) / vec2(0.014, 0.017);
+    float pinDimple = front * (1.0 - smoothstep(0.32, 1.15, length(eyePin)));
+    lit *= 1.0 - pinDimple * vec3(0.11, 0.14, 0.15);
+  #elif ART_STYLE == 18
+    // Designer matte vinyl toy portrait: ultra-smooth airbrushed peach cheek mist
+    // and subtle sculpted vinyl brow/nose warmth (zero blotches, zero harsh ink).
+    lit = mix(lit, vec3(0.88, 0.42, 0.36), clamp(blush * 0.24, 0.0, 0.26));
+    vec2 vNose = (headPt.xy - vec2(0.0, 0.045)) / vec2(0.008, 0.005);
+    float noseSoft = front * (1.0 - smoothstep(0.25, 1.05, length(vNose)));
+    lit *= 1.0 - noseSoft * vec3(0.045, 0.055, 0.060);
   #endif
 }
 #endif

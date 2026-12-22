@@ -332,7 +332,7 @@ uniform vec3 uBg; uniform float uArt; uniform vec2 uRes;
 #if ART_STYLE == 10 || ART_STYLE == 12
 uniform sampler2D uField;
 #endif
-#if ART_STYLE == 10 || ART_STYLE == 12 || ART_STYLE == 13 || ART_STYLE == 14 || ART_STYLE == 15 || ART_STYLE == 16
+#if ART_STYLE == 10 || ART_STYLE == 12 || ART_STYLE == 13 || ART_STYLE == 14 || ART_STYLE == 15 || ART_STYLE == 16 || ART_STYLE == 17 || ART_STYLE == 18
 uniform vec4 uFeet[2];
 #endif
 varying vec2 vUv;
@@ -506,6 +506,50 @@ void main() {
     }
     vec3 soleSh = uBg.r < .2 ? vec3(0.032, 0.035, 0.038) : vec3(0.6724, 0.6654, 0.6240); // #D6D5CF linear
     c = mix(c, soleSh, shadow * 0.90);
+  #elif ART_STYLE == 17
+    // Japanese miniature craft-studio sweep: warm unbleached linen-cream backdrop (#F1E9DC)
+    // with delicate woven linen/felt-mat grain and a cozy soft-feathered warm-taupe contact shadow.
+    float weaveX = 0.5 + 0.5 * sin(p.x * 1.15 + (vn2(p * 0.08) - 0.5) * 1.4);
+    float weaveY = 0.5 + 0.5 * sin(p.y * 1.15 + (vn2(p * 0.08 + 11.7) - 0.5) * 1.4);
+    float linen = (weaveX * 0.5 + weaveY * 0.5) * 0.55 + vn2(p * 0.45) * 0.45;
+    vec3 feltBot = vec3(0.7157, 0.6308, 0.5149); // #DDD0BC linear (warm craft-studio oat-linen)
+    vec3 feltTop = vec3(0.8148, 0.7454, 0.6376); // #E9DFCF linear
+    c = mix(feltBot, feltTop, smoothstep(0.04, 0.92, vUv.y));
+    c *= (0.980 + 0.032 * linen) * (0.94 + 0.06 * vig);
+    if (uBg.r < .2) c = mix(vec3(0.022, 0.018, 0.015), vec3(0.036, 0.029, 0.025), smoothstep(0.04, 0.92, vUv.y)) * (0.96 + 0.06 * linen);
+    float shadow = 0.0;
+    for (int i = 0; i < 2; i++) {
+      vec2 d = (vUv - uFeet[i].xy) * vec2(uRes.x / uRes.y, 1.0) / max(0.001, uFeet[i].z);
+      d -= vec2(0.11, 0.02);
+      float r = length(d * vec2(0.78, 3.6));
+      shadow = max(shadow, (1.0 - smoothstep(0.55, 1.25, r)) * uFeet[i].w);
+    }
+    vec3 soleSh = uBg.r < .2 ? vec3(0.008, 0.006, 0.005) : vec3(0.4508, 0.3712, 0.2961);
+    c = mix(c, soleSh, shadow * 0.74);
+  #elif ART_STYLE == 18
+    // Minimalist designer-toy lightbox cyclorama: sculpted matte pearl-stone sweep (#E3E2DD)
+    // with soft overhead gallery spotlight pool and crisp diffused tabletop contact shadow.
+    float fineMat = vn2(p * 0.62) * 0.55 + vn2(p * 1.85) * 0.45;
+    float domeGlow = 1.0 - smoothstep(0.04, 0.82, length((vUv - vec2(0.46, 0.64)) * vec2(1.05, 1.18)));
+    vec3 cycBot = vec3(0.568, 0.562, 0.548); // grounded matte stone studio floor
+    vec3 cycTop = vec3(0.768, 0.766, 0.752); // soft gallery cyclorama upper wall
+    c = mix(cycBot, cycTop, smoothstep(0.04, 0.88, vUv.y));
+    c += vec3(0.088, 0.087, 0.082) * domeGlow;
+    c *= (0.988 + 0.018 * fineMat) * (0.91 + 0.09 * vig);
+    if (uBg.r < .2) {
+      vec3 dBot = vec3(0.016, 0.017, 0.021);
+      vec3 dTop = vec3(0.034, 0.036, 0.044);
+      c = (mix(dBot, dTop, smoothstep(0.04, 0.88, vUv.y)) + vec3(0.018, 0.020, 0.026) * domeGlow) * (0.98 + 0.025 * fineMat);
+    }
+    float shadow = 0.0;
+    for (int i = 0; i < 2; i++) {
+      vec2 d = (vUv - uFeet[i].xy) * vec2(uRes.x / uRes.y, 1.0) / max(0.001, uFeet[i].z);
+      d -= vec2(0.09, 0.018);
+      float r = length(d * vec2(0.75, 3.4));
+      shadow = max(shadow, (1.0 - smoothstep(0.44, 1.20, r)) * uFeet[i].w);
+    }
+    vec3 soleSh = uBg.r < .2 ? vec3(0.005, 0.005, 0.007) : vec3(0.285, 0.290, 0.308);
+    c = mix(c, soleSh, shadow * 0.78);
   #endif
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
@@ -514,7 +558,7 @@ const ART_POST_FS = /* glsl */`
 #ifndef ART_STYLE
 #define ART_STYLE 1
 #endif
-#if ART_STYLE == 2 || ART_STYLE == 3 || ART_STYLE == 7 || ART_STYLE == 9 || ART_STYLE == 10 || ART_STYLE == 11 || ART_STYLE == 12 || ART_STYLE == 13 || ART_STYLE == 14 || ART_STYLE == 15 || ART_STYLE == 16
+#if ART_STYLE == 2 || ART_STYLE == 3 || ART_STYLE == 7 || ART_STYLE == 9 || ART_STYLE == 10 || ART_STYLE == 11 || ART_STYLE == 12 || ART_STYLE == 13 || ART_STYLE == 14 || ART_STYLE == 15 || ART_STYLE == 16 || ART_STYLE == 17 || ART_STYLE == 18
 #define INK_POST
 #endif
 uniform sampler2D tColor;
@@ -622,7 +666,7 @@ float border(vec2 uv,vec2 px) {
   return max(max(outside(uv+vec2(px.x,0.)),outside(uv-vec2(px.x,0.))),
              max(outside(uv+vec2(0.,px.y)),outside(uv-vec2(0.,px.y))));
 }
-#if ART_STYLE == 13 || ART_STYLE == 14 || ART_STYLE == 15 || ART_STYLE == 16
+#if ART_STYLE == 13 || ART_STYLE == 14 || ART_STYLE == 15 || ART_STYLE == 16 || ART_STYLE == 17 || ART_STYLE == 18
 // Strictly 1.0 well inside the silhouette and 0.0 near any outer silhouette edge.
 // Guarantees ZERO dark ink or chroma misprint bleeds onto the outer contour or transparent alpha fringe.
 float interiorGate(vec2 uv, vec2 stepPx) {
@@ -762,9 +806,11 @@ void main() {
     vec3 col = base.rgb;
   #endif
   vec3 origCol = col;
+  float outAlpha = base.a;
   float d0 = texture2D(tD, vUv).x;
   bool onBody = d0 < 0.9995 && texture2D(tG, vUv).b > 0.;
   // 3D 场景激活时（uBgKeep > 0.5）：画风仅作用于人物，场景背景像素原样保留
+  #if ART_STYLE != 17
   if (uBgKeep > 0.5 && !onBody) {
     if (base.a < 0.01) { gl_FragColor = vec4(0.0); return; }
     gl_FragColor = vec4(clamp(origCol, 0.0, 1.0), base.a);
@@ -774,6 +820,7 @@ void main() {
     #endif
     return;
   }
+  #endif
   #if defined(INK_POST) && ART_STYLE != 3
     // Subpixel coverage on the high-contrast eyes, mouth and ink details.
     // Combine in perceptual space to preserve dark lines on light pigment.
@@ -1188,6 +1235,138 @@ void main() {
         }
       }
     }
+  #elif ART_STYLE == 17
+    // Fine Japanese Miniature Needle-Felted Wool (R5 — R3 elegance + gentle +15% fuzz lift):
+    // 1) Zero harsh ink lines; plush warm felt crevice AO strictly at real overlaps/recesses.
+    // 2) Crisp delicate outer-silhouette wool nap + fine curved stray merino hairs
+    //    inheriting exact shaded wool color & lighting across studio sweep, 3D scenes & PNGs!
+    vec2 fp = sp / unit;
+    if (onBody && base.a > 0.97) {
+      float reg = regAt(vUv);
+      bool isHair = reg == 5.0;
+      float inner = interiorGate(vUv, px * unit * 1.40) * interiorGate(vUv, px * 1.0);
+      if (inner > 0.5) {
+        // Warm plush contact shadow strictly at true macro overlaps (chin, collars, arms)
+        float occ = castInk(vUv, px * unit * 1.18, d0) * (isHair ? 0.22 : 0.44);
+        float ov = smoothstep(0.28, 0.90, interiorOverlap(vUv, px * unit * 1.18, d0, reg)) * (isHair ? 0.10 : 0.22);
+        float plushAO = clamp(max(occ, ov), 0.0, 0.46);
+        col *= 1.0 - plushAO * vec3(0.24, 0.30, 0.34);
+      }
+    } else {
+      // Find nearest foreground wool silhouette pixel with continuous sub-pixel distance (up to 5.6*unit px).
+      float angJit = (avn2(fp * 0.21 + vec2(4.2, 8.7)) - 0.5) * 0.45;
+      float bestDist = 99.0;
+      vec2 bestUv = vUv;
+      vec2 bestDir = vec2(1.0, 0.0);
+      for (int rIdx = 0; rIdx < 4; rIdx++) {
+        float rad = rIdx == 0 ? 1.18 : (rIdx == 1 ? 2.45 : (rIdx == 2 ? 3.90 : 5.55));
+        for (int i = 0; i < 8; i++) {
+          float ang = float(i) * 0.78539816 + angJit + float(rIdx) * 0.392699;
+          vec2 dir = vec2(cos(ang), sin(ang));
+          vec2 suv = clamp(vUv + dir * rad * px * unit, 0.0, 1.0);
+          float sd = texture2D(tD, suv).x;
+          if (sd < 0.9995 && texture2D(tG, suv).b > 0.0 && rad < bestDist) {
+            bestDist = rad;
+            bestUv = suv;
+            bestDir = dir;
+          }
+        }
+        if (bestDist < 90.0) break;
+      }
+      if (bestDist < 90.0) {
+        // Refine silhouette distance to sub-pixel precision via 2-step binary search
+        float lo = max(0.0, bestDist - 1.50);
+        float hi = bestDist;
+        for (int b = 0; b < 2; b++) {
+          float mid = 0.5 * (lo + hi);
+          vec2 muv = clamp(vUv + bestDir * mid * px * unit, 0.0, 1.0);
+          if (texture2D(tD, muv).x < 0.9995 && texture2D(tG, muv).b > 0.0) {
+            hi = mid;
+            bestUv = muv;
+          } else {
+            lo = mid;
+          }
+        }
+        bestDist = hi;
+
+        // Sample 1.1px deeper inside silhouette so hitCol avoids MSAA background mix!
+        vec2 inUv = clamp(bestUv + bestDir * 1.1 * px * unit, 0.0, 1.0);
+        vec2 colUv = (texture2D(tD, inUv).x < 0.9995 && texture2D(tG, inUv).b > 0.0) ? inUv : bestUv;
+        vec4 hitG = texture2D(tG, colUv);
+        vec3 hitCol = safeCol(colUv, origCol);
+        vec3 hitN = nAt(colUv);
+        float hitReg = regAt(colUv);
+        // Scale silhouette fuzz cleanly with camera distance & body part
+        float distScale = clamp(hitG.a * 2.24, 0.45, 1.24);
+
+        // 3-direction crisp wispy curly wool filaments (~0.95px fine merino hairs sticking out!)
+        vec2 curl = vec2(avn2(fp * 0.25 + vec2(3.1, 7.7)), avn2(fp * 0.25 + vec2(15.4, 2.9))) - 0.5;
+        vec2 cw = fp + curl * 2.3;
+        float fA = 1.0 - smoothstep(0.02, 0.152, abs(avn2(vec2(cw.x * 0.32, cw.y * 1.40)) - 0.5));
+        float fB = 1.0 - smoothstep(0.02, 0.152, abs(avn2(vec2((cw.x * 0.5 + cw.y * 0.866) * 0.32, (-cw.x * 0.866 + cw.y * 0.5) * 1.40) + 7.3) - 0.5));
+        float fC = 1.0 - smoothstep(0.02, 0.152, abs(avn2(vec2((cw.x * 0.5 - cw.y * 0.866) * 0.32, ( cw.x * 0.866 + cw.y * 0.5) * 1.40) + 14.9) - 0.5));
+        float whisker = max(fA, max(fB, fC));
+        float clump = avn2(fp * 0.36 + vec2(9.2, 4.1));
+        float fineM = avn2(fp * 1.80 + vec2(2.7, 13.3));
+
+        // Layer 1: Tight velvety wool nap border (refined, zero smoky halo!)
+        float napReach = (hitReg == 5.0 ? 2.08 : (hitReg == 1.0 ? 1.38 : 1.74)) * distScale * (0.64 + 0.52 * clump);
+        float napA = (1.0 - smoothstep(0.18, max(0.48, napReach), bestDist)) * (0.55 + 0.34 * fineM);
+
+        // Layer 2: Crisp individual curly stray merino whiskers poking delicately out along contour!
+        float hairReach = (hitReg == 5.0 ? 4.90 : (hitReg == 1.0 ? 2.85 : 3.95)) * distScale * (0.48 + 0.64 * clump);
+        float hairFall = 1.0 - smoothstep(0.42, max(0.90, hairReach), bestDist);
+        float hairA = whisker * hairFall * (hitReg == 1.0 ? 0.56 : 0.72);
+
+        float fuzzA = clamp(max(napA, hairA), 0.0, 0.86);
+        if (fuzzA > 0.005) {
+          float edgeLit = smoothstep(-0.25, 0.65, dot(hitN, normalize(uLight)));
+          float hitLum = plum(hitCol);
+          vec3 litWool = mix(
+            hitCol * vec3(1.22, 1.18, 1.12) + vec3(0.088, 0.080, 0.068),
+            vec3(0.98, 0.95, 0.88),
+            mix(0.19, 0.43, smoothstep(0.18, 0.72, hitLum))
+          );
+          vec3 shWool = hitCol * vec3(1.04, 1.02, 1.00) + vec3(0.012, 0.010, 0.009);
+          float tipGlow = smoothstep(1.2, 4.0, bestDist) * edgeLit * 0.25;
+          vec3 fuzzCol = clamp(mix(shWool, litWool, 0.22 + 0.78 * edgeLit) + vec3(0.12, 0.11, 0.09) * tipGlow * hitLum, 0.0, 1.0);
+          if (base.a > 0.98) {
+            col = mix(col, fuzzCol, fuzzA);
+          } else {
+            float newA = clamp(base.a + fuzzA * (1.0 - base.a), 0.0, 1.0);
+            col = (base.a > 0.001)
+              ? (col * base.a + fuzzCol * fuzzA * (1.0 - base.a)) / max(newA, 1e-4)
+              : fuzzCol;
+            outAlpha = newA;
+          }
+        }
+      }
+    }
+  #elif ART_STYLE == 18
+    // Matte Soft-Touch Designer Vinyl Toy (潮玩搪胶 · R2):
+    // Zero 2D ink outline; crisp MSAA silhouette + tactile molded part-socket & assembly-seam AO
+    // strictly at real macro part overlaps and region joints (hair/head, neck/collar, cuffs, hem).
+    if (onBody && base.a > 0.97) {
+      float reg = regAt(vUv);
+      bool isHair = reg == 5.0;
+      float inner = interiorGate(vUv, px * unit * 1.35) * interiorGate(vUv, px * 1.0);
+      if (inner > 0.5) {
+        float occ = castInk(vUv, px * unit * 1.18, d0) * (isHair ? 0.34 : 0.56);
+        float ov  = smoothstep(0.26, 0.88, interiorOverlap(vUv, px * unit * 1.15, d0, reg)) * (isHair ? 0.22 : 0.38);
+        // Subtle 1px molded assembly-joint recess strictly along distinct part region seams
+        vec2 step1 = px * unit * 0.95;
+        float rDiff =
+          step(0.5, abs(regAt(vUv + vec2( step1.x, 0.0)) - reg)) +
+          step(0.5, abs(regAt(vUv - vec2( step1.x, 0.0)) - reg)) +
+          step(0.5, abs(regAt(vUv + vec2(0.0,  step1.y)) - reg)) +
+          step(0.5, abs(regAt(vUv - vec2(0.0,  step1.y)) - reg));
+        float partJoint = clamp(rDiff * 0.22, 0.0, 0.36);
+        float seamAO = clamp(max(max(occ, ov), partJoint), 0.0, 0.54);
+        col *= 1.0 - seamAO * vec3(0.36, 0.38, 0.43);
+      }
+      // Subtle matte studio film finish
+      col *= 0.992 + 0.016 * avn2(sp * 0.75);
+    }
   #elif ART_STYLE == 10 || ART_STYLE == 11 || ART_STYLE == 12
     if(onBody) {
       vec2 contours = inkEdges(vUv,px*unit*.88);
@@ -1220,11 +1399,11 @@ void main() {
   #if ART_STYLE == 6 || ART_STYLE == 8
     if (onBody) col = paintFeatures(vUv, px, col);
   #endif
-  if (base.a < 0.01) { gl_FragColor = vec4(0.0); return; }
-  gl_FragColor = vec4(clamp(col, 0.0, 1.0), base.a);
+  if (outAlpha < 0.01) { gl_FragColor = vec4(0.0); return; }
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), outAlpha);
   #include <colorspace_fragment>
   #ifdef INK_POST
-    gl_FragColor.rgb *= base.a;
+    gl_FragColor.rgb *= outAlpha;
   #endif
 }`;
 
@@ -1643,7 +1822,7 @@ export function installSSOutline({ renderer, scene, bones, meshes, hairMeshes = 
     uniforms: { tColor: { value: null }, tG: common.tG, tD: common.tD, uRes: common.uRes, uArt: artU, uBgKeep: bgKeepU, uLight: lightU },
     vertexShader: Q_VS, fragmentShader: ART_POST_FS, depthTest: false, depthWrite: false,
   });
-  const INK_POST_STYLES = new Set([2, 3, 7, 9, 10, 11, 12, 13, 14, 15, 16]);
+  const INK_POST_STYLES = new Set([2, 3, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
   const lensCfg = { distort: 0, dof: 0, zoomBlur: 0, vignette: 0, ca: 0, focusDist: 3.2, focusUv: [0.5, 0.5] };
   const dofPreMat = new THREE.ShaderMaterial({
     uniforms: {
@@ -1760,9 +1939,9 @@ export function installSSOutline({ renderer, scene, bones, meshes, hairMeshes = 
     if (target) return null;
     renderer.getDrawingBufferSize(sz);
     try {
-      const samples = (art === 13 || art === 14 || art === 15 || art === 16) ? graphicSamples : 0;
+      const samples = (art === 13 || art === 14 || art === 15 || art === 16 || art === 17 || art === 18) ? graphicSamples : 0;
       const color = art ? ensureColorRT(sz.x, sz.y, samples) : target;
-      prepareStyle(cam, art, ![5,6,8,13,14,15,16].includes(art), art && paper && st.paperBg, color, target, jobs);
+      prepareStyle(cam, art, ![5,6,8,13,14,15,16,17,18].includes(art), art && paper && st.paperBg, color, target, jobs);
       // Never expose the compilation groups (which can reference the whole rig).
       return jobs.length ? Promise.all(jobs).then(() => undefined) : null;
     } finally {
@@ -1825,7 +2004,7 @@ export function installSSOutline({ renderer, scene, bones, meshes, hairMeshes = 
     if (!w || !h) return inner(sc, cam);
     const cm = cam.layers.mask, bg = sc.background, cc = renderer.getClearColor(clearColor), ca = renderer.getClearAlpha(), ac = renderer.autoClear;
     const artInt = Math.round(st.art);
-    const useOutline = artInt !== 5 && artInt !== 6 && artInt !== 8 && artInt !== 13 && artInt !== 14 && artInt !== 15 && artInt !== 16;
+    const useOutline = artInt !== 5 && artInt !== 6 && artInt !== 8 && artInt !== 13 && artInt !== 14 && artInt !== 15 && artInt !== 16 && artInt !== 17 && artInt !== 18;
     const useArtPost = artInt > 0;
     const isTransparentPass = ca < 0.01 && !bg;
     const lensActive = !cam.isOrthographicCamera && (lensCfg.distort > 0.001 || lensCfg.dof > 0.001 || lensCfg.zoomBlur > 0.001 || lensCfg.vignette > 0.001);
@@ -1837,7 +2016,7 @@ export function installSSOutline({ renderer, scene, bones, meshes, hairMeshes = 
     try {
       for (const h of hullMeshes()) h.visible = false;
       ensure(w, h, useOutline, useArtPost || useLens, useArtPost && useLens, useDofPre);
-      const samples = (artInt === 13 || artInt === 14 || artInt === 15 || artInt === 16 || useLens) ? graphicSamples : 0;
+      const samples = (artInt === 13 || artInt === 14 || artInt === 15 || artInt === 16 || artInt === 17 || artInt === 18 || useLens) ? graphicSamples : 0;
       const mainTgt = (useArtPost || useLens) ? ensureColorRT(w, h, samples) : tgt;
       const usePaper = bg?.isColor && useArtPost && st.paperBg;
       prepareG();
@@ -1892,7 +2071,7 @@ export function installSSOutline({ renderer, scene, bones, meshes, hairMeshes = 
           }
           paperMat.uniforms.uField.value = field;
         }
-        if (artInt === 10 || artInt === 12 || artInt === 13 || artInt === 14 || artInt === 15 || artInt === 16) {
+        if (artInt === 10 || artInt === 12 || artInt === 13 || artInt === 14 || artInt === 15 || artInt === 16 || artInt === 17 || artInt === 18) {
           projectSole(feet[0], bones?.leftFoot, cam);
           projectSole(feet[1], bones?.rightFoot, cam);
         }

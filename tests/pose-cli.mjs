@@ -38,7 +38,7 @@ try {
   const { schema } = run(['schema']);
   assert.deepEqual([schema.version,schema.studio,schema.body], ['pose-agent@4','next','next3']);
   assert.deepEqual(schema.artStyles.map(s=>s.split('(')[0]),
-    ['cel','shinkai','indie','pen','watercolor','oil','oil-classic','gouache','arcane','ghibli','cel-anime','court-ink','pop-noir','risograph','concept-paint','fashion-ink']);
+    ['cel','shinkai','indie','pen','watercolor','oil','oil-classic','gouache','arcane','ghibli','cel-anime','court-ink','pop-noir','risograph','concept-paint','fashion-ink','wool-felt','vinyl-toy']);
   const sceneIds = ['dancehall','rooftop','court','stage','battle-stage','graffiti-cypher','neon-block'];
   assert.deepEqual(schema.scenes.map(s=>s.split('(')[0]),sceneIds);
   assert.deepEqual(schema.photoThemes.map(s=>s.split('(')[0]),[...sceneIds,'transparent']);

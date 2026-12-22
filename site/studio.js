@@ -22,7 +22,7 @@ const colors = (kind, list, custom = false) => `<div class="nx-swatches">${list.
 const slots = [['top','上衣','shirt'],['bottom','下装','pants'],['footwear','鞋子','shoe']];
 const looks = {wear:'穿搭', body:'体型', hair:'发型', face:'表情', art:'画风', scene:'场景'};
 const isPortrait = key => key === 'hair' || key === 'face';
-const preferred = ['court-ink','pop-noir','risograph','concept-paint','fashion-ink','ghibli','cel-anime','indie','pen','oil-classic','arcane'];
+const preferred = ['vinyl-toy','wool-felt','court-ink','pop-noir','risograph','concept-paint','fashion-ink','ghibli','cel-anime','indie','pen','oil-classic','arcane'];
 const preferredScenes = ['battle-stage','graffiti-cypher','neon-block','dancehall','rooftop','court','stage'];
 const rail = [
   ['style','shirt','造型'],['art','palette','画风'],['scene','image','场景'],

@@ -34,7 +34,7 @@ async function runDesktop(browser, origin) {
     // 1) 画风仅作用于人物：切不同画风时，3D 场景背景像素完全保持干净一致，只有人物风格变化
     const bgCheck = await p.evaluate(() => {
       const s = window.__poseStudio;
-      const styles = ['cel', 'court-ink', 'pen', 'watercolor', 'pop-noir', 'fashion-ink'];
+      const styles = ['cel', 'court-ink', 'pen', 'watercolor', 'pop-noir', 'fashion-ink', 'wool-felt', 'vinyl-toy'];
       const maskCv = s.photo.render({ theme: 'transparent', ratio: '1:1', frame: false, keepCam: false, art: 'cel', lens: 'standard' });
       const maskData = maskCv.getContext('2d').getImageData(0, 0, maskCv.width, maskCv.height).data;
       const shots = {};

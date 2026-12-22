@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import {serve} from './harness.mjs';
 
-const modes = ['cel','shinkai','indie','pen','sketch','watercolor','oil','oil-classic','gouache','arcane','ghibli','cel-anime','court-ink','pop-noir','risograph','concept-paint','fashion-ink'];
+const modes = ['cel','shinkai','indie','pen','sketch','watercolor','oil','oil-classic','gouache','arcane','ghibli','cel-anime','court-ink','pop-noir','risograph','concept-paint','fashion-ink','wool-felt','vinyl-toy'];
 
 // Keep reference images in the browser. Compare only shared opaque foreground,
 // so neither the background nor subpixel differences at the silhouette can pass.
@@ -54,7 +54,7 @@ async function exercise(browser, origin, phone) {
     assert.deepEqual(await p.evaluate(() => {
       const s = window.__poseStudio;
       s.mob.pause();
-      return [s.wardrobe.catalog.body, s.art.modes.slice(0,17)];
+      return [s.wardrobe.catalog.body, s.art.modes.slice(0,19)];
     }), ['body-next3.glb', modes]);
     await press(phone ? '#mWardrobeTab' : '#wardrobePickBtn');
     await press((phone ? '#mWardrobePanel' : '#wardrobePanel')+' [data-look="flow-03"]');
@@ -79,7 +79,7 @@ async function exercise(browser, origin, phone) {
     }
     if (phone) await press('#mTabs [data-mtab="tool"]');
     await p.evaluate(sample, {id:'cel'});
-    for (const [id, name] of [['ghibli','吉卜力'], ['cel-anime','赛璐璐'], ['court-ink','灌篮手绘'], ['pop-noir','先锋海报'], ['risograph','孔版印画'], ['concept-paint','概念手绘'], ['fashion-ink','潮漫线稿'], ['cel','平涂']]) {
+    for (const [id, name] of [['ghibli','吉卜力'], ['cel-anime','赛璐璐'], ['court-ink','灌篮手绘'], ['pop-noir','先锋海报'], ['risograph','孔版印画'], ['concept-paint','概念手绘'], ['fashion-ink','潮漫线稿'], ['wool-felt','手工毛毡'], ['vinyl-toy','潮玩搪胶'], ['cel','平涂']]) {
       if (!phone) await press('#artPickBtn');
       const button = (phone ? '#mArtSeg' : '#artPop')+' button[data-art="'+id+'"]';
       assert.ok((await p.textContent(button)).includes(name), name);

@@ -17,6 +17,8 @@ export const ART_CATALOG = Object.freeze([
   { id: 'risograph',   short: '孔版印画', name: '孔版印画',   sub: '暖纸留白、双色叠印与轻错版网点', sw: 'linear-gradient(135deg,#f4efe4 0% 28%,#e8b23a 28% 48%,#f25c43 48% 72%,#1f4ea3 72% 100%)' },
   { id: 'concept-paint', short: '概念手绘', name: '概念手绘', sub: '哑光厚涂笔触、自然暖肤冷影与断续炭线', sw: 'linear-gradient(135deg,#d8e0e7 0% 24%,#f0d2b8 24% 44%,#b37d62 44% 62%,#25689e 62% 84%,#15151f 84% 100%)' },
   { id: 'fashion-ink',   short: '潮漫线稿', name: '潮漫线稿', sub: '极细针管线、冷灰平涂与阴影色指线',     sw: 'linear-gradient(135deg,#f7f7f4 0% 24%,#deb69b 24% 44%,#787168 44% 62%,#2d3132 62% 84%,#0a0d0e 84% 100%)' },
+  { id: 'wool-felt',     short: '手工毛毡', name: '手工毛毡', sub: '细腻羊毛纤维、逆光绒晕与亮面豆豆眼',   sw: 'linear-gradient(135deg,#f5ede1 0% 24%,#f1ccb0 24% 46%,#c96a56 46% 68%,#4a5f7a 68% 88%,#28201e 88% 100%)' },
+  { id: 'vinyl-toy',     short: '潮玩搪胶', name: '潮玩搪胶', sub: '亲肤柔雾磨砂 PVC、柔光塑形与微拼缝影', sw: 'linear-gradient(135deg,#ecebe7 0% 24%,#f2d0ba 24% 48%,#5e7899 48% 72%,#d67d62 72% 88%,#2b2e36 88% 100%)' },
 ].map(Object.freeze));
 
 export const ART_MODES = Object.freeze(ART_CATALOG.map(x => x.id));
@@ -45,6 +47,8 @@ export const ART_SPEC = Object.freeze({
   risograph:       Object.freeze({ outline: 'interior', paperMode: true,  illustratedPaper: false, bg: '#f4efe4', floor: 0xc8c3b4 }),
   'concept-paint': Object.freeze({ outline: 'interior', paperMode: true,  illustratedPaper: false, bg: '#d8e0e7', floor: 0xb4bfc9 }),
   'fashion-ink':   Object.freeze({ outline: 'interior', paperMode: true,  illustratedPaper: false, bg: '#f7f7f4', floor: 0xdad9d3 }),
+  'wool-felt':     Object.freeze({ outline: 'interior', paperMode: true,  illustratedPaper: false, bg: '#f1e9dc', floor: 0xd8cbb8 }),
+  'vinyl-toy':     Object.freeze({ outline: 'interior', paperMode: true,  illustratedPaper: false, bg: '#e8e7e3', floor: 0xd2d0cb }),
 });
 export const artSpec = id => ART_SPEC[id] || ART_SPEC.cel;
 export const artOutlineMode = id => artSpec(id).outline;

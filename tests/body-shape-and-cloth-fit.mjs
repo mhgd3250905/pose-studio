@@ -27,7 +27,8 @@ const {
   isDefaultBodyShape,
   normalizeBodyShape,
 } = await import('../site/body-shape.js');
-const { createTriangleBVH } = await import('../site/cloth-contact.js');
+const THREE = await import('three');
+const { createTriangleBVH, skinMeshToWorld } = await import('../site/cloth-contact.js');
 const { createLatticeBind } = await import('../site/garment-fit.js');
 
 const args = process.argv.slice(2);
@@ -144,6 +145,31 @@ console.log('[2/4] Testing refittable triangle BVH & sparse 22 mm lattice transf
   const out = lattice.transferDelta(bodyDelta);
   assert.ok(Math.abs(out[0] - 0.02) < 1e-5 && Math.abs(out[1] + 0.01) < 1e-5 && Math.abs(out[2] - 0.03) < 1e-5,
     'Uniform body delta must transfer exactly via 22mm lattice');
+
+  // Regression guard: quantized KHR_mesh_quantization InterleavedBufferAttribute (Int16Array, stride=4, normalized=true)
+  // such as Next 03 CoachV3r3_3 hand primitive must match Three.js getVertexPosition bit-closely without exploding.
+  const qRaw = new Int16Array([29641, 17988, -1144, 0, 16384, -8192, 4096, 0]);
+  const qGeo = new THREE.BufferGeometry();
+  qGeo.setAttribute('position', new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(qRaw, 4), 3, 0, true));
+  qGeo.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(new Uint8Array([0, 0, 0, 0, 0, 0, 0, 0]), 4));
+  qGeo.setAttribute('skinWeight', new THREE.Uint8BufferAttribute(new Uint8Array([255, 0, 0, 0, 255, 0, 0, 0]), 4, true));
+  const qBone = new THREE.Bone();
+  qBone.position.set(0.2, 0.5, -0.1);
+  qBone.updateMatrixWorld(true);
+  const qMesh = new THREE.SkinnedMesh(qGeo, new THREE.MeshBasicMaterial());
+  qMesh.add(qBone);
+  qMesh.bind(new THREE.Skeleton([qBone]));
+  qBone.position.set(0.35, 0.42, 0.05);
+  qBone.rotation.set(0.3, -0.4, 0.2);
+  qMesh.updateMatrixWorld(true);
+  const qOut = new Float32Array(6);
+  skinMeshToWorld(qMesh, qOut, { includeDelta: false });
+  const qRef = new THREE.Vector3();
+  for (let i = 0; i < 2; i++) {
+    qMesh.getVertexPosition(i, qRef).applyMatrix4(qMesh.matrixWorld);
+    const err = Math.hypot(qOut[i * 3] - qRef.x, qOut[i * 3 + 1] - qRef.y, qOut[i * 3 + 2] - qRef.z);
+    assert.ok(err < 1e-5, `Quantized interleaved skinMeshToWorld drifted by ${err} m on vert ${i}`);
+  }
 }
 
 // ---------- Part 2: Live Browser Integration & Visual QA ----------
@@ -209,6 +235,8 @@ try {
   assert.equal(initial.hasBodyTab, true, 'Body tab must be rendered in #nxTabs');
   assert.ok(initial.aoStats.shadedVerts > 0, `Expected non-zero layerAO shaded verts on default outfit, got ${initial.aoStats.shadedVerts}`);
   assert.ok(initial.garmentStats.solveMs < 800, `Expected fast clothFit solveMs (< 800 ms), got ${initial.garmentStats.solveMs} ms`);
+  assert.equal(initial.garmentStats.foldLiftedVerts, 0, `Standing default outfit should not trigger deep fold lift, got ${initial.garmentStats.foldLiftedVerts}`);
+  assert.ok(initial.garmentStats.maxPushMm < 10, `Standing default outfit maxPushMm should stay < 10 mm, got ${initial.garmentStats.maxPushMm} mm`);
   console.log('  Initial stats:', JSON.stringify({ stature: initial.measurements.statureCm, clothFit: initial.garmentStats, layerAO: initial.aoStats }));
 
   // Helper to wait for WebGL redraw after on-demand invalidation

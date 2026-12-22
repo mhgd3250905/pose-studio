@@ -372,16 +372,15 @@ def fitted_top(form, name):
     slack += bell(x,0,34)*bell(y,1300,110)*4
     slack += 3.5*ramp(ax,200,276)
     if long:
-        # Shape the outside of the elbow and taper to a knitted wrist.
+        # Shape the outside of the elbow and taper smoothly to a knitted wrist.
         slack += 1.2*bell(ax,446,39)*(1-ramp(z,-48,-14))
         slack -= 3.7*ramp(ax,550,609)
-        slack += (1.8*bell(ax,573+.21*z,9)-1.2*bell(ax,587+.16*z,8)
-                  + 1.5*bell(ax,600+.04*z,5))
+        slack += 0.65*bell(ax,592,16)
     else:
-        slack += ramp(ax,200,276)*1.6*bell(ax,309,9)
-    slack += 1.6*bell(y,985,7)
-    slack += (3*bell(y,1045+z*.25,14)-1.4*bell(y,1068+z*.27,11))*ramp(ax,45,100)
-    slack += 1.9*bell(y,1032-.14*x,12)*ramp(z,5,75)
+        slack += ramp(ax,200,276)*0.65*bell(ax,309,15)
+    slack += 1.2*bell(y,985,12)
+    slack += 0.9*bell(y,1048,28)*ramp(ax,45,100)
+    slack += 0.6*bell(y,1036,28)*ramp(z,5,75)
     neck = np.asarray(neck)
     slack[neck] = np.array([6,6,6,6.5,7.4,8.6,9,7.5])[:,None]
     p = body+form.normal[ids]*slack[:,None]
@@ -532,7 +531,7 @@ def puffer_jacket(form, name='puffer-jacket'):
     slack += (2.8 - 4.8*sleeve_groove) * sleeve_mask * (1-ramp(ax, 594, 616))
     slack -= 2.2*sleeve_mask*(1-cuff_taper) # sleek lightweight sleeve diameter
     slack -= 7.4*cuff_taper
-    slack += 1.2*bell(ax, 608, 9) - 0.8*bell(ax, 620, 6)
+    slack += 0.55*bell(ax, 608, 15)
 
     # Smooth transition across neck yoke rings 0..7 before rising into the stand-up puffer collar.
     neck_arr = np.asarray(neck[:8])
@@ -676,15 +675,15 @@ def oversized_long(form, name='oversized-long'):
     # Subtle soft gravity fullness along the back & front lower hem (never clingy).
     slack += 3.5*hem_zone*ramp(-z, 18, 78)*torso_mask
     slack += 2.8*hem_zone*ramp(z, 22, 82)*torso_mask
-    # Crisp, minimal drape folds just above hem & side ribs.
-    slack += (2.0*bell(y, 932 + 0.14*z, 16) - 1.0*bell(y, 958 + 0.14*z, 13))*ramp(ax, 55, 125)*torso_mask
-    slack += 1.4*bell(y, 908, 7)*torso_mask
+    # Gentle smooth drape fullness along hem & wrist cuff (zero harsh static pinch creases).
+    slack += 0.8*bell(y, 938, 28)*ramp(ax, 55, 125)*torso_mask
+    slack += 0.6*bell(y, 908, 13)*torso_mask
 
     # Clean, structured relaxed streetwear sleeves: smooth straight-relaxed tube from dropped shoulder
     # through elbow & forearm, tapering gently & cleanly into the ribbed wrist cuff (no mid-arm bulge).
     cuff_taper = ramp(ax, 540, 624)
     slack += (2.0 - 5.2*cuff_taper) * sleeve_mask
-    slack += (1.2*bell(ax, 582 + 0.14*z, 10) - 0.7*bell(ax, 598 + 0.12*z, 8))*sleeve_mask
+    slack += 0.5*bell(ax, 586, 18)*sleeve_mask
 
     # Clean ribbed athletic crew neck.
     neck = np.asarray(neck)
@@ -723,7 +722,7 @@ def oversized_long(form, name='oversized-long'):
 # Height, crease line, half width, back, front. The trouser block deliberately
 # spans the hollow behind the shin instead of following the calf contour.
 LEG = [
-    (115,85,56,-71,49), (133,85,57,-72,52), (159,85,65,-81,63),
+    (115,85,56,-71,49), (133,85,60,-75,56), (159,85,65,-81,63),
     (197,86,69,-85,71), (250,87,70,-91,69), (360,88,74,-98,69),
     (455,88,76,-88,80), (510,88,78,-80,91), (585,89,81,-79,97),
     (685,91,86,-81,106), (760,92,89,-85,110), (870,92,90,-98,111)]
@@ -764,7 +763,7 @@ def loose_pants(form, *, shorts=False, parachute=False, denim=False):
         rise = ramp(h,920,1030)
         y = h - 6*rise*np.cos(phi) - 18*(1-ramp(h,870,950))
         if not denim:
-            z += 3*bell(abs(x),64,19)*ramp(z,15,90)*bell(h,927,72)
+            z += 1.4*bell(abs(x),64,28)*ramp(z,15,90)*bell(h,927,72)
         z -= (4.5 if denim else 6)*bell(abs(x),67,54)*ramp(-z,29,78)*bell(h,902,66)
         points.extend(np.column_stack((x,y,z)))
 
@@ -813,13 +812,11 @@ def loose_pants(form, *, shorts=False, parachute=False, denim=False):
             # Keep inner-leg ease inside its own half of the pattern.
             outside = ramp(s,-.85,.55)
             if denim:
-                # Heavyweight 14oz straight street denim: crisp sculptural silhouette, zero nylon knee pleats,
-                # two structured diagonal denim stack breaks cleanly resting above the sneaker vamp,
-                # and subtle crisp rear-knee relaxation.
-                fold = (5.4*bell(h,126-14*s,16)-3.0*bell(h,158-12*s,15)
-                        + 3.6*bell(h,202+16*s,22)-1.8*bell(h,236+14*s,20))
-                fold += (2.4*bell(h,485-16*s,24)-1.6*bell(h,450-14*s,20))*ramp(-c,-.15,.80)
-                fold += (1.6*np.sin(4*theta+h*.002)+1.0*np.cos(6*theta-h*.003))*ramp(h,110,200)*(1-ramp(h,680,820))
+                # Heavyweight 14oz straight street denim: crisp sculptural silhouette with subtle
+                # smooth shoe-stack drape above the sneaker vamp and gentle rear-knee ease.
+                fold = 1.6*bell(h,136-8*s,28) + 0.7*bell(h,204+8*s,36)
+                fold += 0.6*bell(h,482,40)*ramp(-c,-.15,.80)
+                fold += (0.45*np.sin(4*theta+h*.002)+0.25*np.cos(6*theta-h*.003))*ramp(h,115,205)*(1-ramp(h,680,820))
                 p[:,0] += sign*s*fold*outside
                 p[:,2] += c*fold
                 hem_blend = 1-ramp(h,hem_height,170)
@@ -827,15 +824,12 @@ def loose_pants(form, *, shorts=False, parachute=False, denim=False):
                 back_drop = -4.5*ramp(-c,.15,.85)
                 p[:,1] += (front_lift + back_drop + 1.8*s)*hem_blend
             elif parachute:
-                # Articulated parachute knee tucks (upper & lower pleats across front/outer knee),
-                # clean wide-leg stacking breaks above the sneaker vamp, and smooth nylon drape.
+                # Wide relaxed parachute silhouette with smooth gentle knee ease & soft shoe-stack fullness
+                # (zero harsh static crease cliffs in standing poses while staying roomy in deep bends).
                 front_knee = ramp(c,-.35,.72)
-                fold = (4.8*bell(h,132-18*s,19)-2.6*bell(h,164-16*s,17)
-                        + 3.4*bell(h,208+18*s,25)-1.8*bell(h,242+16*s,22))
-                fold += (4.8*bell(h,538+10*s,21)-2.8*bell(h,506+8*s,16)
-                         + 4.5*bell(h,468+12*s,21)-2.5*bell(h,434+10*s,18))*front_knee
-                fold += 3.0*bell(h,578-18*s,28)*outside
-                fold += (2.4*np.sin(4*theta+h*.0025)+1.4*np.cos(6*theta-h*.004))*ramp(h,105,195)*(1-ramp(h,690,835))
+                fold = 1.6*bell(h,140-10*s,30) + 0.8*bell(h,210+10*s,38)
+                fold += 1.4*bell(h,496,54)*front_knee + 0.7*bell(h,570,44)*outside
+                fold += (0.55*np.sin(4*theta+h*.002)+0.30*np.cos(6*theta-h*.003))*ramp(h,110,200)*(1-ramp(h,690,835))
                 p[:,0] += sign*s*fold*outside
                 p[:,2] += c*fold
                 # Front of the wide open hem gently breaks higher above the sneaker vamp/laces,
@@ -845,11 +839,11 @@ def loose_pants(form, *, shorts=False, parachute=False, denim=False):
                 back_drop = -5.0*ramp(-c,.15,.85)
                 p[:,1] += (front_lift + back_drop + 2.0*s)*hem_blend
             else:
-                fold = (5*bell(h,165-24*s,15)-3*bell(h,188-24*s,13)
-                        + 3.5*bell(h,222+19*s,22)-2*bell(h,249+17*s,21))
-                fold += (4*bell(h,469+30*s,25)-3*bell(h,437+30*s,19))*ramp(c,-.6,.72)
-                fold += 3*bell(h,540-23*s,26)*outside
-                fold += (2.6*np.sin(5*theta+h*.003)+1.7*np.cos(8*theta-h*.005))*ramp(h,130,205)*(1-ramp(h,670,820))
+                # Clean tailored relaxed athletic drape: subtle natural cuff fullness & smooth front-knee
+                # ease without harsh static diagonal knee trenches or sharp ankle pinch creases.
+                fold = 1.4*bell(h,168-10*s,28) + 0.7*bell(h,228+10*s,36)
+                fold += 0.85*bell(h,488,48)*ramp(c,-.45,.75)
+                fold += (0.5*np.sin(4*theta+h*.002)+0.3*np.cos(6*theta-h*.003))*ramp(h,140,215)*(1-ramp(h,670,820))
                 p[:,0] += sign*s*fold*outside
                 p[:,2] += c*fold
                 if shorts:
@@ -1004,11 +998,11 @@ def jumpsuit(form, name='jumpsuit'):
     # tapering into a crisp ribbed ankle cuff right above the sneakers.
     ankle_taper = 1 - ramp(y, 115, 168)
     slack += (1.2*bell(y, 640, 145) + 2.2*bell(y, 285, 110)*ramp(-z, 5, 58) - 1.6*ankle_taper) * leg_mask
-    slack += (1.1*bell(y, 132, 7) - 0.7*bell(y, 120, 5)) * leg_mask
+    slack += 0.45*bell(y, 130, 12) * leg_mask
     # Sleek fitted sleeves tapering cleanly to a ribbed wrist cuff.
     cuff_taper = ramp(ax, 555, 626)
     slack += (0.8*bell(ax, 446, 38)*(1 - ramp(z, -48, -14)) - 2.2*cuff_taper) * sleeve_mask
-    slack += (1.1*bell(ax, 602, 7) - 0.7*bell(ax, 616, 5)) * sleeve_mask
+    slack += 0.45*bell(ax, 604, 12) * sleeve_mask
     # Crisp subtle vertical center-front zipper channel (runs from stand collar down past waist).
     front_zip = bell(x, 0, 9.5)*ramp(z, 25, 68)*ramp(y, 925, 960)*(1 - ramp(y, 1435, 1465))
     slack -= 1.8*front_zip

@@ -418,6 +418,16 @@ void main() {
   float neckSeam = threadLine(vEdgeDistance.x, uBandWidth.x, 0.0009, aa.x);
   float cuffSeam = threadLine(vEdgeDistance.y, uBandWidth.y-0.0015, 0.00065, aa.y)
                  + threadLine(vEdgeDistance.y, uBandWidth.y-0.0046, 0.00065, aa.y);
+  #if ART_STYLE == 17
+  // Subtle hand-stitched wool felt rhythm along neckline and cuffs.
+  float feltDash = smoothstep(-0.15, 0.25, sin((vObjPos.x + vObjPos.y + vObjPos.z) * 240.0));
+  neckSeam *= 0.48 + 0.52 * feltDash;
+  cuffSeam *= 0.48 + 0.52 * feltDash;
+  #elif ART_STYLE == 18
+  // Clean molded designer-toy trim groove (smooth continuous recessed seam, no fabric threads).
+  neckSeam *= 0.58;
+  cuffSeam *= 0.48;
+  #endif
   float fabricTone = 1.0 - 0.105 * band.x - 0.058 * band.y
                          - 0.25 * neckSeam - 0.20 * cuffSeam;
   alb *= fabricTone; shc *= fabricTone;
@@ -1269,13 +1279,13 @@ function syncOutlineColors() {
     cel: BG, shinkai: '#ebf3fc', indie: '#fbf6ee', pen: '#fdfcf9', sketch: '#c4b7a4',
     watercolor: '#eceae4', oil: '#e8dfd0', 'oil-classic': '#ede5d6', gouache: '#f1e9da', arcane: '#d6d3cd',
     ghibli: '#cce2d0', 'cel-anime': '#ccebfb', 'court-ink': '#ede4d8',
-    'pop-noir': '#cfd5f5', risograph: '#f4efe4', 'concept-paint': '#d8e0e7', 'fashion-ink': '#f7f7f4',
+    'pop-noir': '#cfd5f5', risograph: '#f4efe4', 'concept-paint': '#d8e0e7', 'fashion-ink': '#f7f7f4', 'wool-felt': '#f1e9dc', 'vinyl-toy': '#e8e7e3',
   };
   const FLOOR_BY_ART = {
     cel: 0xe6dccd, shinkai: 0xdce7f5, indie: 0xeee6d8, pen: 0xf1f0ec, sketch: 0xb2a490,
     watercolor: 0xe2dfd8, oil: 0xd8cdb8, 'oil-classic': 0xdccfb9, gouache: 0xe3d8c4, arcane: 0xc2beb6,
     ghibli: 0xacc58c, 'cel-anime': 0xf5d65a, 'court-ink': 0xc18251,
-    'pop-noir': 0x959ece, risograph: 0xc8c3b4, 'concept-paint': 0xb4bfc9, 'fashion-ink': 0xdad9d3,
+    'pop-noir': 0x959ece, risograph: 0xc8c3b4, 'concept-paint': 0xb4bfc9, 'fashion-ink': 0xdad9d3, 'wool-felt': 0xd8cbb8, 'vinyl-toy': 0xd2d0cb,
   };
   const applyArt = mode => {
     curArt = ART_MODES.includes(mode) ? restoreArtId(mode, isNextStudio) : 'cel';

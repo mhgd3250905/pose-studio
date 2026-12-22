@@ -1,10 +1,10 @@
-# Pose Studio V4 的 16 种画风与实时场景
+# Pose Studio V4 的 18 种画风与实时场景
 
 > 本地画风与展台场景调整见 [迭代台账](CHANGELOG.md) 第 61 至 63 轮、第 65 轮和第 70 轮。前版记录见第 47、58 轮。
 
 ## 1. 功能概览
 
-新版工作台的实时编辑视口与高清棚拍导出共用 16 种画风和 7 个实景（含 3 套街舞与嘻哈涂鸦艺术展台），默认场景为阳光练舞室。
+新版工作台的实时编辑视口与高清棚拍导出共用 18 种画风和 7 个实景（含 3 套街舞与嘻哈涂鸦艺术展台），默认场景为阳光练舞室。
 
 - 摆动作时即可实时预览「动作 × 画风 × 实景光影与接触投影」的整体视觉效果。
 - 拍照可选择任一实景或「纯透明」。可选画幅有 `1:1`、`3:4`、`16:9`，也可添加海报脚签。
@@ -34,6 +34,8 @@
 | 14 | `14` | `risograph` | **孔版印画** | **无外框**（MSAA 剪影）+ 细钴蓝内部线 | 暖米白未涂布纸感 + 钴蓝/荧光珊瑚/赭黄三色叠印 + 旋转圆形网点过渡 + 克制内部轻错版 |
 | 15 | `15` | `concept-paint` | **概念手绘** | **无外框**（MSAA 剪影）+ 断续暖炭笔细线 | 3D 物体空间锁面平头水粉厚涂笔触（旋转不漂移）+ 自然暖肤焦糖影 + 白衣冷灰紫影 + 纯哑光零塑料高光 |
 | 16 | `16` | `fashion-ink` | **潮漫线稿** | 0.9px 精密针管笔外框与结构线（MSAA） | 极细均匀建筑针管线 + 阴影色指线（暗面边缘细描边）+ 低饱和冷灰褐平涂 + 漫画级纯黑闭塞墨块 |
+| 17 | `17` | `wool-felt` | **手工毛毡** | 无卡通描边（MSAA + 屏幕空间轮廓绒毛边） | 日系微缩羊毛毡材质：3D 锁面短簇交错羊毛微纤维、柔软多次散射暖影、逆光绒面光晕、亮面黑玻璃珠豆豆眼与自然外溢细飞毛（兼容实景与纯透明导出） |
+| 18 | `18` | `vinyl-toy` | **潮玩搪胶** | 无卡通描边（MSAA + 组装微拼缝影） | 亲肤柔雾磨砂 PVC 潮玩质感：`toonN` 主导平滑大动作光影、极细微喷砂颗粒、低反光丝绒柔光箱塑形与克制柔雾眼珠（兼容实景与纯透明导出） |
 
 V4 读取旧场景 `none` 或 `zaun` 时回到阳光练舞室。`transparent` 仅用于拍照导出。旧版 `/?studio=classic` 仍保留「极简 · 画风底图」和「祖安底城」。旧版的夏日原野和室内球馆底图分别由 `site/art-summer.js` 和 `site/art-court.js` 在首次使用时绘制并缓存。
 
@@ -64,7 +66,7 @@ V4 读取旧场景 `none` 或 `zaun` 时回到阳光练舞室。`transparent` �
 - **固定世界坐标与 360° 防遮挡**：场景固定于 `y = 0` 世界平面（展台顶面平齐 `y = 0`，外围沉降地板自然衔接），旋转相机时不产生晕动；带背墙场景绕到墙后自动隐藏，展台类场景采用 360° 连续无缝弧幕消除地平线断层。
 - **相对高度感知接触硬化投影**：正交阴影相机捕获实时蒙皮（含 DQS、独立换装衣物与头发）的剪影与相对承影面高度；采用交错梯度旋转 Vogel PCF 消除同心锯齿环，并叠加强化鞋底微接触 AO（`h < 8.5 cm`）。
 - **双档性能策略**：实时编辑模式使用 `512×512` 阴影图并采用「骨骼变动脏标记 + 节流刷新」（静止旋转视角 0 阴影重绘开销）；拍照导出自动切至 `1024×1024` 高清投影重渲。
-- **画风统一联动与抗色带**：场景光照（主光、天光、地反光、轮廓背光）通过共享 uniform 实时作用于主体、独立换装与头发；展台与舞台通过 `stylizeStage` 在全部 17 个着色编号下消除渐变色带并保留涂鸦与霓虹色彩活力。
+- **画风统一联动与抗色带**：场景光照（主光、天光、地反光、轮廓背光）通过共享 uniform 实时作用于主体、独立换装与头发；展台与舞台通过 `stylizeStage` 在全部 18 个着色编号下消除渐变色带并保留涂鸦与霓虹色彩活力。
 
 ---
 
@@ -72,7 +74,7 @@ V4 读取旧场景 `none` 或 `zaun` 时回到阳光练舞室。`transparent` �
 
 为解决 Windows ANGLE D3D11（FXC）下多分支巨型着色器导致网页刷新主线程卡死 20 秒的问题，`r4.2` 引入以下渲染架构：
 
-1. **按画风 `#define ART_STYLE <0..16>` 分治编译**：`toon-r6.js`、`ssoutline.js`、`photo-scenes.js` 与 `photo-stages.js` 均在编译期裁剪非当前画风分支，大幅缩短单个 shader 的 HLSL 翻译与优化时间。
+1. **按画风 `#define ART_STYLE <0..18>` 分治编译**：`toon-r6.js`、`ssoutline.js`、`photo-scenes.js` 与 `photo-stages.js` 均在编译期裁剪非当前画风分支，大幅缩短单个 shader 的 HLSL 翻译与优化时间。
 2. 厚涂油画和复古水粉用 Kuwahara 滤镜融合色块。眉毛、眼睛和嘴部保留细节，衣服与背景保留大笔触。柔绘油画和双城之战沿笔触方向采样 5 个点，跳过色差过大的邻点。
 3. **非阻塞编译检查**：默认设置 `renderer.debug.checkShaderErrors = false`（避免每次 `linkProgram` 触发同步 `gl.getProgramInfoLog` 阻塞主线程）；V4 开发核验时用 `?studio=next&gldebug=1` 即可开启完整同步校验。
 
@@ -85,7 +87,7 @@ V4 读取旧场景 `none` 或 `zaun` 时回到阳光练舞室。`transparent` �
 旧版的极简场景按界面明暗选用底色，普通导出使用浅色纸底。参考图置底、真实场景和透明导出都不叠加纸底。钢笔排线固定在画面上，油画的大笔触跟随人物。
 
 ### 相关 URL 参数速查
-- `?studio=next&art=cel|shinkai|indie|pen|watercolor|oil|oil-classic|gouache|arcane|ghibli|cel-anime|court-ink|pop-noir|risograph|concept-paint|fashion-ink` 指定新版初始画风。
+- `?studio=next&art=cel|shinkai|indie|pen|watercolor|oil|oil-classic|gouache|arcane|ghibli|cel-anime|court-ink|pop-noir|risograph|concept-paint|fashion-ink|wool-felt|vinyl-toy` 指定新版初始画风。
 - `?studio=next&scene=battle-stage|graffiti-cypher|neon-block|dancehall|rooftop|court|stage` 指定新版初始场景。
 - `?studio=next&gldebug=1`：开启 Three.js `renderer.debug.checkShaderErrors` 同步着色器校验（默认关闭）
 - 旧版 `?spinenorm=0`：关闭下胸椎前凸中立化校正（与 `r4.1` 之前站姿对照）

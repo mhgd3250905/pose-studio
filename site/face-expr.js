@@ -116,6 +116,8 @@ export const FACE_PALETTE_BY_ART = {
   risograph:     { ink: '#12234e', white: '#f4efe4', inner: '#f25c43', tear: '#1f4ea3' },
   'concept-paint': { ink: '#241c1a', white: '#f7f9fa', inner: '#c95a4e', tear: '#8ba7c4' },
   'fashion-ink':   { ink: '#141212', white: '#f7f7f4', inner: '#a86a62', tear: '#8e9496' },
+  'wool-felt':     { ink: '#2c211f', white: '#f5efe2', inner: '#b8534c', tear: '#72bce8' },
+  'vinyl-toy':     { ink: '#23242a', white: '#f4f3ef', inner: '#c45c56', tear: '#6fbce8' },
 };
 
 /* ---------- 3D 贴合人脸曲面的水密几何体构造 ---------- */
@@ -309,18 +311,61 @@ function tagFaceMesh(m) {
 // a lower iris and a catchlight in eye-local coordinates for animation cels.
 function animationEyeMaterial() {
   return new THREE.ShaderMaterial({
-    uniforms: { vivid: { value: false }, court: { value: false } },
+    uniforms: { vivid: { value: false }, court: { value: false }, felt: { value: false }, vinyl: { value: false } },
     vertexShader: `
       varying vec2 iris;
+      varying vec3 vBeadN;
       void main() {
         iris = position.xy;
+        vBeadN = normalize(normalMatrix * normal);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
       }`,
     fragmentShader: `
       varying vec2 iris;
+      varying vec3 vBeadN;
       uniform bool vivid;
       uniform bool court;
+      uniform bool felt;
+      uniform bool vinyl;
       void main() {
+        if (vinyl) {
+          // Soft-touch matte-satin painted vinyl figurine eye (restrained softbox dome, zero harsh glare)
+          vec3 n = normalize(vBeadN);
+          vec3 base = vec3(0.011, 0.0115, 0.014);
+          float dome = smoothstep(0.08, 0.92, clamp(n.z, 0.0, 1.0));
+          float softKey = smoothstep(0.12, 0.90, dot(n, normalize(vec3(-0.38, 0.72, 0.58))));
+          vec3 col = base + vec3(0.024, 0.025, 0.029) * softKey * dome;
+          float d1 = length((iris - vec2(-0.24, 0.28)) * vec2(0.95, 1.15));
+          float aa1 = clamp(0.65 * fwidth(d1), 0.025, 0.16);
+          float softCatch = (1.0 - smoothstep(0.17 - aa1, 0.17 + aa1, d1)) * 0.42;
+          col = mix(col, vec3(0.84, 0.85, 0.87), softCatch);
+          gl_FragColor = vec4(col, 1.0);
+          #include <colorspace_fragment>
+          return;
+        }
+        if (felt) {
+          // Polished Japanese black glass safety-bead eye tucked into matte wool felt:
+          // deep obsidian dome, crisp warm studio-window catchlight & soft lower glass bounce.
+          vec3 n = normalize(vBeadN);
+          vec3 base = vec3(0.0045, 0.0036, 0.0034);
+          float dome = smoothstep(0.05, 0.92, clamp(n.z, 0.0, 1.0));
+          float upperEnv = smoothstep(0.15, 0.88, dot(n, normalize(vec3(-0.35, 0.78, 0.52))));
+          float lowerRefl = smoothstep(0.52, 0.94, dot(n, normalize(vec3(0.42, -0.62, 0.66))));
+          vec3 col = base + vec3(0.032, 0.028, 0.025) * upperEnv * dome + vec3(0.068, 0.052, 0.042) * lowerRefl;
+          // Crisp primary studio-window specular bead highlight + tiny secondary pin glint
+          float d1 = length((iris - vec2(-0.27, 0.31)) * vec2(0.86, 1.18));
+          float aa1 = clamp(0.65 * fwidth(d1), 0.018, 0.14);
+          float glint1 = 1.0 - smoothstep(0.22 - aa1, 0.22 + aa1, d1);
+          float d2 = length((iris - vec2(0.24, -0.34)) * vec2(1.15, 1.25));
+          float aa2 = clamp(0.65 * fwidth(d2), 0.02, 0.16);
+          float glint2 = (1.0 - smoothstep(0.11 - aa2, 0.11 + aa2, d2)) * 0.42;
+          float fres = pow(1.0 - clamp(n.z, 0.0, 1.0), 3.0) * 0.095;
+          col += vec3(0.18, 0.16, 0.14) * fres;
+          col = mix(col, vec3(1.0, 0.985, 0.94), clamp(glint1 + glint2, 0.0, 1.0));
+          gl_FragColor = vec4(col, 1.0);
+          #include <colorspace_fragment>
+          return;
+        }
         vec3 ink = vivid ? vec3(.006,.004,.022) : vec3(.036,.017,.009);
         vec3 tint = vivid ? vec3(.058,.33,.56) : vec3(.268,.098,.027);
         float warm = (1.-smoothstep(.68,.86,length(iris))) * (1.-smoothstep(-.54,-.13,iris.y));
@@ -858,9 +903,13 @@ export function buildFaceRig(head, zAt) {
     for (const spot of highlights) spot.visible = artId === 'indie' || artId === 'oil-classic' || artId === 'arcane' || artId === 'pop-noir' || artId === 'risograph' || artId === 'concept-paint' || artId === 'fashion-ink';
     animatedEye.uniforms.vivid.value = artId === 'cel-anime';
     const court = artId === 'court-ink';
+    const felt = artId === 'wool-felt';
+    const vinyl = artId === 'vinyl-toy';
     animatedEye.uniforms.court.value = court;
+    animatedEye.uniforms.felt.value = felt;
+    animatedEye.uniforms.vinyl.value = vinyl;
     courtStrokes(court);
-    const usePaintedEye = artId === 'ghibli' || artId === 'cel-anime' || court;
+    const usePaintedEye = artId === 'ghibli' || artId === 'cel-anime' || court || felt || vinyl;
     for (const eye of dotEyes) eye.material = usePaintedEye ? animatedEye : inkMat;
   };
 

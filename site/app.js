@@ -305,7 +305,7 @@ const floor = new THREE.Mesh(new THREE.CircleGeometry(2, 48).rotateX(-Math.PI / 
 floor.position.y = -0.001; scene.add(floor);
 // v4r3 主题：只换地面圆颜色（toon 画法、圆环、辅助线不变）；导出用浅色（见 hideForExport）
 // On paper the regular grey ground disc cuts across the illustration.
-const paperModes = new Set(['indie','pen','oil-classic','arcane','ghibli','cel-anime','court-ink','pop-noir','risograph','concept-paint','fashion-ink']);
+const paperModes = new Set(['indie','pen','oil-classic','arcane','ghibli','cel-anime','court-ink','pop-noir','risograph','concept-paint','fashion-ink','wool-felt','vinyl-toy']);
 const lightPaper = new THREE.Color(0xf4efe6), darkPaper = new THREE.Color(0x262933);
 function applySceneTheme() {
   const L = floor.userData.light;
@@ -4512,7 +4512,7 @@ document.querySelectorAll('.dd > button').forEach(b => b.onclick = e => { e.stop
 addEventListener('click', e => { if (!e.target.closest('.dd')) closeMenus(); });
 document.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => { closeMenus(); doExport(b.dataset.ex); });
 const PHOTO_THEMES = PHOTO_SCENES;
-const illustratedPaper = id => id === 'ghibli' || id === 'cel-anime' || id === 'court-ink' || id === 'pop-noir' || id === 'risograph' || id === 'concept-paint' || id === 'fashion-ink';
+const illustratedPaper = id => id === 'ghibli' || id === 'cel-anime' || id === 'court-ink' || id === 'pop-noir' || id === 'risograph' || id === 'concept-paint' || id === 'fashion-ink' || id === 'wool-felt' || id === 'vinyl-toy';
 const PHOTO_LEGACY = { dark: 'stage', sunset: 'rooftop', slate: 'dancehall', studio: 'dancehall', gallery: 'dancehall' };
 const PHOTO_RATIOS = {
   '3:4':  [1440, 1920, 600, 800, 2160, 2880],

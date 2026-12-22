@@ -45,10 +45,12 @@
 
 身高步长 0.5，其余步长 1。默认 `pinHeight:true` 保持目标身高，设为 `false` 可让身高随比例变化。用 `bodyShape.measurements.statureCm` 和 `headRatio` 核对实际身高与头身比。静态支撑姿势换体型后可加 `--ground`，并检查 `analysis.contacts` 和 `analysis.insideSupport`。腾空动作需保留原有离地高度。
 
-## 16 种画风 `look.art`
+## 18 种画风 `look.art`
 
 | ID | 名称 | 选用建议 |
 |---|---|---|
+| `vinyl-toy` | 潮玩搪胶 | 亲肤柔雾磨砂 PVC 盲盒手办质感：平滑法线主导防大动作露不平、低反光棚拍柔光与组装微拼缝影 |
+| `wool-felt` | 手工毛毡 | 日系微缩手工羊毛毡质感：细腻羊毛纤维、逆光绒晕、外溢细飞毛与亮面黑玻璃珠豆豆眼，动作与服装辨识度高 |
 | `court-ink` | 灌篮手绘 | 默认运动画风，硬边色块与细轮廓，适合街头球场 |
 | `pop-noir` | 先锋海报 | 无外框、自然肤色明暗二分、冷紫暗面与珊瑚侧逆光，适合潮流海报与 `battle-stage` / `neon-block` |
 | `risograph` | 孔版印画 | 暖米白纸感、钴蓝/珊瑚/赭黄三色叠印与圆形网点，适合艺术书与插画定格 |
