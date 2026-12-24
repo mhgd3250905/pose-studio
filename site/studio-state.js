@@ -8,6 +8,7 @@ export const prefix = onlinePrefix || (isNextStudio ? 'next:' : '');
 const nativeWorkspace = isNextStudio && !onlinePrefix &&
   ['127.0.0.1', 'localhost', '[::1]'].includes(globalThis.location?.hostname);
 export const trial = nativeWorkspace && new URLSearchParams(location.search).get('trial') === '1';
+export const feltTrial = trial && new URLSearchParams(location.search).get('felt04') === '1';
 export const draftRefKey = nativeWorkspace ? 'next03DraftRef' : 'draftRef';
 const documentKeys = new Set(['ps4-draft', 'ps4-pending', 'ps4-active-char']);
 // Online documents have their own full-project recovery records. Never seed
@@ -17,7 +18,7 @@ function scopedStorage(name) {
   const memory = new Map();
   const target = trial ? 'sessionStorage' : name;
   function keyFor(key) {
-    if (trial) return prefix + 'next03:trial:' + name + ':' + key;
+    if (trial) return prefix + (feltTrial ? 'felt04:trial:' : 'next03:trial:') + name + ':' + key;
     return prefix + (nativeWorkspace && documentKeys.has(key) ? 'next03:' : '') + key;
   }
   return {

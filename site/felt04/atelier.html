@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>Next 04 · 手臂与手掌</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#40322e;font:14px/1.5 "Microsoft YaHei",sans-serif;background:#f9f4eb}
+main{height:100dvh;min-height:420px;display:flex;flex-direction:column}
+header,footer,nav,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,footer{justify-content:space-between;padding:18px 3.5vw}
+header{border-bottom:1px solid #40322e1a}footer{border-top:1px solid #40322e1a}
+b{font:700 12px monospace;letter-spacing:.15em;color:#ae462e}
+h1{font-size:21px;margin:2px 0;letter-spacing:.04em}
+button{font:inherit;cursor:pointer;color:inherit;border:1px solid #443b332e;background:transparent;border-radius:20px;padding:7px 16px}
+button:hover{background:#f2e5d1}button.on{background:#853b29;border-color:transparent;color:white}
+#view{position:relative;flex:1;overflow:hidden;min-height:200px;background:radial-gradient(ellipse at 46% 39%,#f5eee0,#e3d7c5 84%,#dacfbb)}
+canvas{width:100%;height:100%;display:block;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}
+#status{position:absolute;inset:48% 0 auto;text-align:center;pointer-events:none}
+small{color:#76685c;font-size:13px}input{width:clamp(120px,15vw,280px);accent-color:#853b29}
+output{min-width:39px;font-variant-numeric:tabular-nums}
+@media(max-width:830px){button{padding:5px 10px}header,footer{padding:10px 12px}body{font-size:13px}h1{font-size:17px}small{display:none}.row,nav{gap:5px}}
+</style>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.min.js"}}</script>
+</head><body><main>
+<header><div><b>NEXT 04　/　形体研究</b><h1>手臂与手掌</h1></div>
+<nav id="angle"><button value="full">整臂</button><button value="palm">掌心</button><button value="back">手背</button><button value="side">侧面</button></nav>
+<nav id="surface"><button value="wool">柔绒</button><button value="clay">素模</button></nav><button id="cover" aria-pressed="true">隐藏短袖</button>
+</header>
+<section id="view"><div id="status">正在构建手臂和五指…</div></section>
+<footer><nav id="pose"><button value="ease">自然放松</button><button value="spread">张开</button><button value="curl">半握</button></nav>
+<label class="row">屈肘<input id="bend" type="range" min="0" max="150" value="38"><output id="degree"></output></label>
+<div class="row"><small>拖动旋转 · 滚轮缩放</small><button id="reset">恢复视角</button></div></footer>
+</main><script type="module" src="./atelier.js"></script></body></html>

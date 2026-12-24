@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>屈肘实验 · Next 04</title>
+<link rel="icon" href="../pose.svg">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3efe7;color:#302d29;font:15px/1.55 "Microsoft YaHei",system-ui,sans-serif}
+main{width:min(1450px,96vw);margin:2.6vh auto}header,.row,.angles,.modes,.legend{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,.row{justify-content:space-between}
+h1{font-size:clamp(24px,2.15vw,34px);letter-spacing:.02em;margin:0 0 3px;font-weight:700}
+p{margin:0;color:#69635b}small{font-size:12px;color:#955135;letter-spacing:.13em;font-weight:700}
+#stage{margin:20px 0 16px;display:grid;grid-template-columns:1fr 1fr;gap:2px;background:#fffcf5;border-radius:19px;overflow:hidden;border:1px solid #dbd3c6;position:relative;isolation:isolate;touch-action:none;cursor:grab}
+article{padding:20px 22px 10px;background:radial-gradient(ellipse at 40% 28%,#fcfaf6 12%,#e7ddce 110%);position:relative}
+article b{font-size:18px;font-weight:650}article b span{display:inline-grid;place-items:center;color:#fff;background:#70655d;border-radius:50%;width:28px;height:28px;font-size:14px;margin-right:10px}
+article+article b span{background:#b44b33}article p{font-size:14px;margin:6px 0 0 38px}
+.frame{width:100%;aspect-ratio:1.83;margin:10px 0}canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.readout{display:flex;align-items:center;justify-content:space-between;border-top:1px solid #45332920;color:#716453;font-size:14px;padding:9px 0 3px}.readout strong{font:600 20px system-ui;color:#713e2d}
+button{font:inherit;font-size:14px;border-radius:10px;border:1px solid #dad2c6;background:#fffdf8;cursor:pointer;color:inherit;padding:8px 15px;white-space:nowrap}
+button:hover{border-color:#b67055}button[aria-pressed=true],#play{color:white;background:#a4422e;border-color:#a4422e}
+#slider{flex:auto;accent-color:#a4422e;min-width:100px;height:28px;cursor:pointer}
+output{font:bold 34px/1.2 system-ui;font-variant-numeric:tabular-nums;width:90px;text-align:center}
+.legend{border-top:1px solid #d5cdc1;padding:16px 0;margin-top:20px;justify-content:space-between}#measure{font-size:15px;color:#74442f;font-weight:bold}
+@media(max-width:820px){main{margin:12px auto;width:94vw}#stage{grid-template-columns:1fr;margin:12px 0}article{padding:10px 10px 2px}article p{font-size:12px;margin-top:2px}.modes,.angles{gap:5px}button{padding:6px 10px}.angles{width:100%;justify-content:space-between}.angles button{flex:1}output{font-size:26px;width:70px}header p,.legend p{font-size:13px}article b{font-size:16px}.legend{margin-top:10px;padding-top:10px}}
+</style>
+<main>
+<header><div><small>NEXT 04　 /　毛绒手臂</small><h1>弯曲时，绒毛能藏住接缝吗？</h1>
+<p>同一副骨架、相同的外轮廓。拖动画面可转动视角。</p></div>
+<div class="modes"><button id="core" aria-pressed="false">只看内芯</button><button id="zoom" aria-pressed="false">肘部特写</button><button id="reset">正面</button></div></header>
+<div id="stage">
+<article><b><span>A</span>粗内芯 · 短绒</b><p>内芯占半径 95%，肘部约 2 毫米短绒</p><div class="frame"></div><div class="readout">内芯向肘窝重叠<strong></strong></div></article>
+<article><b><span>B</span>细内芯 · 长绒</b><p>内芯占半径 45%，肘部约 22 毫米长绒</p><div class="frame"></div><div class="readout">内芯向肘窝重叠<strong></strong></div></article>
+</div>
+<div class="row"><button id="play">播放屈伸</button><output>150°</output><input id="slider" type="range" min="0" max="150" step="1" value="150" aria-label="屈肘角度">
+<div class="angles"></div></div>
+<div class="legend"><p>从肘心沿内夹角平分线，测到两段内芯共同覆盖区的边缘。伸直时也包含圆头的重叠。</p><div id="measure"></div></div>
+<p>两段独立旋转，绒毛可相互穿过。未加入碰撞、挤压或自动修形。</p>
+</main>
+<script type="module" src="./arm-lab.js"></script>
+</html>

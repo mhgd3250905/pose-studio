@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { isNextStudio, localStorage, sessionStorage, savedStudioBase } from './studio-state.js';
+import { isNextStudio, localStorage, sessionStorage, savedStudioBase, feltTrial } from './studio-state.js';
 import { GLTFLoader } from 'three/addons/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { TransformControls } from 'three/addons/TransformControls.js';
@@ -663,7 +663,7 @@ const LIVE_SCENE_CATALOG = [
   { id: 'neon-block',      short: '霓虹台', name: '霓虹涂鸦台', sub: '赛博霓虹光管、潮酷涂鸦台与湿地面反光', sw: 'linear-gradient(135deg,#ff2a85 0%,#4e24a8 45%,#00e5ff 80%,#ffe02e 100%)' },
   { id: 'felt-stage',      short: '毛毡台', name: '毛毡小舞台', sub: '拼布缝线毛毡地垫、深色羊毛幕布、毛毡迷你音箱与暖光吊灯', sw: 'linear-gradient(135deg,#2a2630 0%,#453832 38%,#e5cba8 74%,#d5896c 100%)' },
   { id: 'zaun',        short: '祖安',     name: '祖安底城',   sub: '铁桥涂鸦、青绿迷雾与暖琥珀光', sw: 'linear-gradient(135deg,#2ce6c8 0%,#16464f 48%,#b65a34 84%,#111622 100%)' },
-].filter(s => !isRetiredScene(s.id));
+].filter(s => feltTrial ? s.id === 'none' : !isRetiredScene(s.id));
 const LIVE_SCENE_IDS = LIVE_SCENE_CATALOG.map(x => x.id);
 const DEFAULT_SCENE = LIVE_SCENE_IDS[0];
 const restoreSceneId = id => isRetiredScene(id) ? DEFAULT_SCENE : id;
@@ -1280,6 +1280,13 @@ async function initModel(gltf, apparel) {
   if (isNextStudio) observedLook = currentLook();
   invalidateStage();
   window.__poseStudio.ready = true;
+  if (feltTrial) {
+    import('./felt04/lab.js').then(({ mount }) => mount(window.__poseStudio, {
+      scene, root, pickSet, JIDX, grid, floor, samples, rigidPick, registerSampleMesh, preSkin,
+      isExport: () => exporting, restored: restored || localStorage.getItem('ps4-draft'),
+    }))
+      .catch(error => { console.error(error); toast('毛毡人偶加载失败：' + error.message); });
+  }
   toonCtrl?.warmIdleNormals?.();
   if (isNextStudio) { dispatchEvent(new Event('studio-ready')); return; }
   if ((!localStorage.getItem('ps4-welcome') && !QS.has('clean') && !navigator.webdriver) || QS.get('welcome') === '1') { localStorage.setItem('ps4-welcome', '1'); showWelcome(); }
@@ -3575,6 +3582,10 @@ function shareLink(code = exportCode()) {
   // Carry only model and motion choices. The code owns the currently edited look.
   const url = new URL(location.pathname, location.origin);
   url.searchParams.set('studio', 'next');
+  if (feltTrial) {
+    url.searchParams.set('trial', '1');
+    url.searchParams.set('felt04', '1');
+  }
   if (BODY) url.searchParams.set('body', nextBody || BODY);
   else if (RAW_MODEL) url.searchParams.set('model', RAW_MODEL);
   if (nextBody) url.searchParams.set('inspect', wardrobe?.inspecting ? '1' : '0');
