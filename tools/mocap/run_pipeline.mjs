@@ -23,20 +23,33 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 let dataDir = null, outDir = null, qaOnly = false, seqOnly = false, hiRes = false, autoGrab = false;
-let versions = null, rayAlign = '1.0', lookJson = null;
+let versions = null, rayAlign = '1.0', lookJson = null, charId = null;
 
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--out-dir') outDir = args[++i];
   else if (args[i] === '--versions') versions = args[++i].toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
   else if (args[i] === '--ray-align') rayAlign = args[++i];
   else if (args[i] === '--look-json') lookJson = args[++i];
+  else if (args[i] === '--char' || args[i] === '--character') charId = args[++i];
   else if (args[i] === '--auto-grab') autoGrab = true;
   else if (args[i] === '--sequence-only') seqOnly = true;
   else if (args[i] === '--qa-only') qaOnly = true;
   else if (args[i] === '--hires') hiRes = true;
   else if (!dataDir) dataDir = args[i];
 }
-if (lookJson) lookJson = path.resolve(lookJson);
+if (lookJson) {
+  lookJson = path.resolve(lookJson);
+  if (!charId && fs.existsSync(lookJson)) {
+    try {
+      const lj = JSON.parse(fs.readFileSync(lookJson, 'utf8'));
+      const c = lj?.look?.character || lj?.character;
+      if (c) charId = c;
+    } catch {}
+  }
+}
+const isFelt04 = charId === 'felt04' || charId === 'next04';
+const charTag = isFelt04 ? 'felt04' : 'next03';
+const charArgs = isFelt04 ? ['--char', 'felt04'] : [];
 if (!dataDir || !outDir) {
   console.error('Usage: node tools/mocap/run_pipeline.mjs <mocap-data-dir> --out-dir <deliverables-dir> [--versions a,b,c] [--ray-align 0.85] [--auto-grab] [--sequence-only] [--qa-only] [--hires]');
   process.exit(1);
@@ -82,6 +95,7 @@ if (isLegacyMhr) {
       ...(fs.existsSync(inputMp4) ? ['--input-mp4', inputMp4] : []),
       ...(qaOnly ? ['--qa-only'] : []),
       ...(hiRes ? ['--hires'] : []),
+      ...charArgs,
     ]);
   }
   console.error(`\n[DONE] All outputs saved to ${outDir}`);
@@ -112,8 +126,9 @@ if (runVers.includes('a')) {
       ...(inputMp4 ? ['--input-mp4', inputMp4] : []),
       ...(qaOnly ? ['--qa-only'] : []),
       ...(hiRes ? ['--hires'] : []),
+      ...charArgs,
     ]);
-    renderedMp4s.aFront = path.join(outDir, 'version-a-next03-front.mp4');
+    renderedMp4s.aFront = path.join(outDir, `version-a-${charTag}-front.mp4`);
   }
 }
 
@@ -134,8 +149,9 @@ if (runVers.includes('b') && hasCam) {
       ...(inputMp4 ? ['--input-mp4', inputMp4] : []),
       ...(qaOnly ? ['--qa-only'] : []),
       ...(hiRes ? ['--hires'] : []),
+      ...charArgs,
     ]);
-    renderedMp4s.bDyn = path.join(outDir, 'version-b-next03-dynamic.mp4');
+    renderedMp4s.bDyn = path.join(outDir, `version-b-${charTag}-dynamic.mp4`);
   }
 }
 
@@ -165,8 +181,9 @@ if (runVers.includes('c')) {
       ...(inputMp4 ? ['--input-mp4', inputMp4] : []),
       ...(qaOnly ? ['--qa-only'] : []),
       ...(hiRes ? ['--hires'] : []),
+      ...charArgs,
     ]);
-    renderedMp4s.cDyn = path.join(outDir, `version-c-next03-${hasCam ? 'dynamic' : 'front'}.mp4`);
+    renderedMp4s.cDyn = path.join(outDir, `version-c-${charTag}-${hasCam ? 'dynamic' : 'front'}.mp4`);
     // Also render a Fixed-Camera world view of Version C for crisp Fixed-vs-Dynamic comparison!
     if (hasCam && !qaOnly) {
       runStep('Version C Pass 3B: Render Optimized Fixed World Front & Side', 'node', [
@@ -174,8 +191,9 @@ if (runVers.includes('c')) {
         '--camera-mode', 'fixed', '--prefix', 'version-c-fixed', '--label', 'Version C · Optimized Fixed World',
         '--report', p1RepC,
         ...(hiRes ? ['--hires'] : []),
+        ...charArgs,
       ]);
-      renderedMp4s.cFixed = path.join(outDir, 'version-c-fixed-next03-front.mp4');
+      renderedMp4s.cFixed = path.join(outDir, `version-c-fixed-${charTag}-front.mp4`);
     }
   }
 }

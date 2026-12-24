@@ -85,6 +85,14 @@ export function sanitizeFileName(name) {
 
 function normalizeActiveRef(raw) {
   if (!raw || typeof raw !== 'object') return null;
+  if (raw.kind === 'felt04' && raw.id === 'felt04') {
+    return {
+      kind: 'felt04',
+      id: 'felt04',
+      name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.slice(0, 80) : 'Next 04 毛毡',
+      mappingVersion: 1,
+    };
+  }
   if (raw.kind !== 'vrm' || typeof raw.id !== 'string' || !/^vrm_[a-z0-9_-]{6,64}$/i.test(raw.id)) return null;
   return {
     kind: 'vrm',

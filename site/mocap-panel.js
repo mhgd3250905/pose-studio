@@ -1346,11 +1346,20 @@ export function createMocapController(s) {
 
   async function applyLookFromSeq(rawSeq) {
     if (!rawSeq || typeof rawSeq !== 'object') return;
-    syncBodyShapeFromSeq(rawSeq);
     const lk = rawSeq.look;
+    if (lk && typeof lk === 'object') {
+      if (lk.character === 'felt04' && s.character?.activateFelt04) {
+        await s.character.activateFelt04({ preservePose: true, persistActive: false, silent: true });
+      } else if ((lk.character === 'next03' || lk.character === 'native') && s.character?.current?.kind !== 'native') {
+        await s.character?.switchToNative?.({ preservePose: true, persistActive: false, silent: true });
+      }
+    }
+    const isNative = !s.character || s.character.current?.kind === 'native';
+    if (isNative) syncBodyShapeFromSeq(rawSeq);
     if (!lk || typeof lk !== 'object') return;
-    if (lk.art && s.art?.modes?.includes(lk.art)) s.art.set(lk.art, { silent: true });
     if (lk.scene && s.scene?.ids?.includes(lk.scene)) s.scene.set(lk.scene, { silent: true });
+    if (!isNative) return;
+    if (lk.art && s.art?.modes?.includes(lk.art)) s.art.set(lk.art, { silent: true });
     if (lk.hair && s.hair?.set) s.hair.set(lk.hair, { silent: true });
     if (lk.face && s.face?.set) s.face.set(lk.face, { silent: true });
     if (lk.wardrobe && s.wardrobe) {
@@ -1393,7 +1402,7 @@ export function createMocapController(s) {
 
     if (applyLook) {
       await applyLookFromSeq(raw);
-    } else {
+    } else if (!s.character || s.character.current?.kind === 'native') {
       // Even when keeping custom art/outfit, always sync the dancer's fitted skeletal proportions!
       syncBodyShapeFromSeq(raw);
     }

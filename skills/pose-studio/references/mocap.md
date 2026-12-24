@@ -45,14 +45,16 @@ node tools/pose-cli.mjs mocap run "F:/path/to/delivery" --out-dir out/mocap/clip
 | `--sequence-only` | 仅跑 Pass 1 重定向 + Pass 2 真网格/ROM/QP 精修，输出序列 JSON，跳过 MP4 渲染 |
 | `--qa-only` | 输出序列 JSON 与质检接触拼图，跳过完整 MP4 渲染 |
 | `--hires` | 高分辨率 MP4 渲染 |
+| `--char <next03\|felt04>` | 指定渲染人物模型（默认 `next03`；传 `felt04` 切换到独立 Next 04 毛毡素体渲染动捕成片与质检拼图，推荐搭配 `--scene felt-stage`） |
 | `--art` / `--scene` / `--outfit` / `--top` / `--bottom` / `--footwear` | 直接写入序列顶层 `look`（18 种画风、8 个实景、全套 Next 03 穿搭） |
 | `--look-json <文件>` | 传入完整 `look` JSON（含自定义配色、发型、表情等），可与上述快捷参数叠加 |
 
 ## 3. 接续编辑、换画风与工作台拍摄
 
-- **CLI 换画风/镜头再渲染**：生成的 `version-c-optimized.json`（或 `next03-sequence.json`）是标准 Pose Studio 序列 JSON，可直接交给 `animate` 换画风、换穿搭或裁切画幅出片：
+- **CLI 换画风/换人物/镜头再渲染**：生成的 `version-c-optimized.json`（或 `next03-sequence.json`）是标准 Pose Studio 序列 JSON，可直接交给 `animate` 换画风、切到独立 Next 04 毛毡素体或裁切画幅出片：
   ```powershell
   node tools/pose-cli.mjs animate out/mocap/clip/version-c-optimized.json --art vinyl-toy --theme stage --outfit flow-dragon --ratio 16:9 --mp4 out/mocap/clip/vinyl.mp4 --no-daemon
+  node tools/pose-cli.mjs animate out/mocap/clip/version-c-optimized.json --char felt04 --theme felt-stage --ratio 16:9 --mp4 out/mocap/clip/felt04.mp4 --no-daemon
   ```
 - **工作台交互与一键直出成片**：运行 `npm start` 打开本地 V4 工作台，点击左侧「**动捕**」面板即可：
   - 导入动捕目录或已有输出工程、一键后台运行优化；

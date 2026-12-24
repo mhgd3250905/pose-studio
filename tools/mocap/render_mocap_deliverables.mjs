@@ -233,7 +233,7 @@ function parseArgs(argv) {
   const args = argv.slice(2);
   const cfg = {
     seqPath: null, outDir: null, inputMp4: null, cameraJson: null, reportPath: null,
-    cameraMode: 'auto', prefix: '', label: '', noSide: false, qaOnly: false, hiRes: false,
+    cameraMode: 'auto', prefix: '', label: '', charId: null, noSide: false, qaOnly: false, hiRes: false,
   };
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -244,6 +244,7 @@ function parseArgs(argv) {
     else if (a === '--camera-mode') cfg.cameraMode = args[++i];
     else if (a === '--prefix') cfg.prefix = args[++i];
     else if (a === '--label') cfg.label = args[++i];
+    else if (a === '--char' || a === '--character') cfg.charId = args[++i];
     else if (a === '--no-side') cfg.noSide = true;
     else if (a === '--qa-only') cfg.qaOnly = true;
     else if (a === '--hires') cfg.hiRes = true;
@@ -274,8 +275,11 @@ const proj = useTrack ? computeProjectionSpec(camJson, cfg.hiRes) : computeProje
 const N = seq.keyframes.length;
 const fps = seq.fps || 30;
 const qaFrames = selectUniversalQaFrames(N, reportObj, 12);
+const isFelt04 = (cfg.charId || seq.look?.character) === 'felt04' || (cfg.charId || seq.look?.character) === 'next04';
+const charTag = isFelt04 ? 'felt04' : 'next03';
+const charLabel = isFelt04 ? 'Pose Studio Next 04 Felt' : 'Pose Studio Next 03';
 const pre = cfg.prefix ? `${cfg.prefix}-` : '';
-const titleLabel = cfg.label || (useTrack ? 'Pose Studio Next 03 · Dynamic Camera' : 'Pose Studio Next 03 · Front View');
+const titleLabel = cfg.label || (useTrack ? `${charLabel} · Dynamic Camera` : `${charLabel} · Front View`);
 const t0 = Date.now();
 
 const { server, port } = await startStaticServer();
@@ -285,7 +289,8 @@ try {
   console.error(`[render] Loaded Studio (${glMode}) mode=${useTrack ? 'track' : 'fixed'} ratio=${proj.studioRatio} vf="${proj.vf}"`);
 
   const { cameraTrack: _dropTrack, ...seqNoTrack } = seq;
-  const seqToLoad = useTrack ? seq : { ...seqNoTrack, camera: cams.front };
+  const seqBase = useTrack ? seq : { ...seqNoTrack, camera: cams.front };
+  const seqToLoad = isFelt04 ? { ...seqBase, look: { ...(seqBase.look || {}), character: 'felt04' } } : seqBase;
   if (!useTrack && !hasTrack && !cfg.qaOnly) {
     fs.writeFileSync(cfg.seqPath, JSON.stringify(seqToLoad), 'utf8');
   }
@@ -316,8 +321,12 @@ try {
     g.fillStyle = '#1d1924'; g.font = 'bold ' + F(22); g.textBaseline = 'top';
     g.fillText(`${titleLabel} · QA Sheet (${qaFrames.length} Keyframes)`, PAD, 14);
     g.fillStyle = '#6f6777'; g.font = F(13);
-    const bs = ps.bodyShape.measurements();
-    g.fillText(`Stature ${bs.statureCm}cm · Leg ${bs.legCm}cm · Arm ${bs.armCm}cm · Shoulder ${bs.shoulderCm}cm · HeadRatio ${bs.headRatio}`, PAD, 40);
+    if (ps.character?.isFelt04) {
+      g.fillText('Next 04 毛毡素体 · 9 闭合部件 · 51 骨点 · 真实绒毛', PAD, 40);
+    } else {
+      const bs = ps.bodyShape.measurements();
+      g.fillText(`Stature ${bs.statureCm}cm · Leg ${bs.legCm}cm · Arm ${bs.armCm}cm · Shoulder ${bs.shoulderCm}cm · HeadRatio ${bs.headRatio}`, PAD, 40);
+    }
 
     if (!useTrack) {
       ps.applyCamState({ p: cams.front.position, t: cams.front.target, f: cams.front.fov, o: false });
@@ -368,7 +377,7 @@ try {
       g.fillStyle = '#f8f5ef'; g.fillRect(0, 0, W, H);
       const F = s => `${s}px "PingFang SC","Microsoft YaHei",sans-serif`;
       g.fillStyle = '#1d1924'; g.font = 'bold ' + F(22); g.textBaseline = 'top';
-      g.fillText('Next 03 Retargeted QA Sheet (Side View · Depth & Ground Contact)', PAD, 14);
+      g.fillText((ps.character?.isFelt04 ? 'Next 04 Felt' : 'Next 03') + ' Retargeted QA Sheet (Side View · Depth & Ground Contact)', PAD, 14);
       g.fillStyle = '#6f6777'; g.font = F(13);
       g.fillText('Right-side orthogonal view (+Z dancer front -> viewer right)', PAD, 40);
 
@@ -424,7 +433,7 @@ try {
     }
 
     const primPat = path.join(primDir, 'frame_%04d.png');
-    const primMp4 = path.join(cfg.outDir, `${pre}next03-${useTrack ? 'dynamic' : 'front'}.mp4`);
+    const primMp4 = path.join(cfg.outDir, `${pre}${charTag}-${useTrack ? 'dynamic' : 'front'}.mp4`);
     runFfmpeg([
       '-y', '-framerate', String(fps), '-i', primPat,
       '-vf', proj.vf,
@@ -446,7 +455,7 @@ try {
         if ((f + 1) % 30 === 0 || f === N - 1) console.error(`  side    ${f + 1}/${N}`);
       }
       sidePat = path.join(sideDir, 'frame_%04d.png');
-      sideMp4 = path.join(cfg.outDir, `${pre}next03-side.mp4`);
+      sideMp4 = path.join(cfg.outDir, `${pre}${charTag}-side.mp4`);
       runFfmpeg([
         '-y', '-framerate', String(fps), '-i', sidePat,
         '-vf', 'scale=720:960:flags=lanczos',
@@ -488,7 +497,7 @@ try {
           '-filter_complex', [
             `[0:v]scale=-2:${cmpH}:flags=lanczos,drawbox=x=0:y=0:w=iw:h=40:color=black@0.65:t=fill,drawtext=text='Original Video  |  f=%{n}  (%{pts\\:flt}s)':x=14:y=11:fontsize=18:fontcolor=white[v0]`,
             `[1:v]${proj.vf},drawbox=x=0:y=0:w=iw:h=40:color=black@0.65:t=fill,drawtext=text='${safeLabel}':x=14:y=11:fontsize=18:fontcolor=white[v1]`,
-            `[2:v]scale=720:${cmpH}:flags=lanczos,drawbox=x=0:y=0:w=iw:h=40:color=black@0.65:t=fill,drawtext=text='Pose Studio Next 03 · Side View':x=14:y=11:fontsize=18:fontcolor=white[v2]`,
+            `[2:v]scale=720:${cmpH}:flags=lanczos,drawbox=x=0:y=0:w=iw:h=40:color=black@0.65:t=fill,drawtext=text='${charLabel} · Side View':x=14:y=11:fontsize=18:fontcolor=white[v2]`,
             '[v0][v1][v2]hstack=inputs=3[out]',
           ].join(';'),
           '-map', '[out]',

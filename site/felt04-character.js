@@ -1,0 +1,850 @@
+// Next 04 (R89) independent wool-felt mannequin character adapter for Pose Studio V4.
+// Bridges Studio's canonical T-pose proxy skeleton, action library, MoCap tracks,
+// IK/ROM, camera rigs, live 3D stages, and exports onto Next 04's 9-part watertight
+// SDF mannequin, 51-joint hierarchy, dual-quaternion joint-light shaders, and shuffled
+// LOD wool-fiber pile — without altering Next 03 or standalone R89 pages.
+
+import * as THREE from './vendor/three.module.min.js';
+import { createRig } from './felt04/articulation.js';
+
+const V3 = THREE.Vector3;
+const Q4 = THREE.Quaternion;
+const M4 = THREE.Matrix4;
+const D2R = Math.PI / 180;
+const r4 = x => Math.round(x * 1e4) / 1e4;
+
+export const FELT04_CHAR_ID = 'felt04';
+export const FELT04_CHAR_NAME = 'Next 04 毛毡';
+
+// Balanced Euler=2 watertight marching steps (mm): keeps hands/fingers at 2.2 mm
+// and feet/toes at 2.6 mm while cutting initial CPU build time ~2.6x and poly count ~2.7x.
+export const STUDIO_SEGMENT_SPECS = Object.freeze([
+  { field: 'trunk', part: 'core', id: null, bounds: [0, 215, 789, 1791, -135, 145], step: 3.5, mirror: true, tone: 0 },
+  { field: 'upper', part: 'arm', id: 'UpperArm', bounds: [88, 276, 1089, 1465, -93, 89], step: 3.2, mirror: false, tone: 1 },
+  { field: 'elbow', part: 'arm', id: 'Forearm', bounds: [152, 323, 655, 1187, -82, 120], step: 2.2, mirror: false, tone: 2 },
+  { field: 'thigh', part: 'leg', id: 'Thigh', bounds: [0, 190, 425, 1005, -125, 117], step: 3.5, mirror: false, tone: 1 },
+  { field: 'knee', part: 'leg', id: 'Shin', bounds: [28, 222, -9, 565, -97, 215], step: 2.6, mirror: false, tone: 2 },
+]);
+
+const STUDIO_ORDERED = [
+  'pelvis', 'spineLower', 'spineUpper', 'torso', 'neck', 'head',
+  'leftScapula', 'leftUpperArm', 'leftForearm', 'leftHand',
+  'rightScapula', 'rightUpperArm', 'rightForearm', 'rightHand',
+  'leftThigh', 'leftShin', 'leftFoot',
+  'rightThigh', 'rightShin', 'rightFoot',
+  'leftToe', 'rightToe',
+];
+
+const STUDIO_PARENT = {
+  spineLower: 'pelvis', spineUpper: 'spineLower', torso: 'spineUpper', neck: 'torso', head: 'neck',
+  leftScapula: 'torso', leftUpperArm: 'leftScapula', leftForearm: 'leftUpperArm', leftHand: 'leftForearm',
+  rightScapula: 'torso', rightUpperArm: 'rightScapula', rightForearm: 'rightUpperArm', rightHand: 'rightForearm',
+  leftThigh: 'pelvis', leftShin: 'leftThigh', leftFoot: 'leftShin', leftToe: 'leftFoot',
+  rightThigh: 'pelvis', rightShin: 'rightThigh', rightFoot: 'rightShin', rightToe: 'rightFoot',
+};
+
+// Map each Studio bone to its corresponding Next 04 rig bone id.
+// spineUpper + torso share Next 04's chest pivot (spineUpper merged into torso so
+// torso stays editable for UI/IK while composing q(spineUpper) * q(torso)).
+const STUDIO_TO_FELT = {
+  pelvis: 'pelvis',
+  spineLower: 'waist',
+  spineUpper: 'chest',
+  torso: 'chest',
+  neck: 'neck',
+  head: 'head',
+  leftScapula: 'leftCollar',
+  leftUpperArm: 'leftUpperArm',
+  leftForearm: 'leftForearm',
+  leftHand: 'leftHand',
+  rightScapula: 'rightCollar',
+  rightUpperArm: 'rightUpperArm',
+  rightForearm: 'rightForearm',
+  rightHand: 'rightHand',
+  leftThigh: 'leftThigh',
+  leftShin: 'leftShin',
+  leftFoot: 'leftFoot',
+  leftToe: 'leftToe',
+  rightThigh: 'rightThigh',
+  rightShin: 'rightShin',
+  rightFoot: 'rightFoot',
+  rightToe: 'rightToe',
+};
+
+// Reverse map (Next 04 bone id -> active Studio joint id for picking & sampling).
+const FELT_TO_STUDIO = {
+  pelvis: 'pelvis',
+  waist: 'spineLower',
+  chest: 'torso',
+  neck: 'neck',
+  head: 'head',
+  leftCollar: 'leftScapula',
+  leftUpperArm: 'leftUpperArm',
+  leftForearm: 'leftForearm',
+  leftHand: 'leftHand',
+  rightCollar: 'rightScapula',
+  rightUpperArm: 'rightUpperArm',
+  rightForearm: 'rightForearm',
+  rightHand: 'rightHand',
+  leftThigh: 'leftThigh',
+  leftShin: 'leftShin',
+  leftFoot: 'leftFoot',
+  leftToe: 'leftToe',
+  rightThigh: 'rightThigh',
+  rightShin: 'rightShin',
+  rightFoot: 'rightFoot',
+  rightToe: 'rightToe',
+};
+
+function mirrorQ(q) {
+  return new Q4(q.x, -q.y, -q.z, q.w);
+}
+
+function basisQuat(ex, ey, ez) {
+  const m = new M4().makeBasis(ex, ey, ez);
+  return new Q4().setFromRotationMatrix(m).normalize();
+}
+
+// Compute each Next 04 bone's rest anatomical orientation R0 relative to Studio's
+// canonical T-pose frame (+X left, +Y up, +Z front).
+// Under Q_felt_world(j) = Q_studio_world(j) * R0(j)^-1, local rotations satisfy:
+//   q_felt_local(j) = R0(parent) * q_studio_local(j) * R0(j)^-1
+// and proxy bone offset v_proxy = R0(parent)^-1 * (rest_j - rest_parent) guarantees
+// bit-for-bit identical world joint positions between proxyBones and Next 04 rig!
+function computeRestBasis(rig) {
+  const R0 = {};
+  for (const j of rig.joints) R0[j.id] = new Q4();
+
+  const { byName } = rig;
+  const exUpper = byName.leftForearm.rest.clone().sub(byName.leftUpperArm.rest).normalize();
+  // Next 04 standing elbow hinge is along +X (maps to Studio T-pose +Y).
+  const ezUpper = new V3().crossVectors(exUpper, new V3(1, 0, 0)).normalize();
+  const eyUpper = new V3().crossVectors(ezUpper, exUpper).normalize();
+  R0.leftUpperArm = basisQuat(exUpper, eyUpper, ezUpper);
+  R0.rightUpperArm = mirrorQ(R0.leftUpperArm);
+
+  const exFore = byName.leftHand.rest.clone().sub(byName.leftForearm.rest).normalize();
+  const ezFore = new V3().crossVectors(exFore, new V3(1, 0, 0)).normalize();
+  const eyFore = new V3().crossVectors(ezFore, exFore).normalize();
+  R0.leftForearm = basisQuat(exFore, eyFore, ezFore);
+  R0.rightForearm = mirrorQ(R0.leftForearm);
+
+  // Next 04 left hand frame (articulation.js): thumb/radial is (-sin(0.63), 0, cos(0.63)),
+  // distal runs wrist -> middle MCP (leftDigit10), dorsal (+Y in T-pose) = radial x distal.
+  const hx = byName.leftDigit10.rest.clone().sub(byName.leftHand.rest).normalize();
+  const radHint = new V3(-Math.sin(0.63), 0, Math.cos(0.63));
+  const hy = new V3().crossVectors(radHint, hx).normalize();
+  const hz = new V3().crossVectors(hx, hy).normalize();
+  R0.leftHand = basisQuat(hx, hy, hz);
+  R0.rightHand = mirrorQ(R0.leftHand);
+
+  return R0;
+}
+
+// Next 04's ease rest mesh already includes a relaxed natural finger curve (hand-form.js).
+const REST_CURL_DEG = [
+  [1, 15, 28],   // index
+  [5, 21, 35],   // middle
+  [9, 27, 42],   // ring
+  [13, 33, 49],  // pinky
+];
+const STUDIO_DIGIT_ORDER = ['index', 'middle', 'ring', 'pinky', 'thumb'];
+
+/**
+ * Pure kinematic bridge (Node-testable, zero DOM/WebGL):
+ * Creates Studio T-pose proxyBones, exact rest transforms, sync(), and finger mapping
+ * around a Next 04 51-joint rig.
+ */
+// Mirror of Studio's finger-rig.js canonical hand presets (degrees) so kinematics
+// work in both Browser and pure Node tests without bare 'three' importmap dependency.
+const DEFAULT_OPEN_FINGERS = {
+  thumb: [0, 0, 0, 0, 0], index: [0, 0, 0, 0], middle: [0, 0, 0, 0], ring: [0, 0, 0, 0], pinky: [0, 0, 0, 0],
+};
+const FIST_FINGERS = {
+  thumb: [21, 12, 4, 0, 0], index: [69, 72, 48, 0], middle: [73, 75, 47, 0], ring: [76, 74, 46, 0], pinky: [78, 75, 43, 0],
+};
+const BUILTIN_HAND_POSES = {
+  open: DEFAULT_OPEN_FINGERS,
+  relaxed: { thumb: [7, 3, 1, 0, 0], index: [8, 7, 3, 0], middle: [10, 8, 4, 0], ring: [12, 10, 5, 0], pinky: [12, 8, 4, 0] },
+  fist: FIST_FINGERS,
+  grip: { thumb: [40.92, 50.79, 13.91, 29.44, 48.69], index: [69.8, 61.29, 32.56, -11.47], middle: [78.37, 49.08, 49.12, -2.56], ring: [74.21, 47.32, 51.68, 0.98], pinky: [79.49, 41.55, 22.15, 1.67] },
+  support: { thumb: [-2, 0, 0, 0, 0], index: [3, 1, 0, 0], middle: [6, 2, 0, 0], ring: [9, 2, 0, 0], pinky: [7, 1, 0, 0] },
+  point: { ...FIST_FINGERS, thumb: [5, 22, 15, 5, 24], index: [0, 3, 1, 0] },
+  victory: { ...FIST_FINGERS, thumb: [24, 25, 10, 0, 29], index: [0, 2, 0, 9], middle: [1, 2, 0, -5] },
+  like: { ...FIST_FINGERS, thumb: [-14, 0, 0, 32, 0] },
+  pinch: { thumb: [26, 22, 10, 0, 22], index: [40, 67, 43, 10], middle: [30, 36, 13, 0], ring: [40, 45, 23, 0], pinky: [45, 54, 28, 0] },
+};
+
+export function createFelt04Kinematics(rig = createRig(), nativePelvisRest = null) {
+  const R0 = computeRestBasis(rig);
+  const R0Inv = Object.fromEntries(Object.entries(R0).map(([k, q]) => [k, q.clone().invert()]));
+
+  const proxyRoot = new THREE.Group();
+  proxyRoot.name = 'Pose Studio · Next 04 Proxy Rig';
+  const proxyBones = {};
+
+  for (const id of STUDIO_ORDERED) {
+    const node = new THREE.Object3D();
+    node.name = id;
+    const parentId = STUDIO_PARENT[id];
+    const feltId = STUDIO_TO_FELT[id];
+    if (!parentId) {
+      node.position.copy(rig.byName[feltId].rest).multiplyScalar(0.001);
+      proxyRoot.add(node);
+    } else if (id === 'torso') {
+      // Shares spineUpper's pivot (chest) so spineUpper + torso compose cleanly onto chest.
+      node.position.set(0, 0, 0);
+      proxyBones[parentId].add(node);
+    } else {
+      const parentFeltId = STUDIO_TO_FELT[parentId];
+      const off = rig.byName[feltId].rest.clone().sub(rig.byName[parentFeltId].rest).multiplyScalar(0.001);
+      off.applyQuaternion(R0Inv[parentFeltId]);
+      node.position.copy(off);
+      proxyBones[parentId].add(node);
+    }
+    proxyBones[id] = node;
+  }
+  proxyRoot.updateMatrixWorld(true);
+
+  const pelvisRest = proxyBones.pelvis.position.clone();
+  const nativeHipY = nativePelvisRest?.y > 0.2 ? nativePelvisRest.y : 0.963329;
+  const rootScale = pelvisRest.y / nativeHipY;
+
+  const restWorld = {};
+  const _w = new V3();
+  for (const id of STUDIO_ORDERED) {
+    proxyBones[id].getWorldPosition(_w);
+    restWorld[id] = _w.toArray().map(r4);
+  }
+
+  const boneAxes = {
+    upperArm: proxyBones.leftForearm.position.toArray(),
+    forearm: proxyBones.leftHand.position.toArray(),
+    thigh: proxyBones.leftShin.position.toArray(),
+    shin: proxyBones.leftFoot.position.toArray(),
+  };
+
+  // Precomputed sync entries for fast per-frame mapping.
+  const directEntries = [];
+  for (const id of STUDIO_ORDERED) {
+    if (id === 'pelvis' || id === 'spineUpper' || id === 'torso') continue;
+    const feltId = STUDIO_TO_FELT[id];
+    const parentFeltId = STUDIO_TO_FELT[STUDIO_PARENT[id]];
+    directEntries.push({
+      proxy: proxyBones[id],
+      feltBone: rig.byName[feltId].bone,
+      rParent: R0[parentFeltId],
+      rSelfInv: R0Inv[feltId],
+      isIdentityRest: R0[parentFeltId].w > 0.999999 && R0Inv[feltId].w > 0.999999,
+    });
+  }
+
+  const feltPelvis = rig.byName.pelvis.bone;
+  const feltChest = rig.byName.chest.bone;
+  const _tmpP = new V3();
+  const _tmpQ = new Q4();
+
+  function sync() {
+    proxyRoot.updateMatrixWorld(true);
+    proxyBones.pelvis.getWorldPosition(_tmpP);
+    feltPelvis.position.copy(_tmpP);
+    feltPelvis.quaternion.copy(proxyBones.pelvis.quaternion);
+
+    // Compose spineUpper * torso -> Next 04 chest (both R0 = Identity).
+    feltChest.quaternion.copy(proxyBones.spineUpper.quaternion).multiply(proxyBones.torso.quaternion);
+
+    for (let i = 0; i < directEntries.length; i++) {
+      const e = directEntries[i];
+      if (e.isIdentityRest) {
+        e.feltBone.quaternion.copy(e.proxy.quaternion);
+      } else {
+        e.feltBone.quaternion.copy(e.rParent).multiply(e.proxy.quaternion).multiply(e.rSelfInv);
+      }
+    }
+
+    rig.update();
+    rig.updateSeat?.();
+  }
+
+  // Apply Studio finger angles (open/relaxed/fist/grip/support/etc. or custom per-digit)
+  // onto Next 04's 30 finger bones (15 per hand).
+  const _curlAxis = new V3();
+  const _spreadAxis = new V3();
+  const _thumbOppAxis = new V3();
+  const _qCurl = new Q4();
+  const _qSpread = new Q4();
+  const _qOpp = new Q4();
+
+  function applyFingers(sideName, fingerMap) {
+    const s = sideName === 'left' ? 1 : -1;
+    const sideEntry = rig.sides[sideName === 'left' ? 1 : 0];
+    if (!sideEntry) return;
+    const pose = fingerMap || DEFAULT_OPEN_FINGERS;
+
+    // Anatomical curl axis in Next 04's rest hand frame: curls distal (-Y) toward palm (+w).
+    _curlAxis.set(Math.sin(0.63), 0, -s * Math.cos(0.63)).normalize();
+    // Spread axis in palm plane (abduction toward thumb for +angle).
+    _spreadAxis.set(-s * Math.cos(0.63), 0, -Math.sin(0.63)).normalize();
+    // Thumb axes: thumb sits forward/radial; flexion bends inward toward palm center.
+    const thumbFlexAxis = new V3(0.28, -0.35, -s * 0.89).normalize();
+    const thumbSpreadAxis = new V3(-s * 0.78, -0.18, -0.60).normalize();
+    _thumbOppAxis.set(0.12 * s, -0.96, 0.25).normalize();
+
+    for (let k = 0; k < 5; k++) {
+      const dName = STUDIO_DIGIT_ORDER[k];
+      const vals = pose[dName] || DEFAULT_OPEN_FINGERS[dName];
+      const chain = sideEntry.digits[k];
+      if (!chain || !vals) continue;
+
+      if (k < 4) {
+        const restCurl = REST_CURL_DEG[k];
+        const spreadDeg = vals[3] || 0;
+        for (let l = 0; l < 3; l++) {
+          const deltaDeg = (vals[l] || 0) - restCurl[l];
+          _qCurl.setFromAxisAngle(_curlAxis, deltaDeg * D2R);
+          if (l === 0 && Math.abs(spreadDeg) > 0.01) {
+            _qSpread.setFromAxisAngle(_spreadAxis, s * spreadDeg * D2R);
+            chain[l].bone.quaternion.copy(_qSpread).multiply(_qCurl);
+          } else {
+            chain[l].bone.quaternion.copy(_qCurl);
+          }
+        }
+      } else {
+        // Thumb: Studio angles [cmcFlex, mcpFlex, ipFlex, cmcSpread, opposition]
+        const cmcFlex = (vals[0] || 0) - 8;
+        const mcpFlex = (vals[1] || 0) - 10;
+        const ipFlex = (vals[2] || 0) - 12;
+        const cmcSpread = vals[3] || 0;
+        const opp = vals[4] || 0;
+
+        _qOpp.setFromAxisAngle(_thumbOppAxis, -s * opp * 0.85 * D2R);
+        _qSpread.setFromAxisAngle(thumbSpreadAxis, cmcSpread * 0.75 * D2R);
+        _qCurl.setFromAxisAngle(thumbFlexAxis, cmcFlex * 0.8 * D2R);
+        chain[0].bone.quaternion.copy(_qOpp).multiply(_qSpread).multiply(_qCurl);
+        chain[1].bone.quaternion.setFromAxisAngle(thumbFlexAxis, mcpFlex * 0.85 * D2R);
+        chain[2].bone.quaternion.setFromAxisAngle(thumbFlexAxis, ipFlex * 0.85 * D2R);
+      }
+    }
+  }
+
+  function applyHands(handPose = {}, customFingers = {}) {
+    for (const side of ['left', 'right']) {
+      const preset = BUILTIN_HAND_POSES[handPose?.[side] || 'open'] || DEFAULT_OPEN_FINGERS;
+      const resolved = customFingers?.[side] || preset;
+      applyFingers(side, resolved);
+    }
+    rig.update();
+  }
+
+  // Surface landmarks (metres, in T-pose proxy local coordinates).
+  const tip = {
+    head: [0, 0.231, -0.015],
+    leftHand: [0.188, 0, 0],
+    rightHand: [-0.188, 0, 0],
+    leftFoot: [0, -0.076, 0.131],
+    rightFoot: [0, -0.076, 0.131],
+  };
+  const pinOff = {
+    head: [0, 0.231, -0.015],
+    leftHand: [0.088, -0.018, 0],
+    rightHand: [-0.088, -0.018, 0],
+    leftFoot: [0, -0.076, 0.055],
+    rightFoot: [0, -0.076, 0.055],
+  };
+  const palmOffsets = {
+    left: [0.088, -0.018, 0],
+    right: [-0.088, -0.018, 0],
+  };
+  const forefootMeta = {
+    leftToe: { pin: [0, -0.019, 0.032], tip: [0, -0.019, 0.068] },
+    rightToe: { pin: [0, -0.019, 0.032], tip: [0, -0.019, 0.068] },
+  };
+
+  const mergedInto = { spineUpper: 'torso' };
+  const disabledJoints = new Set(['spineUpper']);
+
+  return {
+    rig,
+    R0,
+    R0Inv,
+    proxyRoot,
+    proxyBones,
+    pelvisRest,
+    restWorld,
+    rootScale,
+    boneAxes,
+    tip,
+    pinOff,
+    palmOffsets,
+    forefootMeta,
+    forefootPresent: ['leftToe', 'rightToe'],
+    mergedInto,
+    disabledJoints,
+    sync,
+    applyFingers,
+    applyHands,
+  };
+}
+
+// Deterministic Fisher-Yates shuffle of all instanced attributes on a pile geometry
+// so shrinking geometry.instanceCount for interactive/playback LOD stays 100% uniform
+// across the entire body with zero bald patches and zero shader recompilation.
+function shufflePileInstances(pileGeo, seedInit = 4049) {
+  const n = pileGeo.instanceCount;
+  if (!n || n <= 1) return;
+  const perm = new Uint32Array(n);
+  for (let i = 0; i < n; i++) perm[i] = i;
+  let seed = seedInit >>> 0;
+  for (let i = n - 1; i > 0; i--) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const j = seed % (i + 1);
+    const tmp = perm[i]; perm[i] = perm[j]; perm[j] = tmp;
+  }
+  for (const [key, attr] of Object.entries(pileGeo.attributes)) {
+    if (!attr.isInstancedBufferAttribute) continue;
+    const itemSize = attr.itemSize;
+    const src = attr.array;
+    const dst = new src.constructor(src.length);
+    for (let i = 0; i < n; i++) {
+      const s = perm[i] * itemSize;
+      const d = i * itemSize;
+      for (let k = 0; k < itemSize; k++) dst[d + k] = src[s + k];
+    }
+    attr.array.set(dst);
+    attr.needsUpdate = true;
+  }
+}
+
+// Map any Next 04 joint index (including 30 digits) to its active Studio joint id.
+function feltJointToStudioId(feltJoint) {
+  if (FELT_TO_STUDIO[feltJoint.id]) return FELT_TO_STUDIO[feltJoint.id];
+  if (feltJoint.id.startsWith('leftDigit')) return 'leftHand';
+  if (feltJoint.id.startsWith('rightDigit')) return 'rightHand';
+  return 'pelvis';
+}
+
+// Build lightweight per-bone picking capsules (colorWrite/depthWrite false, only rendered
+// under gpuPick's overrideMaterial) and exact subsampled body surface clouds (invisible,
+// rigid=true) so gpuPick, groundNow(), analyze(), balance hull, and fitView() all work
+// with sub-millimeter precision on every pose including handstands and airchairs.
+function buildFelt04PickingAndSampling(rig, model, JIDX) {
+  const pickMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+  const sampleMat = new THREE.MeshBasicMaterial({ visible: false });
+  const pickSet = new Set();
+  const rigidPick = [];
+  const samples = [];
+  const attachedNodes = [];
+
+  // 1) Collect exact surface vertices per Next 04 bone from the 9 generated watertight meshes.
+  const buckets = new Map();
+  const STRIDE = 45; // ~7,000 exact surface points across the full 1.8m mannequin
+  for (const mesh of model.children) {
+    const g = mesh.geometry;
+    const pos = g.attributes.position;
+    const jAttr = g.attributes.joints04;
+    const wAttr = g.attributes.blend04;
+    if (!pos || !jAttr || !wAttr) continue;
+    // Denser sampling on hands/feet so support hull & grounding stay crisp to ~1 mm.
+    const isExtremity = /Forearm|Shin/.test(g.userData.bone || '');
+    const step = isExtremity ? 28 : STRIDE;
+    for (let i = 0; i < pos.count; i += step) {
+      const wb = wAttr.getX(i), wc = wAttr.getY(i), wa = 1 - wb - wc;
+      const bi = (wb >= wa && wb >= wc) ? jAttr.getY(i)
+        : (wc >= wa && wc >= wb) ? jAttr.getZ(i)
+        : jAttr.getX(i);
+      const joint = rig.joints[bi];
+      if (!joint) continue;
+      let list = buckets.get(joint);
+      if (!list) { list = []; buckets.set(joint, list); }
+      list.push(
+        (pos.getX(i) - joint.rest.x) * 0.001,
+        (pos.getY(i) - joint.rest.y) * 0.001,
+        (pos.getZ(i) - joint.rest.z) * 0.001,
+      );
+    }
+  }
+
+  for (const [joint, coords] of buckets) {
+    if (!coords.length) continue;
+    const studioId = feltJointToStudioId(joint);
+    const ji = JIDX[studioId] ?? 0;
+    const count = coords.length / 3;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(coords, 3));
+    g.setAttribute('pickJ', new THREE.Float32BufferAttribute(new Float32Array(count).fill(ji), 1));
+    const m = new THREE.Mesh(g, sampleMat);
+    m.name = 'Felt04.Sample.' + joint.id;
+    m.visible = false;
+    m.frustumCulled = false;
+    m.userData.feltProxy = true;
+    joint.bone.add(m);
+    attachedNodes.push(m);
+    const idx = new Int32Array(count);
+    for (let k = 0; k < count; k++) idx[k] = k;
+    samples.push({ mesh: m, idx, jid: new Int8Array(count).fill(ji), rigid: true });
+  }
+
+  // 2) Build low-poly solid picking volumes parented to each main Next 04 bone.
+  function addPickCapsule(feltId, studioId, p0Mm, p1Mm, rX, rZ = rX) {
+    const joint = rig.byName[feltId];
+    if (!joint) return;
+    const ji = JIDX[studioId] ?? 0;
+    const a = new V3(...p0Mm).sub(joint.rest).multiplyScalar(0.001);
+    const b = new V3(...p1Mm).sub(joint.rest).multiplyScalar(0.001);
+    const seg = b.clone().sub(a);
+    const len = Math.max(0.01, seg.length());
+    const rad = Math.max(0.015, Math.min(rX, rZ) * 0.001);
+    const g = new THREE.CapsuleGeometry(rad, len, 4, 10);
+    // Scale cross section if elliptical
+    const sx = (rX * 0.001) / rad;
+    const sz = (rZ * 0.001) / rad;
+    g.scale(sx, 1, sz);
+    const q = new Q4().setFromUnitVectors(new V3(0, 1, 0), seg.clone().normalize());
+    g.applyQuaternion(q);
+    const mid = a.clone().add(b).multiplyScalar(0.5);
+    g.translate(mid.x, mid.y, mid.z);
+    const count = g.attributes.position.count;
+    g.setAttribute('pickJ', new THREE.Float32BufferAttribute(new Float32Array(count).fill(ji), 1));
+    const m = new THREE.Mesh(g, pickMat);
+    m.name = 'Felt04.Pick.' + feltId;
+    m.castShadow = false;
+    m.receiveShadow = false;
+    m.frustumCulled = false;
+    m.userData.feltProxy = true;
+    joint.bone.add(m);
+    attachedNodes.push(m);
+    pickSet.add(m);
+    rigidPick.push(m);
+  }
+
+  addPickCapsule('pelvis', 'pelvis', [0, 845, -8], [0, 1030, 0], 148, 98);
+  addPickCapsule('waist', 'spineLower', [0, 1040, 4], [0, 1215, 0], 138, 92);
+  addPickCapsule('chest', 'torso', [0, 1225, -4], [0, 1455, -8], 168, 108);
+  addPickCapsule('neck', 'neck', [0, 1470, -8], [0, 1568, 2], 56, 54);
+  addPickCapsule('head', 'head', [0, 1605, 8], [0, 1745, -8], 78, 96);
+
+  for (const s of [1, -1]) {
+    const side = s === 1 ? 'left' : 'right';
+    addPickCapsule(side + 'Collar', side + 'Scapula', [s * 65, 1420, -4], [s * 172, 1396, -8], 56, 62);
+    addPickCapsule(side + 'UpperArm', side + 'UpperArm', [s * 180, 1396, -8], [s * 220, 1134, -19], 54, 58);
+    addPickCapsule(side + 'Forearm', side + 'Forearm', [s * 220, 1134, -19], [s * 247, 880, 19], 40, 40);
+    addPickCapsule(side + 'Hand', side + 'Hand', [s * 247, 880, 19], [s * 265, 700, 48], 42, 46);
+    addPickCapsule(side + 'Thigh', side + 'Thigh', [s * 85, 910, -8], [s * 104, 494, 10], 82, 92);
+    addPickCapsule(side + 'Shin', side + 'Shin', [s * 104, 494, 10], [s * 131, 76, 0], 56, 62);
+    addPickCapsule(side + 'Foot', side + 'Foot', [s * 131, 45, -18], [s * 148, 36, 125], 45, 42);
+    addPickCapsule(side + 'Toe', side + 'Toe', [s * 151, 22, 125], [s * 158, 18, 196], 48, 24);
+  }
+
+  return {
+    skinned: [],
+    rigidPick,
+    pickSet,
+    samples,
+    cleanup() {
+      for (const n of attachedNodes) {
+        n.removeFromParent();
+        n.geometry?.dispose?.();
+      }
+      pickMat.dispose();
+      sampleMat.dispose();
+    },
+  };
+}
+
+function captureFelt04Thumbnail(root, rig, renderer, rawRender) {
+  if (!renderer || !rawRender) return null;
+  const size = 160;
+  const rt = new THREE.WebGLRenderTarget(size, size, {
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+  });
+  const tmpScene = new THREE.Scene();
+  tmpScene.background = new THREE.Color(0x282522);
+  const sky = new THREE.HemisphereLight(0xeaf1ff, 0xf9dfca, 1.08);
+  const key = new THREE.DirectionalLight(0xfff7ef, 2.12);
+  key.position.set(-3.7, 4.25, 3.6);
+  const rim = new THREE.DirectionalLight(0xffedd3, 2.12);
+  rim.position.set(2.6, 2.3, -3.2);
+  tmpScene.add(sky, key, rim);
+
+  const prevParent = root.parent;
+  const prevVis = root.visible;
+  const prevTgt = renderer.getRenderTarget();
+  const prevCC = renderer.getClearColor(new THREE.Color());
+  const prevCA = renderer.getClearAlpha();
+  const prevAC = renderer.autoClear;
+  const prevViewport = new THREE.Vector4();
+  const prevScissor = new THREE.Vector4();
+  const prevScissorTest = renderer.getScissorTest();
+  renderer.getViewport(prevViewport);
+  renderer.getScissor(prevScissor);
+
+  try {
+    root.visible = true;
+    tmpScene.add(root);
+    root.updateMatrixWorld(true);
+    const head = rig.byName.head.world.clone();
+    const cam = new THREE.PerspectiveCamera(26, 1, 0.02, 20);
+    const target = head.clone().add(new V3(0, -0.02, 0));
+    cam.position.copy(target).add(new V3(0.16, 0.03, 0.96));
+    cam.lookAt(target);
+    cam.updateMatrixWorld(true);
+
+    renderer.setRenderTarget(rt);
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, size, size);
+    renderer.autoClear = true;
+    renderer.setClearColor(0x282522, 1);
+    renderer.clear();
+    rawRender(tmpScene, cam);
+
+    const pixels = new Uint8Array(size * size * 4);
+    renderer.readRenderTargetPixels(rt, 0, 0, size, size, pixels);
+    const c = document.createElement('canvas');
+    c.width = size; c.height = size;
+    const g = c.getContext('2d');
+    const idata = g.createImageData(size, size);
+    for (let y = 0; y < size; y++) {
+      const srcRow = (size - 1 - y) * size * 4;
+      const dstRow = y * size * 4;
+      idata.data.set(pixels.subarray(srcRow, srcRow + size * 4), dstRow);
+    }
+    g.putImageData(idata, 0, 0);
+    return c.toDataURL('image/webp', 0.86);
+  } catch (err) {
+    console.warn('Next 04 thumbnail capture skipped:', err);
+    return null;
+  } finally {
+    tmpScene.remove(root);
+    if (prevParent) prevParent.add(root);
+    root.visible = prevVis;
+    renderer.setRenderTarget(prevTgt);
+    renderer.setViewport(prevViewport);
+    renderer.setScissor(prevScissor);
+    renderer.setScissorTest(prevScissorTest);
+    renderer.autoClear = prevAC;
+    renderer.setClearColor(prevCC, prevCA);
+    rt.dispose();
+  }
+}
+
+let cachedChar = null;
+let cachedPromise = null;
+
+/**
+ * Load (or return cached) Next 04 R89 wool-felt character wired to Pose Studio's
+ * activeChar contract. Lazy-imports felt04 SDF/shader modules so Next 03 boot has
+ * zero extra cost until Next 04 is selected.
+ */
+export async function loadFelt04Character({ renderer, rawRender, nativePelvisRest, fresh = false } = {}) {
+  if (!fresh && cachedChar && !cachedChar.disposed) return cachedChar;
+  if (!fresh && cachedPromise) return cachedPromise;
+
+  const task = (async () => {
+    const [
+      { sampleSurface, oppositeGeometry },
+      { segmentSlices },
+      { fabric },
+      { surfacePile },
+      { bindStudy },
+    ] = await Promise.all([
+      import('./felt04/mannequin.js'),
+      import('./felt04/mannequin-field.js'),
+      import('./felt04/fabric.js'),
+      import('./felt04/plush.js'),
+      import('./felt04/binding.js'),
+    ]);
+
+    const forms = [];
+    for (const s of STUDIO_SEGMENT_SPECS) {
+      const g = sampleSurface(segmentSlices(s.field), s.part, s.bounds, s.step, s.mirror);
+      if (s.mirror) {
+        g.userData = { segmented: true, part: s.part, bone: null, tone: s.tone };
+        forms.push(g);
+      } else {
+        g.userData = { segmented: true, part: s.part, bone: 'left' + s.id, tone: s.tone };
+        forms.push(g);
+        const r = oppositeGeometry(g);
+        r.userData = { segmented: true, part: s.part, bone: 'right' + s.id, tone: s.tone };
+        forms.push(r);
+      }
+    }
+
+    const model = new THREE.Group();
+    model.name = 'Next04.Mannequin';
+    model.userData.split = true;
+    model.userData.hips = true;
+    model.userData.segmented = true;
+
+    const pileMeshes = [];
+    for (const [i, g] of forms.entries()) {
+      const felt = fabric(0xe9cfaa, 0.8);
+      felt.vertexColors = true;
+      const body = new THREE.Mesh(g, felt);
+      body.name = g.userData.bone || ['Felt04.Form', 'Felt04.LeftArm', 'Felt04.RightArm', 'Felt04.LeftLeg', 'Felt04.RightLeg'][i];
+      body.castShadow = true;
+      body.receiveShadow = true;
+      body.frustumCulled = false;
+      const pile = surfacePile(body, 3.55, 0.53);
+      pile.geometry.userData = { ...g.userData };
+      pile.castShadow = false;
+      pile.receiveShadow = false;
+      pile.userData.feltPile = true;
+      pile.userData.maxInstances = pile.geometry.instanceCount;
+      body.add(pile);
+      pileMeshes.push(pile);
+      model.add(body);
+    }
+    model.scale.setScalar(0.001);
+
+    const rig = bindStudy(model);
+    // Shuffle pile instances AFTER bindStudy attaches joints04/blend04/hinge04.
+    for (let i = 0; i < pileMeshes.length; i++) {
+      shufflePileInstances(pileMeshes[i].geometry, 4049 + i * 97);
+    }
+
+    const root = new THREE.Group();
+    root.name = 'Pose Studio · Next 04 Character';
+    root.add(model);
+    root.add(rig.root);
+
+    // Capture bust portrait thumbnail in neutral standing pose before entering T-pose.
+    rig.update();
+    rig.updateSeat?.();
+    const thumb = captureFelt04Thumbnail(root, rig, renderer, rawRender);
+
+    const kin = createFelt04Kinematics(rig, nativePelvisRest);
+
+    // Put character in canonical T-pose matching Studio neutral rest.
+    kin.sync();
+
+    let currentLod = 1;
+    let shadowPass = false;
+    function applyPileState() {
+      for (let i = 0; i < pileMeshes.length; i++) {
+        const p = pileMeshes[i];
+        p.visible = !shadowPass && currentLod > 0.001;
+        if (p.visible) {
+          p.geometry.instanceCount = Math.max(1, Math.round(p.userData.maxInstances * currentLod));
+        }
+      }
+    }
+    function setPileLod(ratio) {
+      const next = THREE.MathUtils.clamp(Number(ratio) || 0, 0, 1);
+      if (Math.abs(next - currentLod) < 0.01) return;
+      currentLod = next;
+      applyPileState();
+    }
+    function setInteractive(interactive) {
+      setPileLod(interactive ? 0.24 : 1.0);
+    }
+    function setShadowPass(inShadowPass) {
+      if (shadowPass === !!inShadowPass) return;
+      shadowPass = !!inShadowPass;
+      applyPileState();
+    }
+
+    let lastPickingCleanup = null;
+    function buildPickingAndSampling(JIDX) {
+      lastPickingCleanup?.();
+      const res = buildFelt04PickingAndSampling(rig, model, JIDX);
+      lastPickingCleanup = res.cleanup;
+      return { skinned: res.skinned, rigidPick: res.rigidPick, pickSet: res.pickSet, samples: res.samples };
+    }
+
+    let disposed = false;
+    function dispose() {
+      if (disposed) return;
+      disposed = true;
+      lastPickingCleanup?.();
+      lastPickingCleanup = null;
+      root.removeFromParent();
+      kin.proxyRoot.removeFromParent();
+      for (const body of model.children) {
+        const pile = body.children[0];
+        pile?.geometry?.dispose?.();
+        pile?.material?.dispose?.();
+        body.geometry?.dispose?.();
+        body.material?.dispose?.();
+        body.customDepthMaterial?.dispose?.();
+      }
+      if (cachedChar === charObj) cachedChar = null;
+    }
+
+    const boneSummary = {
+      corePresent: 19,
+      coreTotal: 20,
+      forefoot: ['leftToe', 'rightToe'],
+      merged: [{ id: 'spineUpper', target: 'torso' }],
+      materialCount: 1,
+      partCount: forms.length,
+      feltJoints: rig.joints.length,
+      rootScale: r4(kin.rootScale),
+      hipHeightCm: +(kin.pelvisRest.y * 100).toFixed(2),
+    };
+
+    const unsupportedCapabilities = [
+      'Next 03 穿搭、发型与漫画表情（保留 Next 04 无衣无面极简毛毡素体）',
+      'Next 03 18 种画风滤镜（保留真实三平面羊毛纹理与实例化绒毛）',
+      'Next 03 参数化体型与肩胛滑移（切回 Next 03 自动恢复原数据）',
+    ];
+
+    const charObj = {
+      kind: FELT04_CHAR_ID,
+      id: FELT04_CHAR_ID,
+      storeId: FELT04_CHAR_ID,
+      name: FELT04_CHAR_NAME,
+      specVersion: 'R89',
+      mappingVersion: 1,
+      root,
+      model,
+      rig,
+      proxyRoot: kin.proxyRoot,
+      bones: kin.proxyBones,
+      pelvisRest: kin.pelvisRest,
+      restWorld: kin.restWorld,
+      rootScale: kin.rootScale,
+      boneAxes: kin.boneAxes,
+      tip: kin.tip,
+      pinOff: kin.pinOff,
+      palmOffsets: kin.palmOffsets,
+      forefootMeta: kin.forefootMeta,
+      forefootPresent: kin.forefootPresent,
+      mergedInto: kin.mergedInto,
+      disabledJoints: kin.disabledJoints,
+      boneSummary,
+      unsupportedCapabilities,
+      thumb,
+      caps: {
+        wardrobe: false,
+        hair: false,
+        face: false,
+        bodyShape: false,
+        fingers: true,
+        scapula03: false,
+        artStyles: false,
+        tissue: false,
+        forefoot: { leftToe: true, rightToe: true },
+      },
+      sync: kin.sync,
+      applyHands: kin.applyHands,
+      applyFingers: kin.applyFingers,
+      setPileLod,
+      setInteractive,
+      setShadowPass,
+      buildPickingAndSampling,
+      get disposed() { return disposed; },
+      dispose,
+    };
+
+    if (!fresh) cachedChar = charObj;
+    return charObj;
+  })();
+
+  if (!fresh) cachedPromise = task;
+  try {
+    return await task;
+  } finally {
+    if (cachedPromise === task) cachedPromise = null;
+  }
+}

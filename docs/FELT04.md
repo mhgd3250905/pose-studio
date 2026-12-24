@@ -25,7 +25,19 @@
 - **复测**　先运行下节两项测试。浏览器测试可用 `CHROMIUM_PATH` 指定 Chrome。重点比对 `out/felt04-rig/segmented-squat.png`、`segmented-neck.png`、`segmented-leftHand.png`、`segmented-leftFoot.png`。这些图由本地测试生成。
 - **后续建议**　先连续拖动关节，复查单侧屈髋叠加外展、扭转与深蹲的中间角度。尚无自动碰撞、关节限位或脚底锁定。舞蹈三动作目前在早期穿衣试验中，当前素体仍需单独验收。工作台集成、保存和导出需另行安排。
 
-以下「全身关节试验」是 R89 接手入口。其后的肩髋样件、连续素体与早期穿衣页仅供对照。旧分段髋实验 `docs/NEXT-04.md`、Next 03 的 `wool-felt` 画风和 `felt-stage` 场景与此分开维护。
+## V4 工作台与 CLI 独立角色接入
+
+Next 04 毛毡素体已通过 [felt04-character.js](../site/felt04-character.js) 作为独立内置人物接入 Pose Studio V4 工作台（与 Next 03、VRM 并列，完全隔离 Next 03 的穿搭、表情、发型、体型与 18 种画风）：
+
+- **工作台切换**：在 `/?studio=next` 左栏「造型 → 人物角色」点击「**Next 04 毛毡**」，或直接打开 [工作台直达链接](http://127.0.0.1:8994/?studio=next&char=felt04)（与 `npm start` 端口通用）。切入后可直接使用 Studio 动作库、作品库、分享码、动捕面板（含原视频动态运镜与一键直出成片）、8 个 3D 实景（推荐 `felt-stage` 毛毡小舞台）、IK/ROM、2 前脚掌与 30 指节。拖动与播放动捕时自动启用均匀重排绒毛 LOD，停帧和导出恢复满密度毛丝。
+- **CLI 与 Skill 调用**：`apply`、`patch`、`animate` 与 `mocap run` 均支持 `--char felt04`（或 JSON `look.character: "felt04"`）：
+  ```powershell
+  node tools/pose-cli.mjs apply --recipe stage-airchair --char felt04 --theme felt-stage --ground --no-daemon --out out/felt04-studio/airchair.png --inspect out/felt04-studio/check.png
+  node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --char felt04 --theme felt-stage --strip out/felt04-studio/flip.png --no-daemon
+  node tools/pose-cli.mjs mocap run "<动捕目录>" --out-dir out/mocap/felt04 --char felt04 --scene felt-stage --qa-only
+  ```
+
+以下「全身关节试验」是 R89 独立调试入口，保持原样不变。其后的肩髋样件、连续素体与早期穿衣页仅供对照。旧分段髋实验 `docs/NEXT-04.md`、Next 03 的 `wool-felt` 画风和 `felt-stage` 场景与此分开维护。
 
 ## 全身关节试验
 

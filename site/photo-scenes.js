@@ -1874,7 +1874,7 @@ export function createPhotoSceneEngine({ renderer, scene }) {
   }
 
   /* ---------- 高清棚拍模式（512×512 阴影 + 拍照构图 + 完好还原实时编辑态） ---------- */
-  function begin({ sceneId, artIdx, cam, center, radius = 1.1, shadow = true, keepWorld = false, stageOrigin = null, toonCtrl }) {
+  function begin({ sceneId, artIdx, cam, center, radius = 1.1, shadow = true, keepWorld = false, stageOrigin = null, toonCtrl, hideAux = null }) {
     const cfg = PHOTO_SCENE_MAP[sceneId];
     if (!cfg || cfg.sceneIdx < 0) return null;
 
@@ -1916,7 +1916,7 @@ export function createPhotoSceneEngine({ renderer, scene }) {
     try {
       const wLight = syncLighting(cfg, yaw, cam, toonCtrl);
       if (shadow) {
-        renderShadowMap({ worldLight: wLight, center, radius, hiRes: true, toonCtrl });
+        renderShadowMap({ worldLight: wLight, center, radius, hiRes: true, toonCtrl, hideAux });
       } else {
         hasShadowU.value = 0;
       }

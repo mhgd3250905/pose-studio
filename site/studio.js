@@ -233,20 +233,23 @@ function mountEditor(s) {
     section=key;
     if(!['art','scene'].includes(key))part=key;
     const tabbed=part===key;
-    const isVrm=!!s.character?.isVrm;
+    const charKind=s.character?.current?.kind || 'native';
+    const isCustom=charKind!=='native';
+    const isVrm=charKind==='vrm';
+    const isFelt04=charKind==='felt04';
     $('nxTitle').textContent=tabbed?'角色造型':key==='art'?'美术画风':'场景背景';
-    $('nxVersion').textContent=tabbed?(isVrm?'VRM 1.0':w?.catalog.body==='body-next3.glb'?'Next 03':'兼容模式'):
+    $('nxVersion').textContent=tabbed?(isVrm?'VRM 1.0':isFelt04?'Next 04 毛毡':w?.catalog.body==='body-next3.glb'?'Next 03':'兼容模式'):
       (key==='art'?s.art.catalog.length+' 种画风':s.scene.catalog.length+' 个场景');
-    $('nxTabs').hidden=!tabbed || isVrm;
+    $('nxTabs').hidden=!tabbed || isCustom;
     for(const b of $('nxTabs').children)b.setAttribute('aria-pressed',b.dataset.part===key);
     const charPanel=pane.querySelector('#nxCharPanel');
     const vrmInfo=pane.querySelector('#nxVrmInfo');
     if(charPanel)charPanel.hidden=!tabbed || key==='body';
-    if(vrmInfo)vrmInfo.hidden=!(tabbed && isVrm);
-    for(const p of pane.querySelectorAll('[data-shelf]'))p.hidden=p.dataset.shelf!==key || (tabbed && isVrm);
+    if(vrmInfo)vrmInfo.hidden=!(tabbed && isCustom);
+    for(const p of pane.querySelectorAll('[data-shelf]'))p.hidden=p.dataset.shelf!==key || (tabbed && isCustom);
     pane.parentElement.scrollTop=0;
     edit(false);
-    if(isPortrait(key) && !isVrm)frameHead();else endPortrait();
+    if(isPortrait(key) && !isCustom)frameHead();else endPortrait();
     sync();
   }
   function navigate(next){
@@ -347,7 +350,12 @@ function mountEditor(s) {
       }
     }
     const vrmArtNote=pane.querySelector('#nxVrmArtNote');
-    if(vrmArtNote)vrmArtNote.hidden=!s.character?.isVrm;
+    if(vrmArtNote){
+      const ck=s.character?.current?.kind || 'native';
+      vrmArtNote.hidden=ck==='native';
+      if(ck==='felt04')vrmArtNote.textContent='当前为独立人体 Next 04 毛毡素体（保留真实羊毛纤维与绒毛光照），画风滤镜仅作用于 Next 03；场景背景（推荐毛毡小舞台）、动捕与运镜均可直接使用。';
+      else if(ck==='vrm')vrmArtNote.textContent='当前为 VRoid 角色（保留原 MToon 材质），画风滤镜仅作用于 Next 03，切回后自动恢复。';
+    }
     syncCharacterUI();
   }
   const escHtml = str => String(str ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -358,15 +366,17 @@ function mountEditor(s) {
     const seq = ++charSyncSeq;
     const info = s.character.current;
     const isVrm = info.kind === 'vrm';
+    const isFelt04 = info.kind === 'felt04';
+    const isCustom = isVrm || isFelt04;
     const tabbed = !['art', 'scene', 'mocap'].includes(section);
     if (tabbed) {
-      $('nxVersion').textContent = isVrm ? 'VRM 1.0' : (w?.catalog.body === 'body-next3.glb' ? 'Next 03' : '兼容模式');
-      $('nxTabs').hidden = isVrm;
+      $('nxVersion').textContent = isVrm ? 'VRM 1.0' : isFelt04 ? 'Next 04 毛毡' : (w?.catalog.body === 'body-next3.glb' ? 'Next 03' : '兼容模式');
+      $('nxTabs').hidden = isCustom;
       const charPanel = pane.querySelector('#nxCharPanel');
       if (charPanel) charPanel.hidden = section === 'body';
       const vrmInfo = pane.querySelector('#nxVrmInfo');
-      if (vrmInfo) vrmInfo.hidden = !isVrm;
-      for (const p of pane.querySelectorAll('[data-shelf]')) p.hidden = p.dataset.shelf !== section || isVrm;
+      if (vrmInfo) vrmInfo.hidden = !isCustom;
+      for (const p of pane.querySelectorAll('[data-shelf]')) p.hidden = p.dataset.shelf !== section || isCustom;
     }
     const missEl = pane.querySelector('#nxCharMissing');
     if (missEl) {
@@ -376,7 +386,21 @@ function mountEditor(s) {
       }
     }
     const vrmInfo = pane.querySelector('#nxVrmInfo');
-    if (vrmInfo && isVrm) {
+    if (vrmInfo && isFelt04) {
+      const bs = info.boneSummary || {};
+      vrmInfo.innerHTML = `<div class="nx-vrm-head">
+          ${info.thumb ? `<img src="${escHtml(info.thumb)}" alt="">` : `<div class="nx-vrm-ph">${icon('person')}</div>`}
+          <div><b>${escHtml(info.name)}</b><small>独立毛毡素体 · ${bs.partCount ?? 9} 闭合部件 · ${bs.feltJoints ?? 51} 骨点</small></div>
+        </div>
+        <div class="nx-vrm-meta">支持动作库、动捕管线、运镜、8 个 3D 实景、2 前脚掌与 30 指节</div>
+        <div class="nx-vrm-sub">仅限 Next 03（切回时自动恢复原数据）：</div>
+        <ul class="nx-vrm-caps">${(info.unsupportedCapabilities || []).map(x => `<li>${escHtml(x)}</li>`).join('')}</ul>
+        <div class="nx-vrm-actions">
+          <button type="button" data-char-action="pose" class="primary">去摆姿编辑</button>
+          <button type="button" data-char-action="mocap">动捕面板</button>
+          <button type="button" data-char-action="native">切回 Next 03</button>
+        </div>`;
+    } else if (vrmInfo && isVrm) {
       const bs = info.boneSummary || {};
       const toeTxt = bs.forefoot?.length ? `${bs.forefoot.length}/2 前脚掌已启用` : '无独立前脚掌（已保留原通道）';
       const mergeTxt = bs.merged?.length
@@ -396,10 +420,16 @@ function mountEditor(s) {
     }
     const items = await s.character.list();
     if (seq !== charSyncSeq) return;
-    const cards = [`<div class="nx-char-item${!isVrm ? ' on' : ''}">
-      <button type="button" class="nx-char-sel" data-char-id="native" aria-pressed="${!isVrm}">
+    const feltThumb = isFelt04 && info.thumb ? `<img src="${escHtml(info.thumb)}" alt="">` : `<span style="display:grid;place-items:center;width:100%;height:100%;background:radial-gradient(circle at 38% 30%,#f7e6c9,#d8b688 72%,#8a6c4b);color:#42301e;font:700 12px system-ui">04</span>`;
+    const cards = [`<div class="nx-char-item${!isCustom ? ' on' : ''}">
+      <button type="button" class="nx-char-sel" data-char-id="native" aria-pressed="${!isCustom}">
         <span class="nx-char-av"><img src="./studio-previews/wear-flow-03.webp" alt=""></span>
         <span class="nx-char-tx"><b>Next 03</b><small>默认人物</small></span>
+      </button></div>`,
+      `<div class="nx-char-item${isFelt04 ? ' on' : ''}">
+      <button type="button" class="nx-char-sel" data-char-id="felt04" aria-pressed="${isFelt04}">
+        <span class="nx-char-av">${feltThumb}</span>
+        <span class="nx-char-tx"><b>Next 04 毛毡</b><small>独立素体 · 动作展示</small></span>
       </button></div>`];
     for (const item of items) {
       const active = isVrm && info.id === item.id;
@@ -432,6 +462,7 @@ function mountEditor(s) {
     if(b.id==='nxImportVrm'){s.character?.pickFile();return;}
     if(b.id==='nxCharRelink'){const ref=s.character?.pendingRef;if(ref)s.character.showMissingDialog(ref);return;}
     if(b.dataset.charAction==='pose'){navigate('pose');return;}
+    if(b.dataset.charAction==='mocap'){navigate('mocap');return;}
     if(b.dataset.charAction==='native'){s.character?.switchToNative().catch(err=>s.PS.dialog({title:'切换失败',desc:err.message}));return;}
     if(b.dataset.charDel){
       const id=b.dataset.charDel;
@@ -444,6 +475,7 @@ function mountEditor(s) {
     if(b.dataset.charId){
       const id=b.dataset.charId;
       if(id==='native')s.character?.switchToNative().catch(err=>s.PS.dialog({title:'切换失败',desc:err.message}));
+      else if(id==='felt04')s.character?.activateFelt04().catch(err=>s.PS.dialog({title:'加载 Next 04 毛毡失败',desc:err.message}));
       else s.character?.activate(id).catch(err=>s.PS.dialog({title:'加载 VRM 失败',desc:err.message}));
       return;
     }

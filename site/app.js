@@ -383,7 +383,12 @@ const activeCharCaps = () => activeChar?.caps || {
   tissue: !!tissue,
 };
 function syncActiveCharacter() {
-  if (activeChar?.kind === 'vrm') activeChar.sync();
+  if (activeChar && activeChar.kind !== 'native') activeChar.sync();
+}
+function syncCharacterLod() {
+  if (!activeChar?.setInteractive) return;
+  const interactive = !exporting && !!(playing || editing || gizmo.dragging || mocapPlayer?.playing);
+  activeChar.setInteractive(interactive);
 }
 const restWorld = {};
 let selected = null, limitsOn = true /* rom 段按偏好重设 */, tool = 'rotate', snapDeg = 0, pin = '', autoGround = false;
@@ -609,13 +614,13 @@ function setArtStyle(mode, { silent = false, interactive = false } = {}) {
   const id = restoreArt(mode);
   artStyle = AVAILABLE_ART.includes(id) ? id : 'cel';
   stage.dataset.art = artStyle;
-  if (activeChar?.kind !== 'vrm') toonCtrl?.setArtStyle?.(artStyle);
+  if (activeCharCaps().artStyles) toonCtrl?.setArtStyle?.(artStyle);
   applySceneTheme();
   syncArtUI();
   try { localStorage.setItem(ART_STORE, artStyle); } catch {}
   artPending = null;
   stage.removeAttribute('aria-busy');
-  if (isNextStudio && interactive && ready && activeChar?.kind !== 'vrm') {
+  if (isNextStudio && interactive && ready && activeCharCaps().artStyles) {
     try {
       const job = window.__ssOutline?.prepareViewport?.(camera, liveScene === 'none' && paperModes.has(artStyle));
       if (job) {
@@ -825,7 +830,7 @@ function syncFaceUI() {
 }
 function restoreFaceExpr(next) {
   faceExpr = normalizeFace(next);
-  if (activeChar?.kind !== 'vrm') toonCtrl?.setFaceExpr?.(faceExpr);
+  if (activeCharCaps().face) toonCtrl?.setFaceExpr?.(faceExpr);
   syncFaceUI();
   dispatchEvent(new Event('ps-face'));
   return { ...faceExpr };
@@ -904,14 +909,16 @@ function restoreHandPose(values, fingers = {}) {
       const pose = { ...preset, ...fingers[side] };
       if (Fingers.digits.some(d => pose[d].some((v,i)=>v!==preset[d][i]))) customFingers[side] = structuredClone(pose);
     }
-    if (activeChar?.kind !== 'vrm') fingerRig.apply(side, fingerAngles(side));
+    if (activeChar?.kind === 'native') fingerRig.apply(side, fingerAngles(side));
   }
-  if (activeChar?.kind !== 'vrm') {
+  if (activeChar?.kind === 'native') {
     const weights = HAND_TARGETS.map(({side,preset})=>fingerRig
       ? Fingers.correction(fingerAngles(side),preset) : Number(handPose[side]===preset));
     for (const { mesh, indices } of handBindings) {
       indices.forEach((index,i)=>{ mesh.morphTargetInfluences[index] = weights[i]; });
     }
+  } else if (activeChar?.applyHands) {
+    activeChar.applyHands(handPose, customFingers);
   }
 }
 
@@ -930,7 +937,7 @@ function copyHands(left, right) {
   restoreHandPose({ left:handPose[left], right:handPose[right] }, fingers);
 }
 function chooseHandPose(side, preset) {
-  if (!handBindings.length || !HAND_SIDES.includes(side) || !isHandPreset(preset) || currentHand(side) === preset) return;
+  if (!handShapes.available || !HAND_SIDES.includes(side) || !isHandPreset(preset) || currentHand(side) === preset) return;
   pause();
   pushUndo();
   patchHands({ [side]: preset });
@@ -958,7 +965,7 @@ function initFingerEditor() {
       pause();
       groundContact?.exitFocus({ restoreCamera: false });
       hoverJ = null; hl.visible = false; $('hoverTip').hidden = true;
-      fingerFocus.enter(side);
+      if (activeChar?.kind === 'native') fingerFocus.enter(side);
       syncGizmoVisibility();
     },
     exit() { fingerFocus.exit(); syncGizmoVisibility(); },
@@ -979,7 +986,7 @@ function initFingerEditor() {
 const handShapes = {
   presets: HAND_PRESETS,
   sideForJoint: handSideForJoint,
-  get available() { return handBindings.length > 0 && activeChar?.kind !== 'vrm'; },
+  get available() { return (handBindings.length > 0 && activeChar?.kind === 'native') || (activeChar?.kind === 'felt04' && !!activeCharCaps().fingers); },
   get pose() { return { left:currentHand('left'),right:currentHand('right') }; },
   get panel() { return fingerPanel; },
   get savedCamera() { return fingerFocus?.savedCamera; },
@@ -1277,6 +1284,11 @@ async function initModel(gltf, apparel) {
   }
   updateUndoBtns(); refreshUI(); scheduleAnalysis(true); setHint();
   try { const { initLibrary } = await import('./lib.js'); await initLibrary(PS, restored); } catch (e) { console.error('library failed', e); toast('姿势库加载失败：' + e.message); }
+  const urlChar = (QS.get('char') || QS.get('character') || '').toLowerCase();
+  if (!feltTrial && !window.__STUDIO_ONLINE__ && (urlChar === 'felt04' || urlChar === 'next04')) {
+    try { await activateFelt04({ preservePose: true, persistActive: false, silent: true }); }
+    catch (e) { console.error('felt04 url init failed', e); toast('Next 04 毛毡加载失败：' + e.message); }
+  }
   if (isNextStudio) observedLook = currentLook();
   invalidateStage();
   window.__poseStudio.ready = true;
@@ -2169,7 +2181,7 @@ function romMarks() {   // 人体图红点 + 3D 关节球变红：只在限位�
 }
 function setRomTable({ prof = romProf, ham = romHam } = {}) {
   prof = ROM_PROFS.includes(prof) ? prof : 'guard';
-  romProf = prof; romHam = ham; lsSet('ps4-rom-prof2', prof); lsSet('ps4-rom-ham', ham ? '1' : '0'); romTable = ROMJ.makeTable({ prof, ham, nextBody: activeChar?.kind === 'vrm' ? null : nextBody }); romFramesDirty = true;
+  romProf = prof; romHam = ham; lsSet('ps4-rom-prof2', prof); lsSet('ps4-rom-ham', ham ? '1' : '0'); romTable = ROMJ.makeTable({ prof, ham, nextBody: activeChar?.kind === 'native' ? nextBody : null }); romFramesDirty = true;
   if ($('romProf')) $('romProf').value = prof; if ($('romHam')) $('romHam').checked = ham;
   if ($('romHamRow')) $('romHamRow').hidden = prof === 'guard';
   const pname = ROMJ.PROFILES[prof];
@@ -3479,6 +3491,7 @@ function initCamPad() {
 // New studio documents share the pose format. Keep face in the existing fe field.
 function currentLook() {
   return {
+    ...(activeChar?.kind === 'felt04' ? { character: 'felt04' } : {}),
     art: artStyle, scene: liveScene,
     wardrobe: wardrobe ? { ...wardrobe.selection, colors: wardrobe.colors } : null,
     hair: { ...hairState },
@@ -3507,9 +3520,16 @@ function restoreLook(look) {
   restoringLook = look;
   lookReady = (async () => {
     try {
+      if (!window.__STUDIO_ONLINE__ && look.character) {
+        if (look.character === 'felt04' && activeChar?.kind !== 'felt04') {
+          await activateFelt04({ preservePose: true, persistActive: false, silent: true });
+        } else if ((look.character === 'next03' || look.character === 'native') && activeChar?.kind === 'felt04') {
+          await switchToNative({ preservePose: true, persistActive: false, silent: true });
+        }
+      }
       // Restore bone lengths synchronously, before interpreting a saved pelvis
       // offset. Clothing can finish loading later without moving the skeleton.
-      if (bodyShape) {
+      if (bodyShape && activeChar?.kind === 'native') {
         const shape = { ...bodyShape.defaults, ...look.bodyShape };
         const previous = bodyShape.state;
         if (Object.keys(previous).some(key => previous[key] !== shape[key])) {
@@ -3522,12 +3542,12 @@ function restoreLook(look) {
       if (AVAILABLE_ART.includes(art) && artStyle !== art) setArtStyle(art, { silent: true });
       const sceneId = restoreSceneId(look.scene);
       if (LIVE_SCENE_IDS.includes(sceneId) && liveScene !== sceneId) setLiveScene(sceneId, { silent: true });
-      if (look.hair && typeof look.hair === 'object') {
+      if (look.hair && typeof look.hair === 'object' && activeCharCaps().hair) {
         const { style, color, cap } = look.hair;
         const validCap = CAP_COLORS.some(x => x.id === cap) || (typeof cap === 'string' && /^#?[0-9a-f]{6}$/i.test(cap));
         setHairStyle({ style, color, cap: validCap ? cap : undefined }, { silent: true });
       }
-      if (wardrobe && look.wardrobe) await wardrobe.restoreOutfit(look.wardrobe);
+      if (wardrobe && look.wardrobe && activeCharCaps().wardrobe) await wardrobe.restoreOutfit(look.wardrobe);
     } catch (error) {
       console.warn('Look restore failed', error);
       if (revision === lookRevision) toast('部分造型未能恢复，已保留可用款式');
@@ -3585,6 +3605,8 @@ function shareLink(code = exportCode()) {
   if (feltTrial) {
     url.searchParams.set('trial', '1');
     url.searchParams.set('felt04', '1');
+  } else if (activeChar?.kind === 'felt04') {
+    url.searchParams.set('char', 'felt04');
   }
   if (BODY) url.searchParams.set('body', nextBody || BODY);
   else if (RAW_MODEL) url.searchParams.set('model', RAW_MODEL);
@@ -3696,6 +3718,9 @@ function loadVrmMods() {
   return vrmModsPromise;
 }
 function getActiveCharRef() {
+  if (activeChar?.kind === 'felt04') {
+    return { kind: 'felt04', id: 'felt04', name: activeChar.name, mappingVersion: activeChar.mappingVersion || 1 };
+  }
   if (activeChar?.kind === 'vrm' && activeChar.storeId) {
     return { kind: 'vrm', id: activeChar.storeId, name: activeChar.name, mappingVersion: activeChar.mappingVersion || 1 };
   }
@@ -3705,7 +3730,7 @@ function getCharacterInfo() {
   const c = activeChar || nativeChar;
   return {
     kind: c?.kind || 'native',
-    id: c?.kind === 'vrm' ? c.storeId : 'native',
+    id: c?.kind === 'vrm' ? c.storeId : (c?.id || 'native'),
     name: c?.name || (nextBody ? previewName(nextBody) : 'Next 03'),
     specVersion: c?.specVersion || null,
     mappingVersion: c?.mappingVersion || null,
@@ -3725,14 +3750,18 @@ function getCharacterInfo() {
   };
 }
 function applyCharacterLights(kind) {
-  if (kind === 'vrm') {
-    hemi.intensity = 1.05;
-    sun.intensity = 0.95;
-    rim.intensity = 0.18;
+  if (kind === 'felt04') {
+    hemi.color.setHex(0xeaf1ff); hemi.groundColor.setHex(0xf9dfca); hemi.intensity = 1.08;
+    sun.color.setHex(0xfff7ef); sun.position.set(-3.7, 4.25, 3.6); sun.intensity = 2.12;
+    rim.color.setHex(0xffedd3); rim.position.set(2.6, 2.3, -3.2); rim.intensity = 2.12;
+  } else if (kind === 'vrm') {
+    hemi.color.setHex(0xffffff); hemi.groundColor.setHex(0x8890a0); hemi.intensity = 1.05;
+    sun.color.setHex(0xffffff); sun.position.set(2, 4, 3); sun.intensity = 0.95;
+    rim.color.setHex(0xffffff); rim.position.set(-3, 2, -3); rim.intensity = 0.18;
   } else {
-    hemi.intensity = 1.6;
-    sun.intensity = 1.8;
-    rim.intensity = 0.6;
+    hemi.color.setHex(0xffffff); hemi.groundColor.setHex(0x8890a0); hemi.intensity = 1.6;
+    sun.color.setHex(0xffffff); sun.position.set(2, 4, 3); sun.intensity = 1.8;
+    rim.color.setHex(0xffffff); rim.position.set(-3, 2, -3); rim.intensity = 0.6;
   }
 }
 function syncCharacterChrome() {
@@ -3747,7 +3776,9 @@ function syncCharacterChrome() {
   if ($('bodyName') && !isNextStudio) {
     $('bodyName').textContent = activeChar?.kind === 'vrm'
       ? 'VRM · ' + activeChar.name.slice(0, 14)
-      : nextBody ? '模型 ' + previewName(nextBody) : BODY === 'v6j' ? '模型 关节r3' : BODY === 'v5' ? '模型 V5' : '模型 v3r3';
+      : activeChar?.kind === 'felt04'
+        ? activeChar.name
+        : nextBody ? '模型 ' + previewName(nextBody) : BODY === 'v6j' ? '模型 关节r3' : BODY === 'v5' ? '模型 V5' : '模型 v3r3';
   }
   refreshClassicVrmMenu().catch(() => {});
 }
@@ -3791,6 +3822,10 @@ async function switchCharacter(nextChar, { ref = null, preservePose = true, pers
     window.__jointFix?.setEnabled?.(false);
     toonCtrl?.setOutline?.(false);
     preSkin.length = 0;
+  } else if (prevChar?.kind === 'felt04') {
+    preSkin.length = 0;
+    prevChar.root.removeFromParent();
+    prevChar.proxyRoot.removeFromParent();
   } else if (prevChar?.kind === 'vrm') {
     preSkin.length = 0;
     prevChar.dispose();
@@ -3844,7 +3879,8 @@ async function switchCharacter(nextChar, { ref = null, preservePose = true, pers
     rigidPick = ps.rigidPick;
     preSkin.push(nextChar.sync);
     activeChar = nextChar;
-    applyCharacterLights('vrm');
+    applyCharacterLights(nextChar.kind);
+    if (nextChar.applyHands) nextChar.applyHands(handPose, customFingers);
   }
 
   // Re-attach shared 3D joint markers & notes cleanly without duplicates.
@@ -3893,7 +3929,8 @@ async function switchCharacter(nextChar, { ref = null, preservePose = true, pers
 
   if (!keepPendingRef) pendingCharRef = null;
   if (persistActive && !window.__STUDIO_ONLINE__) {
-    loadVrmMods().then(({ vrmStore }) => vrmStore.setActiveRef(nextChar.kind === 'vrm' ? ref : null)).catch(() => {});
+    const saveRef = (nextChar.kind === 'vrm' || nextChar.kind === 'felt04') ? ref : null;
+    loadVrmMods().then(({ vrmStore }) => vrmStore.setActiveRef(saveRef)).catch(() => {});
   }
 
   if (liveScene !== 'none') {
@@ -3923,7 +3960,9 @@ async function switchCharacter(nextChar, { ref = null, preservePose = true, pers
   if (!silent) {
     toast(nextChar.kind === 'vrm'
       ? `已切换到 VRoid 角色「${nextChar.name}」（${nextChar.boneSummary.corePresent}/20 主关节${nextChar.forefootPresent.length ? ' + ' + nextChar.forefootPresent.length + ' 前脚掌' : ''}）`
-      : `已切回默认人物「${nextChar.name}」（原有穿搭与表情已恢复）`);
+      : nextChar.kind === 'felt04'
+        ? `已切换到独立人体「${nextChar.name}」（9 闭合部件、51 骨点，支持动作库/动捕/运镜与实景）`
+        : `已切回默认人物「${nextChar.name}」（原有穿搭与表情已恢复）`);
   }
 }
 
@@ -4117,8 +4156,42 @@ function showMissingCharDialog(charRef, { assetName = '' } = {}) {
   });
 }
 
+let felt04ModPromise = null;
+function loadFelt04Mod() {
+  if (!felt04ModPromise) felt04ModPromise = import('./felt04-character.js');
+  return felt04ModPromise;
+}
+
+async function activateFelt04({ preservePose = true, persistActive = true, silent = false } = {}) {
+  if (window.__STUDIO_ONLINE__) throw new Error('在线演示版暂不支持独立 Next 04 毛毡素体');
+  if (activeChar?.kind === 'felt04') {
+    pendingCharRef = null;
+    if (persistActive) {
+      const ref = { kind: 'felt04', id: 'felt04', name: activeChar.name, mappingVersion: 1 };
+      loadVrmMods().then(({ vrmStore }) => vrmStore.setActiveRef(ref)).catch(() => {});
+    }
+    return { ok: true, id: 'felt04', reused: true };
+  }
+  if (vrmBusy) return { ok: false, busy: true };
+  vrmBusy = true;
+  try {
+    const { loadFelt04Character } = await loadFelt04Mod();
+    const feltChar = await loadFelt04Character({ renderer, rawRender, nativePelvisRest });
+    const ref = { kind: 'felt04', id: 'felt04', name: feltChar.name, mappingVersion: feltChar.mappingVersion || 1 };
+    await switchCharacter(feltChar, { ref, preservePose, persistActive, silent });
+    return { ok: true, id: 'felt04' };
+  } finally {
+    vrmBusy = false;
+  }
+}
+
 async function restoreCharRef(charRef, { reason = 'asset', assetName = '', silent = false } = {}) {
-  if (!charRef || charRef.kind !== 'vrm' || window.__STUDIO_ONLINE__) return { ok: true, kind: 'native' };
+  if (!charRef || window.__STUDIO_ONLINE__) return { ok: true, kind: 'native' };
+  if (charRef.kind === 'felt04') {
+    const res = await activateFelt04({ preservePose: true, persistActive: true, silent: true });
+    return res.ok ? { ok: true, kind: 'felt04', id: 'felt04' } : res;
+  }
+  if (charRef.kind !== 'vrm') return { ok: true, kind: 'native' };
   const res = await activateVrmById(charRef.id, { preservePose: true, persistActive: true, silent: true });
   if (res.ok) return { ok: true, kind: 'vrm', id: res.id };
   if (res.missing) {
@@ -4135,11 +4208,15 @@ async function restoreCharRef(charRef, { reason = 'asset', assetName = '', silen
 }
 
 async function restoreLastActiveChar() {
-  if (window.__STUDIO_ONLINE__ || QS.get('clean') === '1') return;
+  if (window.__STUDIO_ONLINE__ || QS.get('clean') === '1' || QS.has('char') || QS.has('character')) return;
   try {
     const { vrmStore } = await loadVrmMods();
     const ref = vrmStore.getActiveRef();
     if (!ref) return;
+    if (ref.kind === 'felt04') {
+      await activateFelt04({ preservePose: true, persistActive: false, silent: true });
+      return;
+    }
     const res = await activateVrmById(ref.id, { preservePose: true, persistActive: false, silent: true });
     if (res.missing) {
       pendingCharRef = { ...ref };
@@ -4150,7 +4227,7 @@ async function restoreLastActiveChar() {
       });
     }
   } catch (err) {
-    console.warn('Restore last VRM failed:', err);
+    console.warn('Restore last character failed:', err);
   }
 }
 
@@ -4190,6 +4267,8 @@ async function refreshClassicVrmMenu() {
 const characterCtrl = {
   get current() { return getCharacterInfo(); },
   get isVrm() { return activeChar?.kind === 'vrm'; },
+  get isFelt04() { return activeChar?.kind === 'felt04'; },
+  get isCustom() { return !!activeChar && activeChar.kind !== 'native'; },
   get vrm() { return activeChar?.kind === 'vrm' ? activeChar.vrm : null; },
   get caps() { return activeCharCaps(); },
   get ref() { return getActiveCharRef(); },
@@ -4198,6 +4277,7 @@ const characterCtrl = {
   importFile: importVrmFile,
   importBytes: importVrmBytes,
   activate: activateVrmById,
+  activateFelt04,
   switchToNative,
   list: listVrmCharacters,
   delete: deleteVrmById,
@@ -4394,18 +4474,20 @@ function renderView({ w = 1024, h = 1024, dir = null, view = null, transparent =
   if (view) cameraRig?.syncLensToRenderer(cam, DEFAULT_LENS_ID);
   try {
     exporting = true;
+    activeChar?.setInteractive?.(false);
     const maxTex = Math.min(4096, renderer.capabilities?.maxTextureSize || 4096);
     const liveDistort = !view ? (cameraRig?.lens?.distort || 0) : 0;
     const ss = (w >= 900 && liveDistort > 0.35) ? Math.min(1.65, maxTex / Math.max(w, h, 1)) : 1;
     renderer.setDrawingBufferSize(Math.round(w * ss), Math.round(h * ss), 1);
     if (transparent) renderer.setClearColor(0, 0);
     if (backdrop) scene.background = backdrop;
-    agentWorld.render(renderer, cam, toonCtrl);
+    agentWorld.render(renderer, cam, activeCharCaps().artStyles ? toonCtrl : null);
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = 'high';
     g.drawImage(renderer.domElement, 0, 0, w, h);
   } finally {
     exporting = false;
+    syncCharacterLod();
     renderer.setClearColor(cc, ca); restore(); resize(pr);
     if (view) cameraRig?.syncLensToRenderer(camera);
     if (agentWorld.active) invalidateStage(); else renderer.render(scene,camera);
@@ -4647,9 +4729,10 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', lens = null, roll = n
       let restoreScene = null;
       try {
         exporting = true;
+        activeChar?.setInteractive?.(false);
         agentWorld.update();
         const origin = agentWorld.origin ?? stageOrigin ?? (agentWorld.active || (keepCam && sceneId === liveScene) ? liveStageOrigin : null);
-        restoreScene = eng.begin({ sceneId, artIdx, cam, center, radius, shadow, keepWorld:agentWorld.active || (keepCam && (sceneId === liveScene || !!stageOrigin)), stageOrigin: origin, toonCtrl: activeCharCaps().artStyles ? toonCtrl : null });
+        restoreScene = eng.begin({ sceneId, artIdx, cam, center, radius, shadow, keepWorld:agentWorld.active || (keepCam && (sceneId === liveScene || !!stageOrigin)), stageOrigin: origin, toonCtrl: activeCharCaps().artStyles ? toonCtrl : null, hideAux: activeChar?.setShadowPass ? () => { activeChar.setShadowPass(true); return () => activeChar.setShadowPass(false); } : null });
         // 鱼眼 8mm 会把画面中心放大 2.1×，高清导出自动启用内部超采样确保主角线条发丝级锐利！
         const maxTex = Math.min(4096, renderer.capabilities?.maxTextureSize || 4096);
         const wantSS = hiRes
@@ -4664,6 +4747,7 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', lens = null, roll = n
         g.drawImage(renderer.domElement, 0, 0, w, renH);
       } finally {
         exporting = false;
+        syncCharacterLod();
         restoreScene?.();
         renderer.setClearColor(cc, ca);
         restoreVis();
@@ -4701,7 +4785,7 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', lens = null, roll = n
     g.fillStyle = sceneCfg?.frameSub || (dark ? 'rgba(235,237,242,0.58)' : 'rgba(88,83,76,0.72)');
     const lensTag = useLensId !== DEFAULT_LENS_ID ? `  ·  ${lensCfg.name}` : '';
     const rollTag = Math.abs(useRoll) >= 1 ? `  ·  斜拍${useRoll > 0 ? '+' : ''}${Math.round(useRoll)}°` : '';
-    const rightTxt = `${ART_NAMES[useArt] || useArt}  ·  ${sceneCfg?.name || ''}${lensTag}${rollTag}  ·  ${dt}`;
+    const rightTxt = `${activeChar?.kind === 'felt04' ? 'Next 04 毛毡' : (ART_NAMES[useArt] || useArt)}  ·  ${sceneCfg?.name || ''}${lensTag}${rollTag}  ·  ${dt}`;
     const tw = g.measureText(rightTxt).width;
     g.fillText(rightTxt, w - px - tw, cy);
   }
@@ -5055,8 +5139,17 @@ renderer.setAnimationLoop(ts => {
   if (isNextStudio && ready) $('loading')?.remove();
 });
 
+function hideShadowAux() {
+  const restore = hideLiveAux();
+  activeChar?.setShadowPass?.(true);
+  return () => {
+    activeChar?.setShadowPass?.(false);
+    restore();
+  };
+}
 function drawViewport() {
   syncActiveCharacter();
+  syncCharacterLod();
   agentWorld.update();
   cameraRig?.syncLensToRenderer(camera);
   const activeToon = activeCharCaps().artStyles ? toonCtrl : null;
@@ -5064,7 +5157,7 @@ function drawViewport() {
     const refBehind = !!(ref && ref.url && ref.behind);
     floor.visible = refBehind;
     const { center, radius } = bodyCenterAndRadius();
-    getPhotoEngine().updateLive({ cam: camera, artIdx: artIndex(artStyle), center, radius, stageOrigin: agentWorld.origin ?? liveStageOrigin, toonCtrl: activeToon, hideAux: hideLiveAux, supressed: refBehind || !!agentWorld.background });
+    getPhotoEngine().updateLive({ cam: camera, artIdx: artIndex(artStyle), center, radius, stageOrigin: agentWorld.origin ?? liveStageOrigin, toonCtrl: activeToon, hideAux: hideShadowAux, supressed: refBehind || !!agentWorld.background });
   }
   // Apply the same paper as the still render only for this viewport frame.
   // Keep the canvas clear when tracing a reference photo or exporting alpha.
@@ -5359,7 +5452,12 @@ function agentWardrobe() {
 function agentDescribe() {
   return {
     version: isNextStudio ? 'pose-agent@4' : 'pose-agent@1',
-    ...(isNextStudio ? { studio: 'next', body: nextBody, defaults: agentDefaults,
+    ...(isNextStudio ? { studio: 'next', body: nextBody, character: activeChar?.kind === 'felt04' ? 'felt04' : 'next03',
+      characters: [
+        { id: 'next03', name: 'Next 03', default: true, note: '默认可换装人体，支持体型、发型、表情与 18 种画风' },
+        { id: 'felt04', name: 'Next 04 毛毡', independent: true, note: '独立毛毡素体（9 闭合部件、51 骨点、真实绒毛），支持动作库、动捕、运镜、8 个 3D 实景、透明抠图、2 前脚掌与 30 指节；关闭 Next 03 穿搭/表情/发型/18 画风/体型' },
+      ],
+      defaults: agentDefaults,
       ik: { targets: Object.keys(IKCH), torsoDelta: [-1, 1], scapula03: [-1, 1] } } : {}),
     coordinateSystem: '+X model-left, +Y up, +Z front, units meters; Euler XYZ local degrees; T-pose rest = 0 deg',
     bases: BASES.filter(b => isStaticId(b[0])).map(([id, name, group, note]) => ({ id, name, group, note })),
@@ -5586,7 +5684,8 @@ function checkAgentSpec(spec) {
   }
   if (C.zoom != null && !(Number.isFinite(C.zoom) && C.zoom > 0)) throw new Error('camera.zoom 应大于 0');
   const L = spec.look || {};
-  fields('look', L, ['art','scene','wardrobe','hair','face','bodyShape']);
+  fields('look', L, ['character','art','scene','wardrobe','hair','face','bodyShape']);
+  choice('look.character', L.character, ['next03','felt04','native']);
   const shape = L.bodyShape;
   let shapePatch;
   if (shape !== undefined) {
@@ -5662,18 +5761,35 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
           wardrobe: { ...d.look.wardrobe, ...L.wardrobe } };
       }
     }
-    if (spec.look?.wardrobe) outfit = agentOutfit(spec.look.wardrobe);
+    const rawChar = spec.look?.character ?? (spec.code ? parseCode(spec.code)?.pose?.look?.character : undefined);
+    const wantFelt04 = rawChar === 'felt04';
+    const wantNative = rawChar === 'next03' || rawChar === 'native' || (fresh && !wantFelt04);
+    if (!poseOnly && !window.__STUDIO_ONLINE__) {
+      if (wantFelt04 && activeChar?.kind !== 'felt04') {
+        await activateFelt04({ preservePose: !fresh, persistActive: false, silent: true });
+      } else if (wantNative && activeChar?.kind !== 'native') {
+        await switchToNative({ preservePose: !fresh, persistActive: false, silent: true });
+      }
+    }
+    if (spec.look?.wardrobe && activeCharCaps().wardrobe) outfit = agentOutfit(spec.look.wardrobe);
     const focus=spec.camera?.focus;
     const objectFocus=focus && !Object.hasOwn(J,focus) ? focus : undefined;
     if (!poseOnly && !spec.code && (spec.world!==undefined || (fresh && agentWorld.active) || objectFocus)) {
       await agentWorld.load(spec.world===undefined && !reset ? {} : spec.world ?? null,!reset,objectFocus);
     }
-    if (wardrobe.inspecting) await wardrobe.inspectBody(false);
+    if (wardrobe.inspecting && activeCharCaps().wardrobe) await wardrobe.inspectBody(false);
   }
   if (spec && typeof spec === 'object') {
     pause();
     if (typeof spec.code === 'string' && spec.code.trim()) {
       await loadCode(spec.code, { undoable: false });
+      if (!poseOnly && !window.__STUDIO_ONLINE__ && spec.look?.character) {
+        if (spec.look.character === 'felt04' && activeChar?.kind !== 'felt04') {
+          await activateFelt04({ preservePose: true, persistActive: false, silent: true });
+        } else if ((spec.look.character === 'next03' || spec.look.character === 'native') && activeChar?.kind !== 'native') {
+          await switchToNative({ preservePose: true, persistActive: false, silent: true });
+        }
+      }
       if (spec.world!==undefined) await agentWorld.load(spec.world,true);
     } else if (reset) {
       if (spec.base) {
@@ -5695,7 +5811,7 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
     // A full spec starts at standard proportions. Patches and code overrides
     // retain the live shape. Baked animation keys must never reset the cast.
     const freshShape = fresh && !spec.code;
-    if (!poseOnly && bodyShape && (freshShape || shapePatch)) {
+    if (!poseOnly && bodyShape && activeChar?.kind === 'native' && (freshShape || shapePatch)) {
       const current = bodyShape.state;
       const target = { ...(freshShape ? bodyShape.defaults : current), ...shapePatch };
       if (Object.keys(current).some(k => target[k] !== current[k])) bodyShape.set(target);
@@ -5780,7 +5896,7 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
     }
     if (spec.look && typeof spec.look === 'object') {
       const L = spec.look;
-      if (L.art) {
+      if (L.art && activeCharCaps().artStyles) {
         const art = restoreArt(L.art);
         if (AVAILABLE_ART.includes(art)) setArtStyle(art, { silent: true });
         else warnings.push(`未知画风: ${L.art}`);
@@ -5790,9 +5906,9 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
         if (LIVE_SCENE_IDS.includes(sceneId)) setLiveScene(sceneId, { silent: true });
         else warnings.push(`未知场景: ${L.scene}`);
       }
-      if (outfit) {
+      if (outfit && activeCharCaps().wardrobe) {
         await wardrobe.restoreOutfit(outfit);
-      } else if (L.wardrobe && typeof L.wardrobe === 'object' && wardrobe) {
+      } else if (L.wardrobe && typeof L.wardrobe === 'object' && wardrobe && activeCharCaps().wardrobe) {
         if (L.wardrobe.look) {
           try { await wardrobe.applyLook(L.wardrobe.look); }
           catch (err) { warnings.push(`搭配(${L.wardrobe.look}): ${err?.message || err}`); }
@@ -5811,12 +5927,14 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
           catch (err) { warnings.push(`换装配色(${slot}=${cid}): ${err?.message || err}`); }
         }
       }
-      if (L.hair && typeof L.hair === 'object') setHairStyle(L.hair, { silent: true });
-      if (typeof L.face === 'string') {
-        if (FACE_PRESETS.some(x => x.id === L.face)) setFacePreset(L.face, { silent: true, undoable: false });
-        else warnings.push(`未知表情预设: ${L.face}`);
-      } else if (L.face && typeof L.face === 'object') {
-        setFaceExpr({ ...FACE_PRESET_MAP[L.face.preset], ...L.face }, { silent: true, undoable: false });
+      if (L.hair && typeof L.hair === 'object' && activeCharCaps().hair) setHairStyle(L.hair, { silent: true });
+      if (activeCharCaps().face) {
+        if (typeof L.face === 'string') {
+          if (FACE_PRESETS.some(x => x.id === L.face)) setFacePreset(L.face, { silent: true, undoable: false });
+          else warnings.push(`未知表情预设: ${L.face}`);
+        } else if (L.face && typeof L.face === 'object') {
+          setFaceExpr({ ...FACE_PRESET_MAP[L.face.preset], ...L.face }, { silent: true, undoable: false });
+        }
       }
     }
 
@@ -5928,7 +6046,12 @@ function agentRenderInspectSheet(opts = {}) {
   const rigInfo = cameraRig && (cameraRig.lensId !== DEFAULT_LENS_ID || Math.abs(cameraRig.rollDeg) > 0.01 || cameraRig.floorActive)
     ? `  镜头:${cameraRig.lens.name}${Math.abs(cameraRig.rollDeg) > 0.01 ? ` 斜${cameraRig.rollDeg > 0 ? '+' : ''}${cameraRig.rollDeg}°` : ''}${cameraRig.floorActive ? ' 地面机位' : ''}`
     : '';
-  g.fillText(`画风:${ART_NAMES[artStyle] || artStyle}  场景:${LIVE_SCENE_NAMES[liveScene] || liveScene}  表情:${matchFacePreset(faceExpr) || `${faceExpr.eye}/${faceExpr.mouth}`}${rigInfo}`, PAD, 38);
+  const headMeta = activeChar?.kind === 'felt04'
+    ? `角色:Next 04 毛毡  场景:${LIVE_SCENE_NAMES[liveScene] || liveScene}${rigInfo}`
+    : activeChar?.kind === 'vrm'
+      ? `角色:${activeChar.name}  场景:${LIVE_SCENE_NAMES[liveScene] || liveScene}${rigInfo}`
+      : `画风:${ART_NAMES[artStyle] || artStyle}  场景:${LIVE_SCENE_NAMES[liveScene] || liveScene}  表情:${matchFacePreset(faceExpr) || `${faceExpr.eye}/${faceExpr.mouth}`}${rigInfo}`;
+  g.fillText(headMeta, PAD, 38);
 
   const preview = opts.preview;
   let curCell;
@@ -6308,6 +6431,7 @@ function agentSampleSequenceTime(timeVal) {
   if (b.arcY && a !== b) bones.pelvis.position.y += 4 * u * (1 - u) * b.arcY;
   armContact?.update();
   bones.pelvis.updateWorldMatrix(true, true);
+  syncActiveCharacter();
   _agentSeq.time = timeVal;
   if (_agentSeq.track) applyCamState(_agentSeq.track(timeVal,id=>wp(id).toArray()));
   agentWorld.update();
@@ -6373,7 +6497,10 @@ function drawSequenceStrip(S, opts) {
   g.fillText(opts.title, PAD, 14, W - 2 * PAD);
   g.fillStyle = '#6f6777'; g.font = F(13);
   const sceneName = PHOTO_SCENE_MAP[opts.theme]?.name || LIVE_SCENE_NAMES[opts.theme] || opts.theme;
-  g.fillText(`${kfs.length} 个关键帧 · ${S.duration.toFixed(2)}s · ${ART_NAMES[opts.art] || opts.art} · ${sceneName}`, PAD, 43, W - 2 * PAD);
+  const styleLabel = activeChar?.kind === 'felt04' ? 'Next 04 毛毡'
+    : activeChar?.kind === 'vrm' ? activeChar.name
+      : (ART_NAMES[opts.art] || opts.art);
+  g.fillText(`${kfs.length} 个关键帧 · ${S.duration.toFixed(2)}s · ${styleLabel} · ${sceneName}`, PAD, 43, W - 2 * PAD);
 
   let maxOver = 0;
   for (let i = 0; i < kfs.length; i++) {

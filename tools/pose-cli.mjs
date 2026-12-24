@@ -346,6 +346,7 @@ function parseCliArgs(argv) {
   const pos = [];
   const VALUE_FLAGS = new Set([
     'json', 'recipe', 'out', 'inspect', 'mode', 'ratio', 'theme', 'art',
+    'char', 'character',
     'outfit', 'top', 'bottom', 'footwear',
     'lens', 'roll', 'quality', 'blur', 'fx', 'body-preset', 'head-size',
     'title', 'view', 'w', 'h', 'section', 'format', 'name', 'code-out', 'web-url',
@@ -373,6 +374,15 @@ function parseCliArgs(argv) {
   if (flags['head-size'] !== undefined || flags['body-preset']) {
     if (!['apply','patch','animate'].includes(cmd)) throw new Error('--head-size 和 --body-preset 只用于 apply、patch 和 animate');
     if (flags['head-size'] !== undefined && !/^[+-]?\d+$/.test(flags['head-size'])) throw new Error('--head-size 需要整数百分比，例如 -8');
+  }
+  if (flags.char && flags.character) throw new Error('--char 和 --character 只需传一个');
+  if (flags.character) flags.char = flags.character;
+  if (flags.char !== undefined) {
+    if (!['apply','patch','animate'].includes(cmd)) throw new Error('--char 只用于 apply、patch、animate 和 mocap run');
+    const c = String(flags.char).toLowerCase();
+    if (['next03','next3','native'].includes(c)) flags.char = 'next03';
+    else if (['felt04','next04'].includes(c)) flags.char = 'felt04';
+    else throw new Error(`--char 无效: ${flags.char}，可选 next03、felt04`);
   }
   if (flags.outfit || flags.top || flags.bottom || flags.footwear) {
     if (!['apply','patch','animate'].includes(cmd)) throw new Error('--outfit、--top、--bottom 和 --footwear 只用于 apply、patch 和 animate');
@@ -471,6 +481,9 @@ function mergeSpec(baseSpec, patchSpec) {
 
 function addBodyFlags(spec, flags) {
   let out = spec;
+  if (flags.char) {
+    out = mergeSpec(out, { look: { character: flags.char } });
+  }
   const preset = flags['body-preset'], head = flags['head-size'];
   if (preset || head !== undefined) {
     out = mergeSpec(out, {look:{bodyShape:{
@@ -616,6 +629,7 @@ function summarizeSchema(desc, section = 'summary') {
   if (section === 'look') {
     return {
       defaults: desc.defaults.look,
+      characters: desc.characters,
       bodyShape: desc.bodyShape, photo: desc.photo,
       art: desc.art,
       scenes: desc.scenes,
@@ -628,7 +642,7 @@ function summarizeSchema(desc, section = 'summary') {
   }
   return {
     version: desc.version,
-    studio: desc.studio, body: desc.body, defaults: desc.defaults, ik: desc.ik,
+    studio: desc.studio, body: desc.body, character: desc.character, characters: desc.characters?.map(c => `${c.id}(${c.name})`), defaults: desc.defaults, ik: desc.ik,
     coordinateSystem: desc.coordinateSystem,
     bases: desc.bases.map(b => `${b.id}(${b.name})`),
     joints: desc.joints.map(j => ({ id: j.id, name: j.name, axes: j.axes, hinge: j.hinge || undefined })),
@@ -663,6 +677,7 @@ function printHelp() {
   --world 场地.json             apply / patch / animate 共用场地，patch 按 id 合并
   apply [spec.json|-]           使用新版默认值，可加 --recipe ID 或 --code-file 文件
   --ground                      只沿竖直方向移动静态姿势到地面，腾空动作请省略
+  --char next03|felt04          切换人体模型（默认 next03；felt04 为独立 Next 04 毛毡素体，复用动作库/动捕/运镜/8 个实景）
   --body-preset ID --head-size -8    体型预设与头部百分比。完整参数见 schema --section body
   --outfit 套装ID --top 上衣ID --bottom 下装ID --footwear 鞋ID    快速指定穿搭（如 flow-dragon / puffer-jacket / court-af）
   patch [delta.json|-]          微调同一会话的造型和姿势（也支持 --json）
@@ -675,7 +690,7 @@ function printHelp() {
   mocap inspect <目录>          识别 MotionLab / SAM MHR127 动捕目录与已有 Next 03 产出
   mocap run <目录> [选项]       一键动捕重定向→真网格/ROM/QP精修→成片（支持 --out-dir、--versions a,b,c、
                                 --ray-align 0..1、--auto-grab、--sequence-only、--qa-only、--hires、
-                                --look-json 与 --art/--scene/--outfit/--top/--bottom/--footwear）
+                                --char next03|felt04、--look-json 与 --art/--scene/--outfit/--top/--bottom/--footwear）
   status | stop                 查看或停止指定的后台会话
 
   --session 任务名              多个 Agent 分开制作，默认读取 POSE_CLI_SESSION 或 default
@@ -695,9 +710,10 @@ function printHelp() {
   node tools/pose-cli.mjs apply --recipe studio-stand --head-size -8 --no-daemon --out out/stand.png --inspect out/check.png
   node tools/pose-cli.mjs apply --recipe vinyl-toy-puffer --art vinyl-toy --no-daemon --out out/toy.png
   node tools/pose-cli.mjs apply --recipe wool-felt-miniature --theme transparent --no-daemon --out out/felt-cutout.png
-  node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --no-daemon --strip out/flip.png
+  node tools/pose-cli.mjs apply --recipe stage-airchair --char felt04 --theme felt-stage --no-daemon --out out/felt04-airchair.png
+  node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --char felt04 --theme felt-stage --no-daemon --strip out/felt04-flip.png
   node tools/pose-cli.mjs mocap inspect "F:/path/to/delivery"
-  node tools/pose-cli.mjs mocap run "F:/path/to/delivery" --out-dir out/mocap/clip --art wool-felt --scene felt-stage --outfit flow-dragon --sequence-only`);
+  node tools/pose-cli.mjs mocap run "F:/path/to/delivery" --out-dir out/mocap/clip --char felt04 --scene felt-stage --qa-only`);
 }
 
 function printMocapHelp() {
@@ -718,6 +734,7 @@ function printMocapHelp() {
       --qa-only               输出序列 JSON + 质检拼图（跳过完整 MP4 渲染）
       --hires                 高清 MP4 渲染
       --look-json <文件>      传入完整 look JSON 覆盖默认造型
+      --char <next03|felt04>  指定渲染人物模型（默认 next03；felt04 为独立 Next 04 毛毡素体）
       --art <ID>              指定 18 种画风之一（如 wool-felt、vinyl-toy、court-ink）
       --scene / --theme <ID>  指定 8 个 3D 实景之一（如 felt-stage、stage、dancehall）
       --outfit <套装ID>       指定穿搭预设（如 flow-dragon、flow-03、flow-sprint、flow-warmup）
@@ -740,7 +757,7 @@ async function runMocapCommand(argv) {
     return;
   }
   const rest = sub === 'run' ? argv.slice(1) : argv;
-  const valFlags = new Set(['out-dir', 'versions', 'ray-align', 'look-json', 'art', 'scene', 'theme', 'outfit', 'top', 'bottom', 'footwear']);
+  const valFlags = new Set(['out-dir', 'versions', 'ray-align', 'look-json', 'char', 'character', 'art', 'scene', 'theme', 'outfit', 'top', 'bottom', 'footwear']);
   const boolFlags = new Set(['auto-grab', 'sequence-only', 'qa-only', 'hires', 'help']);
   const flags = {};
   const pos = [];
@@ -772,18 +789,26 @@ async function runMocapCommand(argv) {
     const vs = flags.versions.toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
     if (!vs.length || vs.some(v => !['a', 'b', 'c'].includes(v))) throw new Error('--versions 仅支持 a、b、c 的逗号组合');
   }
+  if (flags.char && flags.character) throw new Error('--char 和 --character 只需传一个');
+  if (flags.character) flags.char = flags.character;
+  if (flags.char !== undefined) {
+    const c = String(flags.char).toLowerCase();
+    if (['next03', 'next3', 'native'].includes(c)) flags.char = 'next03';
+    else if (['felt04', 'next04'].includes(c)) flags.char = 'felt04';
+    else throw new Error(`--char 无效: ${flags.char}，可选 next03、felt04`);
+  }
   const inspected = inspectDirectory(pos[0]);
   if (!inspected.sourceDir) {
     throw new Error(inspected.message || `未在目录中找到可处理的动捕源文件：${path.resolve(pos[0])}`);
   }
   const sourceDir = inspected.sourceDir;
-  const outDir = path.resolve(flags['out-dir'] || inspected.outDir || (sourceDir + '-next03'));
+  const outDir = path.resolve(flags['out-dir'] || inspected.outDir || (sourceDir + (flags.char === 'felt04' ? '-felt04' : '-next03')));
   if (outDir.toLowerCase() === sourceDir.toLowerCase()) {
     throw new Error('--out-dir 不能与原始动捕源目录相同，请指定独立输出目录以保留原始数据');
   }
   let lookFile = flags['look-json'] ? path.resolve(flags['look-json']) : null;
   let tmpLookFile = null;
-  const hasLookOverrides = !!(flags.art || flags.scene || flags.theme || flags.outfit || flags.top || flags.bottom || flags.footwear);
+  const hasLookOverrides = !!(flags.char || flags.art || flags.scene || flags.theme || flags.outfit || flags.top || flags.bottom || flags.footwear);
   if (hasLookOverrides) {
     let baseLook = {};
     if (lookFile) {
@@ -791,6 +816,7 @@ async function runMocapCommand(argv) {
       baseLook = parsed?.look && typeof parsed.look === 'object' ? parsed.look : parsed;
     }
     const mergedLook = { ...baseLook };
+    if (flags.char) mergedLook.character = flags.char;
     if (flags.art) mergedLook.art = flags.art;
     const sc = flags.scene || flags.theme;
     if (sc && sc !== 'transparent') mergedLook.scene = sc;
@@ -817,6 +843,7 @@ async function runMocapCommand(argv) {
     ...(flags['sequence-only'] ? ['--sequence-only'] : []),
     ...(flags['qa-only'] ? ['--qa-only'] : []),
     ...(flags.hires ? ['--hires'] : []),
+    ...(flags.char ? ['--char', flags.char] : []),
     ...(lookFile ? ['--look-json', lookFile] : []),
   ];
   try {

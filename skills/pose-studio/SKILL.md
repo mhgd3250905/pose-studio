@@ -2,7 +2,7 @@
 name: pose-studio
 metadata:
   version: "4.7.0"
-description: 用 Pose Studio V4 和 pose CLI 制作、修改或检查 Next 03 人体姿势、关键帧动画和 RGB 动捕重定向。可直接接手工作台 JSON、PS1、PSA1 及 MotionLab/SAM MHR127 动捕目录，调整头部大小与体型，搭配表情、发型、全套平滑穿搭、道具、18 种画风（含潮玩搪胶、手工毛毡等实体材质）和机位，导出图片、透明抠图、视频和可编辑工程。适用于 Breaking 定格、动捕还原、训练示意、手办/毛毡微缩风格图、动作分解和多视角检查。
+description: 用 Pose Studio V4 和 pose CLI 制作、修改或检查 Next 03 与独立 Next 04 毛毡素体（--char felt04）的人体姿势、关键帧动画和 RGB 动捕重定向。可直接接手工作台 JSON、PS1、PSA1 及 MotionLab/SAM MHR127 动捕目录，支持 Next 03 体型/表情/发型/全套平滑穿搭/18 种画风以及 Next 04 独立真实毛毡人偶动作展示，搭配道具、8 个 3D 实景和机位，导出图片、透明抠图、视频和可编辑工程。适用于 Breaking 定格、动捕还原、训练示意、手办/毛毡微缩风格图、极简雕塑人偶动作展示和多视角检查。
 ---
 
 # Pose Studio V4
@@ -22,7 +22,7 @@ description: 用 Pose Studio V4 和 pose CLI 制作、修改或检查 Next 03 �
 | 已有现场，只想改头大小、服装、手型或表情 | 同一会话用 `patch`。换会话先 `apply` 原文件再修改。 |
 | 有 `keyframes` 或 `sequence` 的动画 | `animate 文件.json --strip 分步图.png`。保留原时间轴。 |
 | MotionLab (`motion.json` + 可选 `camera.json`) 或 SAM MHR127 动捕目录 | 先 `mocap inspect 目录`，再 `mocap run 目录 --out-dir 新目录 --sequence-only`（或省略 `--sequence-only` 直接出对比 MP4）。详见[动捕导入与运镜还原](references/mocap.md)。 |
-| 整库备份、VRM 或 Humanoit 工程 | 从原工作台导出所需单项。CLI 操作 Next 03，`import-glb` 用于道具。 |
+| 整库备份、VRM 或 Humanoit 工程 | 从原工作台导出所需单项。CLI 默认操作 Next 03，可用 `--char felt04` 切换至独立 Next 04 毛毡素体；`import-glb` 用于道具。 |
 
 ## 先出一张可编辑的图
 
@@ -64,6 +64,11 @@ try {
 - **体型**　`look.bodyShape.headSize` 为相对原头大小的百分比，范围 −25 到 +28。只调头时省略预设。若用户要在当前基础上再缩小 8%，先读取 `bodyShape.state.headSize`，目标值取 `round((100 + 当前值) × 0.92 − 100)`，超出范围时说明限制。使用 `preset` 会重选整套体型，然后覆盖单项。锁定身高会把头长变化分配到腿和躯干。参数和预设查 `schema --section body`，实测值看结果里的 `bodyShape.measurements`。[参数和素材目录](references/catalog.md)
 - **关节**　`pose.head` 表示头的旋转。`pose` 用局部 XYZ 角度，`poseDelta` 是增量，位移和 IK 用米。肩胛用 `ik.scapula03`，已解算的 `scapula03` 用于回放。[关节方向、手型、手指和限位](references/joint-axes.md)
 - **接地**　换体型后检查 `analysis.minY_cm`、`contacts`、`insideSupport` 和 `rom.overCount`。静态姿势需要贴地才加 `--ground`，它只沿竖直方向平移，不会调整关节或平衡重心。保持用户有意设置的腾空、限位和不对称动作。
+- **独立人体 Next 04 毛毡素体（`--char felt04`）**　在 `apply`、`patch`、`animate` 和 `mocap run` 中传入 `--char felt04`（或在 JSON 中写 `"look": { "character": "felt04" }`）即可切换到独立的 Next 04 真实毛毡素体（9 个闭合部件、51 骨点、三平面毛纹与实例化绒毛），无需修改原有动作配方、分享码或动捕序列。Next 04 完整复用 Studio 动作库、2 前脚掌、30 指节、动捕运镜、8 个 3D 实景（强烈推荐搭配 `--theme felt-stage`）与 `--theme transparent` 透明导出，同时自动隔离 Next 03 的穿搭、表情、发型、体型与 18 种画风。示例：
+  ```powershell
+  node tools/pose-cli.mjs apply --recipe stage-airchair --char felt04 --theme felt-stage --ground --no-daemon --out out/felt04/airchair.png --inspect out/felt04/check.png
+  node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --char felt04 --theme felt-stage --strip out/felt04/flip.png --no-daemon
+  ```
 - **造型与实体材质画风**　`schema --section look` 提供 18 种画风、8 个实景（含新增 `felt-stage` 手作毛毡小舞台）、发型、帽饰颜色、表情与全套 14 件 Next 03 服装/鞋履（全部 10 件服装已平滑化去静态雕褶，配合量化安全的 BVH 防穿模，适合常规与大动作渲染）。CLI 可直接用 `--art`、`--outfit`、`--top`、`--bottom`、`--footwear` 快捷覆盖，无需手写嵌套 JSON；推荐实体材质风格与配方：`--art vinyl-toy`（亲肤柔雾磨砂潮玩搪胶，低反光、平滑大动作，配套配方 `vinyl-toy-puffer`）、`--art wool-felt`（日系微缩手工毛毡与外溢细飞毛，配套 `felt-stage` 场景配方 `wool-felt-miniature`），连体功夫服可用 `--outfit flow-dragon` 或配方 `dragon-kungfu-stance`。均完整支持 8 个 3D 实景及 `--theme transparent` 纯透明抠图导出。[目录与 JSON 示例](references/catalog.md)
 - **拍照**　`apply/patch --out` 默认拍照，`render` 默认导出视图。拍照可用 `--ratio 3:4`、`--quality 2k` 或 `4k`、`--blur`、`--fx`、`--no-shadow`。保留已摆好的相机用 `--keep-cam`，去脚签用 `--no-frame`。透明图用 `--theme transparent`。查看 [实际像素与后期档位](references/catalog.md#场景与成片)。
 - **持物和运镜**　查 `schema --section world` 和 `schema --section camera`。[道具、布光、握把、地面机位与跟拍](references/world.md) · [哑铃抓握](references/grip-curl.json) · [环绕运镜](references/rooftop-freeze.json)
@@ -80,7 +85,7 @@ node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json 
 
 时间 `t` 用秒，不能重复。缓动有 `linear/in/out/inout`。两端都设 `ground:true` 时中间帧重新贴地，目标帧 `arcY` 添加抛物线高度。翻转分段，每段小于 180°。检查分步图、每个关键帧的 `romOverCount` 和支撑点，抽看插值帧后再编码。用 `--mp4`、`--gif` 或 `--theme transparent --frames-dir 新目录`。帧率 8 到 60，总帧数为 `max(2, round(duration × fps) + 1)` 加首尾定帧。H.264 MP4 不保留透明度。
 
-- **动捕导入**　拿到 MotionLab 世界空间+运镜包或 SAM 3D Body MHR127 目录时，直接用 `node tools/pose-cli.mjs mocap inspect <目录>` 检查并用 `mocap run <目录> --out-dir <独立目录>` 完成体型比例拟合、动态焦距/运镜还原、真网格/IK/ROM/QP 精修与可选对比成片导出；加 `--sequence-only` 仅生成可编辑序列 JSON，支持直接附加 `--art`、`--scene`、`--outfit`、`--top`、`--bottom`、`--footwear` 或 `--look-json`，详见[动捕导入与运镜还原](references/mocap.md)。
+- **动捕导入**　拿到 MotionLab 世界空间+运镜包或 SAM 3D Body MHR127 目录时，直接用 `node tools/pose-cli.mjs mocap inspect <目录>` 检查并用 `mocap run <目录> --out-dir <独立目录>` 完成体型比例拟合、动态焦距/运镜还原、真网格/IK/ROM/QP 精修与可选对比成片导出；加 `--sequence-only` 仅生成可编辑序列 JSON，支持直接附加 `--char felt04`（用独立 Next 04 毛毡素体渲染动捕）、`--art`、`--scene`、`--outfit`、`--top`、`--bottom`、`--footwear` 或 `--look-json`，详见[动捕导入与运镜还原](references/mocap.md)。
 - **工作台直出与拍摄**　本地运行 `npm start` 后，可在 V4 工作台左侧「动捕」面板直接导入动捕工程、保留当前画风穿搭、切换动态/固定镜头，并使用原帧率一键直出成片或锁帧/手动运镜拍摄。
 
 ## 核验与交付
