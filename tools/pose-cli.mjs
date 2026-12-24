@@ -11,6 +11,8 @@
  *   node tools/pose-cli.mjs inspect [--out sheet.png]
  *   node tools/pose-cli.mjs render --out out.png [--mode photo|view|inspect|sheet] [...]
  *   node tools/pose-cli.mjs animate sequence.json [--strip strip.png] [--mp4 video.mp4] [--gif loop.gif]
+ *   node tools/pose-cli.mjs mocap inspect <dir>
+ *   node tools/pose-cli.mjs mocap run <dir> [--out-dir out] [--versions a,b,c] [--sequence-only|--qa-only] [--art ...] [--outfit ...]
  *   node tools/pose-cli.mjs export [--format share|asset|kp2d|spec] [--out file] [--name 标题]
  *   node tools/pose-cli.mjs stop
  */
@@ -344,6 +346,7 @@ function parseCliArgs(argv) {
   const pos = [];
   const VALUE_FLAGS = new Set([
     'json', 'recipe', 'out', 'inspect', 'mode', 'ratio', 'theme', 'art',
+    'outfit', 'top', 'bottom', 'footwear',
     'lens', 'roll', 'quality', 'blur', 'fx', 'body-preset', 'head-size',
     'title', 'view', 'w', 'h', 'section', 'format', 'name', 'code-out', 'web-url',
     'gif', 'mp4', 'strip', 'frames-dir', 'fps', 'hold-start', 'hold-end', 'cols',
@@ -370,6 +373,9 @@ function parseCliArgs(argv) {
   if (flags['head-size'] !== undefined || flags['body-preset']) {
     if (!['apply','patch','animate'].includes(cmd)) throw new Error('--head-size 和 --body-preset 只用于 apply、patch 和 animate');
     if (flags['head-size'] !== undefined && !/^[+-]?\d+$/.test(flags['head-size'])) throw new Error('--head-size 需要整数百分比，例如 -8');
+  }
+  if (flags.outfit || flags.top || flags.bottom || flags.footwear) {
+    if (!['apply','patch','animate'].includes(cmd)) throw new Error('--outfit、--top、--bottom 和 --footwear 只用于 apply、patch 和 animate');
   }
   if (flags.quality || flags.blur || flags.fx || flags['no-shadow']) {
     if (!['apply','patch','animate','render','inspect'].includes(cmd) || (flags.mode && flags.mode !== 'photo')) {
@@ -464,11 +470,22 @@ function mergeSpec(baseSpec, patchSpec) {
 }
 
 function addBodyFlags(spec, flags) {
+  let out = spec;
   const preset = flags['body-preset'], head = flags['head-size'];
-  if (!preset && head === undefined) return spec;
-  return mergeSpec(spec, {look:{bodyShape:{
-    ...(preset ? {preset} : {}), ...(head !== undefined ? {headSize:Number(head)} : {}),
-  }}});
+  if (preset || head !== undefined) {
+    out = mergeSpec(out, {look:{bodyShape:{
+      ...(preset ? {preset} : {}), ...(head !== undefined ? {headSize:Number(head)} : {}),
+    }}});
+  }
+  const wardrobe = {};
+  if (flags.outfit) wardrobe.look = flags.outfit;
+  if (flags.top) wardrobe.top = flags.top;
+  if (flags.bottom) wardrobe.bottom = flags.bottom;
+  if (flags.footwear) wardrobe.footwear = flags.footwear;
+  if (Object.keys(wardrobe).length) {
+    out = mergeSpec(out, { look: { wardrobe } });
+  }
+  return out;
 }
 
 function readJsonInput(pos, flags, purpose) {
@@ -647,6 +664,7 @@ function printHelp() {
   apply [spec.json|-]           使用新版默认值，可加 --recipe ID 或 --code-file 文件
   --ground                      只沿竖直方向移动静态姿势到地面，腾空动作请省略
   --body-preset ID --head-size -8    体型预设与头部百分比。完整参数见 schema --section body
+  --outfit 套装ID --top 上衣ID --bottom 下装ID --footwear 鞋ID    快速指定穿搭（如 flow-dragon / puffer-jacket / court-af）
   patch [delta.json|-]          微调同一会话的造型和姿势（也支持 --json）
   inspect [--out 四视图.png]    检查角度、姿势、触地、重心、造型
   render --out 图.png           导出当前姿势，--mode view|photo|inspect|sheet
@@ -654,13 +672,18 @@ function printHelp() {
   animate 序列.json             --strip 图.png [--cols N] --mp4 文件 --gif 文件
                                 --frames-dir 目录 --fps 8..60 --hold-start N --hold-end N
                                 --spec-out 可编辑序列.json（含命令行覆盖的造型、机位与时间设置）
+  mocap inspect <目录>          识别 MotionLab / SAM MHR127 动捕目录与已有 Next 03 产出
+  mocap run <目录> [选项]       一键动捕重定向→真网格/ROM/QP精修→成片（支持 --out-dir、--versions a,b,c、
+                                --ray-align 0..1、--auto-grab、--sequence-only、--qa-only、--hires、
+                                --look-json 与 --art/--scene/--outfit/--top/--bottom/--footwear）
   status | stop                 查看或停止指定的后台会话
 
   --session 任务名              多个 Agent 分开制作，默认读取 POSE_CLI_SESSION 或 default
   --no-daemon                   独立运行一次，不保留现场
   --out 图.png --inspect 四视图.png --code-out 分享码.txt --spec-out 复用.json  (apply/patch)
-  --photo --theme dancehall|rooftop|court|stage|battle-stage|graffiti-cypher|neon-block|transparent
-  --art 画风ID --lens standard|wide|fisheye|panoramic|dof|impact --roll -28..28 --floor
+  --photo --theme dancehall|rooftop|court|stage|battle-stage|graffiti-cypher|neon-block|felt-stage|transparent
+  --art 画风ID                  共 18 种（含 vinyl-toy 潮玩搪胶、wool-felt 手工毛毡等，见 schema --section look）
+  --lens standard|wide|fisheye|panoramic|dof|impact --roll -28..28 --floor
   --ratio 3:4|1:1|16:9 --hires --keep-cam --no-frame|--keep-frame --title 标题
   --quality 2k|4k --blur auto|off|soft|cinema|burst --fx none|cinema|poster|neon --no-shadow
   --view front|right|back|left|top|q34|video --w 宽 --h 高 --transparent --anno  (view)
@@ -670,7 +693,156 @@ function printHelp() {
   动画需要序列 JSON。MP4 和 GIF 需要 ffmpeg。静态图与分步图不需要 ffmpeg。
 
   node tools/pose-cli.mjs apply --recipe studio-stand --head-size -8 --no-daemon --out out/stand.png --inspect out/check.png
-  node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --no-daemon --strip out/flip.png`);
+  node tools/pose-cli.mjs apply --recipe vinyl-toy-puffer --art vinyl-toy --no-daemon --out out/toy.png
+  node tools/pose-cli.mjs apply --recipe wool-felt-miniature --theme transparent --no-daemon --out out/felt-cutout.png
+  node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --no-daemon --strip out/flip.png
+  node tools/pose-cli.mjs mocap inspect "F:/path/to/delivery"
+  node tools/pose-cli.mjs mocap run "F:/path/to/delivery" --out-dir out/mocap/clip --art wool-felt --scene felt-stage --outfit flow-dragon --sequence-only`);
+}
+
+function printMocapHelp() {
+  console.log(`Pose Studio V4 · RGB MoCap → Next 03 通用动捕管线
+
+  node tools/pose-cli.mjs mocap inspect <目录>
+    扫描 MotionLab (motion.json + 可选 camera.json / mhr127-camera.json / full52.json / keypoints70.json)
+    或 SAM 3D Body (native/mhr127.json) 目录与已有 Next 03 输出目录，返回结构化 JSON。
+
+  node tools/pose-cli.mjs mocap run <源目录> [选项]
+    自动识别动捕格式，完成体型比例拟合、30 指与动态焦距/运镜重定向、Next 03 真网格/IK/ROM/QP 精修及可选成片渲染。
+    常用选项：
+      --out-dir <目录>        输出目录（默认同级 <名称>-next03，保留原始数据不动）
+      --versions <a,b,c>      MotionLab 版本列表（默认有 camera.json 时仅 c；填 a,b,c 生成三版与四宫格对比 MP4）
+      --ray-align <0..1>      2D 视线纠偏权重，默认 1.0（设为 0 可关闭）
+      --auto-grab             启用手抓脚防穿模 IK（定格抓脚动作按需开启）
+      --sequence-only         仅输出可编辑 Next 03 序列 JSON（跳过 Pass 3 MP4 渲染，便于立即进工作台或 animate）
+      --qa-only               输出序列 JSON + 质检拼图（跳过完整 MP4 渲染）
+      --hires                 高清 MP4 渲染
+      --look-json <文件>      传入完整 look JSON 覆盖默认造型
+      --art <ID>              指定 18 种画风之一（如 wool-felt、vinyl-toy、court-ink）
+      --scene / --theme <ID>  指定 8 个 3D 实景之一（如 felt-stage、stage、dancehall）
+      --outfit <套装ID>       指定穿搭预设（如 flow-dragon、flow-03、flow-sprint、flow-warmup）
+      --top / --bottom / --footwear <单品ID>   单件覆盖穿搭`);
+}
+
+async function runMocapCommand(argv) {
+  const t0 = Date.now();
+  const sub = argv[0];
+  if (!sub || sub === 'help' || sub === '--help' || sub === '-h') {
+    printMocapHelp();
+    return;
+  }
+  const { inspectDirectory } = await import('./mocap/server-api.mjs');
+  if (sub === 'inspect') {
+    const dir = argv[1];
+    if (!dir) throw new Error('mocap inspect 需要提供动捕数据目录路径');
+    const info = inspectDirectory(dir);
+    console.log(JSON.stringify({ ...info, elapsedMs: Date.now() - t0 }, null, 2));
+    return;
+  }
+  const rest = sub === 'run' ? argv.slice(1) : argv;
+  const valFlags = new Set(['out-dir', 'versions', 'ray-align', 'look-json', 'art', 'scene', 'theme', 'outfit', 'top', 'bottom', 'footwear']);
+  const boolFlags = new Set(['auto-grab', 'sequence-only', 'qa-only', 'hires', 'help']);
+  const flags = {};
+  const pos = [];
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i];
+    if (a === '-h') { flags.help = true; continue; }
+    if (a.startsWith('--')) {
+      const k = a.slice(2);
+      if (boolFlags.has(k)) { flags[k] = true; continue; }
+      if (valFlags.has(k)) {
+        if (i + 1 >= rest.length) throw new Error(`选项 --${k} 缺少参数值`);
+        flags[k] = rest[++i];
+        continue;
+      }
+      throw new Error(`mocap 未知选项: ${a}（运行 node tools/pose-cli.mjs mocap help 查看用法）`);
+    }
+    pos.push(a);
+  }
+  if (flags.help) {
+    printMocapHelp();
+    return;
+  }
+  if (!pos[0]) throw new Error('mocap run 需要提供动捕源目录路径');
+  if (flags['ray-align'] !== undefined) {
+    const rv = Number(flags['ray-align']);
+    if (!Number.isFinite(rv) || rv < 0 || rv > 1) throw new Error('--ray-align 必须是 0 到 1 之间的数值');
+  }
+  if (flags.versions !== undefined) {
+    const vs = flags.versions.toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
+    if (!vs.length || vs.some(v => !['a', 'b', 'c'].includes(v))) throw new Error('--versions 仅支持 a、b、c 的逗号组合');
+  }
+  const inspected = inspectDirectory(pos[0]);
+  if (!inspected.sourceDir) {
+    throw new Error(inspected.message || `未在目录中找到可处理的动捕源文件：${path.resolve(pos[0])}`);
+  }
+  const sourceDir = inspected.sourceDir;
+  const outDir = path.resolve(flags['out-dir'] || inspected.outDir || (sourceDir + '-next03'));
+  if (outDir.toLowerCase() === sourceDir.toLowerCase()) {
+    throw new Error('--out-dir 不能与原始动捕源目录相同，请指定独立输出目录以保留原始数据');
+  }
+  let lookFile = flags['look-json'] ? path.resolve(flags['look-json']) : null;
+  let tmpLookFile = null;
+  const hasLookOverrides = !!(flags.art || flags.scene || flags.theme || flags.outfit || flags.top || flags.bottom || flags.footwear);
+  if (hasLookOverrides) {
+    let baseLook = {};
+    if (lookFile) {
+      const parsed = JSON.parse(fs.readFileSync(lookFile, 'utf8'));
+      baseLook = parsed?.look && typeof parsed.look === 'object' ? parsed.look : parsed;
+    }
+    const mergedLook = { ...baseLook };
+    if (flags.art) mergedLook.art = flags.art;
+    const sc = flags.scene || flags.theme;
+    if (sc && sc !== 'transparent') mergedLook.scene = sc;
+    if (flags.outfit || flags.top || flags.bottom || flags.footwear) {
+      mergedLook.wardrobe = { ...(mergedLook.wardrobe || {}) };
+      if (flags.outfit) mergedLook.wardrobe.look = flags.outfit;
+      if (flags.top) mergedLook.wardrobe.top = flags.top;
+      if (flags.bottom) mergedLook.wardrobe.bottom = flags.bottom;
+      if (flags.footwear) mergedLook.wardrobe.footwear = flags.footwear;
+    }
+    fs.mkdirSync(outDir, { recursive: true });
+    tmpLookFile = path.join(outDir, `.mocap-look-${process.pid}-${Date.now()}.json`);
+    fs.writeFileSync(tmpLookFile, JSON.stringify(mergedLook, null, 2) + '\n', 'utf8');
+    lookFile = tmpLookFile;
+  }
+
+  const pipeArgs = [
+    path.join(ROOT, 'tools', 'mocap', 'run_pipeline.mjs'),
+    sourceDir,
+    '--out-dir', outDir,
+    ...(flags.versions ? ['--versions', flags.versions] : []),
+    ...(flags['ray-align'] !== undefined ? ['--ray-align', String(flags['ray-align'])] : []),
+    ...(flags['auto-grab'] ? ['--auto-grab'] : []),
+    ...(flags['sequence-only'] ? ['--sequence-only'] : []),
+    ...(flags['qa-only'] ? ['--qa-only'] : []),
+    ...(flags.hires ? ['--hires'] : []),
+    ...(lookFile ? ['--look-json', lookFile] : []),
+  ];
+  try {
+    const r = spawnSync(process.execPath, pipeArgs, {
+      cwd: ROOT,
+      env: process.env,
+      stdio: ['ignore', 'pipe', 'inherit'],
+      windowsHide: true,
+    });
+    if (r.error) throw r.error;
+    if (r.status !== 0) throw new Error(`mocap 管线退出 ${r.status}`);
+  } finally {
+    if (tmpLookFile) {
+      try { fs.unlinkSync(tmpLookFile); } catch {}
+    }
+  }
+  const after = inspectDirectory(outDir);
+  console.log(JSON.stringify({
+    ok: true,
+    kind: inspected.kind,
+    sourceDir,
+    outDir,
+    sequences: after.sequences || [],
+    videos: after.videos || [],
+    elapsedMs: Date.now() - t0,
+  }, null, 2));
 }
 
 async function runWithBackend(flags, fn) {
@@ -757,6 +929,10 @@ async function main() {
   if (process.argv[2] === 'hub') {
     const { runHub } = await import('./pose-hub.mjs');
     console.log(JSON.stringify(await runHub(process.argv.slice(3)), null, 2));
+    return;
+  }
+  if (process.argv[2] === 'mocap') {
+    await runMocapCommand(process.argv.slice(3));
     return;
   }
   if (process.argv[2] === '__daemon') {

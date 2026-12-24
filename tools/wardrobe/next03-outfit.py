@@ -962,7 +962,7 @@ def jumpsuit(form, name='jumpsuit'):
     hem_height = 115
     leg_levels = [*range(860, 619, -10), *range(615, 389, -5), *range(380, 209, -10),
                   *range(205, 149, -5), 143, 136, 129, 122, 115]
-    hems = []
+    hems, leg_rows = [], []
     for sign in (1, -1):
         loop = np.r_[hip_row[sign*np.arange(31)], arch]
         stations = np.flatnonzero((abs(form.p[:, 1] - 700) < .001) & (sign*form.p[:, 0] > 0))
@@ -973,12 +973,17 @@ def jumpsuit(form, name='jumpsuit'):
             leg_row = cut.row(first + 80*offset + np.arange(0, 80, 2))
             cut.sew(loop, leg_row, reverse=sign > 0)
             loop = leg_row
+            leg_rows.append((sign, leg_row))
         hems.append(loop)
 
     ids = np.asarray(cut.ids)
     body = form.p[ids]
+    bn = form.normal[ids]
     x, y, z = body.T
     ax = abs(x)
+    leg_side = np.zeros(len(ids))
+    for sign, leg_row in leg_rows:
+        leg_side[leg_row] = sign
 
     # Athletic stretch-jersey ease: sleek body-hugging contour without vacuum-sealed skin creases.
     torso_mask = (1 - ramp(ax, 195, 240)) * ramp(y, 840, 960)
@@ -991,9 +996,8 @@ def jumpsuit(form, name='jumpsuit'):
     slack += 3.2*bell(x, 0, 44)*bell(y, 1270, 110)*ramp(-z, 10, 65)
     slack += 3.0*bell(x, 0, 46)*bell(y, 1055, 95)*ramp(-z, 12, 65)
     slack += 1.8*bell(y, 1070, 85)*torso_mask
-    # Subtle crotch/glute ease so athletic tracksuit drapes cleanly during splits & high kicks.
-    crotch_zone = bell(y, 835, 62)*bell(x, 0, 55)
-    slack += 4.2*crotch_zone + 2.2*bell(y, 865, 55)*ramp(-z, 15, 75)*(1 - ramp(ax, 55, 105))
+    # Glute ease for athletic contour during splits & high kicks.
+    slack += 2.2*bell(y, 865, 55)*ramp(-z, 15, 75)*(1 - ramp(ax, 55, 105))
     # Sleek tapered track legs: slight athletic ease on thigh/calf + gentle rear-shin bridge,
     # tapering into a crisp ribbed ankle cuff right above the sneakers.
     ankle_taper = 1 - ramp(y, 115, 168)
@@ -1011,22 +1015,47 @@ def jumpsuit(form, name='jumpsuit'):
     neck_arr = np.asarray(neck[:8])
     slack[neck_arr] = np.array([5.4, 5.4, 5.5, 5.7, 6.0, 6.4, 6.8, 6.6])[:, None]
 
-    p = body + form.normal[ids]*slack[:, None]
+    # Non-crossing athletic crotch gusset: on inner thighs where the body's left/right gap
+    # is narrower than cloth ease, cap inward-X offset so legs never cross x=0 or fold the
+    # crotch arch inside-out, redirecting the blocked ease smoothly downward into the gusset.
+    disp = bn * slack[:, None]
+    inward = np.maximum(0.0, -leg_side * disp[:, 0]) * (1 - ramp(y, 855, 895))
+    min_x = 0.72 * ax
+    avail_x = np.maximum(0.0, ax - min_x)
+    excess = np.maximum(0.0, inward - avail_x)
+    disp[:, 0] += leg_side * excess
+    crotch_bell = bell(y, 812, 58) * bell(ax, 0, 52)
+    disp[:, 1] -= excess * 0.95 + 7.5 * crotch_bell
+    p = body + disp
+    p[arch, 0] = 0.0
 
-    # Relax the inner crotch/gluteal cleft smoothly without pulling below the body surface.
+    # Relax the crotch saddle smoothly while preserving x=0 symmetry on the arch and
+    # keeping left/right inner-thigh rows strictly on their own side of the midline.
     edges = np.asarray(cut.faces)
     a, b = np.unique(np.sort(np.vstack([edges[:, [k, (k + 1) % 3]] for k in range(3)]), axis=1), axis=0).T
     degree = np.bincount(a, minlength=len(p)) + np.bincount(b, minlength=len(p))
-    relax_mix = 0.42*bell(body[:, 1], 832, 54)*bell(body[:, 0], 0, 48)
-    for _ in range(8):
+    relax_mix = 0.45 * bell(body[:, 1], 818, 56) * bell(body[:, 0], 0, 52)
+    for _ in range(10):
         total = np.zeros_like(p)
         np.add.at(total, a, p[b])
         np.add.at(total, b, p[a])
-        p += (total/degree[:, None] - p)*relax_mix[:, None]
-    # Guarantee every crotch vertex remains at least 3.5 mm outside the body surface.
-    clearance = np.sum((p - body)*form.normal[ids], axis=1)
-    need = np.maximum(0.0, 3.5 - clearance)*(relax_mix > 0.01)
-    p += form.normal[ids]*need[:, None]
+        p += (total/degree[:, None] - p) * relax_mix[:, None]
+        p[arch, 0] = 0.0
+        viol = (leg_side != 0) & (leg_side * p[:, 0] < min_x)
+        p[viol, 0] = leg_side[viol] * min_x[viol]
+    # Keep front/back/bottom pelvis cleanly outside the body without pushing inner thighs across x=0.
+    safe_n = bn.copy()
+    in_cleft = (leg_side != 0) & (leg_side * safe_n[:, 0] < 0) & (y < 895)
+    safe_n[in_cleft, 0] *= ramp(ax[in_cleft], 10.0, 22.0)
+    yz_norm = np.linalg.norm(safe_n, axis=1)
+    valid = yz_norm > 0.25
+    safe_n[valid] /= yz_norm[valid, None]
+    clearance = np.sum((p - body) * safe_n, axis=1)
+    need = np.maximum(0.0, 3.8 - clearance) * (relax_mix > 0.01) * valid
+    p += safe_n * need[:, None]
+    p[arch, 0] = 0.0
+    viol = (leg_side != 0) & (leg_side * p[:, 0] < min_x)
+    p[viol, 0] = leg_side[viol] * min_x[viol]
 
     # Sculpt 4 sleek low athletic stand-collar rings (rising to ~1462 mm front, ~1474 mm sides/back).
     base_ring = p[neck[7]].copy()

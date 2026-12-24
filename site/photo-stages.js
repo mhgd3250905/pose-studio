@@ -17,6 +17,7 @@ import {
   getBattleDeckTexture,
   getNeonFloorTexture,
 } from './stage-graffiti.js';
+import { createFeltStage } from './stage-felt.js';
 
 const STAGE_VS = /* glsl */ `
 varying vec3 vLocalPos;
@@ -1594,9 +1595,21 @@ export function createDisplayStages({ THREE, sharedUniforms, glsl, registerMat }
     addVolBeam(neonGroup, THREE, new THREE.Vector3( 1.48, 3.25, -2.05), new THREE.Vector3(-0.20, -0.20, 0.28), 0.14, 1.32, mkBeamMat([0.76, 0.84, 0.98], 0.085, 3.9));
   }
 
+  const feltGroup = createFeltStage({
+    THREE,
+    STAGE_VS,
+    sharedUniforms,
+    glsl,
+    registerMat,
+    makeSeamlessBowlGeo,
+    mkBeamMat,
+    mkHaloMat,
+  });
+
   return {
     'battle-stage': battleGroup,
     'graffiti-cypher': cypherGroup,
     'neon-block': neonGroup,
+    'felt-stage': feltGroup,
   };
 }

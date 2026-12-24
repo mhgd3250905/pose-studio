@@ -2,7 +2,7 @@
 // or the user's editing origin. Encoding is optional and tested separately.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { browser, open, serve } from './harness.mjs';
 import { HAIR_STYLES, CAP_COLOR_STYLES } from '../site/hair-catalog.js';
@@ -39,7 +39,7 @@ try {
   assert.deepEqual([schema.version,schema.studio,schema.body], ['pose-agent@4','next','next3']);
   assert.deepEqual(schema.artStyles.map(s=>s.split('(')[0]),
     ['cel','shinkai','indie','pen','watercolor','oil','oil-classic','gouache','arcane','ghibli','cel-anime','court-ink','pop-noir','risograph','concept-paint','fashion-ink','wool-felt','vinyl-toy']);
-  const sceneIds = ['dancehall','rooftop','court','stage','battle-stage','graffiti-cypher','neon-block'];
+  const sceneIds = ['dancehall','rooftop','court','stage','battle-stage','graffiti-cypher','neon-block','felt-stage'];
   assert.deepEqual(schema.scenes.map(s=>s.split('(')[0]),sceneIds);
   assert.deepEqual(schema.photoThemes.map(s=>s.split('(')[0]),[...sceneIds,'transparent']);
   assert.equal(schema.defaults.look.scene,'dancehall');
@@ -116,12 +116,17 @@ try {
   const poster=run(['render','--out',file('body-fx.png'),'--ratio','1:1','--blur','soft','--fx','poster','--no-shadow']);
   assert.deepEqual([poster.output.width,poster.output.height],catalog.photo.sizes['1:1'].preview);
   const { recipes } = run(['recipes']);
+  assert.ok(recipes.length >= 16, `expected >= 16 recipes including tactile & dragon recipes, got ${recipes.length}`);
+  for (const id of ['vinyl-toy-puffer','wool-felt-miniature','dragon-kungfu-stance']) {
+    assert.ok(recipes.some(r => r.id === id), `missing recipe ${id}`);
+  }
   for (const item of recipes) {
     const outfit = looks.palettes.looks.find(l=>l.id===item.look.wardrobe.look);
     assert.ok(outfit && schema.hair.styles.includes(item.look.hair.style) && sceneIds.includes(item.look.scene), item.id);
     const r = run(['apply','--recipe',item.id,'--out',file(item.id+'.png')]);
     assert.equal(r.look.wardrobe.top, item.look.wardrobe.top ?? outfit.top, item.id);
     assert.equal(r.look.wardrobe.bottom, item.look.wardrobe.bottom ?? outfit.bottom, item.id);
+    assert.equal(r.look.wardrobe.footwear, item.look.wardrobe.footwear ?? outfit.footwear, item.id);
     assert.equal(r.look.hair.style, item.look.hair.style);
     assert.equal(r.look.art, item.look.art);
     assert.equal(r.look.scene, item.look.scene);
@@ -131,6 +136,19 @@ try {
     }
     assert.equal(r.rom.overCount, 0, item.id);
   }
+  // Verify new CLI outfit/slot flags (--outfit/--top/--bottom/--footwear) & tactile transparent cutouts
+  const dragonCli = run(['apply','--outfit','flow-dragon','--art','vinyl-toy','--theme','transparent','--ratio','1:1','--out',file('vinyl-cutout.png')]);
+  assert.equal(dragonCli.look.wardrobe.top, 'jumpsuit');
+  assert.equal(dragonCli.look.wardrobe.bottom, 'none');
+  assert.equal(dragonCli.look.wardrobe.footwear, 'retro-runner');
+  assert.equal(dragonCli.look.art, 'vinyl-toy');
+  const swapCli = run(['patch','--top','puffer-jacket','--bottom','loose-pants','--footwear','court-af','--art','wool-felt','--theme','transparent','--ratio','1:1','--out',file('felt-cutout.png')]);
+  assert.equal(swapCli.look.wardrobe.top, 'puffer-jacket');
+  assert.equal(swapCli.look.wardrobe.bottom, 'loose-pants');
+  assert.equal(swapCli.look.wardrobe.footwear, 'court-af');
+  assert.equal(swapCli.look.art, 'wool-felt');
+  run(['apply','--top','unknown-top'], undefined, /wardrobe\.top/);
+  run(['inspect','--outfit','flow-dragon'], undefined, /--outfit/);
   const url = 'http://127.0.0.1:' + server.address().port + '/';
   const shot = run(['apply','--recipe','rooftop-wave','-','--web-url',url,
     '--spec-out',file('pose.json'),'--code-out',file('code.txt'),'--out',file('poster.png'),
@@ -235,6 +253,28 @@ try {
   assert.equal(motion.outputs[1].height,800);
   assert.equal(run(['stop']).stopped,true);
 
+  // Verify standalone mocap subcommand (help, inspect recognition, and argument guardrails).
+  const mocapHelp = spawnSync(process.execPath, ['tools/pose-cli.mjs', 'mocap', 'help'], { env, windowsHide: true, encoding: 'utf8' });
+  assert.equal(mocapHelp.status, 0, mocapHelp.stderr);
+  assert.match(mocapHelp.stdout, /mocap inspect/);
+  assert.match(mocapHelp.stdout, /--sequence-only/);
+  const emptyMocapDir = file('mocap-empty');
+  mkdirSync(emptyMocapDir, { recursive: true });
+  assert.equal(run(['mocap', 'inspect', emptyMocapDir]).recognized, false);
+  const miniMocapDir = file('mocap-mini');
+  mkdirSync(miniMocapDir, { recursive: true });
+  writeFileSync(join(miniMocapDir, 'motion.json'), JSON.stringify({ format: 'smplx-motion@1', fps: 24, frames: [{ f: 0 }] }));
+  writeFileSync(join(miniMocapDir, 'camera.json'), JSON.stringify({ format: 'motionlab-camera@1', frames: [{ f: 0 }] }));
+  const inspectedMocap = run(['mocap', 'inspect', miniMocapDir]);
+  assert.equal(inspectedMocap.recognized, true);
+  assert.equal(inspectedMocap.kind, 'motionlab');
+  assert.equal(inspectedMocap.sourceInfo.fps, 24);
+  assert.equal(inspectedMocap.sourceInfo.hasCamera, true);
+  run(['mocap', 'run', emptyMocapDir, '--out-dir', file('mocap-out-bad')], undefined, /未在该目录中检测到/);
+  run(['mocap', 'run', miniMocapDir, '--out-dir', miniMocapDir], undefined, /不能与原始动捕源目录相同/);
+  run(['mocap', 'run', miniMocapDir, '--ray-align', '2.5'], undefined, /--ray-align/);
+  run(['mocap', 'run', miniMocapDir, '--versions', 'x'], undefined, /--versions/);
+
   // A generated link must also work in a clean, independent editor.
   b = await browser();
   const { p, errs } = await open(b,shot.webUrl);
@@ -244,7 +284,7 @@ try {
   assert.deepEqual(handoff.camera,shot.camera);
   assert.equal(handoff.scapula03,shot.scapula03);
   assert.deepEqual(errs,[]);
-  for (const [name,w,h,alpha] of [['small-head.png',1920,1080,255],['poster.png',600,800,255],['cutout.png',1600,1600,0],['frames/frame_0001.png',600,800,0]]) {
+  for (const [name,w,h,alpha] of [['small-head.png',1920,1080,255],['poster.png',600,800,255],['cutout.png',1600,1600,0],['vinyl-cutout.png',640,640,0],['felt-cutout.png',640,640,0],['frames/frame_0001.png',600,800,0]]) {
     const px = await p.evaluate(async encoded=>{
       const im = new Image();
       im.src='data:image/png;base64,'+encoded;

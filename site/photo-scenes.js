@@ -144,6 +144,22 @@ export const PHOTO_SCENES = [
     frameSub: 'rgba(130,224,244,0.72)',
   },
   {
+    id: 'felt-stage', name: '毛毡小舞台', short: '毛毡台', sceneIdx: 8, dark: true, hideFloor: true, floorY: -0.14, smoothStage: true,
+    sw: 'linear-gradient(135deg,#2a2630 0%,#453832 38%,#e5cba8 74%,#d5896c 100%)',
+    lightLocal: [-0.44, 0.74, 0.50],
+    keyCol: [1.05, 0.97, 0.86],
+    ambTint: [0.84, 0.82, 0.92],
+    bounceCol: [0.18, 0.135, 0.095],
+    rimCol: [0.48, 0.36, 0.22],
+    rimDir: [0.66, 0.48],
+    shadowCol: [0.18, 0.13, 0.11],
+    shadowStr: 0.58,
+    contactStr: 0.80,
+    frameBg: 'rgba(24,22,28,0.94)',
+    frameInk: '#f5efe6',
+    frameSub: 'rgba(220,196,170,0.74)',
+  },
+  {
     id: 'transparent', name: '纯透明', short: '透明', sceneIdx: -1, dark: false,
     sw: 'conic-gradient(#d8d5cf 25%,#f7f6f3 0 50%,#d8d5cf 0 75%,#f7f6f3 0) 0 0/12px 12px',
   },
@@ -1034,6 +1050,10 @@ void main() {
     // Crisp subtle contact AO immediately along the curved concrete wall baseboard (r = 4.07m)
     float wallRing = exp(-sq((r - 4.08) / 0.24)) * smoothstep(0.35, -0.45, lz / max(r, 0.01));
     col *= 1.0 - wallRing * 0.24;
+  } else if (uScene > 7.5) {
+    // 8 fallback (felt-stage hides floorMesh and renders seamless dark wool-felt cyclorama in stage-felt.js)
+    isDark = 1.0;
+    col = vec3(0.025, 0.021, 0.024);
   } else {
     // 5/7 fallback (battle-stage & neon-block hide floorMesh and render seamless bowls in photo-stages.js)
     isDark = 1.0;
@@ -1060,7 +1080,8 @@ void main() {
             : uScene < 4.5 ? vec3(0.052, 0.115, 0.132)
             : uScene < 5.5 ? vec3(0.0030, 0.0045, 0.0110)
             : uScene < 6.5 ? vec3(0.62, 0.66, 0.72)
-            : vec3(0.0055, 0.0075, 0.0155);
+            : uScene < 7.5 ? vec3(0.0055, 0.0075, 0.0155)
+            : vec3(0.012, 0.011, 0.016);
   col = mix(col, mist, farFade);
 
   // 统一风格化处理
@@ -1176,7 +1197,7 @@ void main() {
     vec3 sunDir = normalize(vec3(-0.64, 0.42, 0.64));
     float sd = max(0.0, dot(d, sunDir));
     col += vec3(0.98, 0.92, 0.82) * pow(sd, 5.0) * 0.22;
-  } else {
+  } else if (uScene < 7.5) {
     // 7: 霓虹涂鸦台 — 克制深邃的午夜黑岩靛夜空 + 柔克制冰青/冷白都市雾光
     isDark = 1.0;
     col = mix(vec3(0.0068, 0.0098, 0.0200), vec3(0.0028, 0.0038, 0.0088), smoothstep(-0.05, 0.72, h));
@@ -1184,6 +1205,12 @@ void main() {
     float whiteGlow = exp(-sq((d.x - 0.50) * 1.7) - sq((h - 0.18) * 2.1));
     col += vec3(0.010, 0.072, 0.105) * cyanGlow;
     col += vec3(0.044, 0.056, 0.082) * whiteGlow;
+  } else {
+    // 8: 毛毡小舞台 — 深邃暖炭灰羊毛微缩棚穹顶（与 feltBowl 穹顶平滑无缝衔接）
+    isDark = 1.0;
+    col = mix(vec3(0.020, 0.018, 0.025), vec3(0.012, 0.011, 0.016), smoothstep(-0.05, 0.68, h));
+    float warmHaze = exp(-sq(d.x * 1.65) - sq((h - 0.14) * 2.1));
+    col += vec3(0.036, 0.024, 0.014) * warmHaze;
   }
 
   col = uSmoothStage > 0.5

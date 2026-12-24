@@ -32,7 +32,7 @@ test('resolved example looks retain only visual fields', () => {
     input.hair = { style, color:'black', cap:'#123abc' };
     assert.deepEqual(cleanLook(input), input);
   }
-  for (const scene of ['battle-stage','graffiti-cypher','neon-block']) {
+  for (const scene of ['battle-stage','graffiti-cypher','neon-block','felt-stage']) {
     input.scene = scene;
     assert.deepEqual(cleanLook(input), input);
   }

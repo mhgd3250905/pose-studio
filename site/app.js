@@ -661,6 +661,7 @@ const LIVE_SCENE_CATALOG = [
   { id: 'battle-stage',    short: '决战台', name: '街舞决战台', sub: '灯光桁架、体积射灯与街舞竞技台', sw: 'linear-gradient(135deg,#00e5ff 0%,#151b2d 42%,#ff2e7a 72%,#ffb020 100%)' },
   { id: 'graffiti-cypher', short: '涂鸦墙', name: '嘻哈涂鸦墙', sub: '街头狂野涂鸦壁画、音响堆与涂鸦圆场', sw: 'linear-gradient(135deg,#ff3b5c 0%,#ffb820 34%,#00d4ff 68%,#262936 100%)' },
   { id: 'neon-block',      short: '霓虹台', name: '霓虹涂鸦台', sub: '赛博霓虹光管、潮酷涂鸦台与湿地面反光', sw: 'linear-gradient(135deg,#ff2a85 0%,#4e24a8 45%,#00e5ff 80%,#ffe02e 100%)' },
+  { id: 'felt-stage',      short: '毛毡台', name: '毛毡小舞台', sub: '拼布缝线毛毡地垫、深色羊毛幕布、毛毡迷你音箱与暖光吊灯', sw: 'linear-gradient(135deg,#2a2630 0%,#453832 38%,#e5cba8 74%,#d5896c 100%)' },
   { id: 'zaun',        short: '祖安',     name: '祖安底城',   sub: '铁桥涂鸦、青绿迷雾与暖琥珀光', sw: 'linear-gradient(135deg,#2ce6c8 0%,#16464f 48%,#b65a34 84%,#111622 100%)' },
 ].filter(s => !isRetiredScene(s.id));
 const LIVE_SCENE_IDS = LIVE_SCENE_CATALOG.map(x => x.id);
@@ -2516,6 +2517,16 @@ const smplxImport = createSmplxImporter({
   },
   isEnglish: () => document.documentElement.lang === 'en',
 });
+let mocapPlayer = null;
+async function loadMocapSequenceFileOrText(fileOrText, name) {
+  if (!mocapPlayer) {
+    const mod = await import('./mocap-panel.js');
+    const ctrl = mod.createMocapController(window.__poseStudio);
+    window.__poseStudio.mocap = ctrl;
+  }
+  if (typeof fileOrText === 'string') return mocapPlayer.loadSequenceData(fileOrText, name);
+  return mocapPlayer.loadSequenceFile(fileOrText);
+}
 const cameraRig = createCameraRig({
   THREE, persp, renderer,
   getCamera: () => camera,
@@ -3149,7 +3160,13 @@ stage.addEventListener('drop', e => {
   }
   const jsonFile = files.find(f => /\.json$/i.test(f.name) || f.type === 'application/json');
   if (jsonFile) {
-    smplxImport.loadFile(jsonFile).catch(err => dialog({ title: '导入失败', desc: err.message }));
+    jsonFile.text().then(txt => {
+      if (!looksLikeSmplxJson(txt) && txt.includes('"keyframes"')) {
+        return loadMocapSequenceFileOrText(txt, jsonFile.name);
+      }
+      mocapPlayer?.close({ silent: true });
+      return smplxImport.loadData(txt, jsonFile.name);
+    }).catch(err => dialog({ title: '导入失败', desc: err.message }));
     return;
   }
   const f = files.find(f => f.type.startsWith('image/'));
@@ -4245,7 +4262,7 @@ function reloadWithBase(b, pend) {
 /* ---------- 底版切换 ---------- */
 function switchBaseSync(id, { keepPose, preview = false } = {}) {
   const A = staticCache[id]; if (!A) return false;
-  if (!preview && !keepPose) { fingerPanel?.close(); smplxImport?.close({ silent: true }); }
+  if (!preview && !keepPose) { fingerPanel?.close(); smplxImport?.close({ silent: true }); mocapPlayer?.close({ silent: true }); }
   anim = A; ANIM_NAME = id; curFrame = 0; setBaseFrame(0);
   if (!keepPose) { restoreHandPose(); applyBase(); }
   // Thumbnail renders must not change the live URL or clear the mobile selection.
@@ -4822,19 +4839,25 @@ async function doExport(k) {
   else if (k === 'hark') { const t = harkText(meta); openModal('发给 Hark', '已复制到剪贴板，直接粘贴到和 Hark 的对话里。资产码里有完整姿势、名称、标签、备注和标注。', t, '', null); copy(t, '已复制，粘贴给 Hark 即可'); }
 }
 $('photoBtn').onclick = () => openPhotoStudio();
-$('importBtn').onclick = () => openModal('导入', STATIC_ONLY ? '粘贴静态姿势分享码（PS1.）、资产码（PSA1.）、SMPL-X JSON 或带 #p= 的链接，也可直接选 SMPL-X 动作文件。' : '粘贴分享码（PS1.）、资产码（PSA1.）、托马斯工程码（PSK1.）、SMPL-X JSON 或带 #p= 的链接，也可直接选 SMPL-X 动作或 VRM 1.0 角色文件。', '', 'PS1.… / PSA1.… / SMPL-X JSON / 链接', text => {
+$('importBtn').onclick = () => openModal('导入', STATIC_ONLY ? '粘贴静态姿势分享码（PS1.）、资产码（PSA1.）、SMPL-X JSON 或带 #p= 的链接，也可直接选 SMPL-X 动作文件。' : '粘贴分享码（PS1.）、资产码（PSA1.）、托马斯工程码（PSK1.）、SMPL-X / 动捕序列 JSON 或带 #p= 的链接，也可直接选动捕工程、SMPL-X 或 VRM 1.0 角色文件。', '', 'PS1.… / PSA1.… / SMPL-X 或动捕序列 JSON / 链接', text => {
   if (looksLikeSmplxJson(text)) {
-    try { smplxImport.loadData(text, 'SMPL-X'); }
+    try { mocapPlayer?.close({ silent: true }); smplxImport.loadData(text, 'SMPL-X'); }
     catch (e) { dialog({ title: '导入失败', desc: e.message }); }
+    return;
+  }
+  if (text.trim().startsWith('{') && text.includes('"keyframes"')) {
+    loadMocapSequenceFileOrText(text, '动捕序列').catch(e => dialog({ title: '导入失败', desc: e.message }));
     return;
   }
   loadCode(text).then(r => {
     smplxImport?.close({ silent: true });
+    mocapPlayer?.close({ silent: true });
     if (r.kind === 'asset') { PS.lib?.adoptImported(r.meta); toast(`已载入「${r.meta.name || '未命名'}」，点保存即可存进姿势库`); }
     else if (r.kind === 'project') toast(r.msg);
     else if (r.kind === 'pose') toast('姿势已载入');
   }).catch(e => { dialog({ title: '导入失败', desc: e.message }); });
 }, [
+  ...(!window.__STUDIO_ONLINE__ ? [['动捕工程 / 序列…', () => { closeModal(false); dispatchEvent(new Event('studio-open-mocap')); }]] : []),
   ...(!window.__STUDIO_ONLINE__ ? [['导入 VRM 1.0…', () => { closeModal(false); pickVrmFile(); }]] : []),
   ['导入 SMPL-X JSON…', () => { closeModal(false); smplxImport.pickFile(); }],
 ]);
@@ -4902,6 +4925,11 @@ addEventListener('keydown', e => {
   if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && k === 'y') { e.preventDefault(); redo(); return; }
   if (mod || e.altKey) return;
+  if (mocapPlayer?.active && e.code === 'Space' && !e.repeat && !['BUTTON', 'A', 'SELECT', 'INPUT'].includes(tag)) {
+    e.preventDefault();
+    mocapPlayer.setPlaying(!mocapPlayer.playing);
+    return;
+  }
   if (smplxImport?.active && e.code === 'Space' && !e.repeat && !['BUTTON', 'A', 'SELECT', 'INPUT'].includes(tag)) {
     e.preventDefault();
     smplxImport.setPlaying(!smplxImport.playing);
@@ -4914,7 +4942,9 @@ addEventListener('keydown', e => {
   }
   const panStep = e.shiftKey ? 0.02 : 0.055;
   if (e.key === 'Tab' && !e.shiftKey && tool === 'rotate') { e.preventDefault(); setInv(!invMode); return; }
-  if (smplxImport?.active && !e.shiftKey && e.key === 'ArrowLeft') { e.preventDefault(); smplxImport.setPlaying(false); smplxImport.applyFrame(smplxImport.frame - 1); }
+  if (mocapPlayer?.active && !e.shiftKey && e.key === 'ArrowLeft') { e.preventDefault(); mocapPlayer.setPlaying(false); mocapPlayer.applyFrame(mocapPlayer.frame - 1); }
+  else if (mocapPlayer?.active && !e.shiftKey && e.key === 'ArrowRight') { e.preventDefault(); mocapPlayer.setPlaying(false); mocapPlayer.applyFrame(mocapPlayer.frame + 1); }
+  else if (smplxImport?.active && !e.shiftKey && e.key === 'ArrowLeft') { e.preventDefault(); smplxImport.setPlaying(false); smplxImport.applyFrame(smplxImport.frame - 1); }
   else if (smplxImport?.active && !e.shiftKey && e.key === 'ArrowRight') { e.preventDefault(); smplxImport.setPlaying(false); smplxImport.applyFrame(smplxImport.frame + 1); }
   else if (anim && !anim.static && !e.shiftKey && e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
   else if (anim && !anim.static && !e.shiftKey && e.key === 'ArrowRight') { e.preventDefault(); step(1); }
@@ -4971,19 +5001,20 @@ if (isNextStudio) {
   document.addEventListener('visibilitychange', invalidateStage);
 }
 renderer.setAnimationLoop(ts => {
-  if (onlineBaking) return;
+  if (onlineBaking || mocapPlayer?.directExporting) return;
   // Compiling the empty stage would mark the requested art as ready before the model is visible.
   if (isNextStudio && (!window.__poseStudio?.ready || artPending || contextLost)) return;
   if (isNextStudio && !MOBH.on && document.documentElement.classList.contains('m-on')) return;
   tickPlay(ts);
   smplxImport?.tick(ts);
+  mocapPlayer?.tick(ts);
   const btRunning = cameraRig?.bulletTime?.tick(ts);
   if (!btRunning && !cameraRig?.bulletTime?.recording) {
     cameraRig?.enforceFloorBeforeOrbit();
     orbit.update();
     cameraRig?.enforceFloorAfterOrbit();
   }
-  if (isNextStudio && !redraw && !playing && !smplxImport?.playing && !btRunning && !gizmo.dragging && !tintUntil) return;
+  if (isNextStudio && !redraw && !playing && !smplxImport?.playing && !mocapPlayer?.playing && !mocapPlayer?.recording && !btRunning && !gizmo.dragging && !tintUntil) return;
   redraw = false;
   armContact?.update();
   if (arrows.length) updateArrows(); if (hoverJ) updateHl();
@@ -4993,9 +5024,12 @@ renderer.setAnimationLoop(ts => {
   if (MOBH.on) { gizmo.getHelper().visible = false; gizmo.enabled = false; MOBH.frame?.(); }   // v4r4 手机模式：不画圆环，由 mobile.js 接管触摸
   // The shadow pass also visits jointfix. Both passes must share the same
   // pose. Never use a transient edit for exports or CPU analysis.
-  drawingEditPreview = fastEdits && (editing || !!smplxImport?.playing || !!smplxImport?.scrubbing) && !playing && !exporting;
+  drawingEditPreview = fastEdits && (editing || !!smplxImport?.playing || !!smplxImport?.scrubbing || !!mocapPlayer?.playing || !!mocapPlayer?.scrubbing || !!mocapPlayer?.recording) && !playing && !exporting;
   const restoreHelpers = fingerFocus?.active && hideLiveAux();
-  try { drawViewport(); }
+  try {
+    drawViewport();
+    if (mocapPlayer?.recording) mocapPlayer.captureFrame?.(renderer.domElement, ts);
+  }
   finally {
     drawingEditPreview = false;
     if (restoreHelpers) restoreHelpers();
@@ -6454,6 +6488,23 @@ window.__poseStudio = { ready: false, PS, setOutline: v => window.__setOutline?.
   support,
   groundContact,
   smplxImport,
+  mocapHost: {
+    setPelvisOffset(offV3) { studioOffsetToCharPelvis(offV3, bones.pelvis.position); },
+    updateGlide,
+    restoreHandPose,
+    pushUndo,
+    scheduleAnalysis,
+    invalidateStage,
+    renderFrameNow() {
+      const prev = drawingEditPreview;
+      drawingEditPreview = fastEdits && !exporting;
+      try { drawViewport(); }
+      finally { drawingEditPreview = prev; }
+    },
+    markLiveShadowDirty: full => photoEngine?.markLiveShadowDirty(full),
+    setPlayer(p) { mocapPlayer = p; },
+    getPlayer: () => mocapPlayer,
+  },
   cameraRig,
   character: characterCtrl,
   get wardrobe() { return wardrobe; },

@@ -7,6 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { createMocapApi } from './mocap/server-api.mjs';
 
 const projectRoot = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const siteRoot = path.resolve(process.argv[2] || path.join(projectRoot, 'site'));
@@ -196,14 +197,15 @@ function calcUsageBytes(dir = activeLibDir) {
   return total;
 }
 
-function pickFolderNative(initialDir) {
+function pickFolderNative(initialDir, description = '选择 Pose Studio 姿势库保存目录') {
   return new Promise((resolve, reject) => {
     if (process.platform === 'win32') {
       const safeInit = String(initialDir || defaultLibDir).replace(/'/g, "''");
+      const safeDesc = String(description || '选择文件夹').replace(/'/g, "''");
       const psScript = [
         'Add-Type -AssemblyName System.Windows.Forms',
         '$f = New-Object System.Windows.Forms.FolderBrowserDialog',
-        "$f.Description = '选择 Pose Studio 姿势库保存目录'",
+        `$f.Description = '${safeDesc}'`,
         '$f.ShowNewFolderButton = $true',
         `if (Test-Path -LiteralPath '${safeInit}') { $f.SelectedPath = '${safeInit}' }`,
         '$owner = New-Object System.Windows.Forms.Form',
@@ -222,7 +224,8 @@ function pickFolderNative(initialDir) {
       return;
     }
     if (process.platform === 'darwin') {
-      const cmd = `POSIX path of (choose folder with prompt "选择 Pose Studio 姿势库保存目录")`;
+      const safeDesc = String(description || '选择文件夹').replace(/"/g, '\\"');
+      const cmd = `POSIX path of (choose folder with prompt "${safeDesc}")`;
       execFile('osascript', ['-e', cmd], { encoding: 'utf8', timeout: 180000 }, (err, stdout) => {
         if (err) return resolve(null);
         resolve(String(stdout || '').trim() || null);
@@ -233,8 +236,9 @@ function pickFolderNative(initialDir) {
   });
 }
 
-function openFolderNative(dir) {
-  ensureLibDirs(dir);
+function openFolderNative(dir, { createLibSubdirs = true } = {}) {
+  if (createLibSubdirs) ensureLibDirs(dir);
+  else fs.mkdirSync(dir, { recursive: true });
   if (process.platform === 'win32') {
     const child = spawn('explorer.exe', [path.resolve(dir)], { detached: true, stdio: 'ignore' });
     child.unref();
@@ -388,6 +392,15 @@ async function handleApi(req, res, pathname, query) {
 }
 
 ensureLibDirs(activeLibDir);
+const mocapApi = createMocapApi({
+  projectRoot,
+  configDir: path.dirname(configPath),
+  pickFolderNative,
+  openFolderNative,
+  readJsonBody,
+  sendJson,
+  checkToken,
+});
 
 const srv = http.createServer((req, res) => {
   try {
@@ -395,6 +408,10 @@ const srv = http.createServer((req, res) => {
     const pathname = decodeURIComponent(parsed.pathname);
     if (pathname.startsWith('/__local-lib/')) {
       handleApi(req, res, pathname, parsed.searchParams);
+      return;
+    }
+    if (pathname.startsWith('/__mocap/')) {
+      mocapApi.handle(req, res, pathname, parsed.searchParams);
       return;
     }
     let u = pathname;
@@ -413,7 +430,7 @@ const srv = http.createServer((req, res) => {
     const ext = path.extname(f).slice(1).toLowerCase();
     if (ext === 'html' && path.basename(f) === 'index.html') {
       let html = fs.readFileSync(f, 'utf8');
-      const boot = `<script>window.__STUDIO_LOCAL_FS__=${JSON.stringify({ api: '/__local-lib', token })};</script>`;
+      const boot = `<script>window.__STUDIO_LOCAL_FS__=${JSON.stringify({ api: '/__local-lib', mocapApi: '/__mocap', token })};</script>`;
       html = html.includes('</head>') ? html.replace('</head>', boot + '\n</head>') : boot + html;
       const buf = Buffer.from(html, 'utf8');
       res.writeHead(200, { 'content-type': CT.html, 'cache-control': 'no-store', 'content-length': buf.length });

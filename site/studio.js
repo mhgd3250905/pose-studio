@@ -8,6 +8,7 @@ const icon = name => {
     shoe: '<path d="M3 10v7a2 2 0 0 0 2 2h15c1 0 2-3 0-5l-4-2-6-6c-1 3-4 4-7 2zm0 6h18M12 9l-2 2m5 0-2 2"/>',
     play: '<path fill="currentColor" d="M6 4 20 12 6 20z"/>',
     check: '<path d="m5 12 4 4 10-10"/>',
+    film: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 8h4M17 8h4M3 16h4M17 16h4M10 9.5l5 2.5-5 2.5z"/>',
   };
   return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + (paths[name] || '<use href="#i-'+name+'"/>') + '</svg>';
 };
@@ -23,10 +24,11 @@ const slots = [['top','上衣','shirt'],['bottom','下装','pants'],['footwear',
 const looks = {wear:'穿搭', body:'体型', hair:'发型', face:'表情', art:'画风', scene:'场景'};
 const isPortrait = key => key === 'hair' || key === 'face';
 const preferred = ['vinyl-toy','wool-felt','court-ink','pop-noir','risograph','concept-paint','fashion-ink','ghibli','cel-anime','indie','pen','oil-classic','arcane'];
-const preferredScenes = ['battle-stage','graffiti-cypher','neon-block','dancehall','rooftop','court','stage'];
+const preferredScenes = ['felt-stage','battle-stage','graffiti-cypher','neon-block','dancehall','rooftop','court','stage'];
 const rail = [
   ['style','shirt','造型'],['art','palette','画风'],['scene','image','场景'],
   ['pose','rig','摆姿'],['anno','note','标注'],['library','folder','作品库'],
+  ...(!window.__STUDIO_ONLINE__ ? [['mocap','film','动捕']] : []),
 ];
 function garmentPanel(w) {
   if (!w) return '<p>服装资源加载失败。请检查连接后重试。</p><button data-reload>重新加载</button>';
@@ -119,7 +121,8 @@ function buildLooks(s) {
         `<label>${label}<select data-feature="${key}">${options(items)}</select></label>`).join('')}</div>
     </section>
     <section data-shelf="art" hidden><div id="nxVrmArtNote" class="nx-vrm-note" hidden>当前为 VRoid 角色（保留原 MToon 材质），画风滤镜仅作用于 Next 03，切回后自动恢复。</div>${grid('art',[...s.art.catalog].sort((a,b)=>order(a)-order(b)),'nx-tiles')}</section>
-    <section data-shelf="scene" hidden>${grid('scene',[...s.scene.catalog].sort((a,b)=>sceneOrder(a)-sceneOrder(b)),'nx-tiles')}</section>`;
+    <section data-shelf="scene" hidden>${grid('scene',[...s.scene.catalog].sort((a,b)=>sceneOrder(a)-sceneOrder(b)),'nx-tiles')}</section>
+    ${!window.__STUDIO_ONLINE__ ? '<section data-shelf="mocap" hidden></section>' : ''}`;
   return pane;
 }
 function mountEditor(s) {
@@ -193,7 +196,39 @@ function mountEditor(s) {
     s.viewOverlay.setClean(!on,{silent:true});
     app.classList.toggle('nx-edit',on);
   }
+  let mocapCtrl = null;
+  let mocapInitPromise = null;
+  function ensureMocap() {
+    if (window.__STUDIO_ONLINE__) return Promise.resolve(null);
+    if (mocapCtrl) return Promise.resolve(mocapCtrl);
+    if (!mocapInitPromise) {
+      mocapInitPromise = import('./mocap-panel.js').then(mod => {
+        mocapCtrl = s.mocap || mod.createMocapController(s);
+        s.mocap = mocapCtrl;
+        const shelf = pane.querySelector('[data-shelf="mocap"]');
+        if (shelf) mocapCtrl.mountPanel(shelf);
+        return mocapCtrl;
+      });
+    }
+    return mocapInitPromise;
+  }
   function renderSection(key) {
+    if (key === 'mocap' && !window.__STUDIO_ONLINE__) {
+      section = 'mocap';
+      $('nxTitle').textContent = '动捕工程';
+      $('nxVersion').textContent = window.__STUDIO_LOCAL_FS__ ? '本机联调' : '序列播放';
+      $('nxTabs').hidden = true;
+      const charPanel = pane.querySelector('#nxCharPanel');
+      const vrmInfo = pane.querySelector('#nxVrmInfo');
+      if (charPanel) charPanel.hidden = true;
+      if (vrmInfo) vrmInfo.hidden = true;
+      for (const p of pane.querySelectorAll('[data-shelf]')) p.hidden = p.dataset.shelf !== 'mocap';
+      pane.parentElement.scrollTop = 0;
+      edit(false);
+      endPortrait();
+      ensureMocap().then(c => c?.refreshProjects?.()).catch(console.warn);
+      return;
+    }
     if(!Object.hasOwn(looks,key))return;
     section=key;
     if(!['art','scene'].includes(key))part=key;
@@ -221,7 +256,7 @@ function mountEditor(s) {
     if(next==='library')dispatchEvent(new Event('studio-library'));
     if(app.classList.contains('focus'))$('focusBtn').click();
     for(const b of $('nxRail').querySelectorAll('button'))b.setAttribute('aria-pressed',b.dataset.area===next);
-    const design=next==='style'||next==='art'||next==='scene';
+    const design=next==='style'||next==='art'||next==='scene'||next==='mocap';
     $('nxSide').hidden=!design;
     if(design)renderSection(next==='style'?part:next);
     else {
@@ -323,7 +358,7 @@ function mountEditor(s) {
     const seq = ++charSyncSeq;
     const info = s.character.current;
     const isVrm = info.kind === 'vrm';
-    const tabbed = !['art', 'scene'].includes(section);
+    const tabbed = !['art', 'scene', 'mocap'].includes(section);
     if (tabbed) {
       $('nxVersion').textContent = isVrm ? 'VRM 1.0' : (w?.catalog.body === 'body-next3.glb' ? 'Next 03' : '兼容模式');
       $('nxTabs').hidden = isVrm;
@@ -482,6 +517,11 @@ function mountEditor(s) {
   $('panelToggle').addEventListener('click',()=>navigate(area==='pose'?'style':'pose'));
   $('libToggle').addEventListener('click',()=>navigate(area==='library'?'style':'library'));
   addEventListener('studio-open-library',()=>{ if(phone()) document.querySelector('[data-mm2="lib"]')?.click(); else navigate('library'); });
+  addEventListener('studio-open-mocap',()=>{
+    if (window.__STUDIO_ONLINE__) return;
+    if (phone()) ensureMocap().then(c => c?.player?.pickSequenceFile?.());
+    else navigate('mocap');
+  });
   $('tabs').addEventListener('click',e=>{
     const t=e.target.closest('[data-tab]')?.dataset.tab;
     if(t) navigate(t==='joint'?'pose':t);

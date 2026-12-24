@@ -2,7 +2,7 @@
 name: pose-studio
 metadata:
   version: "4.7.0"
-description: 用 Pose Studio V4 和 pose CLI 制作、修改或检查 Next 03 人体姿势和关键帧动画。可直接接手工作台 JSON、PS1 或 PSA1，调整头部大小与体型，搭配表情、发型、穿搭、道具、画风和机位，导出图片、视频和可编辑工程。适用于 Breaking 定格、训练示意、动作分解和多视角检查。
+description: 用 Pose Studio V4 和 pose CLI 制作、修改或检查 Next 03 人体姿势、关键帧动画和 RGB 动捕重定向。可直接接手工作台 JSON、PS1、PSA1 及 MotionLab/SAM MHR127 动捕目录，调整头部大小与体型，搭配表情、发型、全套平滑穿搭、道具、18 种画风（含潮玩搪胶、手工毛毡等实体材质）和机位，导出图片、透明抠图、视频和可编辑工程。适用于 Breaking 定格、动捕还原、训练示意、手办/毛毡微缩风格图、动作分解和多视角检查。
 ---
 
 # Pose Studio V4
@@ -21,6 +21,7 @@ description: 用 Pose Studio V4 和 pose CLI 制作、修改或检查 Next 03 �
 | PS1、PSA1 或带码的链接 | 保存为 UTF-8 文本，`apply --code-file 文件.txt`。保留标注和原机位。 |
 | 已有现场，只想改头大小、服装、手型或表情 | 同一会话用 `patch`。换会话先 `apply` 原文件再修改。 |
 | 有 `keyframes` 或 `sequence` 的动画 | `animate 文件.json --strip 分步图.png`。保留原时间轴。 |
+| MotionLab (`motion.json` + 可选 `camera.json`) 或 SAM MHR127 动捕目录 | 先 `mocap inspect 目录`，再 `mocap run 目录 --out-dir 新目录 --sequence-only`（或省略 `--sequence-only` 直接出对比 MP4）。详见[动捕导入与运镜还原](references/mocap.md)。 |
 | 整库备份、VRM 或 Humanoit 工程 | 从原工作台导出所需单项。CLI 操作 Next 03，`import-glb` 用于道具。 |
 
 ## 先出一张可编辑的图
@@ -46,7 +47,7 @@ try {
   if ($LASTEXITCODE) { throw '恢复失败' }
   node tools/pose-cli.mjs patch --session $job --head-size -15 --ground --out out/air/small.png --inspect out/air/small-check.png --spec-out out/air/small.json --code-out out/air/small.txt
   if ($LASTEXITCODE) { throw '调整失败' }
-  node tools/pose-cli.mjs render --session $job --photo --theme transparent --ratio 1:1 --quality 2k --out out/air/cutout.png
+  node tools/pose-cli.mjs render --session $job --photo --art vinyl-toy --theme transparent --ratio 1:1 --quality 2k --out out/air/cutout.png
 } finally {
   node tools/pose-cli.mjs stop --session $job
 }
@@ -63,7 +64,7 @@ try {
 - **体型**　`look.bodyShape.headSize` 为相对原头大小的百分比，范围 −25 到 +28。只调头时省略预设。若用户要在当前基础上再缩小 8%，先读取 `bodyShape.state.headSize`，目标值取 `round((100 + 当前值) × 0.92 − 100)`，超出范围时说明限制。使用 `preset` 会重选整套体型，然后覆盖单项。锁定身高会把头长变化分配到腿和躯干。参数和预设查 `schema --section body`，实测值看结果里的 `bodyShape.measurements`。[参数和素材目录](references/catalog.md)
 - **关节**　`pose.head` 表示头的旋转。`pose` 用局部 XYZ 角度，`poseDelta` 是增量，位移和 IK 用米。肩胛用 `ik.scapula03`，已解算的 `scapula03` 用于回放。[关节方向、手型、手指和限位](references/joint-axes.md)
 - **接地**　换体型后检查 `analysis.minY_cm`、`contacts`、`insideSupport` 和 `rom.overCount`。静态姿势需要贴地才加 `--ground`，它只沿竖直方向平移，不会调整关节或平衡重心。保持用户有意设置的腾空、限位和不对称动作。
-- **造型**　`schema --section look` 提供发型、帽饰颜色、表情、服装、画风、场景和照片尺寸。用 `look.wardrobe.look` 先定套装，再改槽位与颜色。[目录与 JSON 示例](references/catalog.md)
+- **造型与实体材质画风**　`schema --section look` 提供 18 种画风、8 个实景（含新增 `felt-stage` 手作毛毡小舞台）、发型、帽饰颜色、表情与全套 14 件 Next 03 服装/鞋履（全部 10 件服装已平滑化去静态雕褶，配合量化安全的 BVH 防穿模，适合常规与大动作渲染）。CLI 可直接用 `--art`、`--outfit`、`--top`、`--bottom`、`--footwear` 快捷覆盖，无需手写嵌套 JSON；推荐实体材质风格与配方：`--art vinyl-toy`（亲肤柔雾磨砂潮玩搪胶，低反光、平滑大动作，配套配方 `vinyl-toy-puffer`）、`--art wool-felt`（日系微缩手工毛毡与外溢细飞毛，配套 `felt-stage` 场景配方 `wool-felt-miniature`），连体功夫服可用 `--outfit flow-dragon` 或配方 `dragon-kungfu-stance`。均完整支持 8 个 3D 实景及 `--theme transparent` 纯透明抠图导出。[目录与 JSON 示例](references/catalog.md)
 - **拍照**　`apply/patch --out` 默认拍照，`render` 默认导出视图。拍照可用 `--ratio 3:4`、`--quality 2k` 或 `4k`、`--blur`、`--fx`、`--no-shadow`。保留已摆好的相机用 `--keep-cam`，去脚签用 `--no-frame`。透明图用 `--theme transparent`。查看 [实际像素与后期档位](references/catalog.md#场景与成片)。
 - **持物和运镜**　查 `schema --section world` 和 `schema --section camera`。[道具、布光、握把、地面机位与跟拍](references/world.md) · [哑铃抓握](references/grip-curl.json) · [环绕运镜](references/rooftop-freeze.json)
 
@@ -79,11 +80,14 @@ node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json 
 
 时间 `t` 用秒，不能重复。缓动有 `linear/in/out/inout`。两端都设 `ground:true` 时中间帧重新贴地，目标帧 `arcY` 添加抛物线高度。翻转分段，每段小于 180°。检查分步图、每个关键帧的 `romOverCount` 和支撑点，抽看插值帧后再编码。用 `--mp4`、`--gif` 或 `--theme transparent --frames-dir 新目录`。帧率 8 到 60，总帧数为 `max(2, round(duration × fps) + 1)` 加首尾定帧。H.264 MP4 不保留透明度。
 
+- **动捕导入**　拿到 MotionLab 世界空间+运镜包或 SAM 3D Body MHR127 目录时，直接用 `node tools/pose-cli.mjs mocap inspect <目录>` 检查并用 `mocap run <目录> --out-dir <独立目录>` 完成体型比例拟合、动态焦距/运镜还原、真网格/IK/ROM/QP 精修与可选对比成片导出；加 `--sequence-only` 仅生成可编辑序列 JSON，支持直接附加 `--art`、`--scene`、`--outfit`、`--top`、`--bottom`、`--footwear` 或 `--look-json`，详见[动捕导入与运镜还原](references/mocap.md)。
+- **工作台直出与拍摄**　本地运行 `npm start` 后，可在 V4 工作台左侧「动捕」面板直接导入动捕工程、保留当前画风穿搭、切换动态/固定镜头，并使用原帧率一键直出成片或锁帧/手动运镜拍摄。
+
 ## 核验与交付
 
 - 打开实际预览和四视图，检查手脚接触、脸部与头发、穿插和裁切。报告尚存的问题。静态成品配可编辑 JSON 和分享码。保留原有文字标注时交付分享码，姿势 JSON 只包含建模与场景参数。用 `export --format spec|asset|share|world|kp2d` 可从当前会话另存。动画交接保留序列文件。
 - `webUrl` 默认指向本机 8989。确认服务能访问，保留完整的 `#p=`。已有服务用 `--web-url` 或 `POSE_STUDIO_URL`。同机无服务可运行 `node tools/pose-cli.mjs studio --port 8989`。它是前台服务，省略端口默认 8991，打开输出的链接即可。静态站的浏览器数据按主机名、端口和配置隔离。
-- `studio`、`doctor`、`hub` 单独使用，不加渲染用的 `--session`。同一任务沿用同一启动方式。全局 `pose` 与项目直调可能使用不同的道具目录，可用 `POSE_STUDIO_PROPS_DIR` 明确指定。会话默认空闲 15 分钟退出。
+- `studio`、`doctor`、`hub`、`mocap` 单独使用，不加渲染用的 `--session`。同一任务沿用同一启动方式。全局 `pose` 与项目直调可能使用不同的道具目录，可用 `POSE_STUDIO_PROPS_DIR` 明确指定。会话默认空闲 15 分钟退出。
 - Node.js 18+ 和项目的 Playwright 用于渲染。缺少浏览器时用 `CHROMIUM_PATH` 指定本机 Chrome 或在项目内运行 `npx playwright install chromium`。MP4 和 GIF 另需 FFmpeg。`doctor --offline` 检查本机，未缓存 Hub 素材时仍可用内置配方。
 
 [完整制作示例](../../examples/README.md)收录四种画风穿门跑步和高楼摆荡跟拍。示例把 CLI 跑姿或飞行动作与额外的场景、合成及声音脚本分开保存。单独载入动作 JSON 只能复现人物部分。

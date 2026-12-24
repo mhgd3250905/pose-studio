@@ -68,9 +68,15 @@
 | `oil` | 厚涂油画 | 刮刀大笔触和画布纹理，保留眉眼与嘴部细节 |
 | `gouache` | 复古水粉 | 浓郁的海报色块，适合强调动作和表情的海报 |
 
+CLI 快捷切换实体材质画风与透明抠图示例：
+```powershell
+node tools/pose-cli.mjs apply --recipe vinyl-toy-puffer --no-daemon --out out/demo/vinyl.png
+node tools/pose-cli.mjs apply --recipe wool-felt-miniature --theme transparent --quality 2k --no-daemon --out out/demo/felt-cutout.png
+```
+
 ## 场景与成片
 
-`look.scene` 可选 `dancehall` 阳光练舞室（默认）、`battle-stage` 街舞决战台、`graffiti-cypher` 嘻哈涂鸦墙、`neon-block` 霓虹涂鸦台、`rooftop` 日落天台、`court` 街头球场、`stage` 聚光舞台。拍照时 `--theme` 可指定这七个场景，另可用 `--theme transparent` 导出纯透明背景。`transparent` 仅用于导出。
+`look.scene` 可选 `dancehall` 阳光练舞室（默认）、`felt-stage` 毛毡小舞台（拼布缝线毛毡地垫、深色羊毛幕布、毛毡迷你音箱与暖光吊灯，与 `wool-felt` 手工毛毡画风绝配）、`battle-stage` 街舞决战台、`graffiti-cypher` 嘻哈涂鸦墙、`neon-block` 霓虹涂鸦台、`rooftop` 日落天台、`court` 街头球场、`stage` 聚光舞台。拍照时 `--theme` 可指定这八个场景，另可用 `--theme transparent` 导出纯透明背景。`transparent` 仅用于导出。
 
 | `--ratio` | 预览 PNG | `--quality 2k` 或 `--hires` | `--quality 4k` |
 |---|---|---|---|
@@ -82,7 +88,7 @@
 
 ## 套装与单件
 
-整套用 `look.wardrobe.look`，单件用 `look.wardrobe.top`、`bottom`、`footwear`。某个槽位设为 `none` 可取消该件。`patch` 只给出一个单件时保留其他单件。重新指定整套会应用该套默认配色。
+整套用 `look.wardrobe.look`（CLI 快捷参数 `--outfit`），单件用 `look.wardrobe.top`、`bottom`、`footwear`（CLI 快捷参数 `--top`、`--bottom`、`--footwear`）。某个槽位设为 `none` 可取消该件。`patch` 只给出一个单件时保留其他单件。重新指定整套会应用该套默认配色。全部 10 件 Next 03 服装已平滑化去除生硬静态雕褶，并配合量化安全的 BVH 防穿模，在潮玩搪胶/手工毛毡等柔光材质下同样平整顺滑。
 
 | `look` | `top` | `bottom` | `footwear` |
 |---|---|---|---|

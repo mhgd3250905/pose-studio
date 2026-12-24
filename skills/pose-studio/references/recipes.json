@@ -458,6 +458,131 @@
           "lens": "dof"
         }
       }
+    },
+    {
+      "id": "vinyl-toy-puffer",
+      "title": "潮玩搪胶羽绒潮姿",
+      "tags": ["潮玩", "搪胶", "街头", "羽绒服"],
+      "description": "街舞决战台，潮玩搪胶画风（亲肤柔雾磨砂 PVC、低反光、平滑大动作）。藏青薄款羽绒服配暖石宽松长裤与纯白空军板鞋、樱花粉刺猬头。",
+      "photo": { "theme": "battle-stage", "ratio": "3:4" },
+      "spec": {
+        "base": "bboy-stand",
+        "pose": {
+          "pelvis": [2, 16, -2],
+          "spineLower": [-2, -6, 2],
+          "torso": [-2, -8, 2],
+          "neck": [2, 8, -2],
+          "head": [0, 12, -2],
+          "leftUpperArm": [8, 14, -68],
+          "leftForearm": [8, -42, 0],
+          "rightUpperArm": [-6, -8, 68],
+          "rightForearm": [-6, 36, 0],
+          "leftThigh": [-12, 14, 10],
+          "leftShin": [16, 0, 0],
+          "leftFoot": [-6, 0, 0],
+          "rightThigh": [4, -10, -8],
+          "rightShin": [6, 0, 0],
+          "rightFoot": [-8, 0, 0]
+        },
+        "hands": { "left": "relaxed", "right": "open" },
+        "ground": true,
+        "look": {
+          "art": "vinyl-toy",
+          "scene": "battle-stage",
+          "wardrobe": {
+            "look": "flow-03",
+            "top": "puffer-jacket",
+            "bottom": "loose-pants",
+            "footwear": "court-af",
+            "colors": { "top": "navy", "bottom": "stone", "footwear": "triple-white" }
+          },
+          "hair": { "style": "spiky", "color": "pink" },
+          "face": "smile"
+        },
+        "camera": { "view": "q34", "orbit": [10, -4], "zoom": 1.12 }
+      }
+    },
+    {
+      "id": "wool-felt-miniature",
+      "title": "手工毛毡微缩人偶",
+      "tags": ["毛毡", "手作", "毛毡台", "治愈"],
+      "description": "毛毡小舞台（拼布缝线毛毡地垫、深色羊毛幕布、毛毡迷你音箱与暖光吊灯），手工毛毡画风（细腻羊毛微纤维、外溢绒毛与黑玻璃珠豆豆眼）。赤陶宽松长袖配原牛宽松牛仔裤、经典红白蓝贝壳头与奶油毛线帽。",
+      "photo": { "theme": "felt-stage", "ratio": "3:4" },
+      "spec": {
+        "base": "bboy-stand",
+        "pose": {
+          "spineLower": [2, -6, 3],
+          "spineUpper": [-2, -8, 3],
+          "torso": [0, -6, 2],
+          "neck": [2, 10, -2],
+          "head": [-3, 12, -3],
+          "leftUpperArm": [6, 4, -72],
+          "leftForearm": [0, -24, 0],
+          "rightScapula": [0, 0, -8],
+          "rightUpperArm": [-52, -10, -32],
+          "rightForearm": [-10, 74, 0],
+          "leftThigh": [-8, 10, 8],
+          "leftShin": [12, 0, 0],
+          "leftFoot": [-6, 0, 0],
+          "rightThigh": [4, -8, -6],
+          "rightShin": [6, 0, 0],
+          "rightFoot": [-8, 0, 0]
+        },
+        "hands": { "left": "relaxed", "right": "open" },
+        "ground": true,
+        "look": {
+          "art": "wool-felt",
+          "scene": "felt-stage",
+          "wardrobe": {
+            "look": "flow-03",
+            "top": "oversized-long",
+            "bottom": "baggy-denim",
+            "footwear": "shell-toe",
+            "colors": { "top": "terracotta", "bottom": "indigo", "footwear": "classic-rb" }
+          },
+          "hair": { "style": "beanie", "cap": "cream" },
+          "face": "smile"
+        },
+        "camera": { "view": "q34", "orbit": [-10, -4], "zoom": 1.12 }
+      }
+    },
+    {
+      "id": "dragon-kungfu-stance",
+      "title": "功夫连体实战起手",
+      "tags": ["功夫", "格斗", "连体服", "动态"],
+      "description": "阳光练舞室，灌篮手绘画风。无缝一体明黄功夫连体服（flow-dragon）配阿甘复古跑鞋，低重心马步架势准备发力。",
+      "photo": { "theme": "dancehall", "ratio": "3:4" },
+      "spec": {
+        "base": "bboy-stand",
+        "pose": {
+          "pelvis": [8, -22, 2],
+          "spineLower": [6, -8, 2],
+          "spineUpper": [4, -10, 2],
+          "torso": [4, -10, 2],
+          "neck": [-6, 20, -2],
+          "head": [-6, 20, -2],
+          "leftUpperArm": [-34, -22, -46],
+          "leftForearm": [8, -96, 0],
+          "rightUpperArm": [14, 18, 52],
+          "rightForearm": [8, 92, 0],
+          "leftThigh": [-42, 16, 16],
+          "leftShin": [54, 0, 0],
+          "leftFoot": [-14, 0, 0],
+          "rightThigh": [-28, -18, -16],
+          "rightShin": [38, 0, 0],
+          "rightFoot": [-12, 0, 0]
+        },
+        "hands": { "left": "open", "right": "fist" },
+        "ground": true,
+        "look": {
+          "art": "court-ink",
+          "scene": "dancehall",
+          "wardrobe": { "look": "flow-dragon" },
+          "hair": { "style": "spiky", "color": "black" },
+          "face": "effort"
+        },
+        "camera": { "view": "q34", "orbit": [14, -5], "zoom": 1.12 }
+      }
     }
   ]
 }

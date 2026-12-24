@@ -18,7 +18,7 @@ const previews = {
   face: 'blank classic cool cry effort furious laugh pout smile sob surprise wink',
   hair: 'afro beanie bun buzz cap curly dreads ekko mid none slick spiky wolf',
   pose: staticBases.join(' '),
-  scene: 'battle-stage court dancehall graffiti-cypher neon-block none rooftop stage zaun',
+  scene: 'battle-stage court dancehall felt-stage graffiti-cypher neon-block none rooftop stage zaun',
   wear: 'flow-03 flow-sprint flow-warmup flow-dragon',
 };
 
@@ -32,7 +32,7 @@ export const releaseFiles = Object.freeze([
     'jointcorr-crossbody jointcorr-elbow jointcorr-forefoot jointcorr-hipabd jointcorr-knee jointcorr-scap jointcorr-shoulder',
     'jointcorr-spine jointcorr-waist jointcorr jointfix jointtwist-limb jointtwist-neck jointtwist-spine layer-ao',
     'lib mobile online-controls-en online-errors-en online-import online-language online-preview online-project-en',
-    'online-project online-style-en photo-scenes photo-stages rom scapula03 smplx-import ssoutline stage-graffiti static-project store studio-state studio support-pins',
+    'online-project online-style-en photo-scenes photo-stages rom scapula03 smplx-import ssoutline stage-felt stage-graffiti static-project store studio-state studio support-pins',
     'tissue-arm tissue-edit tissue-flexion tissue-foot tissue-glute tissue-hip tissue-leg tissue-nape tissue-neck',
     'tissue-playback tissue-roll-normals tissue-skin tissue-spine tissue-static tissue-thigh-twist tissue-thigh',
     'tissue-trunk tissue-waist tissue toon-r6 ui view-body view-codec view-stage wardrobe-drape wardrobe-finish',

@@ -1,10 +1,10 @@
 # Pose Studio V4 的 18 种画风与实时场景
 
-> 本地画风与展台场景调整见 [迭代台账](CHANGELOG.md) 第 61 至 63 轮、第 65 轮和第 70 轮。前版记录见第 47、58 轮。
+> 本地画风与展台场景调整见 [迭代台账](CHANGELOG.md) 第 61 至 63 轮、第 65 轮、第 70 轮和第 87–88 轮。前版记录见第 47、58 轮。
 
 ## 1. 功能概览
 
-新版工作台的实时编辑视口与高清棚拍导出共用 18 种画风和 7 个实景（含 3 套街舞与嘻哈涂鸦艺术展台），默认场景为阳光练舞室。
+新版工作台的实时编辑视口与高清棚拍导出共用 18 种画风和 8 个实景（含手作毛毡小舞台与 3 套街舞嘻哈涂鸦艺术展台），默认场景为阳光练舞室。
 
 - 摆动作时即可实时预览「动作 × 画风 × 实景光影与接触投影」的整体视觉效果。
 - 拍照可选择任一实景或「纯透明」。可选画幅有 `1:1`、`3:4`、`16:9`，也可添加海报脚签。
@@ -14,7 +14,7 @@
 
 ## 2. 画风目录
 
-用 `?studio=next&art=<id>` 指定画风，新版将选择记在 `localStorage['next:ps4-art-style']`。`site/art-catalog.js` 管理画风 ID 与固定的 `ART_STYLE` 编号。编号 `4` 留给旧版的「炭笔素描」。新版打开带 `sketch` 的旧作品或链接时，改用「钢笔速写」`pen`。`site/toon-r6.js` 给人物、服装和头发着色，并结合 `site/art-primitives.js` 与 `site/art-media.js` 中的材质分区、色相偏移、3D 锁面厚涂笔触、网点与阴影色指线原语。`site/ssoutline.js` 处理 `HalfFloatType`/MSAA 缓冲、轮廓、无外框内部结构线、纸张及画面细节，`site/photo-scenes.js`、`site/photo-stages.js` 与 `site/stage-graffiti.js` 处理场景、街舞涂鸦展台与投影。
+用 `?studio=next&art=<id>` 指定画风，新版将选择记在 `localStorage['next:ps4-art-style']`。`site/art-catalog.js` 管理画风 ID 与固定的 `ART_STYLE` 编号。编号 `4` 留给旧版的「炭笔素描」。新版打开带 `sketch` 的旧作品或链接时，改用「钢笔速写」`pen`。`site/toon-r6.js` 给人物、服装和头发着色，并结合 `site/art-primitives.js` 与 `site/art-media.js` 中的材质分区、色相偏移、3D 锁面厚涂笔触、网点与阴影色指线原语。`site/ssoutline.js` 处理 `HalfFloatType`/MSAA 缓冲、轮廓、无外框内部结构线、纸张及画面细节，`site/photo-scenes.js`、`site/photo-stages.js`、`site/stage-graffiti.js` 与 `site/stage-felt.js` 处理场景、毛毡小舞台、街舞涂鸦展台与投影。
 
 | 序号 | `ART_STYLE` | 参数 ID (`?art=`) | 名称 | 描边策略 | 视觉特征与参考定位 |
 |---|---|---|---|---|---|
@@ -47,12 +47,13 @@ V4 读取旧场景 `none` 或 `zaun` 时回到阳光练舞室。`transparent` �
 
 ---
 
-## 3. 新版工作台的七个实时场景与拍照选项
+## 3. 新版工作台的八个实时场景与拍照选项
 
 所有实景聚焦舞者脚下与身旁 2~4.2 m 的核心空间。在「场景」面板切换，或用 `?studio=next&scene=<id>` 指定。新版将选择记在 `localStorage['next:ps4-live-scene']`。
 
 | ID | 名称 | 光照与氛围特点 | 使用位置 |
 |---|---|---|---|
+| `felt-stage` | **毛毡小舞台** | 拼布缝线羊毛毡地垫 + 深色羊毛幕布 + 手作毛毡迷你音箱与暖光吊灯（`site/stage-felt.js`，与 `wool-felt` 手工毛毡画风绝配） | 编辑区 + 棚拍导出 |
 | `battle-stage` | **街舞决战台** | 3D 钢结构灯光桁架 + 斜射体积射灯光柱 + 双 18 寸低音音响堆 + `y=0` 平齐发光 LED 磨损竞技台 | 编辑区 + 棚拍导出 |
 | `graffiti-cypher` | **嘻哈涂鸦墙** | 2048px 清水混凝土弧形街头壁画（黑/白/朱红锐利矢量涂鸦字形与标线）+ 精磨石板 Cypher 圆场 + 钢包边滑板台、哑光音响/录音机、3D 滑板、货箱与街头钢管护栏 | 编辑区 + 棚拍导出 |
 | `neon-block` | **霓虹涂鸦台** | 2048px 暗岩哑光建筑展台（冰青/纯白/珊瑚红克制几何标线与街口斑马条纹，无脏污与警示贴）+ 断环霓虹门架、哑光街头音响堆、极简立式光柱与街头钢护桩护栏 | 编辑区 + 棚拍导出 |
@@ -88,6 +89,6 @@ V4 读取旧场景 `none` 或 `zaun` 时回到阳光练舞室。`transparent` �
 
 ### 相关 URL 参数速查
 - `?studio=next&art=cel|shinkai|indie|pen|watercolor|oil|oil-classic|gouache|arcane|ghibli|cel-anime|court-ink|pop-noir|risograph|concept-paint|fashion-ink|wool-felt|vinyl-toy` 指定新版初始画风。
-- `?studio=next&scene=battle-stage|graffiti-cypher|neon-block|dancehall|rooftop|court|stage` 指定新版初始场景。
+- `?studio=next&scene=felt-stage|battle-stage|graffiti-cypher|neon-block|dancehall|rooftop|court|stage` 指定新版初始场景。
 - `?studio=next&gldebug=1`：开启 Three.js `renderer.debug.checkShaderErrors` 同步着色器校验（默认关闭）
 - 旧版 `?spinenorm=0`：关闭下胸椎前凸中立化校正（与 `r4.1` 之前站姿对照）
