@@ -901,6 +901,28 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
       hipHeightCm: +(kin.pelvisRest.y * 100).toFixed(2),
     };
 
+    // Finger-focus adapter matching finger-rig.js's `chains[side][digit][0..2]` contract
+    // plus T-pose aligned wrist frame (`wrists`) for unobstructed handView camera framing.
+    const fingerFocusRig = {
+      chains: {
+        left: {
+          index:  rig.sides[1].digits[0].map(d => d.bone),
+          middle: rig.sides[1].digits[1].map(d => d.bone),
+          ring:   rig.sides[1].digits[2].map(d => d.bone),
+          pinky:  rig.sides[1].digits[3].map(d => d.bone),
+          thumb:  rig.sides[1].digits[4].map(d => d.bone),
+        },
+        right: {
+          index:  rig.sides[0].digits[0].map(d => d.bone),
+          middle: rig.sides[0].digits[1].map(d => d.bone),
+          ring:   rig.sides[0].digits[2].map(d => d.bone),
+          pinky:  rig.sides[0].digits[3].map(d => d.bone),
+          thumb:  rig.sides[0].digits[4].map(d => d.bone),
+        },
+      },
+      wrists: { left: kin.proxyBones.leftHand, right: kin.proxyBones.rightHand },
+    };
+
     const unsupportedCapabilities = [
       'Next 03 穿搭、发型与漫画表情（保留 Next 04 无衣无面极简人偶素体）',
       'Next 03 18 种画风滤镜（改用 4 种专属零接缝融接材质实时切换）',
@@ -931,6 +953,7 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
       mergedInto: kin.mergedInto,
       disabledJoints: kin.disabledJoints,
       boneSummary,
+      fingerFocusRig,
       unsupportedCapabilities,
       materials: FELT04_MATERIALS,
       get feltMaterial() { return activeMatId; },

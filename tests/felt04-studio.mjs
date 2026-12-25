@@ -286,6 +286,31 @@ try {
   assert.ok(Math.abs(hsRes.ana.minY) < 0.02, `Handstand minY drift: ${hsRes.ana.minY}`);
   saveDataUrl(path.join(OUT_DIR, 'handstand-transparent.png'), hsRes.img.dataUrl);
 
+  // Interactive finger focus editor check on Next 04 (15 clickable knuckle dots + drag curl + exit)
+  const fingerFocusRes = await page.evaluate(async () => {
+    const s = window.__poseStudio;
+    await s.agent.applySpec({ base: 'bboy-stand', look: { character: 'felt04', scene: 'none' }, hands: { left: 'open', right: 'open' }, ground: true });
+    document.querySelector('#nxRail [data-area="pose"]')?.click();
+    s.select('leftHand');
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const entry = document.getElementById('editFingers');
+    if (!entry || entry.hidden) return { ok: false, reason: 'editFingers hidden' };
+    entry.click();
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const visDots = [...document.querySelectorAll('.finger-focus button[data-finger]')].filter(d => !d.hidden).length;
+    const active = document.getElementById('stage')?.classList.contains('finger-editing');
+    const panelOpen = !document.getElementById('fingerPanel')?.hidden;
+    document.getElementById('fingerBack')?.click();
+    await new Promise(r => requestAnimationFrame(r));
+    const exited = !document.getElementById('stage')?.classList.contains('finger-editing') && document.getElementById('fingerPanel')?.hidden;
+    return { ok: true, visDots, active, panelOpen, exited };
+  });
+  assert.equal(fingerFocusRes.ok, true, fingerFocusRes.reason);
+  assert.equal(fingerFocusRes.active, true, 'Next 04 should enter stage.finger-editing');
+  assert.equal(fingerFocusRes.panelOpen, true, 'Next 04 should open fingerPanel');
+  assert.equal(fingerFocusRes.visDots, 15, `Expected 15 visible knuckle dots on Next 04, got ${fingerFocusRes.visDots}`);
+  assert.equal(fingerFocusRes.exited, true, 'fingerBack should exit finger focus cleanly');
+
   // Switch back to Next 03 -> verify wardrobe & outline restored -> switch back to Next 04 (cached instant!)
   const roundTrip = await page.evaluate(async () => {
     const s = window.__poseStudio;

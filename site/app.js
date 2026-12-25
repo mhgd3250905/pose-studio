@@ -966,7 +966,7 @@ function initFingerEditor() {
       pause();
       groundContact?.exitFocus({ restoreCamera: false });
       hoverJ = null; hl.visible = false; $('hoverTip').hidden = true;
-      if (activeChar?.kind === 'native') fingerFocus.enter(side);
+      if (activeChar?.kind === 'native' || activeChar?.fingerFocusRig) fingerFocus.enter(side);
       syncGizmoVisibility();
     },
     exit() { fingerFocus.exit(); syncGizmoVisibility(); },
@@ -980,7 +980,7 @@ function initFingerEditor() {
       applyCamState(c);
       orbit.enableDamping = damping;
     },
-    rig:fingerRig, api, select:(d,i)=>fingerPanel.select(d,i), redraw:invalidateStage });
+    rig:() => activeChar?.fingerFocusRig || fingerRig, api, select:(d,i)=>fingerPanel.select(d,i), redraw:invalidateStage });
   fingerPanel = createFingerPanel(api);
 }
 

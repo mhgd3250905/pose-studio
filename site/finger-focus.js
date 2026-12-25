@@ -8,14 +8,15 @@ const world = bone => bone.getWorldPosition(new Vector3());
 // body can hide it. Test a few sightlines against the nearby skeleton once,
 // without raycasting the whole skinned mesh during interaction.
 function handView(wrist, side, center) {
+  wrist.updateMatrixWorld(true);
   const forward = new Vector3(side === 'left' ? 1 : -1, 0, 0).transformDirection(wrist.matrixWorld);
   const back = new Vector3(0, 1, 0).transformDirection(wrist.matrixWorld);
   const thumb = new Vector3(0, 0, 1).transformDirection(wrist.matrixWorld);
   let root = wrist;
-  while (root.parent?.isBone) root = root.parent;
+  while (root.parent && root.parent.type !== 'Scene') root = root.parent;
   const blockers = [];
   root.traverse(bone => {
-    if (!bone.isBone || bone === wrist) return;
+    if (bone === wrist || !bone.name) return;
     const r = /^(pelvis|spineLower|spineUpper|torso)$/.test(bone.name) ? .14 :
       bone.name === 'head' ? .11 : /Thigh$/.test(bone.name) ? .08 :
       /(Shin|Forearm|UpperArm|Hand|Foot)$/.test(bone.name) ? .05 : 0;
@@ -85,23 +86,28 @@ export function createFingerFocus({ stage, cvs, getCamera, camState, applyCamSta
   let active = null, savedCamera = null, savedViews = [], drag = null;
   let digit = 'index', index = 0, width = 0, height = 0;
 
+  const activeRig = () => (typeof rig === 'function' ? rig() : rig);
+
   function refit() {
-    if (!active || !cvs.clientWidth || !cvs.clientHeight) return;
+    const curRig = activeRig();
+    const hand = active ? curRig?.chains?.[active] : null;
+    if (!active || !hand || !cvs.clientWidth || !cvs.clientHeight) return;
     width = cvs.clientWidth;
     height = cvs.clientHeight;
-    const hand = rig.chains[active];
-    const wrist = hand.middle[0].parent;
+    const chainWrist = hand.middle[0].parent;
+    chainWrist.updateMatrixWorld(true);
+    const frameWrist = curRig.wrists?.[active] || chainWrist;
     const center = world(hand.middle[0]);
-    const dir = handView(wrist, active, center);
+    const dir = handView(frameWrist, active, center);
     const right = new Vector3().crossVectors(getCamera().up, dir).normalize();
     const up = new Vector3().crossVectors(dir, right);
     // Include the open fingertips even for a fist, so unfolding a finger
     // never requires a moving camera. Fit around the side rails and footer.
-    const points = [world(wrist)];
+    const points = [world(chainWrist)];
     for (const [a,b,c] of Object.values(hand)) {
       const base = world(a);
       points.push(base, world(b), world(c));
-      points.push(b.position.clone().addScaledVector(c.position, 2).transformDirection(wrist.matrixWorld)
+      points.push(b.position.clone().addScaledVector(c.position, 2).transformDirection(chainWrist.matrixWorld)
         .multiplyScalar(b.position.length() + 2 * c.position.length()).add(base));
     }
     const xs = [], ys = [];
@@ -142,9 +148,11 @@ export function createFingerFocus({ stage, cvs, getCamera, camState, applyCamSta
       return;
     }
     if (layer.classList.contains('no-points')) return;
+    const hand = activeRig()?.chains?.[active];
+    if (!hand) return;
     const camera = getCamera();
     for (const dot of dots) {
-      const p = dot.p.setFromMatrixPosition(rig.chains[active][dot.name][dot.axis].matrixWorld).project(camera);
+      const p = dot.p.setFromMatrixPosition(hand[dot.name][dot.axis].matrixWorld).project(camera);
       dot.el.hidden = Math.abs(p.z) > 1 || Math.abs(p.x) > 1 || Math.abs(p.y) > 1;
       if (dot.el.hidden) continue;
       dot.x = (1 + p.x) * width / 2;
@@ -228,13 +236,13 @@ export function createFingerFocus({ stage, cvs, getCamera, camState, applyCamSta
     showPoints(true);
     refit();
   }
-  function exit() {
+  function exit({ restoreCamera = true } = {}) {
     if (!active) return;
     finish();
     active = null;
     layer.hidden = true;
     stage.classList.remove('finger-editing');
-    applyCamState(savedCamera);
+    if (restoreCamera && savedCamera) applyCamState(savedCamera);
     for (const el of stage.querySelectorAll('[data-mv].on')) el.classList.remove('on');
     for (const el of savedViews) el.classList.add('on');
     savedCamera = null;
