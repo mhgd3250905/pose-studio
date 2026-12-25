@@ -1,10 +1,10 @@
 # Pose Studio V4 · 姿势摆放
 
-**后续人体研发重点为 [Next 04 毛毡人偶](docs/FELT04.md)。** R89 确认的毛毡素体已作为独立内置人体接入 Pose Studio V4 工作台（在「造型 → 人物角色」切换「Next 04 毛毡」或打开 `/?studio=next&char=felt04`，完整复用动作库、动捕管线、运镜、8 个 3D 实景与 CLI `--char felt04`）；独立调试页仍保留在[全身站姿](http://127.0.0.1:8994/felt04/standing.html?joints=split)和[深蹲侧面](http://127.0.0.1:8994/felt04/standing.html?joints=split&pose=squat)（`node tools/studio-server.mjs site 8994`）。
+**后续人体研发重点为 [Next 04 融接素体](docs/FELT04.md)。** 独立内置角色「Next 04 毛毡」已完整接入 Pose Studio V4 工作台（在「造型 → 人物角色」切换或打开 `/?studio=next&char=felt04`）：39 块轻量闭合部件（~262k 面，含平滑零接痕膝部、雕刻解剖脚型与 30 块重叠指节），支持 4 种 0 ms 零接缝融接材质（米白手工针毡羊毛 + 124 万根 3D 卷曲飞毛 / 麂皮植绒 / 素烧陶泥 / 柔雾软蜡）、纯色贴身四件自由混搭与任意调色、李小龙功夫连体涂装与 3D 复古跑鞋、完整 03 豆豆眼漫画表情系统（12×12×5）及 15 关节聚焦手指编辑，完整复用动作库、动捕管线、运镜、8 个 3D 实景与 CLI `--char felt04`；R89 独立调试页仍保留在[全身站姿](http://127.0.0.1:8994/felt04/standing.html?joints=split)和[深蹲侧面](http://127.0.0.1:8994/felt04/standing.html?joints=split&pose=squat)（`node tools/studio-server.mjs site 8994`）。
 
 **日常使用本地 V4 工作台，默认人体仍为 Next 03 自定义建模。** 在项目根目录运行 `npm start`，打开终端显示的地址（默认 [8000 工作台](http://127.0.0.1:8000/?studio=next)）。已在 [8989 静态工作台](http://127.0.0.1:8989/?studio=next) 保存过作品的用户，先用原浏览器和原地址打开。两种启动方式见[本地运行](#本地运行)。
 
-**接手开发**　沿用 `main`。从 R72 分线后，R83 增加头部独立调节，R84 对齐命令行与技能，R85 整理版本主线，R86 打磨头颈过渡并新增功夫连体服与三款经典球鞋，R87 新增手工毛毡与潮玩搪胶两款实体材质画风、修复 BVH 量化蒙皮错位并平滑全套 10 件 Next 03 服装静态雕褶，R88 新增手作毛毡小舞台（第 8 个实景）、通用 RGB 动捕导入重定向与运镜还原管线（CLI `mocap` 与 V4 工作台「动捕」面板/直出拍摄）、CLI 穿搭快捷参数与实体材质配方，并修复功夫连体服大劈叉裆部反折问题，R89 保存 Next 04 毛毡素体与可编辑关节基线，R90 将 Next 04 作为独立内置人体接入 V4 工作台、动捕管线、CLI `--char felt04` 与外部 Skill。Humanoit 角色编辑器和肖像实验分别保存在独立分支。查提交、标签、归档位置和发布范围请看[版本总索引](docs/VERSIONS.md)，查各轮改动和测试请看[迭代台账](docs/CHANGELOG.md)。
+**接手开发**　沿用 `main`。从 R72 分线后，R83 增加头部独立调节，R84 对齐命令行与技能，R85 整理版本主线，R86 打磨头颈过渡并新增功夫连体服与三款经典球鞋，R87 新增手工毛毡与潮玩搪胶两款实体材质画风、修复 BVH 量化蒙皮错位并平滑全套 10 件 Next 03 服装静态雕褶，R88 新增手作毛毡小舞台（第 8 个实景）、通用 RGB 动捕导入重定向与运镜还原管线（CLI `mocap` 与 V4 工作台「动捕」面板/直出拍摄）、CLI 穿搭快捷参数与实体材质配方，并修复功夫连体服大劈叉裆部反折问题，R89 保存 Next 04 毛毡素体与可编辑关节基线，R90 将 Next 04 作为独立内置人体接入 V4 工作台、动捕管线、CLI `--char felt04` 与外部 Skill，R91 升级 Next 04 为 39 块闭合部件（30 块重叠指节）与 4 种零接缝融接材质并修复着地接触阴影，R92 补齐 Next 04 15 关节聚焦手指编辑、米白真实针毡羊毛与 3 层 124 万根卷曲飞毛、光滑三材质膝部零接痕修形、雕刻解剖脚型、纯色贴身四件自由混搭与任意调色、李小龙连体涂装与 3D 跑鞋、完整 03 豆豆眼漫画表情移植，并统一对齐 CLI、Skill 与核心文档。Humanoit 角色编辑器和肖像实验分别保存在独立分支。查提交、标签、归档位置和发布范围请看[版本总索引](docs/VERSIONS.md)，查各轮改动和测试请看[迭代台账](docs/CHANGELOG.md)。
 
 | 要做的事 | 从这里开始 |
 |---|---|
@@ -49,13 +49,14 @@ site/            离线应用和在线编辑器共用资源。静态托管只用
   studio.js（V4 工作台） studio-state.js（新版状态与兼容入口） studio*.css（工作台布局） mocap-panel.js（本地动捕工程导入、优化、运镜切换与直出成片）
   index.html  app.js（主逻辑） lib.js（姿势库/草稿/本机目录同步） store.js（IndexedDB/本地目录存储） ui.js（界面组件） mobile.js（触屏模式）
   body-shape.js（Next 03 参数化体型与 Pin-Height） cloth-contact.js（可更新三角形 BVH 碰撞代理） garment-fit.js（22 mm 格网迁移与 40 mm 保褶防穿模） layer-ao.js（体素层间接触阴影 AO） vrm-character.js、vrm-store.js（VRoid VRM 1.0 导入与骨骼映射）
+  felt04-character.js、felt04-hands.js、felt04-materials.js、felt04-accessories.js（Next 04 独立融接素体：39 闭合部件、平滑膝部/雕刻脚型、4 零接缝材质、纯色贴身四件与李小龙涂装、3D 跑鞋与 03 漫画表情曲面投影） felt04/（Next 04 几何场、骨架与 R89 独立调试页）
   art-catalog.js（画风目录） art-primitives.js（共享风格化 GLSL 原语） art-media.js、art-summer.js、art-court.js、toon*.js（按固定 ART_STYLE 编号编译画风） face-expr.js（12×12×5 豆豆眼漫画表情 3D 构造与目录） ssoutline.js（HalfFloat/MSAA、屏幕空间描边/无外框内部墨线/G-Buffer 衣缝/景深与笔触后期） photo-scenes.js、photo-stages.js、stage-graffiti.js、stage-felt.js（8 套 3D 实时场景、街舞/嘻哈涂鸦/毛毡展台、4K 棚拍与接触硬化投影） fx.js（特效） style.css  seed-assets.json（种子姿势）
   anim/          底版动画 JSON（基础姿态、托马斯全旋各版本、Breaking 定格）
   model/         人体模型 GLB（新版默认 wardrobe/body-next3，旧版默认 coach-v6j，coach-v3r3-wristfix 为 V5），独立换装在 wardrobe/，发型在 hair-v5.glb
   jointfix.js jointcorr-elbow.js wristfix-r3.js wristfix-r2.js toon-r6.js   r3 关节/手腕/肘窝软组织修形、V5 腕修复、卡通与绘画着色
   vendor/        three.js r170 + addons、@pixiv/three-vrm、lz-string
   _headers robots.txt   noindex
-docs/            WORKBENCH.md（V4 工作台）、NEXT-03.md（人体/体型/防穿模）、ART-AND-SCENES.md（美术）、FACE-EXPRESSIONS.md（表情）
+docs/            WORKBENCH.md（V4 工作台）、NEXT-03.md（Next 03 人体/体型/防穿模）、FELT04.md（Next 04 融接素体完整说明）、ART-AND-SCENES.md（美术）、FACE-EXPRESSIONS.md（表情）
                  CHANGELOG.md（唯一台账）、VERSIONS.md（版本索引与部署号）、DEPLOY.md（部署、校验、回滚）
 deploy/md5/      每次 joint 预览部署的逐文件 md5 清单
 tests/           Playwright 无头回归脚本 + fixtures/
@@ -79,12 +80,13 @@ package.json     playwright、lz-string 开发依赖与脚本
 
 ## AI Agent 调用
 
-在项目根目录让接手的 Agent 读取 [Pose Studio V4 技能](skills/pose-studio/SKILL.md)，再运行 [命令行工具](tools/pose-cli.mjs)。CLI 直接使用新版工作台的 Next 03 人体、独立服装、发型、18 种画风和 8 个实景，支持 `--art`/`--outfit`/`--top`/`--bottom`/`--footwear` 快捷覆盖与 `mocap` 通用动捕导入重定向，多步任务各用独立的 `--session`。项目中的 [动作配方](skills/pose-studio/references/recipes.json)、[关节指南](skills/pose-studio/references/joint-axes.md)、[素材目录](skills/pose-studio/references/catalog.md)、[动捕指南](skills/pose-studio/references/mocap.md) 和 [关键帧示例](skills/pose-studio/references/webster-flip.json) 可直接复用。
+在项目根目录让接手的 Agent 读取 [Pose Studio V4 技能](skills/pose-studio/SKILL.md)，再运行 [命令行工具](tools/pose-cli.mjs)。CLI 默认操作 Next 03 人体（独立服装、发型、表情、18 种画风），也可传入 `--char felt04`（及 `--felt-mat`/`--felt-suit`/`--felt-top`/`--felt-bottom`/`--felt-top-color`/`--felt-bottom-color`/`--felt-shoes`/`--felt-face`）切换至独立 Next 04 融接素体，两款角色共用 8 个实景、`--face` 漫画表情、动作配方、`mocap` 通用动捕管线与运镜系统，多步任务各用独立的 `--session`。项目中的 [动作配方](skills/pose-studio/references/recipes.json)、[关节指南](skills/pose-studio/references/joint-axes.md)、[素材目录](skills/pose-studio/references/catalog.md)、[动捕指南](skills/pose-studio/references/mocap.md) 和 [关键帧示例](skills/pose-studio/references/webster-flip.json) 可直接复用。
 
 ```powershell
 node tools/pose-cli.mjs recipes
-node tools/pose-cli.mjs schema --section body --no-daemon
+node tools/pose-cli.mjs schema --section look --no-daemon
 node tools/pose-cli.mjs apply --recipe stage-airchair --body-preset petite --head-size -8 --ground --no-daemon --out out/demo/air.png --spec-out out/demo/pose.json --code-out out/demo/pose.txt
+node tools/pose-cli.mjs apply --recipe stage-airchair --char felt04 --felt-mat wool-felt --felt-top short-sleeve --felt-top-color "#c2483c" --felt-bottom shorts --felt-bottom-color "#282e38" --face laugh --theme felt-stage --ground --no-daemon --out out/demo/felt04.png
 node tools/pose-cli.mjs mocap inspect "F:/path/to/delivery"
 ```
 
@@ -100,6 +102,8 @@ node tools/pose-cli.mjs mocap inspect "F:/path/to/delivery"
 npm install
 npx playwright install chromium      # Linux 缺系统库时：npx playwright install --with-deps chromium
 node tests/workbench.mjs                  # V4 桌面和手机视口、作品库、导出与恢复
+node tests/felt04-studio.mjs              # Next 04 融接素体：39 闭合部件、4 材质、纯色穿搭、03 表情、15 关节手指编辑与 CLI 全链路
+node tests/felt04-segments.mjs            # Next 04 R89 独立调试几何闭合、权重与落地回归
 node tests/next03-drafts.mjs              # 本地主线草稿隔离与旧草稿兼容
 node tests/body-shape-and-cloth-fit.mjs   # Next 03 参数化体型、锁定身高、BVH 防穿模与 Layer AO
 node tests/elbow-contact.mjs site/model/wardrobe/body-next3.glb  # Next 03 肘窝修形回归

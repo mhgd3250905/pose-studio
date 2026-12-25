@@ -6,13 +6,13 @@
  *   node tools/pose-cli.mjs status
  *   node tools/pose-cli.mjs schema [--section summary|joints|fingers|world|camera|bases|look|body|all]
  *   node tools/pose-cli.mjs recipes
- *   node tools/pose-cli.mjs apply [spec.json | - | --json '{...}'] [--recipe <id>] [--out out.png] [--inspect sheet.png] [--photo] [...]
+ *   node tools/pose-cli.mjs apply [spec.json | - | --json '{...}'] [--recipe <id>] [--char next03|felt04] [--face <preset>] [--out out.png] [...]
  *   node tools/pose-cli.mjs patch [delta.json | - | --json '{...}'] [--out out.png] [--inspect sheet.png] [...]
  *   node tools/pose-cli.mjs inspect [--out sheet.png]
  *   node tools/pose-cli.mjs render --out out.png [--mode photo|view|inspect|sheet] [...]
- *   node tools/pose-cli.mjs animate sequence.json [--strip strip.png] [--mp4 video.mp4] [--gif loop.gif]
+ *   node tools/pose-cli.mjs animate sequence.json [--char next03|felt04] [--strip strip.png] [--mp4 video.mp4] [--gif loop.gif]
  *   node tools/pose-cli.mjs mocap inspect <dir>
- *   node tools/pose-cli.mjs mocap run <dir> [--out-dir out] [--versions a,b,c] [--sequence-only|--qa-only] [--art ...] [--outfit ...]
+ *   node tools/pose-cli.mjs mocap run <dir> [--out-dir out] [--versions a,b,c] [--sequence-only|--qa-only] [--char felt04] [--felt-mat ...] [--art ...] [--outfit ...]
  *   node tools/pose-cli.mjs export [--format share|asset|kp2d|spec] [--out file] [--name 标题]
  *   node tools/pose-cli.mjs stop
  */
@@ -345,8 +345,10 @@ function parseCliArgs(argv) {
   const flags = {};
   const pos = [];
   const VALUE_FLAGS = new Set([
-    'json', 'recipe', 'out', 'inspect', 'mode', 'ratio', 'theme', 'art',
-    'char', 'character', 'felt-mat', 'felt-material',
+    'json', 'recipe', 'out', 'inspect', 'mode', 'ratio', 'theme', 'art', 'face',
+    'char', 'character', 'felt-mat', 'felt-material', 'felt-suit',
+    'felt-top', 'felt-bottom', 'felt-top-color', 'felt-bottom-color',
+    'felt-shoes', 'felt-face',
     'outfit', 'top', 'bottom', 'footwear',
     'lens', 'roll', 'quality', 'blur', 'fx', 'body-preset', 'head-size',
     'title', 'view', 'w', 'h', 'section', 'format', 'name', 'code-out', 'web-url',
@@ -397,6 +399,85 @@ function parseCliArgs(argv) {
     if (flags.char === 'next03') throw new Error('--felt-mat 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
     flags['felt-mat'] = norm;
     if (!flags.char && cmd !== 'patch') flags.char = 'felt04';
+  }
+  if (flags['felt-suit'] !== undefined) {
+    if (!['apply','patch','animate'].includes(cmd)) throw new Error('--felt-suit 只用于 apply、patch、animate 和 mocap run');
+    const fsVal = String(flags['felt-suit']).toLowerCase();
+    const sAlias = { none:'bare', naked:'bare', default:'bare', dragon:'bruce-lee', jumpsuit:'bruce-lee', kungfu:'bruce-lee', 'flow-dragon':'bruce-lee', yellow:'bruce-lee', short:'short-set', shorts:'short-set', long:'long-set' };
+    const norm = sAlias[fsVal] || fsVal;
+    if (!['bare','bruce-lee','short-set','long-set'].includes(norm)) throw new Error(`--felt-suit 无效: ${flags['felt-suit']}，可选 bare、bruce-lee、short-set、long-set`);
+    if (flags.char === 'next03') throw new Error('--felt-suit 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
+    if (norm === 'short-set') {
+      flags['felt-suit'] = 'bare';
+      flags['felt-top'] ??= 'short-sleeve';
+      flags['felt-bottom'] ??= 'shorts';
+    } else if (norm === 'long-set') {
+      flags['felt-suit'] = 'bare';
+      flags['felt-top'] ??= 'long-sleeve';
+      flags['felt-bottom'] ??= 'long-pants';
+    } else {
+      flags['felt-suit'] = norm;
+    }
+    if (!flags.char && cmd !== 'patch') flags.char = 'felt04';
+  }
+  if (flags['felt-top'] !== undefined) {
+    if (!['apply','patch','animate'].includes(cmd)) throw new Error('--felt-top 只用于 apply、patch、animate 和 mocap run');
+    const ft = String(flags['felt-top']).toLowerCase();
+    const tAlias = { short:'short-sleeve', tee:'short-sleeve', tshirt:'short-sleeve', 't-shirt':'short-sleeve', ss:'short-sleeve', long:'long-sleeve', ls:'long-sleeve', off:'none', bare:'none' };
+    const norm = tAlias[ft] || ft;
+    if (!['none','short-sleeve','long-sleeve'].includes(norm)) throw new Error(`--felt-top 无效: ${flags['felt-top']}，可选 none、short-sleeve、long-sleeve`);
+    if (flags.char === 'next03') throw new Error('--felt-top 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
+    flags['felt-top'] = norm;
+    if (!flags.char && cmd !== 'patch') flags.char = 'felt04';
+  }
+  if (flags['felt-bottom'] !== undefined) {
+    if (!['apply','patch','animate'].includes(cmd)) throw new Error('--felt-bottom 只用于 apply、patch、animate 和 mocap run');
+    const fb = String(flags['felt-bottom']).toLowerCase();
+    const bAlias = { short:'shorts', half:'shorts', long:'long-pants', pants:'long-pants', trousers:'long-pants', off:'none', bare:'none' };
+    const norm = bAlias[fb] || fb;
+    if (!['none','shorts','long-pants'].includes(norm)) throw new Error(`--felt-bottom 无效: ${flags['felt-bottom']}，可选 none、shorts、long-pants`);
+    if (flags.char === 'next03') throw new Error('--felt-bottom 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
+    flags['felt-bottom'] = norm;
+    if (!flags.char && cmd !== 'patch') flags.char = 'felt04';
+  }
+  for (const ck of ['felt-top-color', 'felt-bottom-color']) {
+    if (flags[ck] !== undefined) {
+      if (!['apply','patch','animate'].includes(cmd)) throw new Error(`--${ck} 只用于 apply、patch、animate 和 mocap run`);
+      const raw = String(flags[ck]).trim().replace(/^#/, '');
+      if (!/^[0-9a-fA-F]{6}$/.test(raw) && !/^[0-9a-fA-F]{3}$/.test(raw)) {
+        throw new Error(`--${ck} 无效: ${flags[ck]}，需要十六进制颜色如 #355c87`);
+      }
+      if (flags.char === 'next03') throw new Error(`--${ck} 仅用于 Next 04（--char felt04），不能与 --char next03 同用`);
+      flags[ck] = '#' + (raw.length === 3 ? raw.split('').map(c => c + c).join('') : raw).toLowerCase();
+      if (!flags.char && cmd !== 'patch') flags.char = 'felt04';
+    }
+  }
+  if (flags['felt-shoes'] !== undefined) {
+    if (!['apply','patch','animate'].includes(cmd)) throw new Error('--felt-shoes 只用于 apply、patch、animate 和 mocap run');
+    const fv = String(flags['felt-shoes']).toLowerCase();
+    if (!['on','off','1','0','true','false','yes','no'].includes(fv)) throw new Error(`--felt-shoes 无效: ${flags['felt-shoes']}，可选 on、off`);
+    if (flags.char === 'next03') throw new Error('--felt-shoes 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
+    flags['felt-shoes'] = ['on','1','true','yes'].includes(fv);
+    if (!flags.char && cmd !== 'patch') flags.char = 'felt04';
+  }
+  if (flags['felt-face'] !== undefined) {
+    if (!['apply','patch','animate'].includes(cmd)) throw new Error('--felt-face 只用于 apply、patch、animate 和 mocap run');
+    const ff = String(flags['felt-face']).toLowerCase();
+    const fAlias = { dot:'bead', eyes:'bead', simple:'bead', on:'bead', '1':'bead', true:'bead', off:'none', '0':'none', false:'none' };
+    const norm = fAlias[ff] || ff;
+    if (!['none','bead'].includes(norm)) throw new Error(`--felt-face 无效: ${flags['felt-face']}，可选 none、bead`);
+    if (flags.char === 'next03') throw new Error('--felt-face 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
+    flags['felt-face'] = norm;
+    if (!flags.char && cmd !== 'patch') flags.char = 'felt04';
+  }
+  if (flags.face !== undefined) {
+    if (!['apply','patch','animate'].includes(cmd)) throw new Error('--face 只用于 apply、patch、animate 和 mocap run');
+    const faceId = String(flags.face).toLowerCase();
+    const validFaces = ['classic','smile','laugh','cool','effort','wink','surprise','blank','pout','furious','sob','cry'];
+    if (!validFaces.includes(faceId)) {
+      throw new Error(`--face 无效: ${flags.face}，可选 ${validFaces.join('、')}`);
+    }
+    flags.face = faceId;
   }
   if (flags.outfit || flags.top || flags.bottom || flags.footwear) {
     if (!['apply','patch','animate'].includes(cmd)) throw new Error('--outfit、--top、--bottom 和 --footwear 只用于 apply、patch 和 animate');
@@ -500,6 +581,30 @@ function addBodyFlags(spec, flags) {
   }
   if (flags['felt-mat']) {
     out = mergeSpec(out, { look: { feltMaterial: flags['felt-mat'] } });
+  }
+  if (flags['felt-suit']) {
+    out = mergeSpec(out, { look: { feltSuit: flags['felt-suit'] } });
+  }
+  if (flags['felt-top']) {
+    out = mergeSpec(out, { look: { feltTop: flags['felt-top'] } });
+  }
+  if (flags['felt-bottom']) {
+    out = mergeSpec(out, { look: { feltBottom: flags['felt-bottom'] } });
+  }
+  if (flags['felt-top-color']) {
+    out = mergeSpec(out, { look: { feltTopColor: flags['felt-top-color'] } });
+  }
+  if (flags['felt-bottom-color']) {
+    out = mergeSpec(out, { look: { feltBottomColor: flags['felt-bottom-color'] } });
+  }
+  if (flags['felt-shoes'] !== undefined) {
+    out = mergeSpec(out, { look: { feltShoes: flags['felt-shoes'] } });
+  }
+  if (flags['felt-face']) {
+    out = mergeSpec(out, { look: { feltFace: flags['felt-face'] } });
+  }
+  if (flags.face) {
+    out = mergeSpec(out, { look: { face: flags.face } });
   }
   const preset = flags['body-preset'], head = flags['head-size'];
   if (preset || head !== undefined) {
@@ -648,6 +753,10 @@ function summarizeSchema(desc, section = 'summary') {
       defaults: desc.defaults.look,
       characters: desc.characters,
       feltMaterials: desc.feltMaterials,
+      feltSuits: desc.feltSuits,
+      feltTops: desc.feltTops,
+      feltBottoms: desc.feltBottoms,
+      feltFaces: desc.feltFaces,
       bodyShape: desc.bodyShape, photo: desc.photo,
       art: desc.art,
       scenes: desc.scenes,
@@ -660,7 +769,7 @@ function summarizeSchema(desc, section = 'summary') {
   }
   return {
     version: desc.version,
-    studio: desc.studio, body: desc.body, character: desc.character, characters: desc.characters?.map(c => `${c.id}(${c.name})`), feltMaterials: desc.feltMaterials?.map(m => `${m.id}(${m.name})`), defaults: desc.defaults, ik: desc.ik,
+    studio: desc.studio, body: desc.body, character: desc.character, characters: desc.characters?.map(c => `${c.id}(${c.name})`), feltMaterials: desc.feltMaterials?.map(m => `${m.id}(${m.name})`), feltSuits: desc.feltSuits?.map(u => `${u.id}(${u.name})`), feltTops: desc.feltTops?.map(t => `${t.id}(${t.name})`), feltBottoms: desc.feltBottoms?.map(b => `${b.id}(${b.name})`), feltFaces: desc.feltFaces, defaults: desc.defaults, ik: desc.ik,
     coordinateSystem: desc.coordinateSystem,
     bases: desc.bases.map(b => `${b.id}(${b.name})`),
     joints: desc.joints.map(j => ({ id: j.id, name: j.name, axes: j.axes, hinge: j.hinge || undefined })),
@@ -683,7 +792,7 @@ function summarizeSchema(desc, section = 'summary') {
 }
 
 function printHelp() {
-  console.log(`Pose Studio V4 · Next 03   node tools/pose-cli.mjs <命令> [选项]
+  console.log(`Pose Studio V4 · Next 03 / Next 04   node tools/pose-cli.mjs <命令> [选项]
 
   --version                     显示工作台与 CLI 的包版本
   hub help                      探索、搜索、获取 Pose Hub 的动作参考和可编辑素材
@@ -695,10 +804,16 @@ function printHelp() {
   --world 场地.json             apply / patch / animate 共用场地，patch 按 id 合并
   apply [spec.json|-]           使用新版默认值，可加 --recipe ID 或 --code-file 文件
   --ground                      只沿竖直方向移动静态姿势到地面，腾空动作请省略
-  --char next03|felt04          切换人体模型（默认 next03；felt04 为独立 Next 04 融接素体，复用动作库/动捕/运镜/8 个实景）
-  --felt-mat <ID>               Next 04 专属 4 种零接缝融接材质：wool-felt（默认）| flocked-suede | sculpt-clay | soft-wax
-  --body-preset ID --head-size -8    体型预设与头部百分比。完整参数见 schema --section body
-  --outfit 套装ID --top 上衣ID --bottom 下装ID --footwear 鞋ID    快速指定穿搭（如 flow-dragon / puffer-jacket / court-af）
+  --char next03|felt04          切换人体模型（默认 next03；felt04 为独立 Next 04 融接素体，复用动作库/动捕/运镜/表情/8 个实景）
+  --felt-mat <ID>               Next 04 专属 4 种零接缝融接材质：wool-felt（默认，米白针毡羊毛+卷曲飞毛）| flocked-suede | sculpt-clay | soft-wax
+  --felt-suit <bare|bruce-lee|short-set|long-set>   Next 04 快捷套装（bare 素体，bruce-lee 功夫连体，short-set 短袖短裤，long-set 长袖长裤）
+  --felt-top <none|short-sleeve|long-sleeve> --felt-bottom <none|shorts|long-pants>   Next 04 纯色贴身四件自由混搭（0 穿模、毛丝同步染色）
+  --felt-top-color <#RRGGBB> --felt-bottom-color <#RRGGBB>   Next 04 纯色上装/下装任意十六进制改色
+  --felt-shoes <on|off>         Next 04 外置 3D 复古跑鞋开关（含前掌弯折）
+  --felt-face <none|bead>       Next 04 五官开关（none 素面 / bead 豆豆眼漫画表情；传 --face 或 look.face 会自动开启五官）
+  --face <preset>               快捷设置 12 套漫画表情（Next 03 与 Next 04 通用）：classic|smile|laugh|cool|effort|wink|surprise|blank|pout|furious|sob|cry
+  --body-preset ID --head-size -8    Next 03 体型预设与头部百分比。完整参数见 schema --section body
+  --outfit 套装ID --top 上衣ID --bottom 下装ID --footwear 鞋ID    Next 03 快速指定穿搭（如 flow-dragon / puffer-jacket / court-af）
   patch [delta.json|-]          微调同一会话的造型和姿势（也支持 --json）
   inspect [--out 四视图.png]    检查角度、姿势、触地、重心、造型
   render --out 图.png           导出当前姿势，--mode view|photo|inspect|sheet
@@ -706,17 +821,18 @@ function printHelp() {
   animate 序列.json             --strip 图.png [--cols N] --mp4 文件 --gif 文件
                                 --frames-dir 目录 --fps 8..60 --hold-start N --hold-end N
                                 --spec-out 可编辑序列.json（含命令行覆盖的造型、机位与时间设置）
-  mocap inspect <目录>          识别 MotionLab / SAM MHR127 动捕目录与已有 Next 03 产出
+  mocap inspect <目录>          识别 MotionLab / SAM MHR127 动捕目录与已有产出
   mocap run <目录> [选项]       一键动捕重定向→真网格/ROM/QP精修→成片（支持 --out-dir、--versions a,b,c、
                                 --ray-align 0..1、--auto-grab、--sequence-only、--qa-only、--hires、
-                                --char next03|felt04、--look-json 与 --art/--scene/--outfit/--top/--bottom/--footwear）
+                                --char next03|felt04、--felt-mat/--felt-suit/--felt-top/--felt-bottom/--felt-top-color/--felt-bottom-color/--felt-shoes/--felt-face、
+                                --face、--look-json 与 --art/--scene/--outfit/--top/--bottom/--footwear）
   status | stop                 查看或停止指定的后台会话
 
   --session 任务名              多个 Agent 分开制作，默认读取 POSE_CLI_SESSION 或 default
   --no-daemon                   独立运行一次，不保留现场
   --out 图.png --inspect 四视图.png --code-out 分享码.txt --spec-out 复用.json  (apply/patch)
   --photo --theme dancehall|rooftop|court|stage|battle-stage|graffiti-cypher|neon-block|felt-stage|transparent
-  --art 画风ID                  共 18 种（含 vinyl-toy 潮玩搪胶、wool-felt 手工毛毡等，见 schema --section look）
+  --art 画风ID                  Next 03 共 18 种画风（含 vinyl-toy 潮玩搪胶、wool-felt 手工毛毡等，见 schema --section look）
   --lens standard|wide|fisheye|panoramic|dof|impact --roll -28..28 --floor
   --ratio 3:4|1:1|16:9 --hires --keep-cam --no-frame|--keep-frame --title 标题
   --quality 2k|4k --blur auto|off|soft|cinema|burst --fx none|cinema|poster|neon --no-shadow
@@ -728,37 +844,44 @@ function printHelp() {
 
   node tools/pose-cli.mjs apply --recipe studio-stand --head-size -8 --no-daemon --out out/stand.png --inspect out/check.png
   node tools/pose-cli.mjs apply --recipe vinyl-toy-puffer --art vinyl-toy --no-daemon --out out/toy.png
-  node tools/pose-cli.mjs apply --recipe wool-felt-miniature --theme transparent --no-daemon --out out/felt-cutout.png
-  node tools/pose-cli.mjs apply --recipe stage-airchair --char felt04 --theme felt-stage --no-daemon --out out/felt04-airchair.png
-  node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --char felt04 --theme felt-stage --no-daemon --strip out/felt04-flip.png
+  node tools/pose-cli.mjs apply --recipe stage-airchair --char felt04 --felt-mat wool-felt --felt-top short-sleeve --felt-top-color "#c2483c" --felt-bottom shorts --felt-bottom-color "#282e38" --face laugh --theme felt-stage --ground --no-daemon --out out/felt04-solid.png
+  node tools/pose-cli.mjs apply --recipe stage-airchair --char felt04 --felt-mat flocked-suede --felt-suit bruce-lee --face effort --theme felt-stage --ground --no-daemon --out out/felt04-bruce.png
+  node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --char felt04 --felt-mat wool-felt --felt-suit long-set --felt-top-color "#2f598a" --felt-bottom-color "#1d222b" --face cool --theme felt-stage --no-daemon --strip out/felt04-flip.png
   node tools/pose-cli.mjs mocap inspect "F:/path/to/delivery"
-  node tools/pose-cli.mjs mocap run "F:/path/to/delivery" --out-dir out/mocap/clip --char felt04 --scene felt-stage --qa-only`);
+  node tools/pose-cli.mjs mocap run "F:/path/to/delivery" --out-dir out/mocap/clip --char felt04 --felt-mat wool-felt --felt-suit short-set --face smile --scene felt-stage --qa-only`);
 }
 
 function printMocapHelp() {
-  console.log(`Pose Studio V4 · RGB MoCap → Next 03 通用动捕管线
+  console.log(`Pose Studio V4 · RGB MoCap → Next 03 / Next 04 通用动捕管线
 
   node tools/pose-cli.mjs mocap inspect <目录>
     扫描 MotionLab (motion.json + 可选 camera.json / mhr127-camera.json / full52.json / keypoints70.json)
-    或 SAM 3D Body (native/mhr127.json) 目录与已有 Next 03 输出目录，返回结构化 JSON。
+    或 SAM 3D Body (native/mhr127.json) 目录与已有输出目录，返回结构化 JSON。
 
   node tools/pose-cli.mjs mocap run <源目录> [选项]
-    自动识别动捕格式，完成体型比例拟合、30 指与动态焦距/运镜重定向、Next 03 真网格/IK/ROM/QP 精修及可选成片渲染。
+    自动识别动捕格式，完成体型比例拟合、30 指与动态焦距/运镜重定向、真网格/IK/ROM/QP 精修及可选成片渲染。
     常用选项：
-      --out-dir <目录>        输出目录（默认同级 <名称>-next03，保留原始数据不动）
+      --out-dir <目录>        输出目录（默认同级 <名称>-next03 或 <名称>-felt04，保留原始数据不动）
       --versions <a,b,c>      MotionLab 版本列表（默认有 camera.json 时仅 c；填 a,b,c 生成三版与四宫格对比 MP4）
       --ray-align <0..1>      2D 视线纠偏权重，默认 1.0（设为 0 可关闭）
       --auto-grab             启用手抓脚防穿模 IK（定格抓脚动作按需开启）
-      --sequence-only         仅输出可编辑 Next 03 序列 JSON（跳过 Pass 3 MP4 渲染，便于立即进工作台或 animate）
+      --sequence-only         仅输出可编辑序列 JSON（跳过 Pass 3 MP4 渲染，便于立即进工作台或 animate）
       --qa-only               输出序列 JSON + 质检拼图（跳过完整 MP4 渲染）
       --hires                 高清 MP4 渲染
       --look-json <文件>      传入完整 look JSON 覆盖默认造型
       --char <next03|felt04>  指定渲染人物模型（默认 next03；felt04 为独立 Next 04 融接素体）
       --felt-mat <ID>         Next 04 专属融接材质（wool-felt|flocked-suede|sculpt-clay|soft-wax）
-      --art <ID>              指定 18 种画风之一（如 wool-felt、vinyl-toy、court-ink）
+      --felt-suit <ID>        Next 04 快捷套装（bare|bruce-lee|short-set|long-set）
+      --felt-top <ID>         Next 04 贴身纯色上装（none|short-sleeve|long-sleeve）
+      --felt-bottom <ID>      Next 04 贴身纯色下装（none|shorts|long-pants）
+      --felt-top-color <HEX> / --felt-bottom-color <HEX>   Next 04 纯色衣裤任意改色（如 #c2483c）
+      --felt-shoes <on|off>   Next 04 外置 3D 复古跑鞋开关
+      --felt-face <none|bead> Next 04 五官开关（传 --face 会自动开启）
+      --face <preset>         快捷设置 12 套漫画表情（Next 03 / Next 04 通用，如 smile|laugh|cool|effort）
+      --art <ID>              Next 03 18 种画风之一（如 wool-felt、vinyl-toy、court-ink）
       --scene / --theme <ID>  指定 8 个 3D 实景之一（如 felt-stage、stage、dancehall）
-      --outfit <套装ID>       指定穿搭预设（如 flow-dragon、flow-03、flow-sprint、flow-warmup）
-      --top / --bottom / --footwear <单品ID>   单件覆盖穿搭`);
+      --outfit <套装ID>       Next 03 穿搭预设（如 flow-dragon、flow-03、flow-sprint、flow-warmup）
+      --top / --bottom / --footwear <单品ID>   Next 03 单件覆盖穿搭`);
 }
 
 async function runMocapCommand(argv) {
@@ -777,7 +900,7 @@ async function runMocapCommand(argv) {
     return;
   }
   const rest = sub === 'run' ? argv.slice(1) : argv;
-  const valFlags = new Set(['out-dir', 'versions', 'ray-align', 'look-json', 'char', 'character', 'felt-mat', 'felt-material', 'art', 'scene', 'theme', 'outfit', 'top', 'bottom', 'footwear']);
+  const valFlags = new Set(['out-dir', 'versions', 'ray-align', 'look-json', 'char', 'character', 'felt-mat', 'felt-material', 'felt-suit', 'felt-top', 'felt-bottom', 'felt-top-color', 'felt-bottom-color', 'felt-shoes', 'felt-face', 'face', 'art', 'scene', 'theme', 'outfit', 'top', 'bottom', 'footwear']);
   const boolFlags = new Set(['auto-grab', 'sequence-only', 'qa-only', 'hires', 'help']);
   const flags = {};
   const pos = [];
@@ -830,6 +953,78 @@ async function runMocapCommand(argv) {
     flags['felt-mat'] = norm;
     if (!flags.char) flags.char = 'felt04';
   }
+  if (flags['felt-suit'] !== undefined) {
+    const fsVal = String(flags['felt-suit']).toLowerCase();
+    const sAlias = { none:'bare', dragon:'bruce-lee', jumpsuit:'bruce-lee', kungfu:'bruce-lee', 'flow-dragon':'bruce-lee', yellow:'bruce-lee', short:'short-set', shorts:'short-set', long:'long-set' };
+    const norm = sAlias[fsVal] || fsVal;
+    if (!['bare', 'bruce-lee', 'short-set', 'long-set'].includes(norm)) throw new Error(`--felt-suit 无效: ${flags['felt-suit']}，可选 bare、bruce-lee、short-set、long-set`);
+    if (flags.char === 'next03') throw new Error('--felt-suit 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
+    if (norm === 'short-set') {
+      flags['felt-suit'] = 'bare';
+      flags['felt-top'] ??= 'short-sleeve';
+      flags['felt-bottom'] ??= 'shorts';
+    } else if (norm === 'long-set') {
+      flags['felt-suit'] = 'bare';
+      flags['felt-top'] ??= 'long-sleeve';
+      flags['felt-bottom'] ??= 'long-pants';
+    } else {
+      flags['felt-suit'] = norm;
+    }
+    if (!flags.char) flags.char = 'felt04';
+  }
+  if (flags['felt-top'] !== undefined) {
+    const ft = String(flags['felt-top']).toLowerCase();
+    const tAlias = { short:'short-sleeve', tee:'short-sleeve', tshirt:'short-sleeve', 't-shirt':'short-sleeve', ss:'short-sleeve', long:'long-sleeve', ls:'long-sleeve', off:'none', bare:'none' };
+    const norm = tAlias[ft] || ft;
+    if (!['none','short-sleeve','long-sleeve'].includes(norm)) throw new Error(`--felt-top 无效: ${flags['felt-top']}，可选 none、short-sleeve、long-sleeve`);
+    if (flags.char === 'next03') throw new Error('--felt-top 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
+    flags['felt-top'] = norm;
+    if (!flags.char) flags.char = 'felt04';
+  }
+  if (flags['felt-bottom'] !== undefined) {
+    const fb = String(flags['felt-bottom']).toLowerCase();
+    const bAlias = { short:'shorts', half:'shorts', long:'long-pants', pants:'long-pants', trousers:'long-pants', off:'none', bare:'none' };
+    const norm = bAlias[fb] || fb;
+    if (!['none','shorts','long-pants'].includes(norm)) throw new Error(`--felt-bottom 无效: ${flags['felt-bottom']}，可选 none、shorts、long-pants`);
+    if (flags.char === 'next03') throw new Error('--felt-bottom 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
+    flags['felt-bottom'] = norm;
+    if (!flags.char) flags.char = 'felt04';
+  }
+  for (const ck of ['felt-top-color', 'felt-bottom-color']) {
+    if (flags[ck] !== undefined) {
+      const raw = String(flags[ck]).trim().replace(/^#/, '');
+      if (!/^[0-9a-fA-F]{6}$/.test(raw) && !/^[0-9a-fA-F]{3}$/.test(raw)) {
+        throw new Error(`--${ck} 无效: ${flags[ck]}，需要十六进制颜色如 #355c87`);
+      }
+      if (flags.char === 'next03') throw new Error(`--${ck} 仅用于 Next 04（--char felt04），不能与 --char next03 同用`);
+      flags[ck] = '#' + (raw.length === 3 ? raw.split('').map(c => c + c).join('') : raw).toLowerCase();
+      if (!flags.char) flags.char = 'felt04';
+    }
+  }
+  if (flags['felt-shoes'] !== undefined) {
+    const fv = String(flags['felt-shoes']).toLowerCase();
+    if (!['on','off','1','0','true','false','yes','no'].includes(fv)) throw new Error(`--felt-shoes 无效: ${flags['felt-shoes']}，可选 on、off`);
+    if (flags.char === 'next03') throw new Error('--felt-shoes 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
+    flags['felt-shoes'] = ['on','1','true','yes'].includes(fv);
+    if (!flags.char) flags.char = 'felt04';
+  }
+  if (flags['felt-face'] !== undefined) {
+    const ff = String(flags['felt-face']).toLowerCase();
+    const fAlias = { dot:'bead', eyes:'bead', simple:'bead', on:'bead', '1':'bead', true:'bead', off:'none', '0':'none', false:'none' };
+    const norm = fAlias[ff] || ff;
+    if (!['none', 'bead'].includes(norm)) throw new Error(`--felt-face 无效: ${flags['felt-face']}，可选 none、bead`);
+    if (flags.char === 'next03') throw new Error('--felt-face 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
+    flags['felt-face'] = norm;
+    if (!flags.char) flags.char = 'felt04';
+  }
+  if (flags.face !== undefined) {
+    const faceId = String(flags.face).toLowerCase();
+    const validFaces = ['classic','smile','laugh','cool','effort','wink','surprise','blank','pout','furious','sob','cry'];
+    if (!validFaces.includes(faceId)) {
+      throw new Error(`--face 无效: ${flags.face}，可选 ${validFaces.join('、')}`);
+    }
+    flags.face = faceId;
+  }
   const inspected = inspectDirectory(pos[0]);
   if (!inspected.sourceDir) {
     throw new Error(inspected.message || `未在目录中找到可处理的动捕源文件：${path.resolve(pos[0])}`);
@@ -841,7 +1036,7 @@ async function runMocapCommand(argv) {
   }
   let lookFile = flags['look-json'] ? path.resolve(flags['look-json']) : null;
   let tmpLookFile = null;
-  const hasLookOverrides = !!(flags.char || flags['felt-mat'] || flags.art || flags.scene || flags.theme || flags.outfit || flags.top || flags.bottom || flags.footwear);
+  const hasLookOverrides = !!(flags.char || flags['felt-mat'] || flags['felt-suit'] || flags['felt-top'] || flags['felt-bottom'] || flags['felt-top-color'] || flags['felt-bottom-color'] || flags['felt-shoes'] !== undefined || flags['felt-face'] || flags.face || flags.art || flags.scene || flags.theme || flags.outfit || flags.top || flags.bottom || flags.footwear);
   if (hasLookOverrides) {
     let baseLook = {};
     if (lookFile) {
@@ -851,6 +1046,14 @@ async function runMocapCommand(argv) {
     const mergedLook = { ...baseLook };
     if (flags.char) mergedLook.character = flags.char;
     if (flags['felt-mat']) mergedLook.feltMaterial = flags['felt-mat'];
+    if (flags['felt-suit']) mergedLook.feltSuit = flags['felt-suit'];
+    if (flags['felt-top']) mergedLook.feltTop = flags['felt-top'];
+    if (flags['felt-bottom']) mergedLook.feltBottom = flags['felt-bottom'];
+    if (flags['felt-top-color']) mergedLook.feltTopColor = flags['felt-top-color'];
+    if (flags['felt-bottom-color']) mergedLook.feltBottomColor = flags['felt-bottom-color'];
+    if (flags['felt-shoes'] !== undefined) mergedLook.feltShoes = flags['felt-shoes'];
+    if (flags['felt-face']) mergedLook.feltFace = flags['felt-face'];
+    if (flags.face) mergedLook.face = flags.face;
     if (flags.art) mergedLook.art = flags.art;
     const sc = flags.scene || flags.theme;
     if (sc && sc !== 'transparent') mergedLook.scene = sc;

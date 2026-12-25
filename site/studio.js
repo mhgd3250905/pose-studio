@@ -116,7 +116,12 @@ function buildLooks(s) {
       <div class="nx-piece" id="nxCapTint" hidden><div class="nx-subhead">配件颜色</div>${colors('cap',h.caps)}</div>
       <details><summary>更多发型与帽子</summary>${grid('hair',h.styles.filter(x=>!x.featured))}</details>
     </section>
-    <section data-shelf="face" hidden>${grid('face',f.presets)}
+    <section data-shelf="face" hidden>
+      <div id="nxFeltFaceBar" class="nx-felt-facebar" hidden>
+        <span>Next 04 表情五官</span>
+        <button type="button" class="nx-felt-chip" data-felt-face="1">开启五官</button>
+      </div>
+      ${grid('face',f.presets)}
       <div class="nx-piece">${[['eye','眼睛',f.eyes],['brow','眉毛',f.brows],['mouth','嘴巴',f.mouths]].map(([key,label,items])=>
         `<label>${label}<select data-feature="${key}">${options(items)}</select></label>`).join('')}</div>
     </section>
@@ -180,9 +185,9 @@ function mountEditor(s) {
     if(!head||!s.anim?.static) return;
     previousCamera ??= s.camState();
     head.updateWorldMatrix(true,false);
-    const target=head.localToWorld(new T.Vector3(0,.04,0));
+    const target=head.localToWorld(new T.Vector3(0,s.character?.isFelt04 ? .08 : .04,0));
     const dir=new T.Vector3(section==='face'?.14:.56,.08,1).normalize().applyQuaternion(head.getWorldQuaternion(new T.Quaternion()));
-    const height=section==='face'?.50:.66;
+    const height=section==='face'?.46:.66;
     const p=target.clone().addScaledVector(dir,height/(2*Math.tan(11*Math.PI/180)));
     s.applyCamState({p:p.toArray(),t:target.toArray(),f:22});
   }
@@ -234,22 +239,27 @@ function mountEditor(s) {
     if(!['art','scene'].includes(key))part=key;
     const tabbed=part===key;
     const charKind=s.character?.current?.kind || 'native';
-    const isCustom=charKind!=='native';
     const isVrm=charKind==='vrm';
     const isFelt04=charKind==='felt04';
+    if (isFelt04 && tabbed && key !== 'wear' && key !== 'face') { key = 'wear'; section = 'wear'; part = 'wear'; }
+    const showFeltInfo = tabbed && isFelt04 && key === 'wear';
+    const showVrmInfo = tabbed && isVrm;
     $('nxTitle').textContent=tabbed?'角色造型':key==='art'?'美术画风':'场景背景';
     $('nxVersion').textContent=tabbed?(isVrm?'VRM 1.0':isFelt04?'Next 04 毛毡':w?.catalog.body==='body-next3.glb'?'Next 03':'兼容模式'):
       (key==='art'?s.art.catalog.length+' 种画风':s.scene.catalog.length+' 个场景');
-    $('nxTabs').hidden=!tabbed || isCustom;
-    for(const b of $('nxTabs').children)b.setAttribute('aria-pressed',b.dataset.part===key);
+    $('nxTabs').hidden=!tabbed || isVrm;
+    for(const b of $('nxTabs').children){
+      b.hidden = isFelt04 && (b.dataset.part === 'body' || b.dataset.part === 'hair');
+      b.setAttribute('aria-pressed',b.dataset.part===key);
+    }
     const charPanel=pane.querySelector('#nxCharPanel');
     const vrmInfo=pane.querySelector('#nxVrmInfo');
-    if(charPanel)charPanel.hidden=!tabbed || key==='body';
-    if(vrmInfo)vrmInfo.hidden=!(tabbed && isCustom);
-    for(const p of pane.querySelectorAll('[data-shelf]'))p.hidden=p.dataset.shelf!==key || (tabbed && isCustom);
+    if(charPanel)charPanel.hidden=!tabbed || key==='body' || (isFelt04 && key==='face');
+    if(vrmInfo)vrmInfo.hidden=!(showFeltInfo || showVrmInfo);
+    for(const p of pane.querySelectorAll('[data-shelf]'))p.hidden=p.dataset.shelf!==key || showFeltInfo || showVrmInfo;
     pane.parentElement.scrollTop=0;
     edit(false);
-    if(isPortrait(key) && !isCustom)frameHead();else endPortrait();
+    if(isPortrait(key) && !isVrm)frameHead();else endPortrait();
     sync();
   }
   function navigate(next){
@@ -323,8 +333,22 @@ function mountEditor(s) {
     const hudFeltMat = hudCk === 'felt04'
       ? (s.character?.feltMaterials || []).find(m => m.id === (s.character?.feltMaterial || 'wool-felt'))
       : null;
+    const hudFeltSuit = hudCk === 'felt04' && s.character?.feltSuit && s.character.feltSuit !== 'bare'
+      ? (s.character?.feltSuits || []).find(u => u.id === s.character.feltSuit)
+      : null;
+    const hudFeltCombo = hudCk === 'felt04' && !hudFeltSuit
+      ? [
+          s.character?.feltTop && s.character.feltTop !== 'none'
+            ? (s.character.feltTops || []).find(x => x.id === s.character.feltTop)?.short
+            : null,
+          s.character?.feltBottom && s.character.feltBottom !== 'none'
+            ? (s.character.feltBottoms || []).find(x => x.id === s.character.feltBottom)?.short
+            : null,
+        ].filter(Boolean).join('+')
+      : '';
+    const hudFeltTag = hudFeltSuit?.short || hudFeltCombo;
     $('nxMedia').querySelector('[data-jump="art"] span').textContent = hudCk === 'felt04'
-      ? `Next 04 · ${hudFeltMat?.name || '手工毛毡'}`
+      ? `Next 04 · ${hudFeltMat?.name || '手工毛毡'}${hudFeltTag ? ' · ' + hudFeltTag : ''}`
       : hudCk === 'vrm'
         ? `VRM · ${s.character.current.name}`
         : s.art.names[s.art.style];
@@ -378,13 +402,33 @@ function mountEditor(s) {
     const isCustom = isVrm || isFelt04;
     const tabbed = !['art', 'scene', 'mocap'].includes(section);
     if (tabbed) {
+      if (isFelt04 && section !== 'wear' && section !== 'face') { section = 'wear'; part = 'wear'; }
+      const showFeltInfo = isFelt04 && section === 'wear';
+      const showVrmInfo = isVrm;
       $('nxVersion').textContent = isVrm ? 'VRM 1.0' : isFelt04 ? 'Next 04 毛毡' : (w?.catalog.body === 'body-next3.glb' ? 'Next 03' : '兼容模式');
-      $('nxTabs').hidden = isCustom;
+      $('nxTabs').hidden = isVrm;
+      for (const b of $('nxTabs').children) {
+        b.hidden = isFelt04 && (b.dataset.part === 'body' || b.dataset.part === 'hair');
+        b.setAttribute('aria-pressed', b.dataset.part === section);
+      }
       const charPanel = pane.querySelector('#nxCharPanel');
-      if (charPanel) charPanel.hidden = section === 'body';
+      if (charPanel) charPanel.hidden = section === 'body' || (isFelt04 && section === 'face');
       const vrmInfo = pane.querySelector('#nxVrmInfo');
-      if (vrmInfo) vrmInfo.hidden = !isCustom;
-      for (const p of pane.querySelectorAll('[data-shelf]')) p.hidden = p.dataset.shelf !== section || isCustom;
+      if (vrmInfo) vrmInfo.hidden = !(showFeltInfo || showVrmInfo);
+      for (const p of pane.querySelectorAll('[data-shelf]')) p.hidden = p.dataset.shelf !== section || showFeltInfo || showVrmInfo;
+    }
+    const faceBar = pane.querySelector('#nxFeltFaceBar');
+    if (faceBar) {
+      faceBar.hidden = !isFelt04;
+      if (isFelt04) {
+        const faceOn = (info.feltFace || s.character?.feltFace || 'none') === 'bead';
+        const btn = faceBar.querySelector('[data-felt-face]');
+        if (btn) {
+          btn.classList.toggle('on', faceOn);
+          btn.setAttribute('aria-pressed', String(faceOn));
+          btn.textContent = faceOn ? '五官已开启（点此切素面）' : '当前素面（点此开启五官）';
+        }
+      }
     }
     const missEl = pane.querySelector('#nxCharMissing');
     if (missEl) {
@@ -398,23 +442,66 @@ function mountEditor(s) {
       const bs = info.boneSummary || {};
       const activeMat = info.feltMaterial || s.character?.feltMaterial || 'wool-felt';
       const mats = info.feltMaterials || s.character?.feltMaterials || [];
+      const activeSuit = info.feltSuit || s.character?.feltSuit || 'bare';
+      const activeTop = activeSuit === 'bare' ? (info.feltTop || s.character?.feltTop || 'none') : 'none';
+      const activeBottom = activeSuit === 'bare' ? (info.feltBottom || s.character?.feltBottom || 'none') : 'none';
+      const topColor = info.feltTopColor || s.character?.feltTopColor || '#355c87';
+      const bottomColor = info.feltBottomColor || s.character?.feltBottomColor || '#282e38';
+      const tops = info.feltTops || s.character?.feltTops || [];
+      const bottoms = info.feltBottoms || s.character?.feltBottoms || [];
+      const topSwatches = info.feltTopSwatches || s.character?.feltTopSwatches || [];
+      const bottomSwatches = info.feltBottomSwatches || s.character?.feltBottomSwatches || [];
+      const shoesOn = !!(info.feltShoes ?? s.character?.feltShoes);
+      const faceOn = (info.feltFace || s.character?.feltFace || 'none') === 'bead';
       const triTxt = bs.triangleCount ? ` · ${(bs.triangleCount / 1000).toFixed(0)}k 面` : '';
       const matBtns = mats.map(m => `<button type="button" class="nx-felt-mat${activeMat === m.id ? ' on' : ''}" data-felt-mat="${escHtml(m.id)}" aria-pressed="${activeMat === m.id}" title="${escHtml(m.sub)}">
           <span class="nx-felt-sw" style="background:${m.sw}"></span>
           <span class="nx-felt-tx"><b>${escHtml(m.name)}</b><small>${m.usesPile ? '真实微绒' : '0毛丝 · 60fps'}</small></span>
         </button>`).join('');
+      const isBare = activeSuit === 'bare' && activeTop === 'none' && activeBottom === 'none';
+      const isShortSet = activeSuit === 'bare' && activeTop === 'short-sleeve' && activeBottom === 'shorts';
+      const isLongSet = activeSuit === 'bare' && activeTop === 'long-sleeve' && activeBottom === 'long-pants';
+      const isBruce = activeSuit === 'bruce-lee';
+      const topSegs = tops.map(t => `<button type="button" class="nx-felt-seg${activeTop === t.id ? ' on' : ''}" data-felt-top="${escHtml(t.id)}" aria-pressed="${activeTop === t.id}">${escHtml(t.short)}</button>`).join('');
+      const botSegs = bottoms.map(b => `<button type="button" class="nx-felt-seg${activeBottom === b.id ? ' on' : ''}" data-felt-bottom="${escHtml(b.id)}" aria-pressed="${activeBottom === b.id}">${escHtml(b.short)}</button>`).join('');
+      const topDots = topSwatches.map(sw => `<button type="button" class="nx-felt-dot${topColor.toLowerCase() === sw.hex.toLowerCase() && activeTop !== 'none' ? ' on' : ''}" data-felt-top-color="${escHtml(sw.hex)}" style="--c:${escHtml(sw.hex)}" title="上装 · ${escHtml(sw.name)}" aria-label="上装颜色 ${escHtml(sw.name)}"></button>`).join('');
+      const botDots = bottomSwatches.map(sw => `<button type="button" class="nx-felt-dot${bottomColor.toLowerCase() === sw.hex.toLowerCase() && activeBottom !== 'none' ? ' on' : ''}" data-felt-bottom-color="${escHtml(sw.hex)}" style="--c:${escHtml(sw.hex)}" title="下装 · ${escHtml(sw.name)}" aria-label="下装颜色 ${escHtml(sw.name)}"></button>`).join('');
       vrmInfo.innerHTML = `<div class="nx-vrm-head">
           ${info.thumb ? `<img src="${escHtml(info.thumb)}" alt="">` : `<div class="nx-vrm-ph">${icon('person')}</div>`}
           <div><b>${escHtml(info.name)}</b><small>独立融接素体 · ${bs.partCount ?? 39} 闭合部件 · ${bs.feltJoints ?? 51} 骨点${triTxt}</small></div>
         </div>
         <div class="nx-vrm-meta">支持动作库、动捕管线、运镜、8 个 3D 实景、2 前脚掌与 30 重叠指节</div>
         ${mats.length ? `<div class="nx-vrm-sub">零接缝融接材质（0 ms 实时切换）：</div><div class="nx-felt-mats">${matBtns}</div>` : ''}
-        <div class="nx-vrm-sub">仅限 Next 03（切回时自动恢复原数据）：</div>
-        <ul class="nx-vrm-caps">${(info.unsupportedCapabilities || []).map(x => `<li>${escHtml(x)}</li>`).join('')}</ul>
+        <div class="nx-vrm-sub">贴身纯色穿搭（自由搭配与改色 · 0 穿模）：</div>
+        <div class="nx-felt-presets">
+          <button type="button" class="nx-felt-chip${isBare ? ' on' : ''}" data-felt-suit="bare" aria-pressed="${isBare}">素体</button>
+          <button type="button" class="nx-felt-chip${isShortSet ? ' on' : ''}" data-felt-preset="short-set" aria-pressed="${isShortSet}">短袖短裤</button>
+          <button type="button" class="nx-felt-chip${isLongSet ? ' on' : ''}" data-felt-preset="long-set" aria-pressed="${isLongSet}">长袖长裤</button>
+          <button type="button" class="nx-felt-chip${isBruce ? ' on' : ''}" data-felt-suit="bruce-lee" aria-pressed="${isBruce}">李小龙</button>
+        </div>
+        <div class="nx-felt-garment">
+          <div class="nx-felt-grow">
+            <span class="nx-felt-glab">上装</span>
+            <div class="nx-felt-segs">${topSegs}</div>
+            <label class="nx-felt-colpick" style="--c:${escHtml(topColor)}" title="自定义上装纯色"><input type="color" data-felt-color="top" value="${escHtml(topColor)}" aria-label="自定义上装纯色"></label>
+          </div>
+          <div class="nx-felt-dots">${topDots}</div>
+          <div class="nx-felt-grow">
+            <span class="nx-felt-glab">下装</span>
+            <div class="nx-felt-segs">${botSegs}</div>
+            <label class="nx-felt-colpick" style="--c:${escHtml(bottomColor)}" title="自定义下装纯色"><input type="color" data-felt-color="bottom" value="${escHtml(bottomColor)}" aria-label="自定义下装纯色"></label>
+          </div>
+          <div class="nx-felt-dots">${botDots}</div>
+        </div>
+        <div class="nx-felt-acc">
+          <button type="button" class="nx-felt-chip${shoesOn ? ' on' : ''}" data-felt-shoes="1" aria-pressed="${shoesOn}">功夫跑鞋（外置 3D）</button>
+          <button type="button" class="nx-felt-chip${faceOn ? ' on' : ''}" data-felt-face="1" aria-pressed="${faceOn}">表情五官（${faceOn ? '开' : '素面'}）</button>
+        </div>
         <div class="nx-vrm-actions">
-          <button type="button" data-char-action="pose" class="primary">去摆姿编辑</button>
-          <button type="button" data-char-action="mocap">动捕面板</button>
-          <button type="button" data-char-action="native">切回 Next 03</button>
+          <button type="button" data-char-action="face" class="primary">选 03 表情</button>
+          <button type="button" data-char-action="pose">去摆姿</button>
+          <button type="button" data-char-action="mocap">动捕</button>
+          <button type="button" data-char-action="native">切回 03</button>
         </div>`;
     } else if (vrmInfo && isVrm) {
       const bs = info.boneSummary || {};
@@ -477,10 +564,19 @@ function mountEditor(s) {
     const b=e.target.closest('button');if(!b)return;
     if(b.id==='nxImportVrm'){s.character?.pickFile();return;}
     if(b.id==='nxCharRelink'){const ref=s.character?.pendingRef;if(ref)s.character.showMissingDialog(ref);return;}
+    if(b.dataset.charAction==='face'){if(s.character?.isFelt04 && s.character.feltFace==='none')s.character.setFeltFace('bead');part='face';navigate('style');return;}
     if(b.dataset.charAction==='pose'){navigate('pose');return;}
     if(b.dataset.charAction==='mocap'){navigate('mocap');return;}
     if(b.dataset.charAction==='native'){s.character?.switchToNative().catch(err=>s.PS.dialog({title:'切换失败',desc:err.message}));return;}
     if(b.dataset.feltMat){s.character?.setFeltMaterial(b.dataset.feltMat);sync();return;}
+    if(b.dataset.feltSuit){s.character?.setFeltSuit(b.dataset.feltSuit,{syncDefaults:true});sync();return;}
+    if(b.dataset.feltPreset){s.character?.setFeltOutfitPreset(b.dataset.feltPreset);sync();return;}
+    if(b.dataset.feltTop){s.character?.setFeltTop(b.dataset.feltTop);sync();return;}
+    if(b.dataset.feltBottom){s.character?.setFeltBottom(b.dataset.feltBottom);sync();return;}
+    if(b.dataset.feltTopColor){s.character?.setFeltTopColor(b.dataset.feltTopColor,{autoEnable:true});sync();return;}
+    if(b.dataset.feltBottomColor){s.character?.setFeltBottomColor(b.dataset.feltBottomColor,{autoEnable:true});sync();return;}
+    if(b.dataset.feltShoes){s.character?.setFeltShoes(!s.character.feltShoes);sync();return;}
+    if(b.dataset.feltFace){s.character?.setFeltFace(s.character.feltFace==='bead'?'none':'bead');sync();return;}
     if(b.dataset.charDel){
       const id=b.dataset.charDel;
       s.PS.dialog({title:'从本机角色库删除该 VRM？',desc:'删除后可随时重新导入原 .vrm 文件；已保存作品中的动作与角色引用会保留。',buttons:[
@@ -510,12 +606,20 @@ function mountEditor(s) {
     if(kind==='wear')wear(()=>w.applyLook(id));
     else if(kind==='art')s.art.set(id,{silent:true,interactive:true});
     else if(kind==='scene')s.scene.set(id,{silent:true});
-    else if(kind==='face')s.face.setPreset(id,{silent:true});
+    else if(kind==='face')s.face.setPreset(id,{silent:true,autoShow:true});
     else if(kind==='hair'||kind==='color'||kind==='cap')s.hair.set({[kind==='hair'?'style':kind]:id},{silent:true});
     else if(kind)wear(()=>w.setColor(kind,id));
   });
   let shapeFrame = 0;
   pane.addEventListener('input',e=>{
+    const feltCol = e.target.dataset?.feltColor;
+    if (feltCol && s.character) {
+      const hex = e.target.value;
+      if (e.target.parentElement) e.target.parentElement.style.setProperty('--c', hex);
+      if (feltCol === 'top') s.character.setFeltTopColor(hex, { silent: true, live: true, autoEnable: true });
+      else if (feltCol === 'bottom') s.character.setFeltBottomColor(hex, { silent: true, live: true, autoEnable: true });
+      return;
+    }
     const pid = e.target.dataset?.bodyParam;
     if (pid && s.bodyShape) {
       const v = Number(e.target.value);
@@ -532,10 +636,16 @@ function mountEditor(s) {
     }
   });
   pane.addEventListener('change',e=>{
-    const {garment,feature,color,bodyParam}=e.target.dataset,value=e.target.value;
+    const {garment,feature,color,bodyParam,feltColor}=e.target.dataset,value=e.target.value;
+    if(feltColor && s.character){
+      if(feltColor==='top')s.character.setFeltTopColor(value,{autoEnable:true});
+      else if(feltColor==='bottom')s.character.setFeltBottomColor(value,{autoEnable:true});
+      sync();
+      return;
+    }
     if(garment)wear(()=>w.setGarment(garment,value));
     else if(color)wear(()=>w.setColor(color,value));
-    else if(feature)s.face.set({[feature]:value},{silent:true});
+    else if(feature)s.face.set({[feature]:value},{silent:true,autoShow:true});
     else if (bodyParam && s.bodyShape) {
       cancelAnimationFrame(shapeFrame);
       shapeFrame = 0;

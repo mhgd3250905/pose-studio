@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import * as THREE from '../site/vendor/three.module.min.js';
 import { createFelt04Kinematics, STUDIO_SEGMENT_SPECS, FELT04_MAT_IDS } from '../site/felt04-character.js';
-import { palmOnlyForearmSlices, buildOverlappingPhalanges } from '../site/felt04-hands.js';
+import { palmOnlyForearmSlices, smoothKneeThighSlices, smoothKneeShinSlices, buildOverlappingPhalanges } from '../site/felt04-hands.js';
 import { sampleSurface, oppositeGeometry } from '../site/felt04/mannequin.js';
 import { segmentSlices } from '../site/felt04/mannequin-field.js';
 import { serve } from './harness.mjs';
@@ -31,7 +31,9 @@ console.log('[1/4] Checking 39-part watertight mesh, poly budget & exact T-pose 
 {
   const forms = [];
   for (const s of STUDIO_SEGMENT_SPECS) {
-    const slices = s.palmOnly ? palmOnlyForearmSlices() : segmentSlices(s.field);
+    const slices = s.palmOnly
+      ? palmOnlyForearmSlices()
+      : (s.field === 'thigh' ? smoothKneeThighSlices() : (s.field === 'knee' ? smoothKneeShinSlices() : segmentSlices(s.field)));
     const g = sampleSurface(slices, s.part, s.bounds, s.step, s.mirror);
     forms.push(g);
     if (!s.mirror) forms.push(oppositeGeometry(g));
@@ -61,7 +63,7 @@ console.log('[1/4] Checking 39-part watertight mesh, poly budget & exact T-pose 
     assert.equal(p.count - edges.size + idx.length / 3, 2, 'Euler characteristic must be 2');
     assert.ok(vol6 > 0, 'Mesh must have positive outward signed volume');
   }
-  assert.ok(totalTris < 260000, `Lightweight mesh budget exceeded: ${totalTris} tris`);
+  assert.ok(totalTris < 300000, `Lightweight mesh budget exceeded: ${totalTris} tris`);
 
   const kin = createFelt04Kinematics();
   const { proxyBones, rig, sync, applyHands } = kin;
@@ -163,6 +165,7 @@ try {
       hasThumb: typeof info.thumb === 'string' && info.thumb.startsWith('data:image/'),
       caps: info.caps,
       tabsHidden: document.getElementById('nxTabs')?.hidden,
+      visibleTabs: [...document.querySelectorAll('#nxTabs button')].filter(b => !b.hidden).map(b => b.dataset.part),
       vrmInfoVisible: !document.getElementById('nxVrmInfo')?.hidden,
       versionText: document.getElementById('nxVersion')?.textContent,
       handAvailable: s.handShapes.available,
@@ -177,13 +180,15 @@ try {
   assert.equal(feltUi.caps.wardrobe, false);
   assert.equal(feltUi.caps.artStyles, false);
   assert.equal(feltUi.caps.feltMaterials, true);
+  assert.equal(feltUi.caps.face, true);
   assert.equal(feltUi.caps.fingers, true);
   assert.equal(feltUi.caps.forefoot.leftToe, true);
-  assert.equal(feltUi.tabsHidden, true);
+  assert.equal(feltUi.tabsHidden, false);
+  assert.deepEqual(feltUi.visibleTabs, ['wear', 'face']);
   assert.equal(feltUi.vrmInfoVisible, true);
   assert.equal(feltUi.handAvailable, true);
   assert.equal(feltUi.partCount, 39);
-  assert.ok(feltUi.triangleCount > 150000 && feltUi.triangleCount < 260000, `Unexpected tri count: ${feltUi.triangleCount}`);
+  assert.ok(feltUi.triangleCount > 150000 && feltUi.triangleCount < 300000, `Unexpected tri count: ${feltUi.triangleCount}`);
   assert.equal(feltUi.feltMatBtns, FELT04_MAT_IDS.length);
   assert.ok(feltUi.hudArtText?.includes('手工毛毡'), `Unexpected HUD art badge: ${feltUi.hudArtText}`);
 
@@ -213,6 +218,74 @@ try {
   assert.ok(matCheck['flocked-suede'].hud.includes('麂皮植绒'));
   assert.ok(matCheck['sculpt-clay'].hud.includes('素烧陶泥'));
   assert.ok(matCheck['soft-wax'].hud.includes('柔雾软蜡'));
+
+  // Next 04 Appearance controls: Bruce Lee tight suit + external 3D sneakers + minimalist bead face
+  const appCheck = await page.evaluate(async () => {
+    const s = window.__poseStudio;
+    document.querySelector('#nxVrmInfo [data-felt-suit="bruce-lee"]')?.click();
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const onState = {
+      suit: s.character.feltSuit,
+      shoes: s.character.feltShoes,
+      face: s.character.feltFace,
+      hud: document.querySelector('#nxMedia [data-jump="art"] span')?.textContent,
+    };
+    document.querySelector('#nxVrmInfo [data-felt-shoes]')?.click();
+    document.querySelector('#nxVrmInfo [data-felt-face]')?.click();
+    await new Promise(r => requestAnimationFrame(r));
+    const toggled = {
+      suit: s.character.feltSuit,
+      shoes: s.character.feltShoes,
+      face: s.character.feltFace,
+    };
+    document.querySelector('#nxVrmInfo [data-felt-preset="short-set"]')?.click();
+    await new Promise(r => requestAnimationFrame(r));
+    document.querySelector('#nxVrmInfo [data-felt-top="long-sleeve"]')?.click();
+    document.querySelector('#nxVrmInfo [data-felt-top-color="#c2483c"]')?.click();
+    document.querySelector('#nxVrmInfo [data-felt-bottom-color="#2f598a"]')?.click();
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const mixState = {
+      suit: s.character.feltSuit,
+      top: s.character.feltTop,
+      bottom: s.character.feltBottom,
+      topColor: s.character.feltTopColor,
+      bottomColor: s.character.feltBottomColor,
+      hud: document.querySelector('#nxMedia [data-jump="art"] span')?.textContent,
+    };
+    document.querySelector('#nxVrmInfo [data-char-action="face"]')?.click();
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    document.querySelector('[data-shelf="face"] [data-kind="face"][data-id="laugh"]')?.click();
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const exprState = {
+      tabs: [...document.querySelectorAll('#nxTabs button')].filter(b => !b.hidden).map(b => b.dataset.part),
+      feltFace: s.character.feltFace,
+      faceExpr: s.face.expr,
+    };
+    document.querySelector('#nxTabs [data-part="wear"]')?.click();
+    await new Promise(r => requestAnimationFrame(r));
+    document.querySelector('#nxVrmInfo [data-felt-suit="bare"]')?.click();
+    await new Promise(r => requestAnimationFrame(r));
+    return { onState, toggled, mixState, exprState, bareSuit: s.character.feltSuit, bareTop: s.character.feltTop, bareBottom: s.character.feltBottom };
+  });
+  assert.equal(appCheck.onState.suit, 'bruce-lee');
+  assert.equal(appCheck.onState.shoes, true);
+  assert.equal(appCheck.onState.face, 'bead');
+  assert.ok(appCheck.onState.hud.includes('李小龙'), `Unexpected HUD suit badge: ${appCheck.onState.hud}`);
+  assert.equal(appCheck.toggled.shoes, false);
+  assert.equal(appCheck.toggled.face, 'none');
+  assert.equal(appCheck.mixState.suit, 'bare');
+  assert.equal(appCheck.mixState.top, 'long-sleeve');
+  assert.equal(appCheck.mixState.bottom, 'shorts');
+  assert.equal(appCheck.mixState.topColor, '#c2483c');
+  assert.equal(appCheck.mixState.bottomColor, '#2f598a');
+  assert.ok(appCheck.mixState.hud.includes('长袖+短裤'), `Unexpected mix HUD badge: ${appCheck.mixState.hud}`);
+  assert.deepEqual(appCheck.exprState.tabs, ['wear', 'face']);
+  assert.equal(appCheck.exprState.feltFace, 'bead');
+  assert.equal(appCheck.exprState.faceExpr.eye, 'happy');
+  assert.equal(appCheck.exprState.faceExpr.mouth, 'grin');
+  assert.equal(appCheck.bareSuit, 'bare');
+  assert.equal(appCheck.bareTop, 'none');
+  assert.equal(appCheck.bareBottom, 'none');
 
   // GPU picking check on Next 04 (center of viewport should hit torso/pelvis/chest)
   const picked = await page.evaluate(() => {
@@ -364,41 +437,62 @@ const schemaRes = runCli(['schema', '--section', 'summary', '--no-daemon']);
 assert.ok(schemaRes.ok);
 assert.ok(Array.isArray(schemaRes.schema.characters) && schemaRes.schema.characters.some(c => c.startsWith('felt04')), 'schema should advertise felt04');
 assert.ok(Array.isArray(schemaRes.schema.feltMaterials) && schemaRes.schema.feltMaterials.length === 4, 'schema should advertise 4 feltMaterials');
+assert.ok(Array.isArray(schemaRes.schema.feltSuits) && schemaRes.schema.feltSuits.some(s => s.startsWith('bruce-lee')), 'schema should advertise bruce-lee feltSuit');
+assert.ok(Array.isArray(schemaRes.schema.feltTops) && schemaRes.schema.feltTops.some(s => s.startsWith('short-sleeve')) && schemaRes.schema.feltTops.some(s => s.startsWith('long-sleeve')), 'schema should advertise feltTops');
+assert.ok(Array.isArray(schemaRes.schema.feltBottoms) && schemaRes.schema.feltBottoms.some(s => s.startsWith('shorts')) && schemaRes.schema.feltBottoms.some(s => s.startsWith('long-pants')), 'schema should advertise feltBottoms');
 
 const airOut = path.join(OUT_DIR, 'cli-airchair.png');
 const airInspect = path.join(OUT_DIR, 'cli-airchair-inspect.png');
 const airSpec = path.join(OUT_DIR, 'cli-airchair.json');
 const airCode = path.join(OUT_DIR, 'cli-airchair.txt');
 const applyRes = runCli([
-  'apply', '--recipe', 'stage-airchair', '--char', 'felt04', '--felt-mat', 'flocked-suede', '--theme', 'felt-stage', '--ground', '--no-daemon',
+  'apply', '--recipe', 'stage-airchair', '--char', 'felt04', '--felt-mat', 'flocked-suede', '--felt-suit', 'bruce-lee', '--theme', 'felt-stage', '--ground', '--no-daemon',
   '--out', airOut, '--inspect', airInspect, '--spec-out', airSpec, '--code-out', airCode,
 ]);
 assert.equal(applyRes.ok, true);
 assert.equal(applyRes.look.character, 'felt04');
 assert.equal(applyRes.look.feltMaterial, 'flocked-suede');
-assert.ok(applyRes.webUrl.includes('char=felt04') && applyRes.webUrl.includes('feltMat=flocked-suede'), `Expected char=felt04 & feltMat=flocked-suede in webUrl: ${applyRes.webUrl}`);
+assert.equal(applyRes.look.feltSuit, 'bruce-lee');
+assert.equal(applyRes.look.feltShoes, true);
+assert.equal(applyRes.look.feltFace, 'bead');
+assert.ok(applyRes.webUrl.includes('char=felt04') && applyRes.webUrl.includes('feltMat=flocked-suede') && applyRes.webUrl.includes('feltSuit=bruce-lee'), `Expected felt04 params in webUrl: ${applyRes.webUrl}`);
 assert.ok(existsSync(airOut) && existsSync(airInspect) && existsSync(airSpec) && existsSync(airCode));
 const savedSpec = JSON.parse(readFileSync(airSpec, 'utf8'));
 assert.equal(savedSpec.look.character, 'felt04');
 assert.equal(savedSpec.look.feltMaterial, 'flocked-suede');
+assert.equal(savedSpec.look.feltSuit, 'bruce-lee');
 
-// Round-trip code-file restore onto felt04 + flocked-suede automatically (without passing --char or --felt-mat!)
+// Round-trip code-file restore onto felt04 + flocked-suede + bruce-lee automatically!
 const rtOut = path.join(OUT_DIR, 'cli-roundtrip.png');
 const rtRes = runCli(['apply', '--code-file', airCode, '--no-daemon', '--out', rtOut]);
 assert.equal(rtRes.ok, true);
 assert.equal(rtRes.look.character, 'felt04');
 assert.equal(rtRes.look.feltMaterial, 'flocked-suede');
+assert.equal(rtRes.look.feltSuit, 'bruce-lee');
+assert.equal(rtRes.look.feltShoes, true);
+assert.equal(rtRes.look.feltFace, 'bead');
 assert.ok(existsSync(rtOut));
 
-console.log('[4/4] Running CLI animate (--char felt04 on webster-flip sequence)...');
+console.log('[4/4] Running CLI animate (--char felt04 solid mix-and-match apparel + --face on webster-flip sequence)...');
 const flipStrip = path.join(OUT_DIR, 'cli-flip-strip.png');
 const animRes = runCli([
   'animate', 'skills/pose-studio/references/webster-flip.json',
-  '--char', 'felt04', '--theme', 'felt-stage', '--no-daemon',
+  '--char', 'felt04', '--felt-top', 'short-sleeve', '--felt-bottom', 'shorts',
+  '--felt-top-color', '#c2483c', '--felt-bottom-color', '#282e38',
+  '--face', 'laugh',
+  '--theme', 'felt-stage', '--no-daemon',
   '--strip', flipStrip,
 ]);
 assert.equal(animRes.ok, true);
 assert.equal(animRes.look.character, 'felt04');
+assert.equal(animRes.look.feltTop, 'short-sleeve');
+assert.equal(animRes.look.feltBottom, 'shorts');
+assert.equal(animRes.look.feltTopColor, '#c2483c');
+assert.equal(animRes.look.feltBottomColor, '#282e38');
+assert.equal(animRes.look.feltFace, 'bead');
+assert.equal(animRes.look.face.preset, 'laugh');
+assert.equal(animRes.look.face.eye, 'happy');
+assert.equal(animRes.look.face.mouth, 'grin');
 assert.ok(existsSync(flipStrip));
 
 console.log('ALL NEXT 04 STUDIO + CLI ACCEPTANCE TESTS PASSED! Outputs saved to:', OUT_DIR);

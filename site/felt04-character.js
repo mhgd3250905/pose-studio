@@ -10,10 +10,41 @@ import {
   FELT04_MATERIALS,
   FELT04_MAT_IDS,
   FELT04_MAT_MAP,
+  FELT04_SUITS,
+  FELT04_SUIT_IDS,
+  FELT04_SUIT_MAP,
+  FELT04_TOPS,
+  FELT04_TOP_IDS,
+  FELT04_TOP_MAP,
+  FELT04_BOTTOMS,
+  FELT04_BOTTOM_IDS,
+  FELT04_BOTTOM_MAP,
+  FELT04_DEFAULT_TOP_COLOR,
+  FELT04_DEFAULT_BOTTOM_COLOR,
+  FELT04_TOP_SWATCHES,
+  FELT04_BOTTOM_SWATCHES,
+  FELT04_FACE_IDS,
+  FELT04_SUIT_GLSL,
   normalizeFelt04Material,
+  normalizeFelt04Suit,
+  normalizeFelt04Top,
+  normalizeFelt04Bottom,
+  normalizeFelt04Hex,
+  normalizeFelt04Face,
 } from './felt04-materials.js';
 
-export { FELT04_MATERIALS, FELT04_MAT_IDS, FELT04_MAT_MAP, normalizeFelt04Material };
+export {
+  FELT04_MATERIALS, FELT04_MAT_IDS, FELT04_MAT_MAP,
+  FELT04_SUITS, FELT04_SUIT_IDS, FELT04_SUIT_MAP,
+  FELT04_TOPS, FELT04_TOP_IDS, FELT04_TOP_MAP,
+  FELT04_BOTTOMS, FELT04_BOTTOM_IDS, FELT04_BOTTOM_MAP,
+  FELT04_DEFAULT_TOP_COLOR, FELT04_DEFAULT_BOTTOM_COLOR,
+  FELT04_TOP_SWATCHES, FELT04_BOTTOM_SWATCHES,
+  FELT04_FACE_IDS,
+  normalizeFelt04Material, normalizeFelt04Suit,
+  normalizeFelt04Top, normalizeFelt04Bottom, normalizeFelt04Hex,
+  normalizeFelt04Face,
+};
 
 const V3 = THREE.Vector3;
 const Q4 = THREE.Quaternion;
@@ -24,15 +55,15 @@ const r4 = x => Math.round(x * 1e4) / 1e4;
 export const FELT04_CHAR_ID = 'felt04';
 export const FELT04_CHAR_NAME = 'Next 04 毛毡';
 
-// Lightweight Euler=2 watertight marching steps (mm) paired with palm-only forearm +
-// 30 sleek analytical overlapping phalanges: ~230k total tris (~7.3x lighter than R89,
-// ~2.75x lighter than R90) and ~310 ms initial build while preserving crisp ears, toes & palms.
+// Lightweight Euler=2 watertight marching steps (mm) paired with palm-only forearm,
+// flush-knee / sculpted-foot lower limbs, and 30 analytical overlapping phalanges:
+// ~262k total tris (261,504 tris; ~6.4x lighter than R89, ~2.4x lighter than R90) while keeping crisp ears, sculpted toes & palms.
 export const STUDIO_SEGMENT_SPECS = Object.freeze([
   { field: 'trunk', part: 'core', id: null, bounds: [0, 215, 789, 1791, -135, 145], step: 5.4, mirror: true, tone: 0 },
   { field: 'upper', part: 'arm', id: 'UpperArm', bounds: [88, 276, 1089, 1465, -93, 89], step: 6.0, mirror: false, tone: 1 },
   { field: 'elbow', part: 'arm', id: 'Forearm', bounds: [152, 323, 745, 1187, -82, 115], step: 4.0, mirror: false, tone: 2, palmOnly: true },
   { field: 'thigh', part: 'leg', id: 'Thigh', bounds: [0, 190, 425, 1005, -125, 117], step: 6.4, mirror: false, tone: 1 },
-  { field: 'knee', part: 'leg', id: 'Shin', bounds: [28, 222, -9, 565, -97, 215], step: 4.2, mirror: false, tone: 2 },
+  { field: 'knee', part: 'leg', id: 'Shin', bounds: [28, 222, -9, 565, -97, 215], step: 3.4, mirror: false, tone: 2 },
 ]);
 
 const STUDIO_ORDERED = [
@@ -500,6 +531,7 @@ function buildFelt04PickingAndSampling(rig, model, JIDX) {
   const STRIDE = 18; // ~6,500 exact surface points across the lightweight ~230k mannequin
   for (const mesh of model.children) {
     const g = mesh.geometry;
+    if (!g?.attributes) continue;
     const pos = g.attributes.position;
     const jAttr = g.attributes.joints04;
     const wAttr = g.attributes.blend04;
@@ -707,8 +739,9 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
       { segmentSlices },
       { surfacePile },
       { bindStudy },
-      { palmOnlyForearmSlices, buildOverlappingPhalanges, lockPalmWeightsToWrist, createExtendedJointLight },
+      { palmOnlyForearmSlices, smoothKneeThighSlices, smoothKneeShinSlices, buildOverlappingPhalanges, lockPalmWeightsToWrist, createExtendedJointLight },
       { createSeamFusingMaterial },
+      { buildFelt04Sneakers, buildFelt04ComicFace },
     ] = await Promise.all([
       import('./felt04/mannequin.js'),
       import('./felt04/mannequin-field.js'),
@@ -716,11 +749,14 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
       import('./felt04/binding.js'),
       import('./felt04-hands.js'),
       import('./felt04-materials.js'),
+      import('./felt04-accessories.js'),
     ]);
 
     const forms = [];
     for (const s of STUDIO_SEGMENT_SPECS) {
-      const slices = s.palmOnly ? palmOnlyForearmSlices() : segmentSlices(s.field);
+      const slices = s.palmOnly
+        ? palmOnlyForearmSlices()
+        : (s.field === 'thigh' ? smoothKneeThighSlices() : (s.field === 'knee' ? smoothKneeShinSlices() : segmentSlices(s.field)));
       const g = sampleSurface(slices, s.part, s.bounds, s.step, s.mirror);
       // Soften excessive baked foot-sole AO slightly so both body surface & 3.5 mm wool strands
       // stay clean without dark smudges when grounded on light mats.
@@ -758,19 +794,43 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
     model.userData.hips = true;
     model.userData.segmented = true;
 
-    // Shared live uniforms for 0 ms switching across all 4 seam-fusing materials.
+    // Shared live uniforms for 0 ms switching across all 4 seam-fusing materials & surface apparel.
     let activeMatId = 'wool-felt';
+    let activeSuitId = 'bare';
+    let activeTopId = 'none';
+    let activeBottomId = 'none';
+    let activeTopColor = FELT04_DEFAULT_TOP_COLOR;
+    let activeBottomColor = FELT04_DEFAULT_BOTTOM_COLOR;
+    let activeShoes = false;
+    let activeFaceId = 'none';
     const defaultMatDef = FELT04_MAT_MAP[activeMatId];
     const matUniforms = {
       uFeltMode: { value: defaultMatDef.mode },
       uFeltBaseCol: { value: new THREE.Color(defaultMatDef.color) },
+      uFeltSuit: { value: 0 },
+      uFeltTop: { value: 0 },
+      uFeltBottom: { value: 0 },
+      uFeltTopCol: { value: new THREE.Color(activeTopColor) },
+      uFeltBottomCol: { value: new THREE.Color(activeBottomColor) },
+      uFeltShoes: { value: 0 },
+      uFeltFace: { value: 0 },
+      uFeltHasMouth: { value: 0 },
+      uFeltCry: { value: 0 },
+    };
+
+    const partCodeOf = ud => {
+      if (ud.part === 'core') return 0;
+      if (ud.part === 'arm') return 1;
+      if (ud.part === 'leg') return /Shin/.test(ud.bone || '') ? 3 : 2;
+      return 4; // finger
     };
 
     const pileMeshes = [];
     let totalTriangles = 0;
     for (const [i, g] of forms.entries()) {
       totalTriangles += (g.index ? g.index.count : g.attributes.position.count) / 3;
-      const mat = createSeamFusingMaterial(matUniforms, 0.8);
+      const partId = partCodeOf(g.userData);
+      const mat = createSeamFusingMaterial(matUniforms, 0.8, partId);
       const body = new THREE.Mesh(g, mat);
       body.name = g.userData.bone || ['Felt04.Form', 'Felt04.LeftArm', 'Felt04.RightArm', 'Felt04.LeftLeg', 'Felt04.RightLeg'][i] || ('Felt04.Part' + i);
       body.castShadow = true;
@@ -781,13 +841,16 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
       // into strand vertex tints, then restore white so uFeltBaseCol drives live material color.
       mat.color.setHex(defaultMatDef.color);
       const isFinger = g.userData.part === 'finger';
-      const pile = surfacePile(body, isFinger ? 2.55 : 3.55, isFinger ? 0.34 : 0.53);
+      // Crisp airy hand-carded wool density (0.60 body, 0.36 fingers) so irregular wisps have
+      // genuine airy background gaps between hairs instead of fusing into a solid rim fog wall!
+      const pile = surfacePile(body, isFinger ? 2.65 : 4.55, isFinger ? 0.36 : 0.60);
       mat.color.setHex(0xffffff);
 
       pile.geometry.userData = { ...g.userData };
       pile.castShadow = false;
       pile.receiveShadow = false;
       pile.userData.feltPile = true;
+      pile.userData.partId = partId;
       pile.userData.maxInstances = pile.geometry.instanceCount;
       body.add(pile);
       pileMeshes.push(pile);
@@ -796,6 +859,29 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
     model.scale.setScalar(0.001);
 
     const rig = bindStudy(model, createExtendedJointLight);
+    // Extend hinge normal-fusion plateau across the full knee/elbow/knuckle cap overlap zone
+    // so smooth non-strand materials (flocked-suede / sculpt-clay / soft-wax) have zero
+    // normal-cliff crease line across the lower patella / cap intersection!
+    const patchHingeLight = src => src.replace(
+      'float nearRing=1.-smoothstep(.08,.94,abs(w-u)/pivot.w);\n    float nearPivot=1.-smoothstep(1.1,1.85,length(v)/pivot.w);\n    float facing=smoothstep(-.38,.34,dot(n,target));\n    return normalize(mix(n,target,.96*nearRing*nearPivot*facing));',
+      `float nearRing=1.-smoothstep(.60,1.22,abs(w-u)/pivot.w);
+    float nearPivot=1.-smoothstep(1.25,1.98,length(v)/pivot.w);
+    float facing=smoothstep(-.48,.20,dot(n,target));
+    return normalize(mix(n,target,.995*nearRing*nearPivot*facing));`
+    );
+    for (const body of model.children) {
+      const prevCompile = body.material.onBeforeCompile;
+      body.material.onBeforeCompile = shader => {
+        prevCompile(shader);
+        shader.vertexShader = patchHingeLight(shader.vertexShader);
+      };
+      const prevKey = body.material.customProgramCacheKey;
+      body.material.customProgramCacheKey = () => prevKey() + '-knee2';
+      body.material.needsUpdate = true;
+      if (body.children[0]?.material?.vertexShader) {
+        body.children[0].material.vertexShader = patchHingeLight(body.children[0].material.vertexShader);
+      }
+    }
     // Lock palm vertices (y <= 840) on palmOnly forearm meshes purely to wrist so moving
     // the 30 overlapping phalanges never stretches or pulls palm skin.
     for (const body of model.children) {
@@ -804,10 +890,104 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
         lockPalmWeightsToWrist(rig, body.children[0].geometry, true);
       }
     }
-    // Shuffle pile instances AFTER bindStudy attaches joints04/blend04/hinge04.
+    // Shuffle pile instances AFTER bindStudy attaches joints04/blend04/hinge04,
+    // and upgrade pile shaders into two-population hand-carded wool (72% plump tangled under-down
+    // tufts dissolving the hard CG edge + 28% airy curly backlit flyaway strands + melange jitter).
     for (let i = 0; i < pileMeshes.length; i++) {
-      shufflePileInstances(pileMeshes[i].geometry, 4049 + i * 97);
+      const pMesh = pileMeshes[i];
+      shufflePileInstances(pMesh.geometry, 4049 + i * 97);
+      pMesh.material.uniforms.uFeltSuit = matUniforms.uFeltSuit;
+      pMesh.material.uniforms.uFeltTop = matUniforms.uFeltTop;
+      pMesh.material.uniforms.uFeltBottom = matUniforms.uFeltBottom;
+      pMesh.material.uniforms.uFeltTopCol = matUniforms.uFeltTopCol;
+      pMesh.material.uniforms.uFeltBottomCol = matUniforms.uFeltBottomCol;
+      pMesh.material.uniforms.uFeltPart = { value: pMesh.userData.partId ?? 0 };
+      pMesh.material.uniforms.uFeltShoes = matUniforms.uFeltShoes;
+      pMesh.material.uniforms.uFeltFace = matUniforms.uFeltFace;
+      pMesh.material.uniforms.uFeltHasMouth = matUniforms.uFeltHasMouth;
+      pMesh.material.uniforms.uFeltCry = matUniforms.uFeltCry;
+      pMesh.material.depthWrite = false;
+      pMesh.material.vertexShader = FELT04_SUIT_GLSL + pMesh.material.vertexShader
+        .replace(
+          'float fly=pow(seed.z,12.);\n  float len=mix(1.38+1.98*thick,1.62,cuff)*(.64+.64*seed.y+.82*fly);\n  if(section>2.5)len*=fibreLength;\n  vec3 tip=(.8*along+comb)*len;\n  vec3 curl=across*len*(.2+.32*seed.w);',
+          `// Three-population hand-carded needle-felt wool (NO glowing Fresnel fog wall, NO bald CAD edge!):
+  // 1) 77% short close-hugging matted nap (0.2-0.5 mm): tactile surface wool weave
+  // 2) 18% clumped mid-length fuzzy loft (0.8-2.8 mm): uneven organic woolen contour
+  // 3) 5% sparse wild curly flyaway whiskers (3.1-6.6 mm): distinct curling fibers w/ airy dark gaps!
+  float fly = pow(seed.z, 12.0);
+  float clumpField = feltNoise3(anchor * 0.085);
+  float isMid = smoothstep(0.75, 0.80, seed.z);
+  float isWild = smoothstep(0.945, 0.962, seed.z);
+  float wildPow = pow(clamp((seed.z - 0.945) / 0.055, 0.0, 1.0), 1.15);
+  float clumpGain = 0.62 + 0.78 * smoothstep(0.24, 0.80, clumpField);
+  float len = mix(1.38+1.98*thick, 1.62, cuff) * mix(
+    0.36 + 0.34 * seed.y,
+    mix((0.68 + 0.56 * seed.y) * clumpGain, 0.96 + 1.05 * wildPow, isWild),
+    isMid
+  );
+  if(section>2.5) len *= fibreLength;
+  vec3 tip = (mix(0.92, 0.64, isWild) * along + mix(0.22, 0.08, isWild) * comb) * len;
+  vec3 curl = across * len * mix(0.32 + 0.38 * seed.w, 0.48 + 0.62 * seed.w, isMid);`
+        )
+        .replace(
+          'point=p+n*len*(-.05+(.53+lengthBias+.68*fly)*t-.32*t*t)+tip*t+curl*sin(4.1*t);\n  vec3 dir=n*len*(.53+lengthBias+.68*fly-.64*t)+tip+curl*4.1*cos(4.1*t);\n  radius=(.047+.048*seed.w+.014*thick)*(1.-.92*t);\n  bright=(.75+.68*seed.w)*(.92+.39*t);\n  if(section>2.5)radius*=1.33;\n  alpha=.77-.42*t;',
+          `float lift = mix(0.42, mix(0.66, 0.96 + 0.18 * wildPow, isWild), isMid) + lengthBias * 0.55;
+  float waveF = mix(4.0, mix(5.0, 5.8, isWild), isMid);
+  point = p + n * len * (-0.08 + lift * t - 0.24 * t * t) + tip * t + curl * sin(waveF * t + seed.x * 6.283);
+  vec3 dir = n * len * (lift - 0.48 * t) + tip + curl * waveF * cos(waveF * t + seed.x * 6.283);
+  float baseR = mix(0.080 + 0.050 * seed.w, mix(0.110 + 0.065 * seed.w, 0.155 + 0.105 * seed.w, isWild), isMid);
+  radius = baseR * (1.0 - mix(0.72, 0.78, isWild) * t);
+  if(section>2.5) radius *= 1.15;
+  bright = (0.82 + 0.32 * seed.w) * (0.94 + 0.15 * t);
+  alpha = mix(0.38 - 0.32 * t, mix(0.60 - 0.52 * t, 0.86 - 0.70 * t, isWild), isMid);`
+        )
+        .replace(
+          'world.xy+=offset*position.x*radius*length(modelViewMatrix[1].xyz);',
+          `// Coverage-AA minimum pixel width prevents WebGL from dropping thin curly wool whiskers
+  // at both macro and full-body distances while keeping delicate wispy alpha falloff!
+  float _viewH = (projectionMatrix[3][3] > 0.5 ? 2.0 : 2.0 * max(-world.z, 0.05)) / max(projectionMatrix[1][1], 0.01);
+  float _pxM = _viewH / 720.0;
+  float _physW = radius * length(modelViewMatrix[1].xyz);
+  float _minW = _pxM * mix(0.20, mix(0.42, 0.58, isWild), isMid);
+  float _drawW = max(_physW, _minW);
+  float _covFloor = mix(0.07, mix(0.14, 0.34, isWild), isMid);
+  alpha *= clamp(_physW / max(_drawW, 1e-7), _covFloor, 1.0);
+  world.xy += offset * position.x * _drawW;`
+        )
+        .replace(
+          'if(cuff>.5){col=tone;ao=1.;}',
+          `if(cuff>.5){col=tone;ao=1.;}
+  float _ss=0.; col=evalFelt04Suit(anchor, axis, col, _ss, 1.0);
+  // Clean milky-ivory raw-wool melange + soft rosy cheek tufts + cocoa brow tufts!
+  float mCloud = feltNoise3(anchor * 0.042);
+  col *= mix(vec3(0.935, 0.912, 0.885), vec3(1.055, 1.045, 1.030), clamp(fract(seed.w * 1.73 + seed.x * 0.59) * 0.68 + mCloud * 0.35, 0.0, 1.0));
+  if (uFeltFace > 0.5 && anchor.y > 1590.0 && anchor.z > 70.0) {
+    float cD = length(vec2((abs(anchor.x) - 36.5) / 17.0, (anchor.y - 1622.0) / 12.5));
+    float cM = pow(clamp(1.0 - cD, 0.0, 1.0), 1.45);
+    col = mix(col, vec3(0.84, 0.30, 0.24), cM * 0.44);
+  }`
+        )
+        .replace(
+          'vec3 illumination=vec3(.26,.215,.208)+vec3(1.02,1.,.98)*soft*soft;\n  illumination+=vec3(.14,.085,.06)*max(-N.y,0.);\n  vec3 velvet=(clay?vec3(.1):vec3(.54,.39,.24))*(.53*edge+rim);\n  if(section>2.5)velvet*=.14+.86*sqrt(col);',
+          `float wrapSoft = clamp(0.56 + 0.44 * dot(N, light), 0.0, 1.0);
+  vec3 illumination = vec3(0.32, 0.308, 0.295) + vec3(0.70, 0.692, 0.680) * pow(wrapSoft, 1.35);
+  illumination += vec3(0.10, 0.092, 0.084) * max(-N.y, 0.0);
+  // Matte body-matched ivory wool transmission (clean off-white wisps, ZERO straw tint or bright fog!)
+  vec3 velvet = (clay ? vec3(0.08) : (col * vec3(0.20, 0.192, 0.184))) * (0.20 * edge + 0.34 * rim);`
+        )
+        .replace('gl_Position=projectionMatrix*world;', `bool hideShoeFuzz = uFeltShoes > 0.5 && anchor.y < 86.0;
+  float fax = abs(anchor.x);
+  bool hideEyeBrowFuzz = uFeltFace > 0.5 && anchor.z > 72.0 && fax > 9.5 && fax < 50.0 && anchor.y > 1638.0 && anchor.y < 1698.0;
+  bool hideMouthFuzz = uFeltFace > 0.5 && uFeltHasMouth > 0.5 && anchor.z > 82.0 && fax < 25.0 && anchor.y > 1574.0 && anchor.y < 1612.0;
+  bool hideCryFuzz = uFeltFace > 0.5 && uFeltCry > 0.5 && anchor.z > 76.0 && fax > 18.0 && fax < 41.0 && anchor.y > 1598.0 && anchor.y < 1656.0;
+  if (hideShoeFuzz || hideEyeBrowFuzz || hideMouthFuzz || hideCryFuzz) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  gl_Position=projectionMatrix*world;`);
+      pMesh.material.needsUpdate = true;
     }
+
+    // Build external 3D Retro Runner sneakers (bound to heel->toe DQ rig) & full 03 comic expression rig.
+    const sneakers = buildFelt04Sneakers(rig, model, matUniforms);
+    const comicFace = buildFelt04ComicFace(rig, forms[0]);
 
     const root = new THREE.Group();
     root.name = 'Pose Studio · Next 04 Character';
@@ -843,8 +1023,61 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
       activeMatId = next;
       matUniforms.uFeltMode.value = def.mode;
       matUniforms.uFeltBaseCol.value.setHex(def.color);
+      comicFace.setMaterial(next);
       applyPileState();
       return def;
+    }
+    function setSuit(id) {
+      const next = normalizeFelt04Suit(id);
+      const def = FELT04_SUIT_MAP[next];
+      activeSuitId = next;
+      matUniforms.uFeltSuit.value = def.mode;
+      return def;
+    }
+    function setTop(id) {
+      const next = normalizeFelt04Top(id);
+      const def = FELT04_TOP_MAP[next];
+      activeTopId = next;
+      matUniforms.uFeltTop.value = def.mode;
+      return def;
+    }
+    function setBottom(id) {
+      const next = normalizeFelt04Bottom(id);
+      const def = FELT04_BOTTOM_MAP[next];
+      activeBottomId = next;
+      matUniforms.uFeltBottom.value = def.mode;
+      return def;
+    }
+    function setTopColor(hex) {
+      const next = normalizeFelt04Hex(hex, FELT04_DEFAULT_TOP_COLOR);
+      activeTopColor = next;
+      matUniforms.uFeltTopCol.value.set(next);
+      return next;
+    }
+    function setBottomColor(hex) {
+      const next = normalizeFelt04Hex(hex, FELT04_DEFAULT_BOTTOM_COLOR);
+      activeBottomColor = next;
+      matUniforms.uFeltBottomCol.value.set(next);
+      return next;
+    }
+    function setShoes(on) {
+      activeShoes = !!on;
+      matUniforms.uFeltShoes.value = activeShoes ? 1 : 0;
+      sneakers.setVisible(activeShoes);
+      return activeShoes;
+    }
+    function setFace(id) {
+      const next = normalizeFelt04Face(id);
+      activeFaceId = next;
+      matUniforms.uFeltFace.value = next === 'bead' ? 1 : 0;
+      comicFace.setVisible(next === 'bead');
+      return next;
+    }
+    function setFaceExpr(expr) {
+      const st = comicFace.setExpr(expr);
+      matUniforms.uFeltHasMouth.value = st.mouth && st.mouth !== 'none' ? 1 : 0;
+      matUniforms.uFeltCry.value = st.eye === 'cry' ? 1 : 0;
+      return st;
     }
     function setPileLod(ratio) {
       const next = THREE.MathUtils.clamp(Number(ratio) || 0, 0, 1);
@@ -875,6 +1108,8 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
       disposed = true;
       lastPickingCleanup?.();
       lastPickingCleanup = null;
+      sneakers.dispose();
+      comicFace.dispose();
       root.removeFromParent();
       kin.proxyRoot.removeFromParent();
       for (const body of model.children) {
@@ -924,7 +1159,7 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
     };
 
     const unsupportedCapabilities = [
-      'Next 03 穿搭、发型与漫画表情（保留 Next 04 无衣无面极简人偶素体）',
+      'Next 03 宽松穿搭与发型（改用 Next 04 贴身纯色自由搭配；完整 03 表情已支持）',
       'Next 03 18 种画风滤镜（改用 4 种专属零接缝融接材质实时切换）',
       'Next 03 参数化体型与肩胛滑移（切回 Next 03 自动恢复原数据）',
     ];
@@ -956,13 +1191,34 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
       fingerFocusRig,
       unsupportedCapabilities,
       materials: FELT04_MATERIALS,
+      suits: FELT04_SUITS,
+      tops: FELT04_TOPS,
+      bottoms: FELT04_BOTTOMS,
+      topSwatches: FELT04_TOP_SWATCHES,
+      bottomSwatches: FELT04_BOTTOM_SWATCHES,
       get feltMaterial() { return activeMatId; },
+      get feltSuit() { return activeSuitId; },
+      get feltTop() { return activeTopId; },
+      get feltBottom() { return activeBottomId; },
+      get feltTopColor() { return activeTopColor; },
+      get feltBottomColor() { return activeBottomColor; },
+      get feltShoes() { return activeShoes; },
+      get feltFace() { return activeFaceId; },
+      get faceExpr() { return comicFace.state; },
       setMaterial,
+      setSuit,
+      setTop,
+      setBottom,
+      setTopColor,
+      setBottomColor,
+      setShoes,
+      setFace,
+      setFaceExpr,
       thumb,
       caps: {
         wardrobe: false,
         hair: false,
-        face: false,
+        face: true,
         bodyShape: false,
         fingers: true,
         scapula03: false,

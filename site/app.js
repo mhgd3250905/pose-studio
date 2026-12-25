@@ -21,7 +21,18 @@ import { createSmplxImporter, looksLikeSmplxJson } from './smplx-import.js';
 import { createCameraRig, LENS_CATALOG, LENS_MAP, DEFAULT_LENS_ID } from './camera-rig.js';
 import { createAgentWorld, worldSchema } from './agent-world.js';
 import { createCameraTrack, cameraTrackSchema } from './camera-track.js';
-import { FELT04_MATERIALS, FELT04_MAT_IDS, FELT04_MAT_MAP, normalizeFelt04Material } from './felt04-materials.js';
+import {
+  FELT04_MATERIALS, FELT04_MAT_IDS, FELT04_MAT_MAP,
+  FELT04_SUITS, FELT04_SUIT_IDS, FELT04_SUIT_MAP,
+  FELT04_TOPS, FELT04_TOP_IDS, FELT04_TOP_MAP,
+  FELT04_BOTTOMS, FELT04_BOTTOM_IDS, FELT04_BOTTOM_MAP,
+  FELT04_DEFAULT_TOP_COLOR, FELT04_DEFAULT_BOTTOM_COLOR,
+  FELT04_TOP_SWATCHES, FELT04_BOTTOM_SWATCHES,
+  FELT04_FACE_IDS,
+  normalizeFelt04Material, normalizeFelt04Suit,
+  normalizeFelt04Top, normalizeFelt04Bottom, normalizeFelt04Hex,
+  normalizeFelt04Face,
+} from './felt04-materials.js';
 
 // 2026-12-06 rom-r2「生理限位」：开关改为按人体关节活动范围限位（rom.js，swing-twist 判定，替换逐欧拉轴硬夹的「解剖学限位」）。
 //   默认开、记在 localStorage ps4-rom（?rom=0 本页强制关，不写入）；底版/动画/预设/分享码原样载入，超限则对该姿势临时关并标红；分享码加 rom:1（lim 保留）。
@@ -829,17 +840,24 @@ function syncFaceUI() {
   if ($('faceMouthSel')) $('faceMouthSel').value = cur.mouth;
   if ($('faceBrowSel')) $('faceBrowSel').value = cur.brow;
 }
+function applyActiveFaceExpr(expr) {
+  if (!activeCharCaps().face) return;
+  if (activeChar?.kind === 'felt04') activeChar.setFaceExpr?.(expr);
+  else toonCtrl?.setFaceExpr?.(expr);
+}
 function restoreFaceExpr(next) {
   faceExpr = normalizeFace(next);
-  if (activeCharCaps().face) toonCtrl?.setFaceExpr?.(faceExpr);
+  applyActiveFaceExpr(faceExpr);
   syncFaceUI();
   dispatchEvent(new Event('ps-face'));
   return { ...faceExpr };
 }
-function setFaceExpr(patch, { undoable = true, silent = false } = {}) {
+function setFaceExpr(patch, { undoable = true, silent = false, autoShow = false } = {}) {
   const next = normalizeFace({ ...faceExpr, ...(patch || {}) });
-  if (next.eye === faceExpr.eye && next.mouth === faceExpr.mouth && next.brow === faceExpr.brow) return { ...faceExpr };
+  const needShow = activeChar?.kind === 'felt04' && feltFace === 'none' && (autoShow || !silent);
+  if (!needShow && next.eye === faceExpr.eye && next.mouth === faceExpr.mouth && next.brow === faceExpr.brow) return { ...faceExpr };
   if (undoable && ready) pushUndo();
+  if (needShow) setFeltFace('bead', { silent: true });
   restoreFaceExpr(next);
   if (ready) emit('change');
   if (!silent) toast('表情：' + faceSummaryName(faceExpr));
@@ -1287,10 +1305,24 @@ async function initModel(gltf, apparel) {
   try { const { initLibrary } = await import('./lib.js'); await initLibrary(PS, restored); } catch (e) { console.error('library failed', e); toast('姿势库加载失败：' + e.message); }
   const urlChar = (QS.get('char') || QS.get('character') || '').toLowerCase();
   const urlFeltMat = QS.get('feltMat') || QS.get('feltMaterial') || '';
+  const urlFeltSuit = QS.get('feltSuit') || '';
+  const urlFeltTop = QS.get('feltTop') || '';
+  const urlFeltBottom = QS.get('feltBottom') || '';
+  const urlFeltTopColor = QS.get('feltTopColor') || '';
+  const urlFeltBottomColor = QS.get('feltBottomColor') || '';
+  const hasUrlShoes = QS.has('feltShoes');
+  const hasUrlFace = QS.has('feltFace');
   if (!feltTrial && !window.__STUDIO_ONLINE__ && (urlChar === 'felt04' || urlChar === 'next04')) {
     try {
       await activateFelt04({ preservePose: true, persistActive: false, silent: true });
       if (urlFeltMat) setFeltMaterial(urlFeltMat, { silent: true });
+      if (urlFeltSuit) setFeltSuit(urlFeltSuit, { silent: true, syncDefaults: !hasUrlShoes && !hasUrlFace });
+      if (urlFeltTop) setFeltTop(urlFeltTop, { silent: true });
+      if (urlFeltBottom) setFeltBottom(urlFeltBottom, { silent: true });
+      if (urlFeltTopColor) setFeltTopColor(urlFeltTopColor, { silent: true });
+      if (urlFeltBottomColor) setFeltBottomColor(urlFeltBottomColor, { silent: true });
+      if (hasUrlShoes) setFeltShoes(/^(1|true|yes|on)$/i.test(QS.get('feltShoes')), { silent: true });
+      if (hasUrlFace) setFeltFace(QS.get('feltFace'), { silent: true });
     }
     catch (e) { console.error('felt04 url init failed', e); toast('Next 04 毛毡加载失败：' + e.message); }
   }
@@ -3496,7 +3528,15 @@ function initCamPad() {
 // New studio documents share the pose format. Keep face in the existing fe field.
 function currentLook() {
   return {
-    ...(activeChar?.kind === 'felt04' ? { character: 'felt04', feltMaterial } : {}),
+    ...(activeChar?.kind === 'felt04' ? {
+      character: 'felt04',
+      feltMaterial,
+      ...(feltSuit !== 'bare' ? { feltSuit } : {}),
+      ...(feltTop !== 'none' ? { feltTop, feltTopColor } : {}),
+      ...(feltBottom !== 'none' ? { feltBottom, feltBottomColor } : {}),
+      ...(feltShoes ? { feltShoes: true } : {}),
+      ...(feltFace !== 'none' ? { feltFace } : {}),
+    } : {}),
     art: artStyle, scene: liveScene,
     wardrobe: wardrobe ? { ...wardrobe.selection, colors: wardrobe.colors } : null,
     hair: { ...hairState },
@@ -3532,8 +3572,15 @@ function restoreLook(look) {
           await switchToNative({ preservePose: true, persistActive: false, silent: true });
         }
       }
-      if (look.feltMaterial && activeChar?.kind === 'felt04') {
-        setFeltMaterial(look.feltMaterial, { silent: true });
+      if (activeChar?.kind === 'felt04') {
+        if (look.feltMaterial) setFeltMaterial(look.feltMaterial, { silent: true });
+        setFeltSuit(look.feltSuit ?? 'bare', { silent: true });
+        setFeltTop(look.feltTop ?? 'none', { silent: true });
+        setFeltBottom(look.feltBottom ?? 'none', { silent: true });
+        if (look.feltTopColor) setFeltTopColor(look.feltTopColor, { silent: true });
+        if (look.feltBottomColor) setFeltBottomColor(look.feltBottomColor, { silent: true });
+        setFeltShoes(!!look.feltShoes, { silent: true });
+        setFeltFace(look.feltFace ?? 'none', { silent: true });
       }
       // Restore bone lengths synchronously, before interpreting a saved pelvis
       // offset. Clothing can finish loading later without moving the skeleton.
@@ -3616,6 +3663,17 @@ function shareLink(code = exportCode()) {
   } else if (activeChar?.kind === 'felt04') {
     url.searchParams.set('char', 'felt04');
     if (feltMaterial !== 'wool-felt') url.searchParams.set('feltMat', feltMaterial);
+    if (feltSuit !== 'bare') url.searchParams.set('feltSuit', feltSuit);
+    if (feltTop !== 'none') {
+      url.searchParams.set('feltTop', feltTop);
+      url.searchParams.set('feltTopColor', feltTopColor.replace(/^#/, ''));
+    }
+    if (feltBottom !== 'none') {
+      url.searchParams.set('feltBottom', feltBottom);
+      url.searchParams.set('feltBottomColor', feltBottomColor.replace(/^#/, ''));
+    }
+    if (feltShoes) url.searchParams.set('feltShoes', '1');
+    if (feltFace !== 'none') url.searchParams.set('feltFace', feltFace);
   }
   if (BODY) url.searchParams.set('body', nextBody || BODY);
   else if (RAW_MODEL) url.searchParams.set('model', RAW_MODEL);
@@ -3757,6 +3815,18 @@ function getCharacterInfo() {
     caps: { ...activeCharCaps() },
     feltMaterial: c?.kind === 'felt04' ? (c.feltMaterial || feltMaterial) : null,
     feltMaterials: FELT04_MATERIALS,
+    feltSuit: c?.kind === 'felt04' ? (c.feltSuit || feltSuit) : null,
+    feltSuits: FELT04_SUITS,
+    feltTop: c?.kind === 'felt04' ? (c.feltTop || feltTop) : 'none',
+    feltBottom: c?.kind === 'felt04' ? (c.feltBottom || feltBottom) : 'none',
+    feltTopColor: c?.kind === 'felt04' ? (c.feltTopColor || feltTopColor) : FELT04_DEFAULT_TOP_COLOR,
+    feltBottomColor: c?.kind === 'felt04' ? (c.feltBottomColor || feltBottomColor) : FELT04_DEFAULT_BOTTOM_COLOR,
+    feltTops: FELT04_TOPS,
+    feltBottoms: FELT04_BOTTOMS,
+    feltTopSwatches: FELT04_TOP_SWATCHES,
+    feltBottomSwatches: FELT04_BOTTOM_SWATCHES,
+    feltShoes: c?.kind === 'felt04' ? !!(c.feltShoes ?? feltShoes) : false,
+    feltFace: c?.kind === 'felt04' ? (c.feltFace || feltFace) : 'none',
     pendingCharRef: pendingCharRef ? { ...pendingCharRef } : null,
   };
 }
@@ -3892,6 +3962,7 @@ async function switchCharacter(nextChar, { ref = null, preservePose = true, pers
     activeChar = nextChar;
     applyCharacterLights(nextChar.kind);
     if (nextChar.applyHands) nextChar.applyHands(handPose, customFingers);
+    if (nextChar.setFaceExpr) nextChar.setFaceExpr(faceExpr);
   }
 
   // Re-attach shared 3D joint markers & notes cleanly without duplicates.
@@ -4169,9 +4240,38 @@ function showMissingCharDialog(charRef, { assetName = '' } = {}) {
 
 let felt04ModPromise = null;
 let feltMaterial = normalizeFelt04Material(QS.get('feltMat') || QS.get('feltMaterial') || 'wool-felt');
+let feltSuit = normalizeFelt04Suit(QS.get('feltSuit') || 'bare');
+let feltTop = normalizeFelt04Top(QS.get('feltTop') || 'none');
+let feltBottom = normalizeFelt04Bottom(QS.get('feltBottom') || 'none');
+let feltTopColor = normalizeFelt04Hex(QS.get('feltTopColor'), FELT04_DEFAULT_TOP_COLOR);
+let feltBottomColor = normalizeFelt04Hex(QS.get('feltBottomColor'), FELT04_DEFAULT_BOTTOM_COLOR);
+let feltShoes = QS.has('feltShoes')
+  ? /^(1|true|yes|on)$/i.test(QS.get('feltShoes'))
+  : !!FELT04_SUIT_MAP[feltSuit]?.defaultShoes;
+let feltFace = QS.has('feltFace')
+  ? normalizeFelt04Face(QS.get('feltFace'))
+  : (FELT04_SUIT_MAP[feltSuit]?.defaultFace || 'none');
+
 function felt04Label() {
-  const def = FELT04_MAT_MAP[feltMaterial] || FELT04_MAT_MAP['wool-felt'];
-  return `Next 04 ${def.name}`;
+  const matDef = FELT04_MAT_MAP[feltMaterial] || FELT04_MAT_MAP['wool-felt'];
+  const suitDef = FELT04_SUIT_MAP[feltSuit];
+  if (suitDef && suitDef.id !== 'bare') return `Next 04 ${matDef.name} · ${suitDef.name}`;
+  const parts = [];
+  if (feltTop !== 'none') parts.push(FELT04_TOP_MAP[feltTop]?.short || feltTop);
+  if (feltBottom !== 'none') parts.push(FELT04_BOTTOM_MAP[feltBottom]?.short || feltBottom);
+  return parts.length ? `Next 04 ${matDef.name} · ${parts.join('+')}` : `Next 04 ${matDef.name}`;
+}
+function applyFelt04AppearanceToChar(charObj) {
+  if (!charObj || charObj.kind !== 'felt04') return;
+  charObj.setMaterial?.(feltMaterial);
+  charObj.setSuit?.(feltSuit);
+  charObj.setTop?.(feltTop);
+  charObj.setBottom?.(feltBottom);
+  charObj.setTopColor?.(feltTopColor);
+  charObj.setBottomColor?.(feltBottomColor);
+  charObj.setShoes?.(feltShoes);
+  charObj.setFace?.(feltFace);
+  charObj.setFaceExpr?.(faceExpr);
 }
 function setFeltMaterial(id, { silent = false } = {}) {
   const next = normalizeFelt04Material(id);
@@ -4183,6 +4283,117 @@ function setFeltMaterial(id, { silent = false } = {}) {
   if (!silent && changed) onLookChange();
   return FELT04_MAT_MAP[next];
 }
+function setFeltSuit(id, { silent = false, syncDefaults = false } = {}) {
+  const next = normalizeFelt04Suit(id);
+  const def = FELT04_SUIT_MAP[next];
+  let changed = next !== feltSuit;
+  feltSuit = next;
+  if (next === 'bruce-lee' || syncDefaults) {
+    if (feltTop !== 'none') { feltTop = 'none'; changed = true; }
+    if (feltBottom !== 'none') { feltBottom = 'none'; changed = true; }
+  }
+  if (syncDefaults && def) {
+    if (feltShoes !== !!def.defaultShoes) { feltShoes = !!def.defaultShoes; changed = true; }
+    const nextFace = def.defaultFace || 'none';
+    if (feltFace !== nextFace) { feltFace = nextFace; changed = true; }
+  }
+  applyFelt04AppearanceToChar(activeChar);
+  dispatchEvent(new CustomEvent('ps-character', { detail: getCharacterInfo() }));
+  invalidateStage();
+  if (!silent && changed) onLookChange();
+  return def;
+}
+function setFeltTop(id, { silent = false } = {}) {
+  const next = normalizeFelt04Top(id);
+  let changed = next !== feltTop;
+  feltTop = next;
+  if (next !== 'none' && feltSuit !== 'bare') { feltSuit = 'bare'; changed = true; }
+  applyFelt04AppearanceToChar(activeChar);
+  dispatchEvent(new CustomEvent('ps-character', { detail: getCharacterInfo() }));
+  invalidateStage();
+  if (!silent && changed) onLookChange();
+  return FELT04_TOP_MAP[next];
+}
+function setFeltBottom(id, { silent = false } = {}) {
+  const next = normalizeFelt04Bottom(id);
+  let changed = next !== feltBottom;
+  feltBottom = next;
+  if (next !== 'none' && feltSuit !== 'bare') { feltSuit = 'bare'; changed = true; }
+  applyFelt04AppearanceToChar(activeChar);
+  dispatchEvent(new CustomEvent('ps-character', { detail: getCharacterInfo() }));
+  invalidateStage();
+  if (!silent && changed) onLookChange();
+  return FELT04_BOTTOM_MAP[next];
+}
+function setFeltOutfitPreset(presetId, { silent = false } = {}) {
+  let changed = false;
+  if (presetId === 'short-set') {
+    if (feltSuit !== 'bare') { feltSuit = 'bare'; changed = true; }
+    if (feltTop !== 'short-sleeve') { feltTop = 'short-sleeve'; changed = true; }
+    if (feltBottom !== 'shorts') { feltBottom = 'shorts'; changed = true; }
+  } else if (presetId === 'long-set') {
+    if (feltSuit !== 'bare') { feltSuit = 'bare'; changed = true; }
+    if (feltTop !== 'long-sleeve') { feltTop = 'long-sleeve'; changed = true; }
+    if (feltBottom !== 'long-pants') { feltBottom = 'long-pants'; changed = true; }
+  } else {
+    return setFeltSuit('bare', { silent, syncDefaults: true });
+  }
+  applyFelt04AppearanceToChar(activeChar);
+  dispatchEvent(new CustomEvent('ps-character', { detail: getCharacterInfo() }));
+  invalidateStage();
+  if (!silent && changed) onLookChange();
+  return { feltSuit, feltTop, feltBottom, feltTopColor, feltBottomColor };
+}
+function setFeltTopColor(hex, { silent = false, live = false, autoEnable = false } = {}) {
+  const next = normalizeFelt04Hex(hex, feltTopColor);
+  let changed = next !== feltTopColor;
+  feltTopColor = next;
+  if (autoEnable && (feltTop === 'none' || feltSuit !== 'bare')) {
+    feltSuit = 'bare';
+    if (feltTop === 'none') feltTop = 'short-sleeve';
+    changed = true;
+  }
+  applyFelt04AppearanceToChar(activeChar);
+  if (!live) dispatchEvent(new CustomEvent('ps-character', { detail: getCharacterInfo() }));
+  invalidateStage();
+  if (!silent && !live && changed) onLookChange();
+  return next;
+}
+function setFeltBottomColor(hex, { silent = false, live = false, autoEnable = false } = {}) {
+  const next = normalizeFelt04Hex(hex, feltBottomColor);
+  let changed = next !== feltBottomColor;
+  feltBottomColor = next;
+  if (autoEnable && (feltBottom === 'none' || feltSuit !== 'bare')) {
+    feltSuit = 'bare';
+    if (feltBottom === 'none') feltBottom = 'shorts';
+    changed = true;
+  }
+  applyFelt04AppearanceToChar(activeChar);
+  if (!live) dispatchEvent(new CustomEvent('ps-character', { detail: getCharacterInfo() }));
+  invalidateStage();
+  if (!silent && !live && changed) onLookChange();
+  return next;
+}
+function setFeltShoes(on, { silent = false } = {}) {
+  const next = !!on;
+  const changed = next !== feltShoes;
+  feltShoes = next;
+  if (activeChar?.kind === 'felt04') activeChar.setShoes?.(next);
+  dispatchEvent(new CustomEvent('ps-character', { detail: getCharacterInfo() }));
+  invalidateStage();
+  if (!silent && changed) onLookChange();
+  return next;
+}
+function setFeltFace(id, { silent = false } = {}) {
+  const next = normalizeFelt04Face(id);
+  const changed = next !== feltFace;
+  feltFace = next;
+  if (activeChar?.kind === 'felt04') activeChar.setFace?.(next);
+  dispatchEvent(new CustomEvent('ps-character', { detail: getCharacterInfo() }));
+  invalidateStage();
+  if (!silent && changed) onLookChange();
+  return next;
+}
 function loadFelt04Mod() {
   if (!felt04ModPromise) felt04ModPromise = import('./felt04-character.js');
   return felt04ModPromise;
@@ -4192,7 +4403,7 @@ async function activateFelt04({ preservePose = true, persistActive = true, silen
   if (window.__STUDIO_ONLINE__) throw new Error('在线演示版暂不支持独立 Next 04 毛毡素体');
   if (activeChar?.kind === 'felt04') {
     pendingCharRef = null;
-    activeChar.setMaterial?.(feltMaterial);
+    applyFelt04AppearanceToChar(activeChar);
     if (persistActive) {
       const ref = { kind: 'felt04', id: 'felt04', name: activeChar.name, mappingVersion: activeChar.mappingVersion || 2 };
       loadVrmMods().then(({ vrmStore }) => vrmStore.setActiveRef(ref)).catch(() => {});
@@ -4204,7 +4415,7 @@ async function activateFelt04({ preservePose = true, persistActive = true, silen
   try {
     const { loadFelt04Character } = await loadFelt04Mod();
     const feltChar = await loadFelt04Character({ renderer, rawRender, nativePelvisRest });
-    feltChar.setMaterial?.(feltMaterial);
+    applyFelt04AppearanceToChar(feltChar);
     const ref = { kind: 'felt04', id: 'felt04', name: feltChar.name, mappingVersion: feltChar.mappingVersion || 2 };
     await switchCharacter(feltChar, { ref, preservePose, persistActive, silent });
     return { ok: true, id: 'felt04' };
@@ -4298,7 +4509,27 @@ const characterCtrl = {
   get isFelt04() { return activeChar?.kind === 'felt04'; },
   get feltMaterial() { return feltMaterial; },
   get feltMaterials() { return FELT04_MATERIALS; },
+  get feltSuit() { return feltSuit; },
+  get feltSuits() { return FELT04_SUITS; },
+  get feltTop() { return feltTop; },
+  get feltBottom() { return feltBottom; },
+  get feltTopColor() { return feltTopColor; },
+  get feltBottomColor() { return feltBottomColor; },
+  get feltTops() { return FELT04_TOPS; },
+  get feltBottoms() { return FELT04_BOTTOMS; },
+  get feltTopSwatches() { return FELT04_TOP_SWATCHES; },
+  get feltBottomSwatches() { return FELT04_BOTTOM_SWATCHES; },
+  get feltShoes() { return feltShoes; },
+  get feltFace() { return feltFace; },
   setFeltMaterial,
+  setFeltSuit,
+  setFeltTop,
+  setFeltBottom,
+  setFeltOutfitPreset,
+  setFeltTopColor,
+  setFeltBottomColor,
+  setFeltShoes,
+  setFeltFace,
   get isCustom() { return !!activeChar && activeChar.kind !== 'native'; },
   get vrm() { return activeChar?.kind === 'vrm' ? activeChar.vrm : null; },
   get caps() { return activeCharCaps(); },
@@ -4742,7 +4973,7 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', lens = null, roll = n
   const prevArt = artStyle;
   if (activeCharCaps().artStyles && useArt !== prevArt) toonCtrl?.setArtStyle?.(useArt);
   const prevFace = expr ? { ...faceExpr } : null;
-  if (activeCharCaps().face && expr) toonCtrl?.setFaceExpr?.(expr);
+  if (activeCharCaps().face && expr) applyActiveFaceExpr(expr);
   const blurOverride = (!blur || blur === 'auto') ? null : blur;
   const lensInfo = cameraRig?.syncLensToRenderer(cam, useLensId, center, blurOverride);
 
@@ -4794,7 +5025,7 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', lens = null, roll = n
       toonCtrl?.setArtStyle?.(prevArt);
       applySceneTheme();
     }
-    if (activeCharCaps().face && prevFace) toonCtrl?.setFaceExpr?.(prevFace);
+    if (activeCharCaps().face && prevFace) applyActiveFaceExpr(prevFace);
   }
 
   if (anno && annoOn) drawAnno(g, cam, w, renH);
@@ -5486,9 +5717,13 @@ function agentDescribe() {
     ...(isNextStudio ? { studio: 'next', body: nextBody, character: activeChar?.kind === 'felt04' ? 'felt04' : 'next03',
       characters: [
         { id: 'next03', name: 'Next 03', default: true, note: '默认可换装人体，支持体型、发型、表情与 18 种画风' },
-        { id: 'felt04', name: 'Next 04 毛毡', independent: true, note: '独立融接素体（39 闭合部件：9 躯干四肢 + 30 重叠指节，51 骨点，~230k 轻量网格），支持 4 种零接缝融接材质（wool-felt / flocked-suede / sculpt-clay / soft-wax）、动作库、动捕、运镜、8 个 3D 实景与透明抠图；关闭 Next 03 穿搭/表情/发型/18 画风/体型' },
+        { id: 'felt04', name: 'Next 04 毛毡', independent: true, note: '独立融接素体（39 闭合部件：9 躯干四肢 + 30 重叠指节，51 骨点，~262k 轻量网格含平顺膝部与雕刻脚型），支持 4 种零接缝融接材质（wool-felt / flocked-suede / sculpt-clay / soft-wax）、纯色贴身四件自由混搭与任意调色（feltTop/feltBottom/feltTopColor/feltBottomColor）、李小龙连体涂装（feltSuit）、外置 3D 跑鞋（feltShoes）、完整 03 豆豆眼漫画表情系统（feltFace + look.face）、15 关节聚焦手指编辑、动作库、动捕、运镜、8 个 3D 实景与透明抠图；自动隔离 Next 03 宽松穿搭/发型/18 画风/体型' },
       ],
       feltMaterials: FELT04_MATERIALS.map(({ id, name, short, usesPile, sub }) => ({ id, name, short, usesPile, sub })),
+      feltSuits: FELT04_SUITS.map(({ id, name, short, defaultShoes, defaultFace, sub }) => ({ id, name, short, defaultShoes, defaultFace, sub })),
+      feltTops: FELT04_TOPS.map(({ id, name, short }) => ({ id, name, short })),
+      feltBottoms: FELT04_BOTTOMS.map(({ id, name, short }) => ({ id, name, short })),
+      feltFaces: [...FELT04_FACE_IDS],
       defaults: agentDefaults,
       ik: { targets: Object.keys(IKCH), torsoDelta: [-1, 1], scapula03: [-1, 1] } } : {}),
     coordinateSystem: '+X model-left, +Y up, +Z front, units meters; Euler XYZ local degrees; T-pose rest = 0 deg',
@@ -5522,7 +5757,7 @@ function agentDescribe() {
       defaults:bodyShape.defaults, state:bodyShape.state, measurements:bodyShape.measurements() } : { available:false },
     hair: { available: !!toonCtrl?.setHair, styles: HAIR_STYLES, colors: HAIR_COLORS, caps: CAP_COLORS,
       capStyles: [...CAP_COLOR_STYLES], state: { ...hairState } },
-    face: { available: !!toonCtrl?.face, presets: FACE_PRESETS, eyes: FACE_EYES.map(({ id, name }) => ({ id, name })), mouths: FACE_MOUTHS.map(({ id, name }) => ({ id, name })), brows: FACE_BROWS, expr: { ...faceExpr } },
+    face: { available: !!(toonCtrl?.face || activeCharCaps().face), presets: FACE_PRESETS, eyes: FACE_EYES.map(({ id, name }) => ({ id, name })), mouths: FACE_MOUTHS.map(({ id, name }) => ({ id, name })), brows: FACE_BROWS, expr: { ...faceExpr } },
     views: Object.keys(VIEW_DIR).concat(['video']),
     romProfiles: ROMJ.PROFILES,
   };
@@ -5716,9 +5951,19 @@ function checkAgentSpec(spec) {
   }
   if (C.zoom != null && !(Number.isFinite(C.zoom) && C.zoom > 0)) throw new Error('camera.zoom 应大于 0');
   const L = spec.look || {};
-  fields('look', L, ['character','feltMaterial','art','scene','wardrobe','hair','face','bodyShape']);
+  fields('look', L, ['character','feltMaterial','feltSuit','feltTop','feltBottom','feltTopColor','feltBottomColor','feltShoes','feltFace','art','scene','wardrobe','hair','face','bodyShape']);
   choice('look.character', L.character, ['next03','felt04','native']);
   choice('look.feltMaterial', L.feltMaterial, FELT04_MAT_IDS);
+  choice('look.feltSuit', L.feltSuit, FELT04_SUIT_IDS);
+  choice('look.feltTop', L.feltTop, FELT04_TOP_IDS);
+  choice('look.feltBottom', L.feltBottom, FELT04_BOTTOM_IDS);
+  for (const ck of ['feltTopColor', 'feltBottomColor']) {
+    if (L[ck] !== undefined && !(typeof L[ck] === 'string' && /^#?[0-9a-f]{3}([0-9a-f]{3})?$/i.test(L[ck].trim()))) {
+      throw new Error(`look.${ck} 需要六位十六进制颜色，例如 #355c87`);
+    }
+  }
+  if (L.feltShoes !== undefined && typeof L.feltShoes !== 'boolean') throw new Error('look.feltShoes 需要布尔值');
+  choice('look.feltFace', L.feltFace, FELT04_FACE_IDS);
   const shape = L.bodyShape;
   let shapePatch;
   if (shape !== undefined) {
@@ -5766,7 +6011,7 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
   let keySamples;
   const warnings = [];
   const fresh = isNextStudio && reset && !poseOnly;
-  let outfit, shapePatch;
+  let outfit, shapePatch, hasExplicitFace = false;
   if (isNextStudio) {
     if (!wardrobe || nextBody !== 'next3') throw new Error('新版工作台缺少 Next 03 服装资源');
     shapePatch = checkAgentSpec(spec);
@@ -5785,6 +6030,7 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
         if (parsed.pose.look.wardrobe) agentOutfit(parsed.pose.look.wardrobe, true);
       }
     }
+    hasExplicitFace = spec.look?.face !== undefined;
     if (fresh) {
       const d = agentDefaults, L = spec.look || {};
       spec = { ...spec, rom: { ...d.rom, ...spec.rom } };
@@ -5803,8 +6049,15 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
       } else if (wantNative && activeChar?.kind !== 'native') {
         await switchToNative({ preservePose: !fresh, persistActive: false, silent: true });
       }
-      if (fresh && wantFelt04 && !spec.look?.feltMaterial && !spec.code) {
-        setFeltMaterial('wool-felt', { silent: true });
+      if (fresh && wantFelt04 && !spec.code) {
+        if (!spec.look?.feltMaterial) setFeltMaterial('wool-felt', { silent: true });
+        if (!spec.look?.feltSuit) setFeltSuit('bare', { silent: true });
+        if (!spec.look?.feltTop) setFeltTop('none', { silent: true });
+        if (!spec.look?.feltBottom) setFeltBottom('none', { silent: true });
+        if (!spec.look?.feltTopColor) setFeltTopColor(FELT04_DEFAULT_TOP_COLOR, { silent: true });
+        if (!spec.look?.feltBottomColor) setFeltBottomColor(FELT04_DEFAULT_BOTTOM_COLOR, { silent: true });
+        if (spec.look?.feltShoes === undefined) setFeltShoes(false, { silent: true });
+        if (!spec.look?.feltFace) setFeltFace('none', { silent: true });
       }
     }
     if (spec.look?.wardrobe && activeCharCaps().wardrobe) outfit = agentOutfit(spec.look.wardrobe);
@@ -5932,8 +6185,20 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
     }
     if (spec.look && typeof spec.look === 'object') {
       const L = spec.look;
-      if (L.feltMaterial && activeChar?.kind === 'felt04') {
-        setFeltMaterial(L.feltMaterial, { silent: true });
+      if (activeChar?.kind === 'felt04') {
+        if (L.feltMaterial) setFeltMaterial(L.feltMaterial, { silent: true });
+        if (L.feltSuit) {
+          setFeltSuit(L.feltSuit, {
+            silent: true,
+            syncDefaults: L.feltShoes === undefined && L.feltFace === undefined && !L.feltTop && !L.feltBottom,
+          });
+        }
+        if (L.feltTop !== undefined) setFeltTop(L.feltTop, { silent: true });
+        if (L.feltBottom !== undefined) setFeltBottom(L.feltBottom, { silent: true });
+        if (L.feltTopColor) setFeltTopColor(L.feltTopColor, { silent: true });
+        if (L.feltBottomColor) setFeltBottomColor(L.feltBottomColor, { silent: true });
+        if (L.feltShoes !== undefined) setFeltShoes(L.feltShoes, { silent: true });
+        if (L.feltFace) setFeltFace(L.feltFace, { silent: true });
       }
       if (L.art && activeCharCaps().artStyles) {
         const art = restoreArt(L.art);
@@ -5968,6 +6233,9 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
       }
       if (L.hair && typeof L.hair === 'object' && activeCharCaps().hair) setHairStyle(L.hair, { silent: true });
       if (activeCharCaps().face) {
+        if (activeChar?.kind === 'felt04' && hasExplicitFace && L.feltFace === undefined) {
+          setFeltFace('bead', { silent: true });
+        }
         if (typeof L.face === 'string') {
           if (FACE_PRESETS.some(x => x.id === L.face)) setFacePreset(L.face, { silent: true, undoable: false });
           else warnings.push(`未知表情预设: ${L.face}`);

@@ -1,51 +1,59 @@
-# Next 04 · R89 毛毡人偶接手说明
+# Next 04 · 独立融接素体与毛毡人偶说明（R92 最新）
 
-2026-12-24，用户确认当前素体作为后续优化的起点。后续人体研发优先做 Next 04。沿用 `main`，从 R88 `b749c70` 进入 R89。用 `git log -1 --format=%H --grep="(round 89)"` 定位本次保存。轮次与发布范围见[版本索引](VERSIONS.md)。
+Next 04 已作为**独立内置人体角色**完整接入 Pose Studio V4 工作台、动捕管线、CLI 与外部 Skill（日常默认人体仍为 Next 03，两者与 VRM 1.0 并列共存）。轮次演进与提交定位见[版本总索引](VERSIONS.md)与[迭代台账](CHANGELOG.md)。
 
-## 接手先看这里
+## V4 工作台现状与完整能力（R92）
 
-在仓库根目录运行 `node tools/studio-server.mjs site 8994`。如果已有本地服务，沿用实际端口。打开下方站姿链接，确认地址里有 **`joints=split`**。按 X 切换骨骼，点关节点，拖旋转环或三轴滑块。点「分色检查」查看每个部件的边界，再切回毛毡看接缝。刷新会丢掉本页的试摆角度。
+核心模块：[felt04-character.js](../site/felt04-character.js)（39 部件几何构建、51 骨点映射、GPU 拾取代理与 124 万根 3 层毛丝）、[felt04-hands.js](../site/felt04-hands.js)（30 重叠指节、平顺膝部切片与雕刻脚型场）、[felt04-materials.js](../site/felt04-materials.js)（4 种零接缝融接材质与躯体表皮涂装着色器）、[felt04-accessories.js](../site/felt04-accessories.js)（外置 3D 复古跑鞋与完整 03 漫画表情曲面投影）。
 
-**保留用户认可的形体。** 先看修长匀称的站姿、肩颈线、自然手型和足部轮廓。保持素体无衣裤、鞋、帽和头发。以手臂精度样件为造型参照，保留柔软可见的毛纤维。只在大幅弯折处让部件相互嵌入，避免抬手牵起腋下、抬腿拉扯躯干。头颈、脊柱、掌指和脚部保持连续，逐节硬拆曾造成颈根台阶、手指变粗和脚掌断层。
-
-| 复查动作 | 从哪里看 | 需要保留的效果 |
-|---|---|---|
-| 站姿、转头侧倾、低头 | 正面和斜侧面 | 颈根顺着肩线过渡，头部转动不拉高肩尖 |
-| 屈肘、转腕、手指、踝与前掌 | 关节特写，切换左右侧 | 手指可逐节调角度，掌根及脚踝保持连续 |
-| 高抬腿、侧抬腿、横叉、后伸腿 | 正侧面和分色检查 | 腿根嵌在髋内，大腿前侧跟腿转，下沿不出现台阶 |
-| 深蹲 | 侧面特写，再转向斜后方 | 骨盆底部不在大腿下多出一截，左右髋随各自屈曲调整 |
-
-## 修改位置与验证
-
-以下文件均在 `site/felt04/`。从 `standing.js` 的 `segmented` 分支进入，`study.js` 把表面和绒毛装到同一模型。几何以毫米生成，整体缩放到米。
-
-- **形体**　`segments.js` 组装九块，`mannequin-field.js` 定义分件边界，`mannequin.js` 采样。手脚细节查看 `hand-form.js` 和 `foot-field.js`。
-- **关节**　`articulation.js` 定义骨架和权重，`rig-editor.js` 管编辑、撤销与姿势。`hips.js` 管髋部预设、臀部随动和落地计算，`binding.js` 的 `tuck04` 与 `thigh04` 在屈髋时分别收起骨盆下缘、补足腿根。修改时同步检查本体、投影和绒毛根部。
-- **毛毡**　`fabric.js` 和 `plush.js` 负责表面与绒毛，`joint-light.js` 协调肘膝接缝受光。用分色视图先排查几何，再检查材质。
-- **复测**　先运行下节两项测试。浏览器测试可用 `CHROMIUM_PATH` 指定 Chrome。重点比对 `out/felt04-rig/segmented-squat.png`、`segmented-neck.png`、`segmented-leftHand.png`、`segmented-leftFoot.png`。这些图由本地测试生成。
-- **后续建议**　先连续拖动关节，复查单侧屈髋叠加外展、扭转与深蹲的中间角度。尚无自动碰撞、关节限位或脚底锁定。舞蹈三动作目前在早期穿衣试验中，当前素体仍需单独验收。工作台集成、保存和导出需另行安排。
-
-## V4 工作台与 CLI 独立角色接入（R91 轻量化与融接材质升级）
-
-Next 04 独立融接素体已通过 [felt04-character.js](../site/felt04-character.js)、[felt04-hands.js](../site/felt04-hands.js) 与 [felt04-materials.js](../site/felt04-materials.js) 接入 Pose Studio V4 工作台（与 Next 03、VRM 并列，完全隔离 Next 03 的穿搭、表情、发型、体型与 18 种画风）：
-
-- **39 块轻量闭合网格与 30 重叠指节**：9 块躯干四肢轻量化至 ~216k 面（保留 Euler=2 闭合与清晰耳廓/脚趾/掌形）+ 30 块解析光滑椭圆重叠指节（~14k 面，全角色总计 **~230k 面**，较 R89 减面 7.3×、较 R90 减面 2.75×）；全部 30 个指节与肘膝共用扩展 `light04` 法线融接场，张开修长平整无指尖翘起，握拳四指并齐贴掌、拇指自然横向包覆。
+- **39 块轻量闭合网格与形体细节（261,504 面，全 Euler=2 水密）**：
+  - 9 块躯干四肢轻量化闭合网格 + 30 块解析光滑椭圆重叠指节（总计 **~262k 面**，较 R89 减面 6.4×、较 R90 减面 2.4×，缓存切换约 5 ms）；全部 30 个指节与肘膝共用扩展 `light04` 法线融接场，张开修长平整无指尖翘起，握拳四指并齐贴掌、拇指自然横向包覆，并在 V4 工作台完整支持「编辑手指」15 关节聚焦点位交互。
+  - **光滑材质膝部零接痕修形**：通过 `smoothKneeThighSlices` / `smoothKneeShinSlices` 与扩展膝部法线融接场（`r = 62`），在保持 51 mm 深蹲防开缝重叠的前提下，消除 `flocked-suede` / `sculpt-clay` / `soft-wax` 站姿与屈膝时的髌骨下 U 形接痕。
+  - **雕刻解剖轮廓脚型**：`sculptedStudioFootField`（`3.4 mm` 采样）塑造 C2 平滑足缘、自然前掌展开与 5 枚柔和圆润脚趾过渡，站姿平贴地面 `y = 0`。
 - **4 种零接缝融接材质（0 ms 实时切换）**：
-  - `wool-felt`（**手工毛毡**，默认）：三平面羊毛纹 + 39 部件均匀洗牌微绒 LOD。
+  - `wool-felt`（**手工毛毡**，默认）：温润米白生羊毛底色（`#f5f0e8`）、三通道手工针毡法线/微孔肌理与暖色内部羊毛多散射，配 **124 万根三层 3D 卷曲毛丝**（77% 贴体绒底 + 18% 簇状蓬松层 + 5% 稀疏卷曲长飞毛，按交互/导出自动 LOD，在深色舞台与浅色/透明背景下均保持轻盈毛边）及毛毡颗粒暖腮红。
   - `flocked-suede`（**麂皮植绒**）：0 毛丝绘制开销、细腻短绒丝绒掠射光，60fps 丝滑。
   - `sculpt-clay`（**素烧陶泥**）：0 毛丝绘制开销、哑光矿砂微粒与包裹漫反射，重叠区如泥坯手捏融接。
   - `soft-wax`（**柔雾软蜡**）：0 毛丝绘制开销、磨砂半透蜡质与明暗交界次表面暖色散射。
-- **工作台切换**：在 `/?studio=next` 左栏「造型 → 人物角色」点击「**Next 04 毛毡**」，在卡片内一键切换 4 种融接材质，或直接打开 [工作台直达链接](http://127.0.0.1:8994/?studio=next&char=felt04)（可附加 `&feltMat=flocked-suede|sculpt-clay|soft-wax`）。切入后可直接使用 Studio 动作库、作品库、分享码、动捕面板（含原视频动态运镜与一键直出成片）、8 个 3D 实景（推荐 `felt-stage` 毛毡小舞台）、IK/ROM、2 前脚掌与 30 重叠指节。
-- **CLI 与 Skill 调用**：`apply`、`patch`、`animate` 与 `mocap run` 均支持 `--char felt04` 与 `--felt-mat <ID>`（或 JSON `look.character: "felt04"`, `look.feltMaterial`）：
+- **贴身纯色四件自由混搭、李小龙涂装与外置 3D 跑鞋**：
+  - **纯色贴身四件自由混搭（0 ms · 0 穿模 · 0 跨部串色）**：采用与躯体表皮一体的 rest-mm 着色器（含 `uFeltPart` 部件隔离防深蹲/高踢腿串色）——**上装**可选 `none` / `short-sleeve`（圆领短袖）/ `long-sleeve`（圆领长袖），**下装**可选 `none` / `shorts`（膝上短裤）/ `long-pants`（及踝长裤），内置 7 组精选色卡与任意 RGB 调色盘；`wool-felt` 模式下 124 万根 3D 卷曲毛丝同步染成对应纯色并带 ±3 mm 针毡毛边交错。
+  - **经典李小龙功夫连体涂装（`bruce-lee`）**：明黄紧身连体服（立领、前中拉链、肩臂与体侧/腿外贯通黑杠）。
+  - **外置 3D 复古跑鞋（`feltShoes`）**：复古黄黑慢跑鞋，像素级抗锯齿交叉侧纹与立体交叉黑鞋带，绑定 `heel → toe` 双四元数前掌弯折。
+- **完整 03 豆豆眼漫画表情系统（`feltFace: "bead"` + `look.face`）**：
+  - 完整移植 Next 03 的 **12 眼型 × 12 嘴型 × 5 眉型 × 12 套快捷预设**，由 `buildFelt04ComicFace` 按 Next 04 真实前脸三角网格精确重心投影贴合（与鼻梁、额头和下颌严丝合缝）。
+  - 在 `wool-felt` 下自动采用亮面黑曜石玻璃珠豆豆眼、暖色毛毡色板、动态眼眉/嘴部飞毛清退与羊毛腮红；在 `flocked-suede` / `sculpt-clay` / `soft-wax` 下自动切换潮玩哑光配色；支持工作台 `[穿搭] [表情]` 页签、一键「素面 / 五官」切换、关键帧换表情、分享码与 CLI。
+- **工作台入口与分享链接**：
+  - 在 `/?studio=next` 左栏「造型 → 人物角色」点击「**Next 04 毛毡**」即可切换，或直接打开 `/?studio=next&char=felt04`（可附加 `&feltMat=...&feltTop=short-sleeve&feltBottom=shorts&feltTopColor=c2483c&feltBottomColor=282e38&feltFace=bead`）。
+  - 完整复用动作库、作品库、分享码、动捕面板（含原视频动态运镜与一键直出成片）、8 个 3D 实景（推荐 `felt-stage`）、`transparent` 透明抠图、IK/ROM、2 前脚掌与 30 重叠指节；自动隔离 Next 03 的宽松穿搭、发型、参数化体型与 18 种画风。
+- **CLI 与 Skill 调用**：`apply`、`patch`、`animate` 与 `mocap run` 均支持 `--char felt04`、`--felt-mat`、`--felt-suit <bare|bruce-lee|short-set|long-set>`、`--felt-top`、`--felt-bottom`、`--felt-top-color`、`--felt-bottom-color`、`--felt-shoes <on|off>`、`--felt-face <none|bead>` 与 `--face <preset>`：
   ```powershell
-  node tools/pose-cli.mjs apply --recipe stage-airchair --char felt04 --felt-mat flocked-suede --theme felt-stage --ground --no-daemon --out out/felt04-studio/airchair.png --inspect out/felt04-studio/check.png
-  node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --char felt04 --felt-mat sculpt-clay --theme felt-stage --strip out/felt04-studio/flip.png --no-daemon
-  node tools/pose-cli.mjs mocap run "<动捕目录>" --out-dir out/mocap/felt04 --char felt04 --felt-mat soft-wax --scene felt-stage --qa-only
+  # 纯色贴身四件自由混搭 + 自由调色 + 漫画表情
+  node tools/pose-cli.mjs apply --recipe stage-airchair --char felt04 --felt-mat wool-felt --felt-top short-sleeve --felt-top-color "#c2483c" --felt-bottom shorts --felt-bottom-color "#282e38" --face laugh --theme felt-stage --ground --no-daemon --out out/felt04-studio/solid.png --inspect out/felt04-studio/check.png
+  # 麂皮植绒 + 李小龙功夫连体 + 3D 跑鞋
+  node tools/pose-cli.mjs apply --recipe stage-airchair --char felt04 --felt-mat flocked-suede --felt-suit bruce-lee --face effort --theme felt-stage --ground --no-daemon --out out/felt04-studio/bruce.png
+  # 连续动画分步图
+  node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --char felt04 --felt-mat wool-felt --felt-suit long-set --felt-top-color "#2f598a" --felt-bottom-color "#1d222b" --face cool --theme felt-stage --strip out/felt04-studio/flip.png --no-daemon
+  # RGB 动捕重定向直接渲染为 Next 04
+  node tools/pose-cli.mjs mocap run "<动捕目录>" --out-dir out/mocap/felt04 --char felt04 --felt-mat soft-wax --felt-suit short-set --face smile --scene felt-stage --qa-only
   ```
+- **端到端验收测试**：运行 `node tests/felt04-studio.mjs` 验证 39 块水密网格（Euler=2）、4 种材质切换、纯色混搭/李小龙涂装/3D 跑鞋、03 漫画表情、15 关节手指编辑、分享码往返与 CLI `apply`/`animate` 全链路。
 
-以下「全身关节试验」是 R89 独立调试入口，保持原样不变。其后的肩髋样件、连续素体与早期穿衣页仅供对照。旧分段髋实验 `docs/NEXT-04.md`、Next 03 的 `wool-felt` 画风和 `felt-stage` 场景与此分开维护。
+---
 
-## 全身关节试验
+## R89 独立调试页与历史试验入口（仅供几何对照与底层调试）
+
+以下独立调试入口保留 R89 原始 9 块高密几何与独立骨架试验环境，用于底层形体/关节回归核对（刷新会清空当前试摆角度）。旧的 2026-12-12 分段髋 GLB 实验 [NEXT-04.md](NEXT-04.md)、Next 03 的 `wool-felt` 画风与 `felt-stage` 场景均与此分开维护。
+
+### 底层几何与关节源码（`site/felt04/`）
+
+在仓库根目录运行 `node tools/studio-server.mjs site 8994`（或沿用已有本地端口）。从 `standing.js` 的 `segmented` 分支进入，`study.js` 把表面和绒毛装到同一模型。几何以毫米生成，整体缩放到米。
+
+- **形体**　`segments.js` 组装九块，`mannequin-field.js` 定义分件边界，`mannequin.js` 采样。手脚基础参考见 `hand-form.js` 与 `foot-field.js`（V4 工作台版的手指/平顺膝部/雕刻脚型覆盖位于 `site/felt04-hands.js`）。
+- **关节**　`articulation.js` 定义骨架和权重，`rig-editor.js` 管独立页的编辑、撤销与姿势。`hips.js` 管髋部预设、臀部随动和落地计算，`binding.js` 的 `tuck04` 与 `thigh04` 在屈髋时分别收起骨盆下缘、补足腿根。
+- **毛毡基础**　`fabric.js` 和 `plush.js` 负责独立调试页的表面与绒毛，`joint-light.js` 协调肘膝接缝受光。用分色视图先排查几何，再检查材质。
+- **复查重点**　保持修长匀称的站姿、肩颈过渡、自然手型和足部轮廓；在独立调试页按 X 切换骨骼、点「分色检查」观察部件边界，运行 `node tests/felt04-segments.mjs` 与 `node tests/felt04-rig.mjs` 复测底层几何与交互。
+
+### 全身关节试验
 
 [从正常站姿开始](http://127.0.0.1:8994/felt04/standing.html?joints=split) · [深蹲侧面特写](http://127.0.0.1:8994/felt04/standing.html?joints=split&pose=squat) · [直接查看后伸腿](http://127.0.0.1:8994/felt04/standing.html?joints=split&pose=extend)
 
@@ -55,7 +63,7 @@ Next 04 独立融接素体已通过 [felt04-character.js](../site/felt04-charact
 - 大腿根嵌入骨盆，前侧随股骨旋转。深蹲时左右两侧根据各自的屈髋角度收起骨盆下缘，同时补足大腿根下沿。站姿不触发这项修形。侧抬腿下沿补偿和臀部随动仍然保留。部件允许重叠，接触区调整受光和绒毛方向，没有自动碰撞或关节限位。
 - 运行 `node tests/felt04-segments.mjs` 检查闭合、权重、前侧覆盖和落地。运行 `node tests/felt04-rig.mjs` 检查交互和预设。旧版入口继续使用各自的几何与骨骼权重。
 
-## 髋部与双肩分件试验
+### 髋部与双肩分件试验
 
 [直接看侧抬腿下沿](http://127.0.0.1:8994/felt04/standing.html?rig=1&hip=split&pose=side)。大腿向外抬时，按骨盆向下的方向补足腿根下缘，向膝盖逐渐收细。此修形独立于臀部随动开关，腿根仍只绑定同侧大腿。普通站姿、纯前抬与深蹲预设不启用这项补偿。骨骼交互测试会读取实际画面，检查下沿高差。
 
@@ -67,13 +75,13 @@ Next 04 独立融接素体已通过 [felt04-character.js](../site/felt04-charact
 
 运行 `node tests/felt04-hip.mjs` 检查曲面、权重、随动方向、髋心重叠和五种姿势的落地高度。运行 `node tests/felt04-rig.mjs` 检查骨骼编辑、撤销和分件视图。
 
-## 肩部分件试验
+### 肩部分件试验
 
 [打开左臂平举特写](http://127.0.0.1:8994/felt04/standing.html?rig=1&shoulder=split)。在右栏选下垂、斜下、平举、斜上或举过头顶，切换时保留观察角度。每个预设都从站姿开始，锁骨不动。可直接拖动 Z 侧摆，按 X 显示骨骼，点「分色检查」查看躯干和上臂各自的轮廓。
 
 躯干和两条手臂各自封闭。锁骨带动肩端，上臂转动不牵动胸侧。交界处用同一组局部法线过渡受光和绒毛朝向，保留两块独立的表面。旋转时保留绒毛。这里只试验双肩，无碰撞模拟。运行 `node tests/felt04-shoulder.mjs` 检查曲面闭合、肩部重叠和骨骼权重。
 
-## 纯毛毡人体 · 关节试弯
+### 纯毛毡人体 · 关节试弯
 
 [直接编辑骨骼](http://127.0.0.1:8994/felt04/standing.html?rig=1) · [正常站姿](http://127.0.0.1:8994/felt04/standing.html) · [手臂精度样件](http://127.0.0.1:8994/felt04/atelier.html)
 
@@ -83,7 +91,7 @@ Next 04 独立融接素体已通过 [felt04-character.js](../site/felt04-charact
 
 运行 `node tests/felt04-rig.mjs` 检查交互和六组姿势，`node tests/felt04-mannequin.mjs` 检查曲面和权重，`node tests/felt04-figure.mjs` 检查站姿各视角。测试图位于 `out/felt04-rig/` 和 `out/felt04-form/`。
 
-## 早期穿衣人偶 · 工作台试验
+### 早期穿衣人偶 · 工作台试验
 
 [本机桌面试摆](http://127.0.0.1:8994/?studio=next&trial=1&felt04=1&anim=base-tpose&mobile=0) · [三个动作的关节数据](../site/felt04/poses.js) · [独立的分段髋关节旧实验](NEXT-04.md)
 

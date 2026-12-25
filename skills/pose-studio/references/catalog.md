@@ -7,11 +7,28 @@
 | ID | 名称 | 说明 |
 |---|---|---|
 | `next03` | Next 03（默认） | 默认可换装连续人体，支持 12 项参数化体型、全套穿搭、发型、表情与 18 种画风 |
-| `felt04` | Next 04 融接素体 | 独立轻量化融接素体（39 闭合部件：9 躯干四肢 + 30 重叠指节，51 骨点，~230k 面），支持 4 种专属零接缝融接材质（`--felt-mat wool-felt\|flocked-suede\|sculpt-clay\|soft-wax`），完整复用 Studio 动作库、2 前脚掌、30 指节、动捕运镜、8 个 3D 实景（推荐 `felt-stage`）与 `transparent` 透明抠图；自动隔离 Next 03 穿搭/表情/发型/体型/18 画风 |
+| `felt04` | Next 04 融接素体 | 独立轻量化融接素体（39 闭合部件：9 躯干四肢 + 30 重叠指节，51 骨点，~262k 面，含平滑零接痕膝部与雕刻解剖脚型），支持 4 种专属零接缝融接材质、躯体表皮纯色四件自由混搭与任意改色、李小龙功夫连体涂装、外置 3D 复古跑鞋及完整 03 豆豆眼漫画表情系统；完整复用 Studio 动作库、2 前脚掌、30 指节（含 15 关节聚焦编辑）、动捕运镜、8 个 3D 实景（推荐 `felt-stage`）与 `transparent` 透明抠图；自动隔离 Next 03 宽松穿搭/发型/体型/18 画风 |
+
+### Next 04 专属造型字段（`look.*` 与 CLI 快捷参数）
+
+| JSON 字段 (`look.*`) | CLI 参数 | 可选值与说明 |
+|---|---|---|
+| `feltMaterial` | `--felt-mat` | `wool-felt`（默认，米白手工针毡羊毛 + 3 层 124 万根卷曲飞毛与暖色腮红）、`flocked-suede`（麂皮植绒）、`sculpt-clay`（素烧陶泥）、`soft-wax`（柔雾软蜡） |
+| `feltSuit` | `--felt-suit` | 快捷预设：`bare`（素体）、`bruce-lee`（李小龙功夫连体，默认配跑鞋与五官）、CLI 另有 `short-set`（短袖短裤）与 `long-set`（长袖长裤） |
+| `feltTop` | `--felt-top` | 贴身纯色上装：`none`、`short-sleeve`（圆领短袖）、`long-sleeve`（圆领长袖） |
+| `feltBottom` | `--felt-bottom` | 贴身纯色下装：`none`、`shorts`（膝上短裤）、`long-pants`（及踝长裤） |
+| `feltTopColor` / `feltBottomColor` | `--felt-top-color` / `--felt-bottom-color` | 任意 `#RRGGBB` 十六进制纯色（如 `#c2483c`、`#282e38`），0 穿模、0 跨部串色、毛毡 3D 飞毛同步染色 |
+| `feltShoes` | `--felt-shoes` | `true`/`false`（CLI `on`/`off`）：外置 3D 复古跑鞋开关（含前掌弯折） |
+| `feltFace` | `--felt-face` | `none`（极简素面）或 `bead`（开启完整 03 漫画表情；传 `look.face` 或 `--face` 会自动开启） |
+| `face` | `--face` | 与 Next 03 共用 12 套预设与 `eye`/`mouth`/`brow` 对象组合，见下方[表情 `look.face`](#表情-lookface) |
 
 ```powershell
-node tools/pose-cli.mjs apply --recipe stage-airchair --char felt04 --felt-mat flocked-suede --theme felt-stage --ground --no-daemon --out out/demo/felt04-airchair.png
-node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --char felt04 --felt-mat sculpt-clay --theme felt-stage --strip out/demo/felt04-flip.png --no-daemon
+# Next 04 纯色贴身混搭 + 自由配色 + 漫画表情
+node tools/pose-cli.mjs apply --recipe stage-airchair --char felt04 --felt-mat wool-felt --felt-top short-sleeve --felt-top-color "#c2483c" --felt-bottom shorts --felt-bottom-color "#282e38" --face laugh --theme felt-stage --ground --no-daemon --out out/demo/felt04-solid.png
+# Next 04 麂皮植绒 + 李小龙功夫连体 + 3D 跑鞋
+node tools/pose-cli.mjs apply --recipe stage-airchair --char felt04 --felt-mat flocked-suede --felt-suit bruce-lee --face effort --theme felt-stage --ground --no-daemon --out out/demo/felt04-bruce.png
+# Next 04 连续动画分步图
+node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --char felt04 --felt-mat wool-felt --felt-suit long-set --felt-top-color "#2f598a" --felt-bottom-color "#1d222b" --face cool --theme felt-stage --strip out/demo/felt04-flip.png --no-daemon
 ```
 
 ```json
@@ -164,8 +181,8 @@ Next 03 全部专用单品（推荐街头叠穿可直接覆盖 `top` / `bottom`�
 
 可用 `open` 张开、`relaxed` 放松、`support` 撑地、`fist` 握拳、`grip` 抓握、`point` 指向、`victory` 剪刀手、`like` 点赞、`pinch` 捏合。要改变单根手指，参见[手型和手指](joint-axes.md#手型和手指)。
 
-## 表情 `look.face`
-用字符串选择以下预设，例如 `"face": "smile"`。
+## 表情 `look.face`（CLI `--face`）
+Next 03 与独立 Next 04 融接素体共用本套表情系统（对 Next 04 传入 `--face <preset>` 或 `look.face` 会自动开启五官，传 `--felt-face none` 可切回极简素面）。用字符串选择以下预设，例如 `"face": "smile"` 或 `--face smile`。
 
   `classic` (经典), `smile` (开心), `laugh` (大笑), `cool` (酷帅), `effort` (发力), `wink` (俏皮), `surprise` (惊讶), `blank` (呆萌), `pout` (气鼓鼓), `furious` (暴怒), `sob` (委屈哭), `cry` (大哭)
 

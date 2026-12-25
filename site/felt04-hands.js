@@ -6,15 +6,110 @@
 import * as THREE from './vendor/three.module.min.js';
 import { digits, limbField } from './felt04/hand-form.js';
 import { oppositeGeometry } from './felt04/mannequin.js';
+import { makeSlices, segmentSlices } from './felt04/mannequin-field.js';
 
 const V3 = THREE.Vector3;
 const sin63 = Math.sin(0.63);
 const cos63 = Math.cos(0.63);
 
+const SN9 = Math.sin(Math.PI / 20);
+const CS9 = Math.cos(Math.PI / 20);
+
 function mix(a, b, t) { return a + (b - a) * t; }
+function clamp(x, a = 0, b = 1) { return Math.max(a, Math.min(b, x)); }
 function ease(a, b, x) {
-  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  const t = clamp((x - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
+}
+function smin(a, b, k) {
+  const h = Math.max(k - Math.abs(a - b), 0);
+  return Math.min(a, b) - h * h / (4 * k);
+}
+function bell(x) { return Math.exp(-x * x); }
+function ellipsoid(x, y, z, a, b, c) {
+  x /= a; y /= b; z /= c;
+  return (Math.sqrt(x * x + y * y + z * z) - 1) * Math.min(a, b, c);
+}
+
+// Smooth anatomical sculpted foot SDF for Studio Next 04 (local left-foot mm: origin on floor
+// below ankle, +Z forward, -X medial/big toe, +X lateral/pinky toe).
+// Eliminates the boxy lateral 5th-metatarsal lump and rough chopped toe slits of the raw
+// coarse-sampled field, delivering one flowing organic silhouette from heel through arch to
+// five softly nestled rounded toes (matches ankle & grounding bounds 100%).
+function sculptedStudioFootField(x, y, z) {
+  // 1) Smooth ankle & Achilles column matching legField(90..115) transition
+  const rAnk = 26 + 3 * ease(70, 92, y) + 2 * ease(92, 122, y);
+  const aAnk = y < 49 ? (49 - y) / 29 : (y > 122 ? (y - 122) / 20 : 0);
+  const ax = x / rAnk, az = z / (36 + 3 * ease(89, 64, y));
+  let d = (Math.sqrt(ax * ax + az * az + aAnk * aAnk) - 1) * rAnk;
+
+  // 2) Flowing C2-smooth medial (-X) and lateral (+X) foot margins with authentic barefoot
+  //    ball-of-foot flare (sleek heel & arch waist widening gracefully across metatarsals —
+  //    ZERO angular lateral lump, ZERO narrow sock-last pinch!)
+  const xMed = -29.5 + 4.4 * bell((z - 38) / 34) - 16.0 * ease(36, 138, z);
+  const xLat = 29.5 + 21.0 * ease(-16, 128, z) - 2.6 * ease(134, 174, z);
+  const cx = 0.5 * (xMed + xLat);
+  const hw = Math.max(18, 0.5 * (xLat - xMed));
+  const u = (x - cx) / hw; // -1 medial edge, +1 lateral edge
+
+  // Smooth anatomical metatarsal-ridge curve zFront(x) positioned slightly behind toe tips
+  // so the 5 sculpted rounded toe domes emerge cleanly in an authentic parabolic cascade!
+  const sLat = clamp((x + 31) / 74, -0.35, 1.15);
+  const zFront = 180.0 - 2.5 * sLat - 27.0 * sLat * sLat;
+
+  // Smooth heel cup (rear) and gently curved metatarsal forefoot ridge (front)
+  const endBack = Math.max(0, (-22 - z) / 36);
+  const frontR = 26 - 3 * clamp(sLat, 0, 1);
+  const endFront = Math.max(0, (z - (zFront - frontR)) / frontR);
+  const end = Math.max(endBack, endFront);
+
+  // Natural dorsal instep wedge (highest medially, tapering smoothly across forefoot & toes)
+  const midArch = ease(-8, 46, z) * (1 - ease(58, 118, z));
+  const arch = midArch * ease(0.30, -0.82, u);
+  const instepTop = 70 - 38 * ease(-8, 140, z) + 8.5 * arch - 4.4 * u;
+  const toeTop = 22.0 - 5.0 * clamp(sLat, 0, 1);
+  const top = mix(instepTop, toeTop, ease(122, 174, z));
+  const bottom = -6.0 + 22.0 * arch;
+  const halfH = Math.max(6.8, 0.5 * (top - bottom));
+  const v = (y - bottom) / halfH - 1;
+
+  // Clean elliptical planform preserving full anatomical forefoot width (no 7% shrink!)
+  const u2 = u * u, e2 = end * end;
+  const hull = (Math.sqrt(u2 + e2 + v * v) - 1) * Math.min(hw, halfH);
+  d = smin(d, hull, 25);
+
+  // Subtle ankle malleoli & extensor tendon sweep (softened for sculpted elegance)
+  d = smin(d, ellipsoid(x + 23.5, y - 75, z - 4, 9.5, 12.5, 13.5), 10);
+  d = smin(d, ellipsoid(x - 23.5, y - 64, z + 9, 10.5, 14.5, 14.5), 11);
+  d = smin(d, ellipsoid(x, y - 60, z + 30, 15, 29, 13), 10);
+
+  // 3) Five plump, softly sculpted anatomical rounded toe domes kissing snugly along the
+  //    parabolic cascade: unmistakable big-toe prominence + gentle rounded inter-toe
+  //    scallops from top-down, grounded flat on y=0 (ZERO craft-knife V-slit, ZERO sock blob!)
+  const toes = [
+    [-31.6, 200.5, 13.8, 11.4,  0.04], // Big toe (hallux): full rounded dome
+    [ -9.0, 197.0,  9.5,  9.7,  0.01], // 2nd toe: kisses big toe snugly with soft ~2 mm dimple
+    [  9.0, 190.2,  8.7,  9.0, -0.03], // 3rd toe
+    [ 25.0, 180.4,  8.2,  8.3, -0.06], // 4th toe
+    [ 39.8, 167.8,  7.9,  7.7, -0.09], // 5th toe: flows smoothly into wide lateral ball arc
+  ];
+  for (let i = 0; i < toes.length; i++) {
+    const [tx, tip, rx, hy, lean] = toes[i];
+    const dz = z - tip;
+    const len = rx * 1.55;
+    const cxT = tx + lean * Math.min(0, dz + rx * 0.65);
+    const dx = (x - cxT) / rx;
+    // Lower vertical center + fuller fleshy underside so toe pads sit flat on y=0 (zero upward tip rocker!)
+    const midY = hy * 0.68;
+    const dy = y < midY ? (y - midY) / (hy * 0.86) : (y - midY) / (hy * 1.18);
+    const df = Math.max((dz + rx * 0.78) / (rx * 0.78), (-dz - len * 1.6) / (len * 0.95), 0);
+    const td = (Math.sqrt(dx * dx + dy * dy + df * df) - 1) * Math.min(rx, hy);
+    // Refined sculptural fillet (3.4-4.0 mm) preserves soft rounded toe-tip scallops while staying cohesive!
+    d = smin(d, td, i === 0 ? 3.8 : 3.4);
+  }
+
+  // Grounded flat plantar sole (heel, outer blade, ball & all 5 toe pads) with soft 2.0 mm floor fillet
+  return -smin(-d, y, 2.0);
 }
 
 // Convert hand-form.js (u, v, w) millimetres to Next 04 standing right-handed mm (left side = +X).
@@ -26,6 +121,54 @@ function handPoint([u, v, w, r]) {
   return {
     pos: new V3(cx - v * sin63 - w * cos63, y, cz + v * cos63 - w * sin63),
     r,
+  };
+}
+
+// Flush-knee thigh SDF for Studio smooth materials (flocked-suede / sculpt-clay / soft-wax):
+// smoothly tapers only the excess front patella overhang below the knee pivot (y < 494)
+// so standing knees transition flush into the shin without a hanging U-shaped crease,
+// while preserving full 51 mm lower-cap depth for gap-free 135° deep squats.
+export function smoothKneeThighSlices() {
+  const base = segmentSlices('thigh');
+  return y => {
+    const f = base(y);
+    if (y >= 494) return f;
+    const drop = ease(494, 464, y);
+    return (x, z) => {
+      const front = ease(16, 62, z) * Math.exp(-(((x - 104) / 36) ** 2));
+      return f(x, z) + drop * front * 4.2;
+    };
+  };
+}
+
+// Flush-knee + sculpted-foot shin SDF for Studio Next 04:
+//  - Delays upper-socket front recess (y=456..494) so standing knees fuse flush with zero U-crease
+//  - Replaces the raw coarse foot below y=115 with `sculptedStudioFootField` for a clean,
+//    flowing anatomical forefoot & toe silhouette (while keeping R89 standalone untouched).
+export function smoothKneeShinSlices() {
+  const base = segmentSlices('knee');
+  const legField = makeSlices('leg');
+  return y => {
+    if (y <= 115) {
+      if (y <= 90) {
+        return (x, z) => sculptedStudioFootField((x - 131) * CS9 - z * SN9, y, z * CS9 + (x - 131) * SN9);
+      }
+      const leg = base(y);
+      const blend = ease(90, 115, y);
+      return (x, z) => mix(
+        sculptedStudioFootField((x - 131) * CS9 - z * SN9, y, z * CS9 + (x - 131) * SN9),
+        leg(x, z),
+        blend
+      );
+    }
+    if (y <= 437 || y >= 494) return base(y);
+    const oldFade = ease(437, 494, y);
+    const newFade = ease(456, 494, y);
+    const calf = legField(y);
+    if (oldFade <= 1e-4) return calf;
+    const sock = base(y);
+    const keepCalf = 1 - newFade / oldFade;
+    return (x, z) => mix(sock(x, z), calf(x, z), keepCalf);
   };
 }
 
@@ -269,8 +412,8 @@ export function createExtendedJointLight(rig, uniforms) {
 
   const rawChains = digits('ease');
   for (const s of rig.sides) {
-    addHinge(s.elbow, 36, s.wrist.rest.clone().sub(s.upper.rest));
-    addHinge(s.knee, 53, s.heel.rest.clone().sub(s.thigh.rest));
+    addHinge(s.elbow, 38, s.wrist.rest.clone().sub(s.upper.rest));
+    addHinge(s.knee, 62, s.heel.rest.clone().sub(s.thigh.rest));
     // Register all 15 finger hinges per hand (MCP/PIP/DIP) so overlapping phalanx caps
     // share one continuous lighting & micro-fiber normal field across every knuckle!
     for (let k = 0; k < 5; k++) {

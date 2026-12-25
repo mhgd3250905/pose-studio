@@ -1350,9 +1350,14 @@ export function createMocapController(s) {
     if (lk && typeof lk === 'object') {
       if (lk.character === 'felt04' && s.character?.activateFelt04) {
         await s.character.activateFelt04({ preservePose: true, persistActive: false, silent: true });
-        if (lk.feltMaterial && s.character?.setFeltMaterial) {
-          s.character.setFeltMaterial(lk.feltMaterial, { silent: true });
-        }
+        if (lk.feltMaterial && s.character?.setFeltMaterial) s.character.setFeltMaterial(lk.feltMaterial, { silent: true });
+        if (lk.feltSuit && s.character?.setFeltSuit) s.character.setFeltSuit(lk.feltSuit, { silent: true, syncDefaults: lk.feltShoes === undefined && lk.feltFace === undefined && !lk.feltTop && !lk.feltBottom });
+        if (lk.feltTop !== undefined && s.character?.setFeltTop) s.character.setFeltTop(lk.feltTop, { silent: true });
+        if (lk.feltBottom !== undefined && s.character?.setFeltBottom) s.character.setFeltBottom(lk.feltBottom, { silent: true });
+        if (lk.feltTopColor && s.character?.setFeltTopColor) s.character.setFeltTopColor(lk.feltTopColor, { silent: true });
+        if (lk.feltBottomColor && s.character?.setFeltBottomColor) s.character.setFeltBottomColor(lk.feltBottomColor, { silent: true });
+        if (lk.feltShoes !== undefined && s.character?.setFeltShoes) s.character.setFeltShoes(lk.feltShoes, { silent: true });
+        if (lk.feltFace && s.character?.setFeltFace) s.character.setFeltFace(lk.feltFace, { silent: true });
       } else if ((lk.character === 'next03' || lk.character === 'native') && s.character?.current?.kind !== 'native') {
         await s.character?.switchToNative?.({ preservePose: true, persistActive: false, silent: true });
       }
@@ -1361,10 +1366,13 @@ export function createMocapController(s) {
     if (isNative) syncBodyShapeFromSeq(rawSeq);
     if (!lk || typeof lk !== 'object') return;
     if (lk.scene && s.scene?.ids?.includes(lk.scene)) s.scene.set(lk.scene, { silent: true });
+    if (lk.face && s.face?.set && (isNative || s.character?.caps?.face)) {
+      if (typeof lk.face === 'string') s.face.setPreset?.(lk.face, { silent: true, autoShow: true });
+      else s.face.set(lk.face, { silent: true, autoShow: true });
+    }
     if (!isNative) return;
     if (lk.art && s.art?.modes?.includes(lk.art)) s.art.set(lk.art, { silent: true });
     if (lk.hair && s.hair?.set) s.hair.set(lk.hair, { silent: true });
-    if (lk.face && s.face?.set) s.face.set(lk.face, { silent: true });
     if (lk.wardrobe && s.wardrobe) {
       const w = s.wardrobe;
       try {

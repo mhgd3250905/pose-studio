@@ -1,6 +1,6 @@
-# RGB 动捕导入与运镜还原（MoCap → Next 03）
+# RGB 动捕导入与运镜还原（MoCap → Next 03 / Next 04）
 
-`pose mocap`（项目内 `node tools/pose-cli.mjs mocap`）可将单目视频三维动捕数据（**MotionLab 世界空间+运镜包** 或 **SAM 3D Body MHR127 包**）通用重定向到 Next 03 人体，自动拟合舞者骨骼体型比例、还原 30 指与原视频动态运镜/焦距变化、执行 Pose Studio 真网格/IK/ROM/QP 接地精修，并输出可继续编辑的 Next 03 动作序列 JSON 与可选 MP4 成片。
+`pose mocap`（项目内 `node tools/pose-cli.mjs mocap`）可将单目视频三维动捕数据（**MotionLab 世界空间+运镜包** 或 **SAM 3D Body MHR127 包**）通用重定向到 Pose Studio 骨架，自动拟合舞者骨骼体型比例、还原 30 指与原视频动态运镜/焦距变化、执行 Pose Studio 真网格/IK/ROM/QP 接地精修，并输出可继续编辑的动作序列 JSON 与可选 MP4 成片；默认使用 Next 03 渲染，也可直接传入 `--char felt04`（及任意 `--felt-*`、`--face` 参数）用独立 Next 04 融接素体渲染动捕成片。
 
 ## 1. 先检查动捕目录
 
@@ -38,7 +38,7 @@ node tools/pose-cli.mjs mocap run "F:/path/to/delivery" --out-dir out/mocap/clip
 
 | 参数 | 说明 |
 |---|---|
-| `--out-dir <目录>` | 独立输出目录（默认同级 `<名称>-next03`），**严禁覆盖原始数据** |
+| `--out-dir <目录>` | 独立输出目录（默认同级 `<名称>-next03` 或 `<名称>-felt04`），**严禁覆盖原始数据** |
 | `--versions a,b,c` | MotionLab 版本列表；有 `camera.json` 时默认仅 `c`，无运镜时默认 `a` |
 | `--ray-align <0..1>` | 基于 `keypoints70.json` 的 2D 视线纠偏权重（默认 `1.0`，消除水平漂移） |
 | `--auto-grab` | 启用手抓脚防穿模 IK（抓脚定格动作按需开启） |
@@ -46,8 +46,13 @@ node tools/pose-cli.mjs mocap run "F:/path/to/delivery" --out-dir out/mocap/clip
 | `--qa-only` | 输出序列 JSON 与质检接触拼图，跳过完整 MP4 渲染 |
 | `--hires` | 高分辨率 MP4 渲染 |
 | `--char <next03\|felt04>` | 指定渲染人物模型（默认 `next03`；传 `felt04` 切换到独立 Next 04 融接素体渲染动捕成片与质检拼图，推荐搭配 `--scene felt-stage`） |
-| `--felt-mat <ID>` | Next 04 专属 4 种零接缝融接材质（`wool-felt` 手工毛毡 / `flocked-suede` 麂皮植绒 / `sculpt-clay` 素烧陶泥 / `soft-wax` 柔雾软蜡，传此参数自动启用 `felt04`） |
-| `--art` / `--scene` / `--outfit` / `--top` / `--bottom` / `--footwear` | 直接写入序列顶层 `look`（18 种画风、8 个实景、全套 Next 03 穿搭） |
+| `--felt-mat <ID>` | Next 04 专属 4 种零接缝融接材质（`wool-felt` 米白手工毛毡 / `flocked-suede` 麂皮植绒 / `sculpt-clay` 素烧陶泥 / `soft-wax` 柔雾软蜡，传此参数自动启用 `felt04`） |
+| `--felt-suit <ID>` | Next 04 快捷套装（`bare` 素体 / `bruce-lee` 李小龙功夫连体 / `short-set` 短袖短裤 / `long-set` 长袖长裤） |
+| `--felt-top` / `--felt-bottom` | Next 04 贴身纯色四件自由混搭：`--felt-top none\|short-sleeve\|long-sleeve`、`--felt-bottom none\|shorts\|long-pants` |
+| `--felt-top-color` / `--felt-bottom-color` | Next 04 纯色衣裤任意十六进制改色（如 `#c2483c`、`#282e38`），0 穿模且毛毡 3D 飞毛同步染色 |
+| `--felt-shoes <on\|off>` / `--felt-face <none\|bead>` | Next 04 外置 3D 复古跑鞋与五官开关（传 `--face` 会自动开启五官） |
+| `--face <preset>` | 快捷设置 12 套漫画表情（Next 03 与 Next 04 通用，如 `smile`/`laugh`/`cool`/`effort`） |
+| `--art` / `--scene` / `--outfit` / `--top` / `--bottom` / `--footwear` | 直接写入序列顶层 `look`（8 个实景通用；18 种画风与 Next 03 穿搭作用于 `next03`） |
 | `--look-json <文件>` | 传入完整 `look` JSON（含自定义配色、发型、表情等），可与上述快捷参数叠加 |
 
 ## 3. 接续编辑、换画风与工作台拍摄
@@ -55,7 +60,7 @@ node tools/pose-cli.mjs mocap run "F:/path/to/delivery" --out-dir out/mocap/clip
 - **CLI 换画风/换人物/镜头再渲染**：生成的 `version-c-optimized.json`（或 `next03-sequence.json`）是标准 Pose Studio 序列 JSON，可直接交给 `animate` 换画风、切到独立 Next 04 毛毡素体或裁切画幅出片：
   ```powershell
   node tools/pose-cli.mjs animate out/mocap/clip/version-c-optimized.json --art vinyl-toy --theme stage --outfit flow-dragon --ratio 16:9 --mp4 out/mocap/clip/vinyl.mp4 --no-daemon
-  node tools/pose-cli.mjs animate out/mocap/clip/version-c-optimized.json --char felt04 --theme felt-stage --ratio 16:9 --mp4 out/mocap/clip/felt04.mp4 --no-daemon
+  node tools/pose-cli.mjs animate out/mocap/clip/version-c-optimized.json --char felt04 --felt-mat wool-felt --felt-top short-sleeve --felt-top-color "#c2483c" --felt-bottom shorts --felt-bottom-color "#282e38" --face smile --theme felt-stage --ratio 16:9 --mp4 out/mocap/clip/felt04.mp4 --no-daemon
   ```
 - **工作台交互与一键直出成片**：运行 `npm start` 打开本地 V4 工作台，点击左侧「**动捕**」面板即可：
   - 导入动捕目录或已有输出工程、一键后台运行优化；

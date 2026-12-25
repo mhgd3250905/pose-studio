@@ -1,18 +1,18 @@
 # Pose Studio 豆豆眼漫画表情系统说明与接手指南
 
-> 模块源码：[`site/face-expr.js`](../site/face-expr.js)（几何与目录） · 接入：[`site/toon-r6.js`](../site/toon-r6.js) / [`site/app.js`](../site/app.js) / [`site/mobile.js`](../site/mobile.js)
+> 模块源码：[`site/face-expr.js`](../site/face-expr.js)（几何与目录） · 接入：[`site/toon-r6.js`](../site/toon-r6.js) / [`site/felt04-accessories.js`](../site/felt04-accessories.js) / [`site/app.js`](../site/app.js) / [`site/mobile.js`](../site/mobile.js)
 
 ---
 
 ## 1. 功能简介与多端入口
 
-V4 默认人体为 Next 03，提供 12 套快捷表情。眼睛、嘴巴各有 12 种，眉毛有 5 种，可以独立调整。实时预览和拍照共用 [V4 画风目录](ART-AND-SCENES.md)。
+V4 默认人体 **Next 03** 与独立内置角色 **[Next 04 融接素体](FELT04.md)** 均支持本套 12 套快捷表情。眼睛、嘴巴各有 12 种，眉毛有 5 种，可以独立调整。Next 03 实时预览和拍照共用 [V4 画风目录](ART-AND-SCENES.md)；Next 04 根据所选融接材质自动匹配毛毡玻璃珠色板或潮玩哑光色板，并支持一键切回极简素面。
 
 | 入口 | 操作 |
 |---|---|
-| V4 桌面与触屏 | 打开「造型 → 表情」，选预设或分别调眼睛、眉毛和嘴巴。静态姿势查看表情时会自动拉近镜头。 |
-| 拍照 | 通过「表情」一行预览其他预设，拍照预览不写入编辑撤销栈。 |
-| 链接 | `/?studio=next&expr=cry` 或 `/?studio=next&eye=glare&mouth=grit&brow=angry` |
+| V4 桌面与触屏 | 打开「造型 → 表情」，选预设或分别调眼睛、眉毛和嘴巴。静态姿势查看表情时会自动拉近镜头；Next 04 顶部另提供「五官 / 素面」一键切换条。 |
+| 拍照与 CLI | 拍照通过「表情」一行预览其他预设（不写入编辑撤销栈）；CLI 可在 `apply`/`patch`/`animate`/`mocap run` 直接传 `--face <preset>`（Next 03 与 Next 04 通用）。 |
+| 链接 | `/?studio=next&expr=cry`、`/?studio=next&eye=glare&mouth=grit&brow=angry` 或 Next 04 直达 `/?studio=next&char=felt04&feltFace=bead&expr=laugh` |
 | 旧版兼容 | `/?studio=classic` 保留顶栏表情浮层、选头面板和手机工具抽屉。 |
 
 ## 2. 完整表情资产目录
@@ -76,6 +76,12 @@ V4 默认人体为 Next 03，提供 12 套快捷表情。眼睛、嘴巴各有 1
   - 眉毛 (`brow`)：`0.0040`
 - `tagFaceMesh()` 用 `__face` 标识表情，避免干扰骨骼点选。厚涂油画和复古水粉在 G-Buffer 中记录可见五官的颜色和遮挡，等大笔触处理完成再合成。其他画风保持原有描边路径。见 [屏幕空间渲染](../site/ssoutline.js)。
 
+### 3.3 Next 04 融接素体表情适配（R92）
+
+- `site/felt04-accessories.js` 的 `buildFelt04ComicFace(rig, coreMesh)` 复用了 `site/face-expr.js` 的全部 12×12×5 构造逻辑，对 Next 04 真实前脸三角网格执行精确 2D 重心射线投影贴合（缩放 `SX=0.90, SY=0.85, SZ=0.90`，垂直偏移 `OFF_Y=0.0285`），刚性挂在 Next 04 头部骨骼上。
+- `wool-felt` 材质下自动使用黑曜石亮面玻璃珠豆豆眼、暖色毛毡色板、暖粉颗粒感羊毛腮红，并向毛毡着色器同步眼眉清退、`uFeltHasMouth` 与 `uFeltCry` 标志；切换至 `flocked-suede` / `sculpt-clay` / `soft-wax` 时自动同步潮玩哑光色板。
+- 默认 `feltFace: "none"` 为极简素面；在工作台点开「表情」页签、选择任意表情，或在 CLI 传入 `--face <preset>` / `look.face` 时自动开启五官（`feltFace: "bead"`），随时可点顶部切换条或 `--felt-face none` 切回素面。
+
 ## 4. 画风配色（`FACE_PALETTE_BY_ART`）
 
 `buildFaceRig` 创建 `inkMat`（主墨线/瞳孔）、`whiteMat`（眼白/高光/牙齿）、`innerMat`（张嘴口腔）、`tearMat`（水彩/赛璐璐泪水）四份共享材质。每次 `toonCtrl.setArtStyle(artId)`（无论编辑区切换、3D 实景棚拍还是导出）都会自动同步四色，例如：
@@ -92,7 +98,7 @@ V4 默认人体为 Next 03，提供 12 套快捷表情。眼睛、嘴巴各有 1
 - **运行时接口**：`window.__poseStudio.face`（及移动端内部桥梁 `window.__poseStudio.mob.face`）提供：
   - `expr`（只读快照）、`set(patch, opt)`、`setPreset(id, opt)`
   - `eyes` / `mouths` / `brows` / `presets` 目录与 `matchPreset()` / `svg(expr)`
-  - `available` 表示当前模型是否已创建表情组件。V4 的 Next 03 支持表情。
+  - `available` 表示当前模型是否已创建表情组件。V4 的 Next 03 与独立 Next 04 融接素体均支持表情。
   - `snap(dx, w, h)`（围绕 `head` 局部前方特写截图，供回归测试直接取图）
 - 旧版 r3、独立换装和 V5 仍通过局部代理贴面。
 
