@@ -6,6 +6,14 @@
 
 import * as THREE from './vendor/three.module.min.js';
 import { createRig } from './felt04/articulation.js';
+import {
+  FELT04_MATERIALS,
+  FELT04_MAT_IDS,
+  FELT04_MAT_MAP,
+  normalizeFelt04Material,
+} from './felt04-materials.js';
+
+export { FELT04_MATERIALS, FELT04_MAT_IDS, FELT04_MAT_MAP, normalizeFelt04Material };
 
 const V3 = THREE.Vector3;
 const Q4 = THREE.Quaternion;
@@ -16,14 +24,15 @@ const r4 = x => Math.round(x * 1e4) / 1e4;
 export const FELT04_CHAR_ID = 'felt04';
 export const FELT04_CHAR_NAME = 'Next 04 毛毡';
 
-// Balanced Euler=2 watertight marching steps (mm): keeps hands/fingers at 2.2 mm
-// and feet/toes at 2.6 mm while cutting initial CPU build time ~2.6x and poly count ~2.7x.
+// Lightweight Euler=2 watertight marching steps (mm) paired with palm-only forearm +
+// 30 sleek analytical overlapping phalanges: ~230k total tris (~7.3x lighter than R89,
+// ~2.75x lighter than R90) and ~310 ms initial build while preserving crisp ears, toes & palms.
 export const STUDIO_SEGMENT_SPECS = Object.freeze([
-  { field: 'trunk', part: 'core', id: null, bounds: [0, 215, 789, 1791, -135, 145], step: 3.5, mirror: true, tone: 0 },
-  { field: 'upper', part: 'arm', id: 'UpperArm', bounds: [88, 276, 1089, 1465, -93, 89], step: 3.2, mirror: false, tone: 1 },
-  { field: 'elbow', part: 'arm', id: 'Forearm', bounds: [152, 323, 655, 1187, -82, 120], step: 2.2, mirror: false, tone: 2 },
-  { field: 'thigh', part: 'leg', id: 'Thigh', bounds: [0, 190, 425, 1005, -125, 117], step: 3.5, mirror: false, tone: 1 },
-  { field: 'knee', part: 'leg', id: 'Shin', bounds: [28, 222, -9, 565, -97, 215], step: 2.6, mirror: false, tone: 2 },
+  { field: 'trunk', part: 'core', id: null, bounds: [0, 215, 789, 1791, -135, 145], step: 5.4, mirror: true, tone: 0 },
+  { field: 'upper', part: 'arm', id: 'UpperArm', bounds: [88, 276, 1089, 1465, -93, 89], step: 6.0, mirror: false, tone: 1 },
+  { field: 'elbow', part: 'arm', id: 'Forearm', bounds: [152, 323, 745, 1187, -82, 115], step: 4.0, mirror: false, tone: 2, palmOnly: true },
+  { field: 'thigh', part: 'leg', id: 'Thigh', bounds: [0, 190, 425, 1005, -125, 117], step: 6.4, mirror: false, tone: 1 },
+  { field: 'knee', part: 'leg', id: 'Shin', bounds: [28, 222, -9, 565, -97, 215], step: 4.2, mirror: false, tone: 2 },
 ]);
 
 const STUDIO_ORDERED = [
@@ -142,12 +151,20 @@ function computeRestBasis(rig) {
 }
 
 // Next 04's ease rest mesh already includes a relaxed natural finger curve (hand-form.js).
+// Note: hand-form.js `tilt` ([1+i*4, 15+i*6, 28+i*7]) is CUMULATIVE from the palm plane,
+// so each hierarchical joint's LOCAL rest bend is the consecutive difference:
+//   index:  [1, 15-1, 28-15] = [1, 14, 13]
+//   middle: [5, 21-5, 35-21] = [5, 16, 14]
+//   ring:   [9, 27-9, 42-27] = [9, 18, 15]
+//   pinky:  [13, 33-13, 49-33] = [13, 20, 16]
 const REST_CURL_DEG = [
-  [1, 15, 28],   // index
-  [5, 21, 35],   // middle
-  [9, 27, 42],   // ring
-  [13, 33, 49],  // pinky
+  [1, 14, 13],   // index
+  [5, 16, 14],   // middle
+  [9, 18, 15],   // ring
+  [13, 20, 16],  // pinky
 ];
+const REST_SPREAD_DEG = [10, 2, -6, -17]; // hand-form.js ease radial splay
+const FIST_PACK_EXTRA = [-5, -1, 2, 7];   // gentle adduction toward palm center in clenched fist
 const STUDIO_DIGIT_ORDER = ['index', 'middle', 'ring', 'pinky', 'thumb'];
 
 /**
@@ -161,7 +178,7 @@ const DEFAULT_OPEN_FINGERS = {
   thumb: [0, 0, 0, 0, 0], index: [0, 0, 0, 0], middle: [0, 0, 0, 0], ring: [0, 0, 0, 0], pinky: [0, 0, 0, 0],
 };
 const FIST_FINGERS = {
-  thumb: [21, 12, 4, 0, 0], index: [69, 72, 48, 0], middle: [73, 75, 47, 0], ring: [76, 74, 46, 0], pinky: [78, 75, 43, 0],
+  thumb: [36, 48, 28, 0, 20], index: [69, 72, 48, 0], middle: [73, 75, 47, 0], ring: [76, 74, 46, 0], pinky: [78, 75, 43, 0],
 };
 const BUILTIN_HAND_POSES = {
   open: DEFAULT_OPEN_FINGERS,
@@ -267,13 +284,28 @@ export function createFelt04Kinematics(rig = createRig(), nativePelvisRest = nul
   }
 
   // Apply Studio finger angles (open/relaxed/fist/grip/support/etc. or custom per-digit)
-  // onto Next 04's 30 finger bones (15 per hand).
+  // onto Next 04's 30 overlapping finger phalanges (15 per hand), with exact L/R axial mirror.
+  const _sin63 = Math.sin(0.63);
+  const _cos63 = Math.cos(0.63);
+  const _eU_L = rig.byName.leftDigit10.rest.clone().sub(rig.byName.leftHand.rest).normalize();
+  const _eV_L = new V3(-_sin63, 0, _cos63).normalize(); // radial (+v, toward thumb)
+  const _eW_L = new V3().crossVectors(_eU_L, _eV_L).normalize(); // palmar (+w)
+  const _curlL = _eV_L.clone().negate();
+  const _wrapWorldL = _eW_L.clone().multiplyScalar(-0.60).addScaledVector(_eU_L, 0.80).normalize();
   const _curlAxis = new V3();
   const _spreadAxis = new V3();
-  const _thumbOppAxis = new V3();
+  const _oppAxis = new V3();
+  const _wrapLocal = new V3();
+  const _alignedCurl = new V3();
   const _qCurl = new Q4();
   const _qSpread = new Q4();
+  const _qSpreadInv = new Q4();
   const _qOpp = new Q4();
+  const _q0Inv = new Q4();
+
+  function setMirroredAxis(out, leftAxis, s) {
+    return out.set(leftAxis.x, leftAxis.y * s, leftAxis.z * s);
+  }
 
   function applyFingers(sideName, fingerMap) {
     const s = sideName === 'left' ? 1 : -1;
@@ -281,14 +313,10 @@ export function createFelt04Kinematics(rig = createRig(), nativePelvisRest = nul
     if (!sideEntry) return;
     const pose = fingerMap || DEFAULT_OPEN_FINGERS;
 
-    // Anatomical curl axis in Next 04's rest hand frame: curls distal (-Y) toward palm (+w).
-    _curlAxis.set(Math.sin(0.63), 0, -s * Math.cos(0.63)).normalize();
-    // Spread axis in palm plane (abduction toward thumb for +angle).
-    _spreadAxis.set(-s * Math.cos(0.63), 0, -Math.sin(0.63)).normalize();
-    // Thumb axes: thumb sits forward/radial; flexion bends inward toward palm center.
-    const thumbFlexAxis = new V3(0.28, -0.35, -s * 0.89).normalize();
-    const thumbSpreadAxis = new V3(-s * 0.78, -0.18, -0.60).normalize();
-    _thumbOppAxis.set(0.12 * s, -0.96, 0.25).normalize();
+    // Exact axial reflection across X=0: (ax, ay, az) -> (ax, s*ay, s*az).
+    setMirroredAxis(_curlAxis, _curlL, s);
+    setMirroredAxis(_spreadAxis, _eW_L, s);
+    setMirroredAxis(_oppAxis, _eU_L, s);
 
     for (let k = 0; k < 5; k++) {
       const dName = STUDIO_DIGIT_ORDER[k];
@@ -298,31 +326,63 @@ export function createFelt04Kinematics(rig = createRig(), nativePelvisRest = nul
 
       if (k < 4) {
         const restCurl = REST_CURL_DEG[k];
-        const spreadDeg = vals[3] || 0;
+        const mcpCurl = vals[0] || 0;
+        // Converge ease splay smoothly when fingers curl deeply into a fist/grip so all 4
+        // knuckles press snugly side-by-side (zero gaps, zero outward pinky flare), while
+        // keeping open/relaxed/support splay completely untouched.
+        const fistTight = THREE.MathUtils.clamp((mcpCurl - 35) / 35, 0, 1);
+        const spreadDeg = (vals[3] || 0) + (-REST_SPREAD_DEG[k] + FIST_PACK_EXTRA[k]) * fistTight;
+        const hasSpread = Math.abs(spreadDeg) > 0.01;
+        if (hasSpread) {
+          _qSpread.setFromAxisAngle(_spreadAxis, spreadDeg * D2R);
+          _qSpreadInv.copy(_qSpread).invert();
+          _alignedCurl.copy(_curlAxis).applyQuaternion(_qSpreadInv).normalize();
+        }
+
         for (let l = 0; l < 3; l++) {
-          const deltaDeg = (vals[l] || 0) - restCurl[l];
-          _qCurl.setFromAxisAngle(_curlAxis, deltaDeg * D2R);
-          if (l === 0 && Math.abs(spreadDeg) > 0.01) {
-            _qSpread.setFromAxisAngle(_spreadAxis, s * spreadDeg * D2R);
-            chain[l].bone.quaternion.copy(_qSpread).multiply(_qCurl);
+          let targetDeg = vals[l] || 0;
+          // Studio's canonical fist/grip values (69-78 deg) are authored for Next 03's pre-curved
+          // hand; scale deep positive flexion (> 20 deg) on overlapping rigid phalanges so
+          // fingertips tuck tightly against the palm pad (zero hollow cavity or boxy 90° bend),
+          // without affecting open/relaxed/support (<= 15 deg).
+          if (targetDeg > 20) {
+            const gain = l === 0 ? 0.52 : l === 1 ? 0.78 : 0.76;
+            targetDeg += (targetDeg - 20) * gain;
+          }
+          const deltaDeg = targetDeg - restCurl[l];
+          if (l === 0) {
+            _qCurl.setFromAxisAngle(_curlAxis, deltaDeg * D2R);
+            if (hasSpread) chain[l].bone.quaternion.copy(_qCurl).multiply(_qSpread);
+            else chain[l].bone.quaternion.copy(_qCurl);
           } else {
-            chain[l].bone.quaternion.copy(_qCurl);
+            // Express hand-frame curl axis in bone[0]'s post-spread local frame so PIP & DIP
+            // curl straight into the palm instead of fanning back outward.
+            chain[l].bone.quaternion.setFromAxisAngle(hasSpread ? _alignedCurl : _curlAxis, deltaDeg * D2R);
           }
         }
       } else {
         // Thumb: Studio angles [cmcFlex, mcpFlex, ipFlex, cmcSpread, opposition]
-        const cmcFlex = (vals[0] || 0) - 8;
-        const mcpFlex = (vals[1] || 0) - 10;
-        const ipFlex = (vals[2] || 0) - 12;
+        const cmcFlex = vals[0] || 0;
+        const mcpFlex = vals[1] || 0;
+        const ipFlex = vals[2] || 0;
         const cmcSpread = vals[3] || 0;
         const opp = vals[4] || 0;
 
-        _qOpp.setFromAxisAngle(_thumbOppAxis, -s * opp * 0.85 * D2R);
-        _qSpread.setFromAxisAngle(thumbSpreadAxis, cmcSpread * 0.75 * D2R);
-        _qCurl.setFromAxisAngle(thumbFlexAxis, cmcFlex * 0.8 * D2R);
-        chain[0].bone.quaternion.copy(_qOpp).multiply(_qSpread).multiply(_qCurl);
-        chain[1].bone.quaternion.setFromAxisAngle(thumbFlexAxis, mcpFlex * 0.85 * D2R);
-        chain[2].bone.quaternion.setFromAxisAngle(thumbFlexAxis, ipFlex * 0.85 * D2R);
+        const oppDeg = opp * 1.15 + Math.max(0, cmcFlex) * 0.58;
+        const flexDeg = (cmcFlex - 4) * 0.44;
+        const spDeg = cmcSpread * 0.55;
+
+        _qOpp.setFromAxisAngle(_oppAxis, oppDeg * D2R);
+        _qCurl.setFromAxisAngle(_curlAxis, flexDeg * D2R);
+        _qSpread.setFromAxisAngle(_spreadAxis, spDeg * D2R);
+        chain[0].bone.quaternion.copy(_qOpp).multiply(_qCurl).multiply(_qSpread);
+
+        // Local wrap axis in CMC's rotated frame curves MCP & IP snugly across the front
+        // of packed index/middle middle-phalanges (~3 o'clock) with natural distal tuck.
+        _q0Inv.copy(chain[0].bone.quaternion).invert();
+        setMirroredAxis(_wrapLocal, _wrapWorldL, s).applyQuaternion(_q0Inv).normalize();
+        chain[1].bone.quaternion.setFromAxisAngle(_wrapLocal, (mcpFlex - 4) * 0.96 * D2R);
+        chain[2].bone.quaternion.setFromAxisAngle(_wrapLocal, (ipFlex - 4) * 1.42 * D2R);
       }
     }
   }
@@ -435,18 +495,19 @@ function buildFelt04PickingAndSampling(rig, model, JIDX) {
   const samples = [];
   const attachedNodes = [];
 
-  // 1) Collect exact surface vertices per Next 04 bone from the 9 generated watertight meshes.
+  // 1) Collect exact surface vertices per Next 04 bone from all 39 watertight shells.
   const buckets = new Map();
-  const STRIDE = 45; // ~7,000 exact surface points across the full 1.8m mannequin
+  const STRIDE = 18; // ~6,500 exact surface points across the lightweight ~230k mannequin
   for (const mesh of model.children) {
     const g = mesh.geometry;
     const pos = g.attributes.position;
     const jAttr = g.attributes.joints04;
     const wAttr = g.attributes.blend04;
     if (!pos || !jAttr || !wAttr) continue;
-    // Denser sampling on hands/feet so support hull & grounding stay crisp to ~1 mm.
+    // Denser sampling on hands/fingers/feet so support hull & grounding stay crisp to ~1 mm.
+    const isFinger = g.userData.part === 'finger';
     const isExtremity = /Forearm|Shin/.test(g.userData.bone || '');
-    const step = isExtremity ? 28 : STRIDE;
+    const step = isFinger ? 12 : isExtremity ? 10 : STRIDE;
     for (let i = 0; i < pos.count; i += step) {
       const wb = wAttr.getX(i), wc = wAttr.getY(i), wa = 1 - wb - wc;
       const bi = (wb >= wa && wb >= wc) ? jAttr.getY(i)
@@ -644,31 +705,52 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
     const [
       { sampleSurface, oppositeGeometry },
       { segmentSlices },
-      { fabric },
       { surfacePile },
       { bindStudy },
+      { palmOnlyForearmSlices, buildOverlappingPhalanges, lockPalmWeightsToWrist, createExtendedJointLight },
+      { createSeamFusingMaterial },
     ] = await Promise.all([
       import('./felt04/mannequin.js'),
       import('./felt04/mannequin-field.js'),
-      import('./felt04/fabric.js'),
       import('./felt04/plush.js'),
       import('./felt04/binding.js'),
+      import('./felt04-hands.js'),
+      import('./felt04-materials.js'),
     ]);
 
     const forms = [];
     for (const s of STUDIO_SEGMENT_SPECS) {
-      const g = sampleSurface(segmentSlices(s.field), s.part, s.bounds, s.step, s.mirror);
+      const slices = s.palmOnly ? palmOnlyForearmSlices() : segmentSlices(s.field);
+      const g = sampleSurface(slices, s.part, s.bounds, s.step, s.mirror);
+      // Soften excessive baked foot-sole AO slightly so both body surface & 3.5 mm wool strands
+      // stay clean without dark smudges when grounded on light mats.
+      const colAttr = g.attributes.color;
+      const posAttr = g.attributes.position;
+      if (colAttr && posAttr) {
+        const cArr = colAttr.array;
+        for (let vi = 0; vi < posAttr.count; vi++) {
+          const k = posAttr.getY(vi) < 95 ? 0.62 : 0.82;
+          const o = vi * 3;
+          cArr[o] = (1 - k) + k * cArr[o];
+          cArr[o + 1] = (1 - k) + k * cArr[o + 1];
+          cArr[o + 2] = (1 - k) + k * cArr[o + 2];
+        }
+        colAttr.needsUpdate = true;
+      }
       if (s.mirror) {
         g.userData = { segmented: true, part: s.part, bone: null, tone: s.tone };
         forms.push(g);
       } else {
-        g.userData = { segmented: true, part: s.part, bone: 'left' + s.id, tone: s.tone };
+        g.userData = { segmented: true, part: s.part, bone: 'left' + s.id, tone: s.tone, palmOnly: !!s.palmOnly };
         forms.push(g);
         const r = oppositeGeometry(g);
-        r.userData = { segmented: true, part: s.part, bone: 'right' + s.id, tone: s.tone };
+        r.userData = { segmented: true, part: s.part, bone: 'right' + s.id, tone: s.tone, palmOnly: !!s.palmOnly };
         forms.push(r);
       }
     }
+    // Append all 30 sleek analytical overlapping phalanges (15 left + 15 right).
+    const phalanges = buildOverlappingPhalanges();
+    for (const pg of phalanges) forms.push(pg);
 
     const model = new THREE.Group();
     model.name = 'Next04.Mannequin';
@@ -676,16 +758,32 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
     model.userData.hips = true;
     model.userData.segmented = true;
 
+    // Shared live uniforms for 0 ms switching across all 4 seam-fusing materials.
+    let activeMatId = 'wool-felt';
+    const defaultMatDef = FELT04_MAT_MAP[activeMatId];
+    const matUniforms = {
+      uFeltMode: { value: defaultMatDef.mode },
+      uFeltBaseCol: { value: new THREE.Color(defaultMatDef.color) },
+    };
+
     const pileMeshes = [];
+    let totalTriangles = 0;
     for (const [i, g] of forms.entries()) {
-      const felt = fabric(0xe9cfaa, 0.8);
-      felt.vertexColors = true;
-      const body = new THREE.Mesh(g, felt);
-      body.name = g.userData.bone || ['Felt04.Form', 'Felt04.LeftArm', 'Felt04.RightArm', 'Felt04.LeftLeg', 'Felt04.RightLeg'][i];
+      totalTriangles += (g.index ? g.index.count : g.attributes.position.count) / 3;
+      const mat = createSeamFusingMaterial(matUniforms, 0.8);
+      const body = new THREE.Mesh(g, mat);
+      body.name = g.userData.bone || ['Felt04.Form', 'Felt04.LeftArm', 'Felt04.RightArm', 'Felt04.LeftLeg', 'Felt04.RightLeg'][i] || ('Felt04.Part' + i);
       body.castShadow = true;
       body.receiveShadow = true;
       body.frustumCulled = false;
-      const pile = surfacePile(body, 3.55, 0.53);
+
+      // Temporarily tint material.color to wool-felt base so surfacePile bakes warm wool dye
+      // into strand vertex tints, then restore white so uFeltBaseCol drives live material color.
+      mat.color.setHex(defaultMatDef.color);
+      const isFinger = g.userData.part === 'finger';
+      const pile = surfacePile(body, isFinger ? 2.55 : 3.55, isFinger ? 0.34 : 0.53);
+      mat.color.setHex(0xffffff);
+
       pile.geometry.userData = { ...g.userData };
       pile.castShadow = false;
       pile.receiveShadow = false;
@@ -697,7 +795,15 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
     }
     model.scale.setScalar(0.001);
 
-    const rig = bindStudy(model);
+    const rig = bindStudy(model, createExtendedJointLight);
+    // Lock palm vertices (y <= 840) on palmOnly forearm meshes purely to wrist so moving
+    // the 30 overlapping phalanges never stretches or pulls palm skin.
+    for (const body of model.children) {
+      if (body.geometry.userData.palmOnly) {
+        lockPalmWeightsToWrist(rig, body.geometry, false);
+        lockPalmWeightsToWrist(rig, body.children[0].geometry, true);
+      }
+    }
     // Shuffle pile instances AFTER bindStudy attaches joints04/blend04/hinge04.
     for (let i = 0; i < pileMeshes.length; i++) {
       shufflePileInstances(pileMeshes[i].geometry, 4049 + i * 97);
@@ -721,13 +827,24 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
     let currentLod = 1;
     let shadowPass = false;
     function applyPileState() {
+      const matDef = FELT04_MAT_MAP[activeMatId] || defaultMatDef;
+      const wantPile = !!matDef.usesPile && !shadowPass && currentLod > 0.001;
       for (let i = 0; i < pileMeshes.length; i++) {
         const p = pileMeshes[i];
-        p.visible = !shadowPass && currentLod > 0.001;
-        if (p.visible) {
+        p.visible = wantPile;
+        if (wantPile) {
           p.geometry.instanceCount = Math.max(1, Math.round(p.userData.maxInstances * currentLod));
         }
       }
+    }
+    function setMaterial(id) {
+      const next = normalizeFelt04Material(id);
+      const def = FELT04_MAT_MAP[next];
+      activeMatId = next;
+      matUniforms.uFeltMode.value = def.mode;
+      matUniforms.uFeltBaseCol.value.setHex(def.color);
+      applyPileState();
+      return def;
     }
     function setPileLod(ratio) {
       const next = THREE.MathUtils.clamp(Number(ratio) || 0, 0, 1);
@@ -776,16 +893,17 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
       coreTotal: 20,
       forefoot: ['leftToe', 'rightToe'],
       merged: [{ id: 'spineUpper', target: 'torso' }],
-      materialCount: 1,
+      materialCount: FELT04_MATERIALS.length,
       partCount: forms.length,
+      triangleCount: Math.round(totalTriangles),
       feltJoints: rig.joints.length,
       rootScale: r4(kin.rootScale),
       hipHeightCm: +(kin.pelvisRest.y * 100).toFixed(2),
     };
 
     const unsupportedCapabilities = [
-      'Next 03 穿搭、发型与漫画表情（保留 Next 04 无衣无面极简毛毡素体）',
-      'Next 03 18 种画风滤镜（保留真实三平面羊毛纹理与实例化绒毛）',
+      'Next 03 穿搭、发型与漫画表情（保留 Next 04 无衣无面极简人偶素体）',
+      'Next 03 18 种画风滤镜（改用 4 种专属零接缝融接材质实时切换）',
       'Next 03 参数化体型与肩胛滑移（切回 Next 03 自动恢复原数据）',
     ];
 
@@ -794,8 +912,8 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
       id: FELT04_CHAR_ID,
       storeId: FELT04_CHAR_ID,
       name: FELT04_CHAR_NAME,
-      specVersion: 'R89',
-      mappingVersion: 1,
+      specVersion: 'R91',
+      mappingVersion: 2,
       root,
       model,
       rig,
@@ -814,6 +932,9 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
       disabledJoints: kin.disabledJoints,
       boneSummary,
       unsupportedCapabilities,
+      materials: FELT04_MATERIALS,
+      get feltMaterial() { return activeMatId; },
+      setMaterial,
       thumb,
       caps: {
         wardrobe: false,
@@ -824,6 +945,7 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
         scapula03: false,
         artStyles: false,
         tissue: false,
+        feltMaterials: true,
         forefoot: { leftToe: true, rightToe: true },
       },
       sync: kin.sync,

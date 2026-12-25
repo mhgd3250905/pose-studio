@@ -1350,6 +1350,9 @@ export function createMocapController(s) {
     if (lk && typeof lk === 'object') {
       if (lk.character === 'felt04' && s.character?.activateFelt04) {
         await s.character.activateFelt04({ preservePose: true, persistActive: false, silent: true });
+        if (lk.feltMaterial && s.character?.setFeltMaterial) {
+          s.character.setFeltMaterial(lk.feltMaterial, { silent: true });
+        }
       } else if ((lk.character === 'next03' || lk.character === 'native') && s.character?.current?.kind !== 'native') {
         await s.character?.switchToNative?.({ preservePose: true, persistActive: false, silent: true });
       }

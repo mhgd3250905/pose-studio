@@ -45,7 +45,8 @@ node tools/pose-cli.mjs mocap run "F:/path/to/delivery" --out-dir out/mocap/clip
 | `--sequence-only` | 仅跑 Pass 1 重定向 + Pass 2 真网格/ROM/QP 精修，输出序列 JSON，跳过 MP4 渲染 |
 | `--qa-only` | 输出序列 JSON 与质检接触拼图，跳过完整 MP4 渲染 |
 | `--hires` | 高分辨率 MP4 渲染 |
-| `--char <next03\|felt04>` | 指定渲染人物模型（默认 `next03`；传 `felt04` 切换到独立 Next 04 毛毡素体渲染动捕成片与质检拼图，推荐搭配 `--scene felt-stage`） |
+| `--char <next03\|felt04>` | 指定渲染人物模型（默认 `next03`；传 `felt04` 切换到独立 Next 04 融接素体渲染动捕成片与质检拼图，推荐搭配 `--scene felt-stage`） |
+| `--felt-mat <ID>` | Next 04 专属 4 种零接缝融接材质（`wool-felt` 手工毛毡 / `flocked-suede` 麂皮植绒 / `sculpt-clay` 素烧陶泥 / `soft-wax` 柔雾软蜡，传此参数自动启用 `felt04`） |
 | `--art` / `--scene` / `--outfit` / `--top` / `--bottom` / `--footwear` | 直接写入序列顶层 `look`（18 种画风、8 个实景、全套 Next 03 穿搭） |
 | `--look-json <文件>` | 传入完整 `look` JSON（含自定义配色、发型、表情等），可与上述快捷参数叠加 |
 

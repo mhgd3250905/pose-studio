@@ -184,7 +184,7 @@ function shaderSource(rig,split,hips,segmented){
   `;
 }
 
-export function bindStudy(model){
+export function bindStudy(model, makeLight = jointLight){
   const rig=createRig();
   const {segmented}=model.userData;
   const header=shaderSource(rig,model.userData.split,false,segmented);
@@ -222,7 +222,7 @@ export function bindStudy(model){
     if(!depth)shader.vertexShader=shader.vertexShader.replace('#include <beginnormal_vertex>',
       '#include <beginnormal_vertex>\n objectNormal=norm04;');
   }
-  const mark=segmented?jointLight(rig,uniforms):null;
+  const mark=segmented?makeLight(rig,uniforms):null;
   const regularKey=model.userData.split?'felt04-split':'felt04-dq';
   for(const body of model.children){
     const hip=hipHeader&&['leg','core'].includes(body.geometry.userData.part);

@@ -4,13 +4,14 @@
 
 ## 当前本地主线
 
-**R90 将 [Next 04 毛毡素体](FELT04.md) 作为独立内置人体正式接入 Pose Studio V4 工作台、CLI、动捕管线与外部 Skill。** 在「造型 → 人物角色」点击「Next 04 毛毡」或打开 `/?studio=next&char=felt04` 即可直接复用 Studio 动作库、动捕管线、运镜与 8 个 3D 实景；独立调试页仍保留在 `/felt04/standing.html?joints=split`。V4 默认人体和 Next 03 日常作品流程保持不变。
+**R91 聚焦 [Next 04 独立融接素体](FELT04.md) 本体升级：39 块轻量闭合网格（~230k 面，含 30 块重叠指节与扩展指节法线融接）、4 种 0 ms 实时切换零接缝融接材质（`wool-felt` 手工毛毡 / `flocked-suede` 麂皮植绒 / `sculpt-clay` 素烧陶泥 / `soft-wax` 柔雾软蜡）及贴地阴影点阵与脚底微绒修复。** 在「造型 → 人物角色」点击「Next 04 毛毡」可在卡片内一键切换 4 种融接材质，CLI 与动捕全线支持 `--char felt04 --felt-mat <ID>`；独立调试页仍保留在 `/felt04/standing.html?joints=split`。V4 默认人体和 Next 03 日常作品流程保持不变。
 
-**日常制作作品使用 `main` 的 V4 工作台和 Next 03 自定义连续人体。** R72 是分线点。主线从这里直接进入 R83，R73–R82 保存在下方两个分支。R85 整理主线与版本记录，R86 继续迭代头颈过渡与 Next 03 穿搭，R87 新增手工毛毡与潮玩搪胶画风、修复 BVH 量化蒙皮错位并平顺化全套 10 件 Next 03 服装，R88 新增手作毛毡小舞台（第 8 个实景）、通用 RGB 动捕重定向/工作台面板/CLI `mocap` 与技能集成、CLI 穿搭快捷参数及功夫连体服大劈叉裆部修复，R89 保存 Next 04 毛毡素体与可编辑关节基线，R90 完成 Next 04 作为独立人体接入 V4 工作台、动捕、CLI `--char felt04` 与 Skill。
+**日常制作作品使用 `main` 的 V4 工作台和 Next 03 自定义连续人体。** R72 是分线点。主线从这里直接进入 R83，R73–R82 保存在下方两个分支。R85 整理主线与版本记录，R86 继续迭代头颈过渡与 Next 03 穿搭，R87 新增手工毛毡与潮玩搪胶画风、修复 BVH 量化蒙皮错位并平顺化全套 10 件 Next 03 服装，R88 新增手作毛毡小舞台（第 8 个实景）、通用 RGB 动捕重定向/工作台面板/CLI `mocap` 与技能集成、CLI 穿搭快捷参数及功夫连体服大劈叉裆部修复，R89 保存 Next 04 毛毡素体与可编辑关节基线，R90 完成 Next 04 独立接入 V4 工作台、动捕、CLI 与 Skill，R91 完成 Next 04 重叠指节、230k 轻量闭合网格、4 种零接缝融接材质与着地阴影精修。
 
 | 轮次 | 日期 | 用途 | 本地定位 |
 |---|---|---|---|
-| R90 | 2026-12-25 | [Next 04 毛毡素体独立接入 V4 工作台、动捕、CLI `--char felt04` 与 Skill](FELT04.md) | `git log -1 --oneline --grep="(round 90)"` |
+| R91 | 2026-12-25 | [Next 04 39 部件重叠指节、230k 轻量化与 4 种零接缝融接材质（`--felt-mat`）及着地阴影修复](FELT04.md) | `git log -1 --oneline --grep="(round 91)"` |
+| R90 | 2026-12-25 | [Next 04 毛毡素体独立接入 V4 工作台、动捕、CLI `--char felt04` 与 Skill](FELT04.md) | `d8d505a` |
 | R89 | 2026-12-24 | [Next 04 毛毡素体与可编辑关节基线](FELT04.md)，9 个闭合部件、51 个骨点 | `6383905` |
 | R88 | 2026-12-24 | [毛毡小舞台](ART-AND-SCENES.md)、[通用动捕导入与工作台直出拍摄](WORKBENCH.md)、[CLI/Skill 集成](../skills/pose-studio/SKILL.md)与[功夫连体服裆部修复](NEXT-03-OUTFIT.md) | `b749c70` |
 | R87 | 2026-12-22 | [手工毛毡与潮玩搪胶画风](ART-AND-SCENES.md)、[BVH 量化蒙皮修复](NEXT-03.md)与[全套 Next 03 服装平顺化](NEXT-03-OUTFIT.md) | `f983196` |

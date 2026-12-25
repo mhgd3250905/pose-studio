@@ -346,7 +346,7 @@ function parseCliArgs(argv) {
   const pos = [];
   const VALUE_FLAGS = new Set([
     'json', 'recipe', 'out', 'inspect', 'mode', 'ratio', 'theme', 'art',
-    'char', 'character',
+    'char', 'character', 'felt-mat', 'felt-material',
     'outfit', 'top', 'bottom', 'footwear',
     'lens', 'roll', 'quality', 'blur', 'fx', 'body-preset', 'head-size',
     'title', 'view', 'w', 'h', 'section', 'format', 'name', 'code-out', 'web-url',
@@ -383,6 +383,20 @@ function parseCliArgs(argv) {
     if (['next03','next3','native'].includes(c)) flags.char = 'next03';
     else if (['felt04','next04'].includes(c)) flags.char = 'felt04';
     else throw new Error(`--char 无效: ${flags.char}，可选 next03、felt04`);
+  }
+  if (flags['felt-mat'] && flags['felt-material']) throw new Error('--felt-mat 和 --felt-material 只需传一个');
+  if (flags['felt-material']) flags['felt-mat'] = flags['felt-material'];
+  if (flags['felt-mat'] !== undefined) {
+    if (!['apply','patch','animate'].includes(cmd)) throw new Error('--felt-mat 只用于 apply、patch、animate 和 mocap run');
+    const fm = String(flags['felt-mat']).toLowerCase();
+    const alias = { felt:'wool-felt', wool:'wool-felt', suede:'flocked-suede', velvet:'flocked-suede', flocked:'flocked-suede', clay:'sculpt-clay', bisque:'sculpt-clay', wax:'soft-wax', silicone:'soft-wax' };
+    const norm = alias[fm] || fm;
+    if (!['wool-felt','flocked-suede','sculpt-clay','soft-wax'].includes(norm)) {
+      throw new Error(`--felt-mat 无效: ${flags['felt-mat']}，可选 wool-felt、flocked-suede、sculpt-clay、soft-wax`);
+    }
+    if (flags.char === 'next03') throw new Error('--felt-mat 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
+    flags['felt-mat'] = norm;
+    if (!flags.char && cmd !== 'patch') flags.char = 'felt04';
   }
   if (flags.outfit || flags.top || flags.bottom || flags.footwear) {
     if (!['apply','patch','animate'].includes(cmd)) throw new Error('--outfit、--top、--bottom 和 --footwear 只用于 apply、patch 和 animate');
@@ -483,6 +497,9 @@ function addBodyFlags(spec, flags) {
   let out = spec;
   if (flags.char) {
     out = mergeSpec(out, { look: { character: flags.char } });
+  }
+  if (flags['felt-mat']) {
+    out = mergeSpec(out, { look: { feltMaterial: flags['felt-mat'] } });
   }
   const preset = flags['body-preset'], head = flags['head-size'];
   if (preset || head !== undefined) {
@@ -630,6 +647,7 @@ function summarizeSchema(desc, section = 'summary') {
     return {
       defaults: desc.defaults.look,
       characters: desc.characters,
+      feltMaterials: desc.feltMaterials,
       bodyShape: desc.bodyShape, photo: desc.photo,
       art: desc.art,
       scenes: desc.scenes,
@@ -642,7 +660,7 @@ function summarizeSchema(desc, section = 'summary') {
   }
   return {
     version: desc.version,
-    studio: desc.studio, body: desc.body, character: desc.character, characters: desc.characters?.map(c => `${c.id}(${c.name})`), defaults: desc.defaults, ik: desc.ik,
+    studio: desc.studio, body: desc.body, character: desc.character, characters: desc.characters?.map(c => `${c.id}(${c.name})`), feltMaterials: desc.feltMaterials?.map(m => `${m.id}(${m.name})`), defaults: desc.defaults, ik: desc.ik,
     coordinateSystem: desc.coordinateSystem,
     bases: desc.bases.map(b => `${b.id}(${b.name})`),
     joints: desc.joints.map(j => ({ id: j.id, name: j.name, axes: j.axes, hinge: j.hinge || undefined })),
@@ -677,7 +695,8 @@ function printHelp() {
   --world 场地.json             apply / patch / animate 共用场地，patch 按 id 合并
   apply [spec.json|-]           使用新版默认值，可加 --recipe ID 或 --code-file 文件
   --ground                      只沿竖直方向移动静态姿势到地面，腾空动作请省略
-  --char next03|felt04          切换人体模型（默认 next03；felt04 为独立 Next 04 毛毡素体，复用动作库/动捕/运镜/8 个实景）
+  --char next03|felt04          切换人体模型（默认 next03；felt04 为独立 Next 04 融接素体，复用动作库/动捕/运镜/8 个实景）
+  --felt-mat <ID>               Next 04 专属 4 种零接缝融接材质：wool-felt（默认）| flocked-suede | sculpt-clay | soft-wax
   --body-preset ID --head-size -8    体型预设与头部百分比。完整参数见 schema --section body
   --outfit 套装ID --top 上衣ID --bottom 下装ID --footwear 鞋ID    快速指定穿搭（如 flow-dragon / puffer-jacket / court-af）
   patch [delta.json|-]          微调同一会话的造型和姿势（也支持 --json）
@@ -734,7 +753,8 @@ function printMocapHelp() {
       --qa-only               输出序列 JSON + 质检拼图（跳过完整 MP4 渲染）
       --hires                 高清 MP4 渲染
       --look-json <文件>      传入完整 look JSON 覆盖默认造型
-      --char <next03|felt04>  指定渲染人物模型（默认 next03；felt04 为独立 Next 04 毛毡素体）
+      --char <next03|felt04>  指定渲染人物模型（默认 next03；felt04 为独立 Next 04 融接素体）
+      --felt-mat <ID>         Next 04 专属融接材质（wool-felt|flocked-suede|sculpt-clay|soft-wax）
       --art <ID>              指定 18 种画风之一（如 wool-felt、vinyl-toy、court-ink）
       --scene / --theme <ID>  指定 8 个 3D 实景之一（如 felt-stage、stage、dancehall）
       --outfit <套装ID>       指定穿搭预设（如 flow-dragon、flow-03、flow-sprint、flow-warmup）
@@ -757,7 +777,7 @@ async function runMocapCommand(argv) {
     return;
   }
   const rest = sub === 'run' ? argv.slice(1) : argv;
-  const valFlags = new Set(['out-dir', 'versions', 'ray-align', 'look-json', 'char', 'character', 'art', 'scene', 'theme', 'outfit', 'top', 'bottom', 'footwear']);
+  const valFlags = new Set(['out-dir', 'versions', 'ray-align', 'look-json', 'char', 'character', 'felt-mat', 'felt-material', 'art', 'scene', 'theme', 'outfit', 'top', 'bottom', 'footwear']);
   const boolFlags = new Set(['auto-grab', 'sequence-only', 'qa-only', 'hires', 'help']);
   const flags = {};
   const pos = [];
@@ -797,6 +817,19 @@ async function runMocapCommand(argv) {
     else if (['felt04', 'next04'].includes(c)) flags.char = 'felt04';
     else throw new Error(`--char 无效: ${flags.char}，可选 next03、felt04`);
   }
+  if (flags['felt-mat'] && flags['felt-material']) throw new Error('--felt-mat 和 --felt-material 只需传一个');
+  if (flags['felt-material']) flags['felt-mat'] = flags['felt-material'];
+  if (flags['felt-mat'] !== undefined) {
+    const fm = String(flags['felt-mat']).toLowerCase();
+    const alias = { felt:'wool-felt', wool:'wool-felt', suede:'flocked-suede', velvet:'flocked-suede', flocked:'flocked-suede', clay:'sculpt-clay', bisque:'sculpt-clay', wax:'soft-wax', silicone:'soft-wax' };
+    const norm = alias[fm] || fm;
+    if (!['wool-felt', 'flocked-suede', 'sculpt-clay', 'soft-wax'].includes(norm)) {
+      throw new Error(`--felt-mat 无效: ${flags['felt-mat']}，可选 wool-felt、flocked-suede、sculpt-clay、soft-wax`);
+    }
+    if (flags.char === 'next03') throw new Error('--felt-mat 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
+    flags['felt-mat'] = norm;
+    if (!flags.char) flags.char = 'felt04';
+  }
   const inspected = inspectDirectory(pos[0]);
   if (!inspected.sourceDir) {
     throw new Error(inspected.message || `未在目录中找到可处理的动捕源文件：${path.resolve(pos[0])}`);
@@ -808,7 +841,7 @@ async function runMocapCommand(argv) {
   }
   let lookFile = flags['look-json'] ? path.resolve(flags['look-json']) : null;
   let tmpLookFile = null;
-  const hasLookOverrides = !!(flags.char || flags.art || flags.scene || flags.theme || flags.outfit || flags.top || flags.bottom || flags.footwear);
+  const hasLookOverrides = !!(flags.char || flags['felt-mat'] || flags.art || flags.scene || flags.theme || flags.outfit || flags.top || flags.bottom || flags.footwear);
   if (hasLookOverrides) {
     let baseLook = {};
     if (lookFile) {
@@ -817,6 +850,7 @@ async function runMocapCommand(argv) {
     }
     const mergedLook = { ...baseLook };
     if (flags.char) mergedLook.character = flags.char;
+    if (flags['felt-mat']) mergedLook.feltMaterial = flags['felt-mat'];
     if (flags.art) mergedLook.art = flags.art;
     const sc = flags.scene || flags.theme;
     if (sc && sc !== 'transparent') mergedLook.scene = sc;

@@ -233,7 +233,7 @@ function parseArgs(argv) {
   const args = argv.slice(2);
   const cfg = {
     seqPath: null, outDir: null, inputMp4: null, cameraJson: null, reportPath: null,
-    cameraMode: 'auto', prefix: '', label: '', charId: null, noSide: false, qaOnly: false, hiRes: false,
+    cameraMode: 'auto', prefix: '', label: '', charId: null, feltMat: null, noSide: false, qaOnly: false, hiRes: false,
   };
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -245,6 +245,7 @@ function parseArgs(argv) {
     else if (a === '--prefix') cfg.prefix = args[++i];
     else if (a === '--label') cfg.label = args[++i];
     else if (a === '--char' || a === '--character') cfg.charId = args[++i];
+    else if (a === '--felt-mat' || a === '--felt-material') cfg.feltMat = args[++i];
     else if (a === '--no-side') cfg.noSide = true;
     else if (a === '--qa-only') cfg.qaOnly = true;
     else if (a === '--hires') cfg.hiRes = true;
@@ -290,7 +291,9 @@ try {
 
   const { cameraTrack: _dropTrack, ...seqNoTrack } = seq;
   const seqBase = useTrack ? seq : { ...seqNoTrack, camera: cams.front };
-  const seqToLoad = isFelt04 ? { ...seqBase, look: { ...(seqBase.look || {}), character: 'felt04' } } : seqBase;
+  const seqToLoad = isFelt04
+    ? { ...seqBase, look: { ...(seqBase.look || {}), character: 'felt04', ...(cfg.feltMat ? { feltMaterial: cfg.feltMat } : {}) } }
+    : seqBase;
   if (!useTrack && !hasTrack && !cfg.qaOnly) {
     fs.writeFileSync(cfg.seqPath, JSON.stringify(seqToLoad), 'utf8');
   }

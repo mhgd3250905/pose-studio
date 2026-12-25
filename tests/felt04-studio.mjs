@@ -1,5 +1,6 @@
-// Comprehensive acceptance test for Next 04 (R89) independent character integration
-// in Pose Studio V4 (workbench UI, kinematics, grounding, picking, scenes, sequences, and CLI).
+// Comprehensive acceptance test for Next 04 (R91) independent character integration
+// in Pose Studio V4 (39 watertight shells, lightweight ~230k mesh, 30 overlapping phalanges,
+// 4 seam-fusing materials, workbench UI, kinematics, grounding, picking, scenes, sequences & CLI).
 // Run with: node tests/felt04-studio.mjs
 
 import assert from 'node:assert/strict';
@@ -7,7 +8,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import * as THREE from '../site/vendor/three.module.min.js';
-import { createFelt04Kinematics, STUDIO_SEGMENT_SPECS } from '../site/felt04-character.js';
+import { createFelt04Kinematics, STUDIO_SEGMENT_SPECS, FELT04_MAT_IDS } from '../site/felt04-character.js';
+import { palmOnlyForearmSlices, buildOverlappingPhalanges } from '../site/felt04-hands.js';
 import { sampleSurface, oppositeGeometry } from '../site/felt04/mannequin.js';
 import { segmentSlices } from '../site/felt04/mannequin-field.js';
 import { serve } from './harness.mjs';
@@ -23,27 +25,43 @@ function saveDataUrl(fp, dataUrl) {
 }
 
 // ============================================================================
-// 1. Pure Node checks: watertightness, exact kinematics, and symmetric fingers
+// 1. Pure Node checks: 39 watertight shells, lightweight budget, kinematics & fingers
 // ============================================================================
-console.log('[1/4] Checking adaptive mesh watertightness & exact T-pose kinematics...');
+console.log('[1/4] Checking 39-part watertight mesh, poly budget & exact T-pose kinematics...');
 {
   const forms = [];
   for (const s of STUDIO_SEGMENT_SPECS) {
-    const g = sampleSurface(segmentSlices(s.field), s.part, s.bounds, s.step, s.mirror);
+    const slices = s.palmOnly ? palmOnlyForearmSlices() : segmentSlices(s.field);
+    const g = sampleSurface(slices, s.part, s.bounds, s.step, s.mirror);
     forms.push(g);
     if (!s.mirror) forms.push(oppositeGeometry(g));
   }
-  assert.equal(forms.length, 9);
+  const phalanges = buildOverlappingPhalanges();
+  assert.equal(phalanges.length, 30, 'Expected 30 overlapping phalanges (15 left + 15 right)');
+  for (const pg of phalanges) forms.push(pg);
+  assert.equal(forms.length, 39, 'Expected 39 watertight parts (9 body + 30 phalanges)');
+
+  let totalTris = 0;
   for (const g of forms) {
     const p = g.attributes.position, idx = g.index.array, edges = new Map();
-    for (let i = 0; i < idx.length; i++) {
-      const a = idx[i], b = idx[i + (i % 3 === 2 ? -2 : 1)];
-      const k = p.count * Math.min(a, b) + Math.max(a, b);
-      edges.set(k, (edges.get(k) || 0) + (a < b ? 1 : -1));
+    let vol6 = 0;
+    totalTris += idx.length / 3;
+    for (let i = 0; i < idx.length; i += 3) {
+      const a = idx[i], b = idx[i + 1], c = idx[i + 2];
+      const ax = p.getX(a), ay = p.getY(a), az = p.getZ(a);
+      const bx = p.getX(b), by = p.getY(b), bz = p.getZ(b);
+      const cx = p.getX(c), cy = p.getY(c), cz = p.getZ(c);
+      vol6 += ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx);
+      for (const [u, v] of [[a, b], [b, c], [c, a]]) {
+        const k = p.count * Math.min(u, v) + Math.max(u, v);
+        edges.set(k, (edges.get(k) || 0) + (u < v ? 1 : -1));
+      }
     }
     for (const v of edges.values()) assert.equal(v, 0, 'Unpaired or flipped edge');
     assert.equal(p.count - edges.size + idx.length / 3, 2, 'Euler characteristic must be 2');
+    assert.ok(vol6 > 0, 'Mesh must have positive outward signed volume');
   }
+  assert.ok(totalTris < 260000, `Lightweight mesh budget exceeded: ${totalTris} tris`);
 
   const kin = createFelt04Kinematics();
   const { proxyBones, rig, sync, applyHands } = kin;
@@ -91,7 +109,13 @@ console.log('[1/4] Checking adaptive mesh watertightness & exact T-pose kinemati
   const rOpen = rig.byName.rightDigit12.world.distanceTo(rig.byName.rightHand.world) * 1000;
   assert.ok(lOpen - lFist > 40, `Expected strong curl delta, got open=${lOpen} fist=${lFist}`);
   assert.ok(Math.abs(lOpen - rOpen) < 1.0, `Open asymmetry: L=${lOpen} R=${rOpen}`);
-  console.log(`  OK: 9 watertight parts, <0.05mm alignment, fingers open=${lOpen.toFixed(1)}mm / fist=${lFist.toFixed(1)}mm`);
+  // Ensure open fingers stay flat (no distal upward hyper-extension on ring/pinky!)
+  for (let k = 0; k < 4; k++) {
+    const chain = rig.sides[1].digits[k];
+    const seg1 = chain[2].world.clone().sub(chain[1].world).normalize();
+    assert.ok(seg1.y < 0.05 && seg1.y > -0.25, `Open digit ${k} distal segment bent abnormally: y=${seg1.y}`);
+  }
+  console.log(`  OK: 39 watertight parts (${totalTris} tris), <0.05mm alignment, fingers open=${lOpen.toFixed(1)}mm / fist=${lFist.toFixed(1)}mm`);
 }
 
 // ============================================================================
@@ -142,17 +166,53 @@ try {
       vrmInfoVisible: !document.getElementById('nxVrmInfo')?.hidden,
       versionText: document.getElementById('nxVersion')?.textContent,
       handAvailable: s.handShapes.available,
+      partCount: info.boneSummary?.partCount,
+      triangleCount: info.boneSummary?.triangleCount,
+      feltMatBtns: document.querySelectorAll('#nxVrmInfo [data-felt-mat]').length,
+      hudArtText: document.querySelector('#nxMedia [data-jump="art"] span')?.textContent,
     };
   });
   assert.equal(feltUi.kind, 'felt04');
   assert.equal(feltUi.hasThumb, true);
   assert.equal(feltUi.caps.wardrobe, false);
   assert.equal(feltUi.caps.artStyles, false);
+  assert.equal(feltUi.caps.feltMaterials, true);
   assert.equal(feltUi.caps.fingers, true);
   assert.equal(feltUi.caps.forefoot.leftToe, true);
   assert.equal(feltUi.tabsHidden, true);
   assert.equal(feltUi.vrmInfoVisible, true);
   assert.equal(feltUi.handAvailable, true);
+  assert.equal(feltUi.partCount, 39);
+  assert.ok(feltUi.triangleCount > 150000 && feltUi.triangleCount < 260000, `Unexpected tri count: ${feltUi.triangleCount}`);
+  assert.equal(feltUi.feltMatBtns, FELT04_MAT_IDS.length);
+  assert.ok(feltUi.hudArtText?.includes('手工毛毡'), `Unexpected HUD art badge: ${feltUi.hudArtText}`);
+
+  // Switch across all 4 seam-fusing materials via UI & verify 0-strand toggle + HUD update
+  const matCheck = await page.evaluate(async () => {
+    const s = window.__poseStudio;
+    let rootScene = s.bones.pelvis;
+    while (rootScene?.parent) rootScene = rootScene.parent;
+    const res = {};
+    for (const id of ['flocked-suede', 'sculpt-clay', 'soft-wax', 'wool-felt']) {
+      document.querySelector(`#nxVrmInfo [data-felt-mat="${id}"]`)?.click();
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      let vis = 0, total = 0;
+      rootScene?.traverse?.(o => { if (o.userData?.feltPile) { total++; if (o.visible) vis++; } });
+      res[id] = {
+        active: s.character.feltMaterial,
+        hud: document.querySelector('#nxMedia [data-jump="art"] span')?.textContent,
+        vis, total,
+      };
+    }
+    return res;
+  });
+  assert.equal(matCheck['flocked-suede'].vis, 0);
+  assert.equal(matCheck['sculpt-clay'].vis, 0);
+  assert.equal(matCheck['soft-wax'].vis, 0);
+  assert.equal(matCheck['wool-felt'].vis, 39);
+  assert.ok(matCheck['flocked-suede'].hud.includes('麂皮植绒'));
+  assert.ok(matCheck['sculpt-clay'].hud.includes('素烧陶泥'));
+  assert.ok(matCheck['soft-wax'].hud.includes('柔雾软蜡'));
 
   // GPU picking check on Next 04 (center of viewport should hit torso/pelvis/chest)
   const picked = await page.evaluate(() => {
@@ -243,11 +303,15 @@ try {
   assert.equal(roundTrip.backKind, 'felt04');
   assert.ok(roundTrip.cachedMs < 400, `Cached Next 04 switch too slow: ${roundTrip.cachedMs.toFixed(0)}ms`);
 
-  // 2B. Direct URL boot ?studio=next&char=felt04
-  await page.goto(baseUrl + '?studio=next&char=felt04&clean=1&mobile=0', { waitUntil: 'domcontentloaded', timeout: 45000 });
+  // 2B. Direct URL boot ?studio=next&char=felt04&feltMat=sculpt-clay
+  await page.goto(baseUrl + '?studio=next&char=felt04&feltMat=sculpt-clay&clean=1&mobile=0', { waitUntil: 'domcontentloaded', timeout: 45000 });
   await page.waitForFunction(() => window.__poseStudio?.ready, null, { timeout: 45000 });
-  const directKind = await page.evaluate(() => window.__poseStudio.character.current.kind);
-  assert.equal(directKind, 'felt04', 'Direct ?char=felt04 URL should boot into Next 04');
+  const directBoot = await page.evaluate(() => ({
+    kind: window.__poseStudio.character.current.kind,
+    feltMaterial: window.__poseStudio.character.feltMaterial,
+  }));
+  assert.equal(directBoot.kind, 'felt04', 'Direct ?char=felt04 URL should boot into Next 04');
+  assert.equal(directBoot.feltMaterial, 'sculpt-clay', 'Direct ?feltMat=sculpt-clay URL should restore material');
 
   assert.equal(pageErrors.length, 0, `Page errors detected:\n${pageErrors.join('\n')}`);
   console.log(`  OK: UI switch, gpuPick (${picked.join(',')}), grounding, felt-stage, transparent, cached switch (${Math.round(roundTrip.cachedMs)}ms), direct ?char=felt04`);
@@ -274,27 +338,31 @@ function runCli(args) {
 const schemaRes = runCli(['schema', '--section', 'summary', '--no-daemon']);
 assert.ok(schemaRes.ok);
 assert.ok(Array.isArray(schemaRes.schema.characters) && schemaRes.schema.characters.some(c => c.startsWith('felt04')), 'schema should advertise felt04');
+assert.ok(Array.isArray(schemaRes.schema.feltMaterials) && schemaRes.schema.feltMaterials.length === 4, 'schema should advertise 4 feltMaterials');
 
 const airOut = path.join(OUT_DIR, 'cli-airchair.png');
 const airInspect = path.join(OUT_DIR, 'cli-airchair-inspect.png');
 const airSpec = path.join(OUT_DIR, 'cli-airchair.json');
 const airCode = path.join(OUT_DIR, 'cli-airchair.txt');
 const applyRes = runCli([
-  'apply', '--recipe', 'stage-airchair', '--char', 'felt04', '--theme', 'felt-stage', '--ground', '--no-daemon',
+  'apply', '--recipe', 'stage-airchair', '--char', 'felt04', '--felt-mat', 'flocked-suede', '--theme', 'felt-stage', '--ground', '--no-daemon',
   '--out', airOut, '--inspect', airInspect, '--spec-out', airSpec, '--code-out', airCode,
 ]);
 assert.equal(applyRes.ok, true);
 assert.equal(applyRes.look.character, 'felt04');
-assert.ok(applyRes.webUrl.includes('char=felt04'), `Expected char=felt04 in webUrl: ${applyRes.webUrl}`);
+assert.equal(applyRes.look.feltMaterial, 'flocked-suede');
+assert.ok(applyRes.webUrl.includes('char=felt04') && applyRes.webUrl.includes('feltMat=flocked-suede'), `Expected char=felt04 & feltMat=flocked-suede in webUrl: ${applyRes.webUrl}`);
 assert.ok(existsSync(airOut) && existsSync(airInspect) && existsSync(airSpec) && existsSync(airCode));
 const savedSpec = JSON.parse(readFileSync(airSpec, 'utf8'));
 assert.equal(savedSpec.look.character, 'felt04');
+assert.equal(savedSpec.look.feltMaterial, 'flocked-suede');
 
-// Round-trip code-file restore onto felt04 automatically (without passing --char!)
+// Round-trip code-file restore onto felt04 + flocked-suede automatically (without passing --char or --felt-mat!)
 const rtOut = path.join(OUT_DIR, 'cli-roundtrip.png');
 const rtRes = runCli(['apply', '--code-file', airCode, '--no-daemon', '--out', rtOut]);
 assert.equal(rtRes.ok, true);
 assert.equal(rtRes.look.character, 'felt04');
+assert.equal(rtRes.look.feltMaterial, 'flocked-suede');
 assert.ok(existsSync(rtOut));
 
 console.log('[4/4] Running CLI animate (--char felt04 on webster-flip sequence)...');

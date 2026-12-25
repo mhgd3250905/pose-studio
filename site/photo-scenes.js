@@ -241,52 +241,77 @@ vec2 evalPhysicalShadow(vec3 worldPos) {
              * smoothstep(0.0, 0.06, uv.y) * smoothstep(1.0, 0.94, uv.y);
   if (edge <= 0.0) return vec2(0.0);
 
-  // Interleaved gradient noise breaks up concentric Vogel rings into silky penumbras.
+  // Interleaved gradient noise breaks up concentric Vogel rings into silky penumbras
+  // for broad soft shadows, while tight contact AO uses deterministic symmetric rings
+  // so grounded hands/feet never print periodic screen-space dot lattices onto light mats.
   float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   float rotAng = ign * 6.2831853;
   float cR = cos(rotAng), sR = sin(rotAng);
   mat2 rot = mat2(cR, -sR, sR, cR);
 
-  float hSum = 0.0, hCnt = 0.0, hMin = 10.0;
-  for (int k = 0; k < 8; k++) {
-    float ang = float(k) * 0.785398 + rotAng * 0.35;
-    float rad = k < 4 ? 0.005 : 0.018;
-    vec2 o = vec2(cos(ang), sin(ang)) * rad;
-    float h = shadowHeightAt(uv + o, worldPos, recvD);
-    if (h >= 0.0) { hSum += h; hCnt += 1.0; hMin = min(hMin, h); }
+  // Prior-weighted continuous blocker height avoids any discontinuous jump when leaving
+  // the shadow-map silhouette (which otherwise creates bright halo rings around grounded toes).
+  float hSum = 0.14 * 0.65, hCnt = 0.65;
+  float proxTight = 0.0, proxMid = 0.0;
+  for (int k = 0; k < 12; k++) {
+    float ang = float(k) * 0.52359878;
+    float rad = k < 6 ? 0.0055 : 0.015;
+    vec2 suvK = clamp(uv + vec2(cos(ang), sin(ang)) * rad, 0.002, 0.998);
+    float aK = texture2D(tShadow, suvK).a;
+    float h = shadowHeightAt(suvK, worldPos, recvD);
+    if (h >= 0.0) {
+      float rw = (k < 6 ? 1.0 : 0.55) * aK;
+      hSum += h * rw; hCnt += rw;
+      proxTight += rw * smoothstep(0.095, 0.005, h);
+      proxMid   += rw * smoothstep(0.24, 0.02, h);
+    }
   }
+  float a0 = texture2D(tShadow, uv).a;
   float h0 = shadowHeightAt(uv, worldPos, recvD);
-  if (h0 >= 0.0) { hSum += h0 * 2.0; hCnt += 2.0; hMin = min(hMin, h0); }
-  float avgH = hCnt > 0.0 ? (hSum / hCnt) : 0.45;
-  float penumbra = mix(0.0038, 0.032, clamp(avgH / 1.05, 0.0, 1.0));
+  if (h0 >= 0.0) {
+    float rw0 = 1.6 * a0;
+    hSum += h0 * rw0; hCnt += rw0;
+    proxTight += rw0 * smoothstep(0.095, 0.005, h0);
+    proxMid   += rw0 * smoothstep(0.24, 0.02, h0);
+  }
+  float avgH = hSum / hCnt;
+  float tightW = smoothstep(0.05, 0.62, proxTight / 10.5);
+  float midW   = smoothstep(0.05, 0.56, proxMid / 10.5);
+  float penumbra = mix(0.0062, 0.032, clamp(avgH / 1.05, 0.0, 1.0));
 
   float acc = 0.0, wSum = 0.0;
   for (int i = 0; i < 16; i++) {
     float fi = float(i);
     float r = sqrt((fi + 0.5) / 16.0) * penumbra;
     float a = fi * 2.3999632;
-    vec2 o = rot * (vec2(cos(a), sin(a)) * r);
+    // Attenuate IGN jitter right at tight floor contact so penumbra stays silky smooth.
+    vec2 baseO = vec2(cos(a), sin(a)) * r;
+    vec2 o = mix(baseO, rot * baseO, smoothstep(0.03, 0.16, avgH));
     vec2 suv = clamp(uv + o, 0.002, 0.998);
     float w = 1.0 - 0.32 * (fi / 16.0);
-    float occ = texture2D(tShadow, suv).a * step(texture2D(tShadowD, suv).x, recvD + 0.0008);
+    float sd = texture2D(tShadowD, suv).x;
+    float occ = texture2D(tShadow, suv).a * (1.0 - smoothstep(recvD + 0.0005, recvD + 0.0026, sd));
     acc += occ * w;
     wSum += w;
   }
   float soft = (acc / wSum) * edge * mix(1.0, 0.54, smoothstep(0.08, 1.35, avgH));
 
-  // Dual-scale micro-contact sole AO (tight heel/sole anchor + gentle local ambient halo).
+  // Dual-scale silky contact AO using 12-tap bilinear-filtered shadow alpha + smooth height field
+  // (eliminates both IGN dot lattices and NearestFilter DepthTexture square texel steps).
   float micro = 0.0, midC = 0.0;
-  for (int j = 0; j < 6; j++) {
-    float a = float(j) * 1.047198 + rotAng;
+  for (int j = 0; j < 12; j++) {
+    float a = float(j) * 0.52359878;
     vec2 dir = vec2(cos(a), sin(a));
-    vec2 u1 = clamp(uv + dir * 0.0022, 0.002, 0.998);
-    vec2 u2 = clamp(uv + dir * 0.0052, 0.002, 0.998);
-    micro += texture2D(tShadow, u1).a * step(texture2D(tShadowD, u1).x, recvD + 0.0008);
-    midC  += texture2D(tShadow, u2).a * step(texture2D(tShadowD, u2).x, recvD + 0.0008);
+    vec2 u1 = clamp(uv + dir * 0.0038, 0.002, 0.998);
+    vec2 u2 = clamp(uv + dir * 0.0082, 0.002, 0.998);
+    float d1 = texture2D(tShadowD, u1).x;
+    float d2 = texture2D(tShadowD, u2).x;
+    micro += texture2D(tShadow, u1).a * (1.0 - smoothstep(recvD + 0.0005, recvD + 0.0026, d1));
+    midC  += texture2D(tShadow, u2).a * (1.0 - smoothstep(recvD + 0.0005, recvD + 0.0026, d2));
   }
-  float microAO = (micro / 6.0) * edge * smoothstep(0.085, 0.006, hMin);
-  float midAO   = (midC  / 6.0) * edge * smoothstep(0.22, 0.02, hMin);
-  float contact = clamp(microAO * 0.78 + midAO * 0.42, 0.0, 1.0);
+  float microAO = (micro / 12.0) * edge * tightW;
+  float midAO   = (midC  / 12.0) * edge * midW;
+  float contact = clamp(microAO * 0.72 + midAO * 0.44, 0.0, 1.0);
   return vec2(soft, contact);
 }
 `;

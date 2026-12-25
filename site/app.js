@@ -21,6 +21,7 @@ import { createSmplxImporter, looksLikeSmplxJson } from './smplx-import.js';
 import { createCameraRig, LENS_CATALOG, LENS_MAP, DEFAULT_LENS_ID } from './camera-rig.js';
 import { createAgentWorld, worldSchema } from './agent-world.js';
 import { createCameraTrack, cameraTrackSchema } from './camera-track.js';
+import { FELT04_MATERIALS, FELT04_MAT_IDS, FELT04_MAT_MAP, normalizeFelt04Material } from './felt04-materials.js';
 
 // 2026-12-06 rom-r2「生理限位」：开关改为按人体关节活动范围限位（rom.js，swing-twist 判定，替换逐欧拉轴硬夹的「解剖学限位」）。
 //   默认开、记在 localStorage ps4-rom（?rom=0 本页强制关，不写入）；底版/动画/预设/分享码原样载入，超限则对该姿势临时关并标红；分享码加 rom:1（lim 保留）。
@@ -1285,8 +1286,12 @@ async function initModel(gltf, apparel) {
   updateUndoBtns(); refreshUI(); scheduleAnalysis(true); setHint();
   try { const { initLibrary } = await import('./lib.js'); await initLibrary(PS, restored); } catch (e) { console.error('library failed', e); toast('姿势库加载失败：' + e.message); }
   const urlChar = (QS.get('char') || QS.get('character') || '').toLowerCase();
+  const urlFeltMat = QS.get('feltMat') || QS.get('feltMaterial') || '';
   if (!feltTrial && !window.__STUDIO_ONLINE__ && (urlChar === 'felt04' || urlChar === 'next04')) {
-    try { await activateFelt04({ preservePose: true, persistActive: false, silent: true }); }
+    try {
+      await activateFelt04({ preservePose: true, persistActive: false, silent: true });
+      if (urlFeltMat) setFeltMaterial(urlFeltMat, { silent: true });
+    }
     catch (e) { console.error('felt04 url init failed', e); toast('Next 04 毛毡加载失败：' + e.message); }
   }
   if (isNextStudio) observedLook = currentLook();
@@ -3491,7 +3496,7 @@ function initCamPad() {
 // New studio documents share the pose format. Keep face in the existing fe field.
 function currentLook() {
   return {
-    ...(activeChar?.kind === 'felt04' ? { character: 'felt04' } : {}),
+    ...(activeChar?.kind === 'felt04' ? { character: 'felt04', feltMaterial } : {}),
     art: artStyle, scene: liveScene,
     wardrobe: wardrobe ? { ...wardrobe.selection, colors: wardrobe.colors } : null,
     hair: { ...hairState },
@@ -3526,6 +3531,9 @@ function restoreLook(look) {
         } else if ((look.character === 'next03' || look.character === 'native') && activeChar?.kind === 'felt04') {
           await switchToNative({ preservePose: true, persistActive: false, silent: true });
         }
+      }
+      if (look.feltMaterial && activeChar?.kind === 'felt04') {
+        setFeltMaterial(look.feltMaterial, { silent: true });
       }
       // Restore bone lengths synchronously, before interpreting a saved pelvis
       // offset. Clothing can finish loading later without moving the skeleton.
@@ -3607,6 +3615,7 @@ function shareLink(code = exportCode()) {
     url.searchParams.set('felt04', '1');
   } else if (activeChar?.kind === 'felt04') {
     url.searchParams.set('char', 'felt04');
+    if (feltMaterial !== 'wool-felt') url.searchParams.set('feltMat', feltMaterial);
   }
   if (BODY) url.searchParams.set('body', nextBody || BODY);
   else if (RAW_MODEL) url.searchParams.set('model', RAW_MODEL);
@@ -3746,6 +3755,8 @@ function getCharacterInfo() {
     mergedInto: { ...activeMergedInto },
     unsupportedCapabilities: c?.unsupportedCapabilities || [],
     caps: { ...activeCharCaps() },
+    feltMaterial: c?.kind === 'felt04' ? (c.feltMaterial || feltMaterial) : null,
+    feltMaterials: FELT04_MATERIALS,
     pendingCharRef: pendingCharRef ? { ...pendingCharRef } : null,
   };
 }
@@ -4157,6 +4168,21 @@ function showMissingCharDialog(charRef, { assetName = '' } = {}) {
 }
 
 let felt04ModPromise = null;
+let feltMaterial = normalizeFelt04Material(QS.get('feltMat') || QS.get('feltMaterial') || 'wool-felt');
+function felt04Label() {
+  const def = FELT04_MAT_MAP[feltMaterial] || FELT04_MAT_MAP['wool-felt'];
+  return `Next 04 ${def.name}`;
+}
+function setFeltMaterial(id, { silent = false } = {}) {
+  const next = normalizeFelt04Material(id);
+  const changed = next !== feltMaterial;
+  feltMaterial = next;
+  if (activeChar?.kind === 'felt04') activeChar.setMaterial?.(next);
+  dispatchEvent(new CustomEvent('ps-character', { detail: getCharacterInfo() }));
+  invalidateStage();
+  if (!silent && changed) onLookChange();
+  return FELT04_MAT_MAP[next];
+}
 function loadFelt04Mod() {
   if (!felt04ModPromise) felt04ModPromise = import('./felt04-character.js');
   return felt04ModPromise;
@@ -4166,8 +4192,9 @@ async function activateFelt04({ preservePose = true, persistActive = true, silen
   if (window.__STUDIO_ONLINE__) throw new Error('在线演示版暂不支持独立 Next 04 毛毡素体');
   if (activeChar?.kind === 'felt04') {
     pendingCharRef = null;
+    activeChar.setMaterial?.(feltMaterial);
     if (persistActive) {
-      const ref = { kind: 'felt04', id: 'felt04', name: activeChar.name, mappingVersion: 1 };
+      const ref = { kind: 'felt04', id: 'felt04', name: activeChar.name, mappingVersion: activeChar.mappingVersion || 2 };
       loadVrmMods().then(({ vrmStore }) => vrmStore.setActiveRef(ref)).catch(() => {});
     }
     return { ok: true, id: 'felt04', reused: true };
@@ -4177,7 +4204,8 @@ async function activateFelt04({ preservePose = true, persistActive = true, silen
   try {
     const { loadFelt04Character } = await loadFelt04Mod();
     const feltChar = await loadFelt04Character({ renderer, rawRender, nativePelvisRest });
-    const ref = { kind: 'felt04', id: 'felt04', name: feltChar.name, mappingVersion: feltChar.mappingVersion || 1 };
+    feltChar.setMaterial?.(feltMaterial);
+    const ref = { kind: 'felt04', id: 'felt04', name: feltChar.name, mappingVersion: feltChar.mappingVersion || 2 };
     await switchCharacter(feltChar, { ref, preservePose, persistActive, silent });
     return { ok: true, id: 'felt04' };
   } finally {
@@ -4268,6 +4296,9 @@ const characterCtrl = {
   get current() { return getCharacterInfo(); },
   get isVrm() { return activeChar?.kind === 'vrm'; },
   get isFelt04() { return activeChar?.kind === 'felt04'; },
+  get feltMaterial() { return feltMaterial; },
+  get feltMaterials() { return FELT04_MATERIALS; },
+  setFeltMaterial,
   get isCustom() { return !!activeChar && activeChar.kind !== 'native'; },
   get vrm() { return activeChar?.kind === 'vrm' ? activeChar.vrm : null; },
   get caps() { return activeCharCaps(); },
@@ -4785,7 +4816,7 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', lens = null, roll = n
     g.fillStyle = sceneCfg?.frameSub || (dark ? 'rgba(235,237,242,0.58)' : 'rgba(88,83,76,0.72)');
     const lensTag = useLensId !== DEFAULT_LENS_ID ? `  ·  ${lensCfg.name}` : '';
     const rollTag = Math.abs(useRoll) >= 1 ? `  ·  斜拍${useRoll > 0 ? '+' : ''}${Math.round(useRoll)}°` : '';
-    const rightTxt = `${activeChar?.kind === 'felt04' ? 'Next 04 毛毡' : (ART_NAMES[useArt] || useArt)}  ·  ${sceneCfg?.name || ''}${lensTag}${rollTag}  ·  ${dt}`;
+    const rightTxt = `${activeChar?.kind === 'felt04' ? felt04Label() : (ART_NAMES[useArt] || useArt)}  ·  ${sceneCfg?.name || ''}${lensTag}${rollTag}  ·  ${dt}`;
     const tw = g.measureText(rightTxt).width;
     g.fillText(rightTxt, w - px - tw, cy);
   }
@@ -5455,8 +5486,9 @@ function agentDescribe() {
     ...(isNextStudio ? { studio: 'next', body: nextBody, character: activeChar?.kind === 'felt04' ? 'felt04' : 'next03',
       characters: [
         { id: 'next03', name: 'Next 03', default: true, note: '默认可换装人体，支持体型、发型、表情与 18 种画风' },
-        { id: 'felt04', name: 'Next 04 毛毡', independent: true, note: '独立毛毡素体（9 闭合部件、51 骨点、真实绒毛），支持动作库、动捕、运镜、8 个 3D 实景、透明抠图、2 前脚掌与 30 指节；关闭 Next 03 穿搭/表情/发型/18 画风/体型' },
+        { id: 'felt04', name: 'Next 04 毛毡', independent: true, note: '独立融接素体（39 闭合部件：9 躯干四肢 + 30 重叠指节，51 骨点，~230k 轻量网格），支持 4 种零接缝融接材质（wool-felt / flocked-suede / sculpt-clay / soft-wax）、动作库、动捕、运镜、8 个 3D 实景与透明抠图；关闭 Next 03 穿搭/表情/发型/18 画风/体型' },
       ],
+      feltMaterials: FELT04_MATERIALS.map(({ id, name, short, usesPile, sub }) => ({ id, name, short, usesPile, sub })),
       defaults: agentDefaults,
       ik: { targets: Object.keys(IKCH), torsoDelta: [-1, 1], scapula03: [-1, 1] } } : {}),
     coordinateSystem: '+X model-left, +Y up, +Z front, units meters; Euler XYZ local degrees; T-pose rest = 0 deg',
@@ -5684,8 +5716,9 @@ function checkAgentSpec(spec) {
   }
   if (C.zoom != null && !(Number.isFinite(C.zoom) && C.zoom > 0)) throw new Error('camera.zoom 应大于 0');
   const L = spec.look || {};
-  fields('look', L, ['character','art','scene','wardrobe','hair','face','bodyShape']);
+  fields('look', L, ['character','feltMaterial','art','scene','wardrobe','hair','face','bodyShape']);
   choice('look.character', L.character, ['next03','felt04','native']);
+  choice('look.feltMaterial', L.feltMaterial, FELT04_MAT_IDS);
   const shape = L.bodyShape;
   let shapePatch;
   if (shape !== undefined) {
@@ -5769,6 +5802,9 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
         await activateFelt04({ preservePose: !fresh, persistActive: false, silent: true });
       } else if (wantNative && activeChar?.kind !== 'native') {
         await switchToNative({ preservePose: !fresh, persistActive: false, silent: true });
+      }
+      if (fresh && wantFelt04 && !spec.look?.feltMaterial && !spec.code) {
+        setFeltMaterial('wool-felt', { silent: true });
       }
     }
     if (spec.look?.wardrobe && activeCharCaps().wardrobe) outfit = agentOutfit(spec.look.wardrobe);
@@ -5896,6 +5932,9 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
     }
     if (spec.look && typeof spec.look === 'object') {
       const L = spec.look;
+      if (L.feltMaterial && activeChar?.kind === 'felt04') {
+        setFeltMaterial(L.feltMaterial, { silent: true });
+      }
       if (L.art && activeCharCaps().artStyles) {
         const art = restoreArt(L.art);
         if (AVAILABLE_ART.includes(art)) setArtStyle(art, { silent: true });
@@ -6047,7 +6086,7 @@ function agentRenderInspectSheet(opts = {}) {
     ? `  镜头:${cameraRig.lens.name}${Math.abs(cameraRig.rollDeg) > 0.01 ? ` 斜${cameraRig.rollDeg > 0 ? '+' : ''}${cameraRig.rollDeg}°` : ''}${cameraRig.floorActive ? ' 地面机位' : ''}`
     : '';
   const headMeta = activeChar?.kind === 'felt04'
-    ? `角色:Next 04 毛毡  场景:${LIVE_SCENE_NAMES[liveScene] || liveScene}${rigInfo}`
+    ? `角色:${felt04Label()}  场景:${LIVE_SCENE_NAMES[liveScene] || liveScene}${rigInfo}`
     : activeChar?.kind === 'vrm'
       ? `角色:${activeChar.name}  场景:${LIVE_SCENE_NAMES[liveScene] || liveScene}${rigInfo}`
       : `画风:${ART_NAMES[artStyle] || artStyle}  场景:${LIVE_SCENE_NAMES[liveScene] || liveScene}  表情:${matchFacePreset(faceExpr) || `${faceExpr.eye}/${faceExpr.mouth}`}${rigInfo}`;
@@ -6497,7 +6536,7 @@ function drawSequenceStrip(S, opts) {
   g.fillText(opts.title, PAD, 14, W - 2 * PAD);
   g.fillStyle = '#6f6777'; g.font = F(13);
   const sceneName = PHOTO_SCENE_MAP[opts.theme]?.name || LIVE_SCENE_NAMES[opts.theme] || opts.theme;
-  const styleLabel = activeChar?.kind === 'felt04' ? 'Next 04 毛毡'
+  const styleLabel = activeChar?.kind === 'felt04' ? felt04Label()
     : activeChar?.kind === 'vrm' ? activeChar.name
       : (ART_NAMES[opts.art] || opts.art);
   g.fillText(`${kfs.length} 个关键帧 · ${S.duration.toFixed(2)}s · ${styleLabel} · ${sceneName}`, PAD, 43, W - 2 * PAD);

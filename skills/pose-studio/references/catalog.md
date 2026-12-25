@@ -7,11 +7,11 @@
 | ID | 名称 | 说明 |
 |---|---|---|
 | `next03` | Next 03（默认） | 默认可换装连续人体，支持 12 项参数化体型、全套穿搭、发型、表情与 18 种画风 |
-| `felt04` | Next 04 毛毡素体 | 独立毛毡素体（9 闭合部件、51 骨点、三平面毛纹与实例化绒毛），完整复用 Studio 动作库、2 前脚掌、30 指节、动捕运镜、8 个 3D 实景（推荐 `felt-stage`）与 `transparent` 透明抠图；自动隔离 Next 03 穿搭/表情/发型/体型/18 画风 |
+| `felt04` | Next 04 融接素体 | 独立轻量化融接素体（39 闭合部件：9 躯干四肢 + 30 重叠指节，51 骨点，~230k 面），支持 4 种专属零接缝融接材质（`--felt-mat wool-felt\|flocked-suede\|sculpt-clay\|soft-wax`），完整复用 Studio 动作库、2 前脚掌、30 指节、动捕运镜、8 个 3D 实景（推荐 `felt-stage`）与 `transparent` 透明抠图；自动隔离 Next 03 穿搭/表情/发型/体型/18 画风 |
 
 ```powershell
-node tools/pose-cli.mjs apply --recipe stage-airchair --char felt04 --theme felt-stage --ground --no-daemon --out out/demo/felt04-airchair.png
-node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --char felt04 --theme felt-stage --strip out/demo/felt04-flip.png --no-daemon
+node tools/pose-cli.mjs apply --recipe stage-airchair --char felt04 --felt-mat flocked-suede --theme felt-stage --ground --no-daemon --out out/demo/felt04-airchair.png
+node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --char felt04 --felt-mat sculpt-clay --theme felt-stage --strip out/demo/felt04-flip.png --no-daemon
 ```
 
 ```json

@@ -319,7 +319,15 @@ function mountEditor(s) {
       notice.hidden=!(w.failedGarments.length||w.busy||w.inspecting);
       notice.textContent=w.busy?'正在换装…':w.failedGarments.length?'部分衣物加载失败，点击对应款式重试。':w.inspecting?'正在检查素体，选款即可恢复穿搭。':'';
     }
-    $('nxMedia').querySelector('[data-jump="art"] span').textContent=s.art.names[s.art.style];
+    const hudCk = s.character?.current?.kind || 'native';
+    const hudFeltMat = hudCk === 'felt04'
+      ? (s.character?.feltMaterials || []).find(m => m.id === (s.character?.feltMaterial || 'wool-felt'))
+      : null;
+    $('nxMedia').querySelector('[data-jump="art"] span').textContent = hudCk === 'felt04'
+      ? `Next 04 · ${hudFeltMat?.name || '手工毛毡'}`
+      : hudCk === 'vrm'
+        ? `VRM · ${s.character.current.name}`
+        : s.art.names[s.art.style];
     $('nxMedia').querySelector('[data-jump="scene"] span').textContent=s.scene.names[s.scene.id];
     const bs = s.bodyShape;
     if (bs) {
@@ -353,7 +361,7 @@ function mountEditor(s) {
     if(vrmArtNote){
       const ck=s.character?.current?.kind || 'native';
       vrmArtNote.hidden=ck==='native';
-      if(ck==='felt04')vrmArtNote.textContent='当前为独立人体 Next 04 毛毡素体（保留真实羊毛纤维与绒毛光照），画风滤镜仅作用于 Next 03；场景背景（推荐毛毡小舞台）、动捕与运镜均可直接使用。';
+      if(ck==='felt04')vrmArtNote.textContent='当前为独立人体 Next 04 融接素体（画风滤镜仅作用于 Next 03）；可在「人物」面板实时切换 4 种专属零接缝融接材质（手工毛毡 / 麂皮植绒 / 素烧陶泥 / 柔雾软蜡），场景、动捕与运镜均可直接使用。';
       else if(ck==='vrm')vrmArtNote.textContent='当前为 VRoid 角色（保留原 MToon 材质），画风滤镜仅作用于 Next 03，切回后自动恢复。';
     }
     syncCharacterUI();
@@ -388,11 +396,19 @@ function mountEditor(s) {
     const vrmInfo = pane.querySelector('#nxVrmInfo');
     if (vrmInfo && isFelt04) {
       const bs = info.boneSummary || {};
+      const activeMat = info.feltMaterial || s.character?.feltMaterial || 'wool-felt';
+      const mats = info.feltMaterials || s.character?.feltMaterials || [];
+      const triTxt = bs.triangleCount ? ` · ${(bs.triangleCount / 1000).toFixed(0)}k 面` : '';
+      const matBtns = mats.map(m => `<button type="button" class="nx-felt-mat${activeMat === m.id ? ' on' : ''}" data-felt-mat="${escHtml(m.id)}" aria-pressed="${activeMat === m.id}" title="${escHtml(m.sub)}">
+          <span class="nx-felt-sw" style="background:${m.sw}"></span>
+          <span class="nx-felt-tx"><b>${escHtml(m.name)}</b><small>${m.usesPile ? '真实微绒' : '0毛丝 · 60fps'}</small></span>
+        </button>`).join('');
       vrmInfo.innerHTML = `<div class="nx-vrm-head">
           ${info.thumb ? `<img src="${escHtml(info.thumb)}" alt="">` : `<div class="nx-vrm-ph">${icon('person')}</div>`}
-          <div><b>${escHtml(info.name)}</b><small>独立毛毡素体 · ${bs.partCount ?? 9} 闭合部件 · ${bs.feltJoints ?? 51} 骨点</small></div>
+          <div><b>${escHtml(info.name)}</b><small>独立融接素体 · ${bs.partCount ?? 39} 闭合部件 · ${bs.feltJoints ?? 51} 骨点${triTxt}</small></div>
         </div>
-        <div class="nx-vrm-meta">支持动作库、动捕管线、运镜、8 个 3D 实景、2 前脚掌与 30 指节</div>
+        <div class="nx-vrm-meta">支持动作库、动捕管线、运镜、8 个 3D 实景、2 前脚掌与 30 重叠指节</div>
+        ${mats.length ? `<div class="nx-vrm-sub">零接缝融接材质（0 ms 实时切换）：</div><div class="nx-felt-mats">${matBtns}</div>` : ''}
         <div class="nx-vrm-sub">仅限 Next 03（切回时自动恢复原数据）：</div>
         <ul class="nx-vrm-caps">${(info.unsupportedCapabilities || []).map(x => `<li>${escHtml(x)}</li>`).join('')}</ul>
         <div class="nx-vrm-actions">
@@ -429,7 +445,7 @@ function mountEditor(s) {
       `<div class="nx-char-item${isFelt04 ? ' on' : ''}">
       <button type="button" class="nx-char-sel" data-char-id="felt04" aria-pressed="${isFelt04}">
         <span class="nx-char-av">${feltThumb}</span>
-        <span class="nx-char-tx"><b>Next 04 毛毡</b><small>独立素体 · 动作展示</small></span>
+        <span class="nx-char-tx"><b>Next 04 毛毡</b><small>独立融接素体</small></span>
       </button></div>`];
     for (const item of items) {
       const active = isVrm && info.id === item.id;
@@ -464,6 +480,7 @@ function mountEditor(s) {
     if(b.dataset.charAction==='pose'){navigate('pose');return;}
     if(b.dataset.charAction==='mocap'){navigate('mocap');return;}
     if(b.dataset.charAction==='native'){s.character?.switchToNative().catch(err=>s.PS.dialog({title:'切换失败',desc:err.message}));return;}
+    if(b.dataset.feltMat){s.character?.setFeltMaterial(b.dataset.feltMat);sync();return;}
     if(b.dataset.charDel){
       const id=b.dataset.charDel;
       s.PS.dialog({title:'从本机角色库删除该 VRM？',desc:'删除后可随时重新导入原 .vrm 文件；已保存作品中的动作与角色引用会保留。',buttons:[

@@ -272,6 +272,14 @@ html[lang=en] #stage[aria-busy=true]::after { content:'Preparing style…' }
 .nx-vrm-caps { margin:0;padding-left:16px;font-size:11.5px;color:var(--text-2);line-height:1.55;display:grid;gap:3px }
 .nx-vrm-actions { display:flex;gap:8px;margin-top:2px }
 .nx-vrm-actions button { flex:1;height:32px;border-radius:8px;font-size:12px;font-weight:600 }
+.nx-felt-mats { display:grid;grid-template-columns:1fr 1fr;gap:6px }
+.nx-felt-mat { display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:9px;border:1px solid var(--border);background:var(--surface);color:var(--text);text-align:left;cursor:pointer;transition:border-color .15s,background .15s }
+.nx-felt-mat:hover { border-color:var(--border-2);background:var(--surface-3) }
+.nx-felt-mat.on { border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--surface)) }
+.nx-felt-sw { width:24px;height:24px;flex:none;border-radius:50%;border:1px solid rgba(255,255,255,.22);box-shadow:inset 0 1px 2px rgba(255,255,255,.35),0 1px 2px rgba(0,0,0,.22) }
+.nx-felt-tx { min-width:0;display:flex;flex-direction:column;gap:1px }
+.nx-felt-tx b { font-size:12px;font-weight:650;line-height:1.25 }
+.nx-felt-tx small { font-size:10px;color:var(--text-3);line-height:1.2 }
 .nx-vrm-note { margin-bottom:12px;padding:8px 10px;border-radius:9px;background:var(--surface-2);border:1px solid var(--border);font-size:11.5px;color:var(--text-2);line-height:1.45 }
 #importPanel img { width:100%;object-fit:contain;max-height:32vh }
 #importPanel img:not([hidden]) + figcaption { display:none }
