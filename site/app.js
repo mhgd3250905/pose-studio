@@ -1544,15 +1544,15 @@ function updateGlide(value) {
   if (activeCharCaps().scapula03) window.__jointFix?.updateScapula?.();
 }
 const isMoved = id => (id === 'torso' && activeCharCaps().scapula03 && scapulaValue() !== base.scapula03) || bones[id].quaternion.angleTo(base.q[id] || new THREE.Quaternion()) > 1e-3 || (id === 'pelvis' && bones.pelvis.position.distanceTo(base.p) > 5e-4);
+function supportClip(frames) {
+  // Keep the R2 correction independent of user keys. Editing a hip or shoulder
+  // must not change the inverse used to serialize that very same edit.
+  const source = anim.id === 'flare-arm8legs-front-r2' ? anim.frames : frames;
+  return activeChar?.adaptSupportAnimClip?.(source, studioAbsToCharPelvis, anim.id);
+}
 function animFrameAdaptation(f = curFrame, frames = curFrames()) {
   if (!anim || anim.static || f == null || !frames?.[f]) return null;
-  const adapted = activeChar?.adaptSupportAnimClip?.(frames, studioAbsToCharPelvis)?.[f];
-  if (!adapted) return null;
-  const rawCharP = studioAbsToCharPelvis(new V3().fromArray(frames[f].p));
-  return {
-    qDelta: adapted.qDelta || null,
-    pShift: adapted.p ? adapted.p.clone().sub(rawCharP) : new V3(),
-  };
+  return supportClip(frames)?.[f] ?? null;
 }
 const _canonInvQ = new THREE.Quaternion();
 function livePoseToCanonical(f = curFrame) {
@@ -1575,13 +1575,13 @@ function setBaseRest() { for (const j of JOINTS) base.q[j.id] = new THREE.Quater
 function setBaseFrame(f) {
   const frames = curFrames();
   const fr = frames[f];
-  const adapted = !anim?.static && activeChar?.adaptSupportAnimClip?.(frames, studioAbsToCharPelvis)?.[f];
+  const adapted = !anim?.static && supportClip(frames)?.[f];
   for (const j of JOINTS) {
     base.q[j.id] = new THREE.Quaternion().fromArray(fr.q[j.id] || [0, 0, 0, 1]).normalize();
     if (adapted?.qDelta?.[j.id]) base.q[j.id].multiply(adapted.qDelta[j.id]).normalize();
   }
-  if (adapted?.p) base.p.copy(adapted.p);
-  else studioAbsToCharPelvis(new V3().fromArray(fr.p), base.p);
+  studioAbsToCharPelvis(new V3().fromArray(fr.p), base.p);
+  if (adapted?.pShift) base.p.add(adapted.pShift);
   base.scapula03 = glideValue(fr.scapula03);
 }
 const _playQ0 = new THREE.Quaternion(), _playQ1 = new THREE.Quaternion();
@@ -1592,7 +1592,7 @@ function applyInterpolatedFrame(f0, u) {
   const N = frames.length;
   const f1 = (f0 + 1) % N;
   const fr0 = frames[f0], fr1 = frames[f1];
-  const clip = !anim?.static && activeChar?.adaptSupportAnimClip?.(frames, studioAbsToCharPelvis);
+  const clip = !anim?.static && supportClip(frames);
   const ad0 = clip?.[f0], ad1 = clip?.[f1];
   for (const j of JOINTS) {
     _playQ0.fromArray(fr0.q[j.id] || [0, 0, 0, 1]).normalize();
@@ -1601,12 +1601,11 @@ function applyInterpolatedFrame(f0, u) {
     if (ad1?.qDelta?.[j.id]) _playQ1.multiply(ad1.qDelta[j.id]).normalize();
     bones[j.id].quaternion.copy(_playQ0).slerp(_playQ1, u);
   }
-  if (ad0?.p && ad1?.p) bones.pelvis.position.copy(ad0.p).lerp(ad1.p, u);
-  else {
-    studioAbsToCharPelvis(_playP0.fromArray(fr0.p), _playP0);
-    studioAbsToCharPelvis(_playP1.fromArray(fr1.p), _playP1);
-    bones.pelvis.position.copy(_playP0).lerp(_playP1, u);
-  }
+  studioAbsToCharPelvis(_playP0.fromArray(fr0.p), _playP0);
+  studioAbsToCharPelvis(_playP1.fromArray(fr1.p), _playP1);
+  if (ad0?.pShift) _playP0.add(ad0.pShift);
+  if (ad1?.pShift) _playP1.add(ad1.pShift);
+  bones.pelvis.position.copy(_playP0).lerp(_playP1, u);
   updateGlide(THREE.MathUtils.lerp(glideValue(fr0.scapula03), glideValue(fr1.scapula03), u));
   syncActiveCharacter();
   if (supportEnabled) rebaseSupport();

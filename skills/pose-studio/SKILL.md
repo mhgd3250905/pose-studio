@@ -11,6 +11,7 @@ description: 用 Pose Studio V4 和 pose CLI 制作、修改或检查 Next 03 �
 
 ## 先选输入
 
+- 标准 Flare（托马斯全旋）的动态骨骼透视、肌群高亮与透明叠片，先取 Anatomy Studio 的 `anatomy:flare-motion-r1`。[取材指南](E:/AII-3D/3D-Anatomy-Studio/library/flare-motion-r1/files/取材指南.md) 含已确认的 Next 04 轨迹和离线导出方法。整圈 162 帧，120 fps。仅加载原始 R2 动画会遗漏适配。新动作需重新配准，热度不可照搬。
 - 已有姿势时直接读取用户的文件。没有文件时用 `node tools/pose-cli.mjs recipes` 查本地配方，需要额外动作或道具再查 [Pose Hub](references/hub.md)。
 - 一次出图加 `--no-daemon`，结束自动退出。多步编辑或批量出图用同一个独立会话，按顺序执行，最后只关闭自己启动的会话。用户点名已有会话时，先 `status --session 名称` 确认现场，另存后继续。
 - 接手不同安装时先看 `--version`，再看 `schema` 里的 `version=pose-agent@4`、`studio=next` 和 `body=next3`。同一包版本可能有多轮更新，只查询体型能力可用 `node tools/pose-cli.mjs schema --section body --no-daemon`。改过源码后，用新会话或 `--no-daemon` 验证。
@@ -64,7 +65,7 @@ try {
 - **体型**　`look.bodyShape.headSize` 为相对原头大小的百分比，范围 −25 到 +28。只调头时省略预设。若用户要在当前基础上再缩小 8%，先读取 `bodyShape.state.headSize`，目标值取 `round((100 + 当前值) × 0.92 − 100)`，超出范围时说明限制。使用 `preset` 会重选整套体型，然后覆盖单项。锁定身高会把头长变化分配到腿和躯干。参数和预设查 `schema --section body`，实测值看结果里的 `bodyShape.measurements`。[参数和素材目录](references/catalog.md)
 - **关节**　`pose.head` 表示头的旋转。`pose` 用局部 XYZ 角度，`poseDelta` 是增量，位移和 IK 用米。肩胛用 `ik.scapula03`，已解算的 `scapula03` 用于回放。[关节方向、手型、手指和限位](references/joint-axes.md)
 - **接地**　换体型后检查 `analysis.minY_cm`、`contacts`、`insideSupport` 和 `rom.overCount`。静态姿势需要贴地才加 `--ground`，它只沿竖直方向平移，不会调整关节或平衡重心。保持用户有意设置的腾空、限位和不对称动作。
-- **独立人体 Next 04 融接素体（`--char felt04` + `--felt-*` / `--face`）**　在 `apply`、`patch`、`animate` 和 `mocap run` 中传入 `--char felt04`（传任意 `--felt-*` 也会自动切换到 `felt04`；或在 JSON 中写 `look.character: "felt04"`）即可使用独立的 Next 04 融接素体（39 个轻量闭合部件：9 躯干四肢 + 30 重叠指节，51 骨点，~262k 面，含零接痕平滑膝部与雕刻解剖脚型），直接复用所有动作配方、分享码与动捕序列。
+- **独立人体 Next 04 融接素体（`--char felt04` + `--felt-*` / `--face`）**　在 `apply`、`patch`、`animate` 和 `mocap run` 中传入 `--char felt04`（传任意 `--felt-*` 也会自动切换到 `felt04`；或在 JSON 中写 `look.character: "felt04"`）即可使用独立的 Next 04 融接素体（39 个轻量闭合部件：9 躯干四肢 + 30 重叠指节，51 骨点，含零接痕平滑膝部与雕刻解剖脚型），直接复用所有动作配方、分享码与动捕序列。
   - **4 种零接缝融接材质（`--felt-mat`）**：`wool-felt`（默认，米白手工针毡羊毛 + 3 层 124 万根卷曲飞毛与暖色腮红）、`flocked-suede`（麂皮植绒，0 毛丝 60fps）、`sculpt-clay`（素烧陶泥，0 毛丝包裹漫反射）、`soft-wax`（柔雾软蜡，0 毛丝暖色次表面散射）。
   - **纯色贴身四件自由混搭与特色涂装**：`--felt-top none|short-sleeve|long-sleeve`、`--felt-bottom none|shorts|long-pants` 配 `--felt-top-color` / `--felt-bottom-color <#RRGGBB>` 任意改色（躯体表皮着色、0 穿模、0 跨部串色、毛毡 3D 飞毛同步染色）；另有快捷套装 `--felt-suit bare|bruce-lee|short-set|long-set`。
   - **4 款经典 3D 球鞋（自动同步本体 4 材质）**：`--felt-shoe-style`（或直接传 `--felt-shoes`）支持 `shell-toe`（贝壳头）、`aj1-low`（AJ1 低帮）、`puma-suede`（PUMA Suede B-Boy 经典宽鞋带）、`retro-runner`（功夫跑鞋），搭配 `--felt-shoe-color` 多套经典配色或任意 `#RRGGBB` 改色；切到 `wool-felt` 自动长出同色 3D 卷曲羊毛飞毛，切到 `flocked-suede`/`sculpt-clay`/`soft-wax` 实时同步为麂皮绒光、陶泥或柔雾软蜡质感，全部支持前掌弯折。

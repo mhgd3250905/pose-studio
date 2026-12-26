@@ -1,13 +1,23 @@
-# Next 04 · 独立融接素体与毛毡人偶说明（R92 最新）
+# Next 04 · 独立融接素体与毛毡人偶说明
 
 Next 04 已作为**独立内置人体角色**完整接入 Pose Studio V4 工作台、动捕管线、CLI 与外部 Skill（日常默认人体仍为 Next 03，两者与 VRM 1.0 并列共存）。轮次演进与提交定位见[版本总索引](VERSIONS.md)与[迭代台账](CHANGELOG.md)。
 
-## V4 工作台现状与完整能力（R92）
+## 标准 Flare 与透视取材
+
+**工作台定稿**　打开 `/?studio=next&char=felt04&anim=flare-arm8legs`。一圈 162 帧（000–161），120 fps。原始 R2 保存在 `site/anim/flare-arm8legs-v3r3.json`。Next 04 通过 [角色适配](../site/felt04-character.js) 修正锁腕、直臂和髋腿轨迹，[工作台](../site/app.js) 将关键帧编辑与底版修正分开。只加载原始 JSON 会漏掉这些修正。
+
+**动作验收**　000 和 073 是对称展开的两个瞬间，前后仍需连续翻髋。检查 046→047 支撑肘、121 附近低腿带髋、128–145 回扫和 154→006 跨圈衔接。保留两侧各自的扫腿节奏。回归用 `node tests/felt04-studio.mjs`。
+
+**视频取材**　优先使用 Anatomy Studio 资产 `anatomy:flare-motion-r1` 的[取材指南](E:/AII-3D/3D-Anatomy-Studio/library/flare-motion-r1/files/取材指南.md)，含透明骨骼视频、关键帧图和离线展示。按指南保留署名。复现定稿用资产包里的 `重建源.zip`。本仓 [透视工具](../tools/flare-anatomy/) 随当前角色代码变化，构建需要外部图谱和肌群映射（`ANATOMY_ROOT`、`ANATOMY_GROUPS`）。`out/flare*` 仅供本地试片与对照，逐帧缓存可重新渲染。
+
+**热图解读**　`--heat` 按阶段编排，`--inverse` 用轨迹和手部接触估算各肌群的相对负荷。左右同组共用色阶，跨肌群颜色不能直接比较绝对力量。本版有 64 帧残差偏高，29 帧双手共同支撑，单手分担量无法唯一确定。画面标注「相对负荷估算」，避免解读为实测肌电或精确肌力。
+
+## V4 工作台现状与完整能力
 
 核心模块：[felt04-character.js](../site/felt04-character.js)（39 部件几何构建、51 骨点映射、GPU 拾取代理与 124 万根 3 层毛丝）、[felt04-hands.js](../site/felt04-hands.js)（30 重叠指节、平顺膝部切片与雕刻脚型场）、[felt04-materials.js](../site/felt04-materials.js)（4 种零接缝融接材质与躯体表皮涂装着色器）、[felt04-accessories.js](../site/felt04-accessories.js)（外置 3D 复古跑鞋与完整 03 漫画表情曲面投影）。
 
-- **39 块轻量闭合网格与形体细节（261,504 面，全 Euler=2 水密）**：
-  - 9 块躯干四肢轻量化闭合网格 + 30 块解析光滑椭圆重叠指节（总计 **~262k 面**，较 R89 减面 6.4×、较 R90 减面 2.4×，缓存切换约 5 ms）；全部 30 个指节与肘膝共用扩展 `light04` 法线融接场，张开修长平整无指尖翘起，握拳四指并齐贴掌、拇指自然横向包覆，并在 V4 工作台完整支持「编辑手指」15 关节聚焦点位交互。
+- **39 块轻量闭合网格与形体细节（259,688 面，全 Euler=2 水密）**：
+  - 9 块躯干四肢轻量化闭合网格 + 30 块解析光滑椭圆重叠指节；全部 30 个指节与肘膝共用扩展 `light04` 法线融接场，张开修长平整无指尖翘起，握拳四指并齐贴掌、拇指自然横向包覆，并在 V4 工作台完整支持「编辑手指」15 关节聚焦点位交互。
   - **光滑材质膝部零接痕修形**：通过 `smoothKneeThighSlices` / `smoothKneeShinSlices` 与扩展膝部法线融接场（`r = 62`），在保持 51 mm 深蹲防开缝重叠的前提下，消除 `flocked-suede` / `sculpt-clay` / `soft-wax` 站姿与屈膝时的髌骨下 U 形接痕。
   - **雕刻解剖轮廓脚型**：`sculptedStudioFootField`（`3.4 mm` 采样）塑造 C2 平滑足缘、自然前掌展开与 5 枚柔和圆润脚趾过渡，站姿平贴地面 `y = 0`。
 - **4 种零接缝融接材质（0 ms 实时切换）**：
@@ -15,17 +25,17 @@ Next 04 已作为**独立内置人体角色**完整接入 Pose Studio V4 工作�
   - `flocked-suede`（**麂皮植绒**）：0 毛丝绘制开销、细腻短绒丝绒掠射光，60fps 丝滑。
   - `sculpt-clay`（**素烧陶泥**）：0 毛丝绘制开销、哑光矿砂微粒与包裹漫反射，重叠区如泥坯手捏融接。
   - `soft-wax`（**柔雾软蜡**）：0 毛丝绘制开销、磨砂半透蜡质与明暗交界次表面暖色散射。
-- **贴身纯色四件自由混搭、李小龙涂装与外置 3D 跑鞋**：
+- **贴身纯色四件自由混搭、李小龙涂装与外置 3D 球鞋**：
   - **纯色贴身四件自由混搭（0 ms · 0 穿模 · 0 跨部串色）**：采用与躯体表皮一体的 rest-mm 着色器（含 `uFeltPart` 部件隔离防深蹲/高踢腿串色）——**上装**可选 `none` / `short-sleeve`（圆领短袖）/ `long-sleeve`（圆领长袖），**下装**可选 `none` / `shorts`（膝上短裤）/ `long-pants`（及踝长裤），内置 7 组精选色卡与任意 RGB 调色盘；`wool-felt` 模式下 124 万根 3D 卷曲毛丝同步染成对应纯色并带 ±3 mm 针毡毛边交错。
   - **经典李小龙功夫连体涂装（`bruce-lee`）**：明黄紧身连体服（立领、前中拉链、肩臂与体侧/腿外贯通黑杠）。
-  - **外置 3D 复古跑鞋（`feltShoes`）**：复古黄黑慢跑鞋，像素级抗锯齿交叉侧纹与立体交叉黑鞋带，绑定 `heel → toe` 双四元数前掌弯折。
+  - **球鞋与发型**　支持贝壳头、AJ1 低帮、PUMA Suede 和复古跑鞋，可单独调色。头皮可选光头或圆寸。
 - **完整 03 豆豆眼漫画表情系统（`feltFace: "bead"` + `look.face`）**：
   - 完整移植 Next 03 的 **12 眼型 × 12 嘴型 × 5 眉型 × 12 套快捷预设**，由 `buildFelt04ComicFace` 按 Next 04 真实前脸三角网格精确重心投影贴合（与鼻梁、额头和下颌严丝合缝）。
   - 在 `wool-felt` 下自动采用亮面黑曜石玻璃珠豆豆眼、暖色毛毡色板、动态眼眉/嘴部飞毛清退与羊毛腮红；在 `flocked-suede` / `sculpt-clay` / `soft-wax` 下自动切换潮玩哑光配色；支持工作台 `[穿搭] [表情]` 页签、一键「素面 / 五官」切换、关键帧换表情、分享码与 CLI。
 - **工作台入口与分享链接**：
   - 在 `/?studio=next` 左栏「造型 → 人物角色」点击「**Next 04 毛毡**」即可切换，或直接打开 `/?studio=next&char=felt04`（可附加 `&feltMat=...&feltTop=short-sleeve&feltBottom=shorts&feltTopColor=c2483c&feltBottomColor=282e38&feltFace=bead`）。
-  - 完整复用动作库、作品库、分享码、动捕面板（含原视频动态运镜与一键直出成片）、8 个 3D 实景（推荐 `felt-stage`）、`transparent` 透明抠图、IK/ROM、2 前脚掌与 30 重叠指节；自动隔离 Next 03 的宽松穿搭、发型、参数化体型与 18 种画风。
-- **CLI 与 Skill 调用**：`apply`、`patch`、`animate` 与 `mocap run` 均支持 `--char felt04`、`--felt-mat`、`--felt-suit <bare|bruce-lee|short-set|long-set>`、`--felt-top`、`--felt-bottom`、`--felt-top-color`、`--felt-bottom-color`、`--felt-shoes <on|off>`、`--felt-face <none|bead>` 与 `--face <preset>`：
+  - 完整复用动作库、作品库、分享码、动捕面板（含原视频动态运镜与一键直出成片）、[9 个 3D 实景](ART-AND-SCENES.md)、`transparent` 透明抠图、IK/ROM、2 前脚掌与 30 重叠指节；自动隔离 Next 03 的宽松穿搭、发型、参数化体型与 18 种画风。
+- **CLI 与 Skill 调用**：`apply`、`patch`、`animate` 与 `mocap run` 均支持 `--char felt04`、`--felt-mat`、`--felt-suit <bare|bruce-lee|short-set|long-set>`、`--felt-top`、`--felt-bottom`、`--felt-top-color`、`--felt-bottom-color`、`--felt-shoes <on|off|鞋款ID>`、`--felt-shoe-color`、`--felt-hair <none|buzz>`、`--felt-hair-color`、`--felt-face <none|bead>` 与 `--face <preset>`：
   ```powershell
   # 纯色贴身四件自由混搭 + 自由调色 + 漫画表情
   node tools/pose-cli.mjs apply --recipe stage-airchair --char felt04 --felt-mat wool-felt --felt-top short-sleeve --felt-top-color "#c2483c" --felt-bottom shorts --felt-bottom-color "#282e38" --face laugh --theme felt-stage --ground --no-daemon --out out/felt04-studio/solid.png --inspect out/felt04-studio/check.png

@@ -1,10 +1,10 @@
 # Pose Studio V4 的 18 种画风与实时场景
 
-> 本地画风与展台场景调整见 [迭代台账](CHANGELOG.md) 第 61 至 63 轮、第 65 轮、第 70 轮和第 87–88 轮。前版记录见第 47、58 轮。
+> 本地画风与展台场景调整见 [迭代台账](CHANGELOG.md) 第 61 至 63 轮、第 65 轮、第 70 轮、第 87–88 轮和第 93 轮。前版记录见第 47、58 轮。
 
 ## 1. 功能概览
 
-新版工作台的实时编辑视口与高清棚拍导出共用 18 种画风和 8 个实景（含手作毛毡小舞台与 3 套街舞嘻哈涂鸦艺术展台），默认场景为阳光练舞室。
+新版工作台的实时编辑视口与高清棚拍导出共用 18 种画风和 9 个实景（含国技馆麂皮台、手作毛毡小舞台与 3 套街舞嘻哈涂鸦艺术展台），默认场景为阳光练舞室。
 
 - 摆动作时即可实时预览「动作 × 画风 × 实景光影与接触投影」的整体视觉效果。
 - 拍照可选择任一实景或「纯透明」。可选画幅有 `1:1`、`3:4`、`16:9`，也可添加海报脚签。
@@ -47,12 +47,13 @@ V4 读取旧场景 `none` 或 `zaun` 时回到阳光练舞室。`transparent` �
 
 ---
 
-## 3. 新版工作台的八个实时场景与拍照选项
+## 3. 新版工作台的九个实时场景与拍照选项
 
 所有实景聚焦舞者脚下与身旁 2~4.2 m 的核心空间。在「场景」面板切换，或用 `?studio=next&scene=<id>` 指定。新版将选择记在 `localStorage['next:ps4-live-scene']`。
 
 | ID | 名称 | 光照与氛围特点 | 使用位置 |
 |---|---|---|---|
+| `suede-dohyo` | **国技馆麂皮台** | 方座圆台、麂皮舞池、四角行灯和对称音箱立旗 | 编辑区 + 棚拍导出 |
 | `felt-stage` | **毛毡小舞台** | 拼布缝线羊毛毡地垫 + 深色羊毛幕布 + 手作毛毡迷你音箱与暖光吊灯（`site/stage-felt.js`，与 `wool-felt` 手工毛毡画风绝配） | 编辑区 + 棚拍导出 |
 | `battle-stage` | **街舞决战台** | 3D 钢结构灯光桁架 + 斜射体积射灯光柱 + 双 18 寸低音音响堆 + `y=0` 平齐发光 LED 磨损竞技台 | 编辑区 + 棚拍导出 |
 | `graffiti-cypher` | **嘻哈涂鸦墙** | 2048px 清水混凝土弧形街头壁画（黑/白/朱红锐利矢量涂鸦字形与标线）+ 精磨石板 Cypher 圆场 + 钢包边滑板台、哑光音响/录音机、3D 滑板、货箱与街头钢管护栏 | 编辑区 + 棚拍导出 |
@@ -89,6 +90,6 @@ V4 读取旧场景 `none` 或 `zaun` 时回到阳光练舞室。`transparent` �
 
 ### 相关 URL 参数速查
 - `?studio=next&art=cel|shinkai|indie|pen|watercolor|oil|oil-classic|gouache|arcane|ghibli|cel-anime|court-ink|pop-noir|risograph|concept-paint|fashion-ink|wool-felt|vinyl-toy` 指定新版初始画风。
-- `?studio=next&scene=felt-stage|battle-stage|graffiti-cypher|neon-block|dancehall|rooftop|court|stage` 指定新版初始场景。
+- `?studio=next&scene=suede-dohyo|felt-stage|battle-stage|graffiti-cypher|neon-block|dancehall|rooftop|court|stage` 指定新版初始场景。
 - `?studio=next&gldebug=1`：开启 Three.js `renderer.debug.checkShaderErrors` 同步着色器校验（默认关闭）
 - 旧版 `?spinenorm=0`：关闭下胸椎前凸中立化校正（与 `r4.1` 之前站姿对照）

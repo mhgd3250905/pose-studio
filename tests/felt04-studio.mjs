@@ -124,10 +124,14 @@ console.log('[1/4] Checking 39-part watertight mesh, poly budget & exact T-pose 
   const flareAnim = JSON.parse(readFileSync(path.resolve('site/anim/flare-arm8legs-v3r3.json'), 'utf8'));
   const nativeRest = new THREE.Vector3(0, 0.963329, 0.0082);
   const adapted = kin.adaptSupportAnimClip(flareAnim.frames, (v, out = new THREE.Vector3()) =>
-    out.copy(v).sub(nativeRest).multiplyScalar(kin.rootScale).add(kin.pelvisRest));
+    out.copy(v).sub(nativeRest).multiplyScalar(kin.rootScale).add(kin.pelvisRest), flareAnim.id);
   assert.equal(adapted?.length, flareAnim.count, 'Expected adapted clip for Flare R2');
   let minWristY = Infinity, maxWristY = -Infinity, minAnkleY = Infinity, maxSlide = 0;
   const lhTrack = [], rhTrack = [];
+  const elbows = [[], []], ankles = [[], []];
+  const hipTrack = [], shoulderTrack = [];
+  const hipRoll = [], hipAxes = [], openings = [];
+  let maxBend = 0, maxElbowStep = 0;
   for (let f = 0; f < flareAnim.count; f++) {
     const fr = flareAnim.frames[f];
     for (const [id, q] of Object.entries(fr.q)) if (proxyBones[id]) proxyBones[id].quaternion.fromArray(q).normalize();
@@ -135,6 +139,37 @@ console.log('[1/4] Checking 39-part watertight mesh, poly budget & exact T-pose 
     proxyBones.pelvis.position.copy(adapted[f].p);
     sync();
     const lh = rig.byName.leftHand.world.clone(), rh = rig.byName.rightHand.world.clone();
+    const at = name => rig.byName[name].world.clone();
+    hipTrack.push(at('leftThigh').lerp(at('rightThigh'), 0.5));
+    shoulderTrack.push(at('leftUpperArm').lerp(at('rightUpperArm'), 0.5));
+    for (const [i, side] of ['left', 'right'].entries()) {
+      const elbow = at(side + 'Forearm');
+      elbows[i].push(elbow);
+      ankles[i].push(at(side + 'Foot'));
+      if (!fr.lock[i]) continue;
+      const upper = elbow.clone().sub(at(side + 'UpperArm'));
+      const lower = at(side + 'Hand').sub(elbow);
+      maxBend = Math.max(maxBend, THREE.MathUtils.radToDeg(upper.angleTo(lower)));
+    }
+    const hips = at('leftThigh').sub(at('rightThigh'));
+    hipAxes.push(hips);
+    openings.push(THREE.MathUtils.radToDeg(at('leftFoot').sub(at('leftThigh')).angleTo(at('rightFoot').sub(at('rightThigh')))));
+    hipRoll.push(THREE.MathUtils.radToDeg(Math.atan2(hips.y, hips.x)));
+    if (f === 0 || f === 65 || f === 73) {
+      const shoulders = at('leftUpperArm').sub(at('rightUpperArm'));
+      if (f !== 73) assert.ok(hips.angleTo(shoulders) < 2 * Math.PI / 180, 'Hip axis skew at frame ' + f);
+      if (f === 65) {
+        const spread = side => at(side + 'Foot').sub(at(side + 'Thigh')).angleTo(hips);
+        assert.ok(Math.abs(spread('left') + spread('right') - Math.PI) < 4 * Math.PI / 180, 'Uneven opening at 65');
+      } else {
+        const centre = f === 0 ? (lh.x + rh.x) / 2 : hipTrack[f].x;
+        for (const joint of ['Thigh', 'Shin', 'Foot']) {
+          const l = at('left' + joint), r = at('right' + joint);
+          r.x = 2 * centre - r.x;
+          assert.ok(l.distanceTo(r) < 0.002, 'Asymmetric ' + joint + ' at ' + f);
+        }
+      }
+    }
     lhTrack.push(lh); rhTrack.push(rh);
     if (fr.lock?.[0]) { minWristY = Math.min(minWristY, lh.y); maxWristY = Math.max(maxWristY, lh.y); }
     if (fr.lock?.[1]) { minWristY = Math.min(minWristY, rh.y); maxWristY = Math.max(maxWristY, rh.y); }
@@ -142,11 +177,93 @@ console.log('[1/4] Checking 39-part watertight mesh, poly budget & exact T-pose 
   }
   for (let f = 0; f < flareAnim.count; f++) {
     const n = (f + 1) % flareAnim.count;
+    for (const [i, track] of elbows.entries()) {
+      if (flareAnim.frames[f].lock[i] && flareAnim.frames[n].lock[i]) {
+        maxElbowStep = Math.max(maxElbowStep, track[f].distanceTo(track[n]) * 1000);
+      }
+    }
     if (flareAnim.frames[f].lock?.[0] && flareAnim.frames[n].lock?.[0]) maxSlide = Math.max(maxSlide, lhTrack[f].distanceTo(lhTrack[n]) * 1000);
     if (flareAnim.frames[f].lock?.[1] && flareAnim.frames[n].lock?.[1]) maxSlide = Math.max(maxSlide, rhTrack[f].distanceTo(rhTrack[n]) * 1000);
   }
   assert.ok(minWristY > 0.032 && maxWristY < 0.050, `Flare R2 locked wrist height drift: [${minWristY.toFixed(4)}, ${maxWristY.toFixed(4)}]`);
   assert.ok(maxSlide < 0.05, `Flare R2 locked hand slid ${maxSlide.toFixed(4)} mm/frame`);
+  assert.ok(maxBend < 0.1, 'Locked elbow flexed ' + maxBend + ' degrees');
+  assert.ok(maxElbowStep < 12, 'Support elbow jumped ' + maxElbowStep + ' mm/frame');
+  // Check the whole loop including 161→0. High leg hangs while the low leg
+  // sweeps through, and they have exchanged heights by mid front support.
+  const [left, right] = ankles;
+  const step = (track, f) => track[f].distanceTo(track[(f + 1) % track.length]);
+  const arcs = ankles.map(track => track.reduce((sum, p, f) => {
+    const prev = track[(f + track.length - 1) % track.length], next = track[(f + 1) % track.length];
+    const acceleration = prev.clone().add(next).addScaledVector(p, -2).length();
+    assert.ok(acceleration < 0.018, 'Sweep discontinuity at ' + f);
+    return sum + step(track, f);
+  }, 0));
+  // R2 has distinct recovery and attack arcs. Check each against the original
+  // Next 04 path (8.22 / 8.03 m), without imposing equal travel on the feet.
+  assert.ok(arcs.every((m, i) => Math.abs(m / [8.22, 8.03][i] - 1) < 0.05), 'Changed sweep length: ' + arcs);
+  for (const [f, high, low] of [[41, left, right], [121, right, left]]) {
+    assert.ok(high[f].y > 1.35 && low[f].y < 0.25, 'Lost side kick at ' + f);
+    assert.ok(step(low, f) > 0.04 && step(high, f) < step(low, f) / 3, 'Lost low-leg lead at ' + f);
+  }
+  // The low right ankle reaches out before dropping into the front sweep.
+  // Check the visible arc separately from the continuous motion in depth.
+  const reachOut = right[32].clone().sub(right[28]);
+  assert.ok(reachOut.x > 0.08 && reachOut.y > 0.025 && reachOut.y < 0.05, 'Lost low right leg reach');
+  assert.ok(right[32].y - right[38].y > 0.035, 'Right ankle floats across the turn');
+  for (let f = 27; f < 41; f++) {
+    assert.ok(right[f + 1].z > right[f].z + 0.05, 'Interrupted forward sweep at ' + f);
+  }
+  assert.ok(step(right, 47) > step(right, 41) * 1.07, 'Lost acceleration after frame 41');
+  // The hips roll through level at 73, continuing into double support at 74.
+  // Holding the hips square to the shoulders here would flatten the sweep.
+  assert.ok(Math.abs(hipRoll[73]) < 0.1, 'Missed level front split');
+  for (let f = 68; f < 80; f++) {
+    const turn = hipRoll[f] - hipRoll[f + 1];
+    assert.ok(turn > 1 && turn < 4, 'Hip roll paused or jumped at ' + f);
+  }
+  // Original front transfer: shoulder +129 mm, hip -39 mm laterally and
+  // -62 mm in depth. The descending ankle travels 1.445 m across these frames.
+  const hipTravel = hipTrack[89].clone().sub(hipTrack[74]);
+  assert.ok(Math.abs(hipTravel.x + 0.039) < 0.01 && Math.abs(hipTravel.z + 0.062) < 0.008, 'Lost hip orbit');
+  assert.ok(Math.abs(shoulderTrack[89].x - shoulderTrack[74].x - 0.129) < 0.01, 'Lost shoulder transfer');
+  let sweepDistance = 0;
+  for (let f = 74; f < 89; f++) {
+    sweepDistance += step(left, f);
+    assert.ok(left[f + 1].y < left[f].y && right[f + 1].y > right[f].y, 'Leg reversal at ' + f);
+  }
+  assert.ok(Math.abs(sweepDistance - 1.445) < 0.06, 'Front sweep length: ' + sweepDistance);
+  assert.ok(right[81].y - left[81].y > 0.65, 'Legs must keep sweeping through front support');
+  assert.ok(left[90].x > 0 && left[91].x < 0, 'Low leg missed the R2 centre crossing');
+  // When rising out of left support, speed in depth alone can hide a stalled
+  // silhouette. The low leg should pass behind the hips before peak hip rise
+  // and visibly sweep inward and up while the other leg hangs.
+  const rise = hipTrack.map((p, f) => p.y - hipTrack[(f + 161) % 162].y);
+  const peak = rise.indexOf(Math.max(...rise.slice(110, 131)), 110);
+  assert.ok(peak >= 119 && peak <= 124, 'Changed timing of hip rise');
+  assert.ok(left[peak - 2].z < hipTrack[peak - 2].z, 'Low leg trails the rising pelvis');
+  const through = left[124].clone().sub(left[118]);
+  assert.ok(through.x > 0.085 && through.y > 0.045, 'Low leg stalls in front view');
+  for (let f = 115; f < 128; f++) {
+    assert.ok(left[f + 1].z < left[f].z && left[f + 1].y > left[f].y, 'Interrupted return sweep at ' + f);
+  }
+  // The straddle should still be opening as the low leg rises past frame 132.
+  assert.ok(openings[136] - openings[128] > 10, 'Return straddle opens too early');
+  assert.ok(left[138].y - left[130].y > 0.03, 'Return sweep flattens around 132');
+  for (let f = 128; f < 145; f++) {
+    assert.ok(left[f + 1].y > left[f].y, 'Low leg drops during return at ' + f);
+  }
+  // The pelvis passes through level at zero, even with both palms planted.
+  for (let f = -6; f < 6; f++) {
+    const i = (hipAxes.length + f) % hipAxes.length, n = (i + 1) % hipAxes.length;
+    const turn = THREE.MathUtils.radToDeg(hipAxes[i].angleTo(hipAxes[n]));
+    assert.ok(turn > 1.6 && turn < 2.4 && hipRoll[n] > hipRoll[i], 'Interrupted rear hip roll at ' + i);
+  }
+  for (const track of ankles) {
+    const entry = track[0].clone().sub(track[161]), exit = track[1].clone().sub(track[0]);
+    assert.ok(entry.length() > 0.05 && exit.length() > 0.05 && entry.angleTo(exit) < 0.15, 'Pause or reversal across frame zero');
+  }
+  console.log('  R2 max support elbow step (mm):', maxElbowStep.toFixed(2), '46→47:', (elbows[1][46].distanceTo(elbows[1][47]) * 1000).toFixed(2));
   assert.ok(minAnkleY > 0.070, `Flare R2 sweeping ankle too close to floor: ${minAnkleY.toFixed(4)}m`);
   console.log(`  OK: 39 watertight parts (${totalTris} tris), <0.05mm alignment, fingers open=${lOpen.toFixed(1)}mm / fist=${lFist.toFixed(1)}mm, Flare R2 slide=${maxSlide.toFixed(3)}mm wrist=[${(minWristY*1000).toFixed(1)},${(maxWristY*1000).toFixed(1)}]mm ankle>=${(minAnkleY*1000).toFixed(1)}mm`);
 }

@@ -464,7 +464,7 @@ export function createFelt04Kinematics(rig = createRig(), nativePelvisRest = nul
   // Precompute periodic support-hand-pinned retargeting ({ p, qDelta }) for non-native
   // playback of Studio animations carrying per-frame hand locks (e.g. Thomas Flare R2):
   //   1) Wide-filtered periodic pelvis orbit removes any double-support horizontal twitch
-  //   2) Reach-safe height lift places planted palms flush on y = 0 with >85 mm ankle clearance
+  //   2) R2 matches shoulder height to full arm reach and centres the two straddle passes
   //   3) Analytical 2-bone arm IK pins locked wrists to fixed stage anchors (0.00 mm slide)
   //      and fades arm quaternion deltas cleanly over 12 unlocked frames (zero takeoff/landing snap).
   const _supportAnimCache = new WeakMap();
@@ -493,7 +493,7 @@ export function createFelt04Kinematics(rig = createRig(), nativePelvisRest = nul
     }
     return m;
   }
-  function _solveArmIK2(side, targetWorld) {
+  function _solveArmIK2(side, targetWorld, straight) {
     const uBone = proxyBones[side + 'UpperArm'];
     const fBone = proxyBones[side + 'Forearm'];
     const hBone = proxyBones[side + 'Hand'];
@@ -505,20 +505,21 @@ export function createFelt04Kinematics(rig = createRig(), nativePelvisRest = nul
     const L1 = pS.distanceTo(pE), L2 = pE.distanceTo(pW);
     const toT = targetWorld.clone().sub(pS);
     const rawDist = toT.length();
-    const dist = THREE.MathUtils.clamp(rawDist, Math.abs(L1 - L2) + 1e-4, (L1 + L2) - 5e-4);
     const dir = toT.clone().divideScalar(rawDist || 1);
-
-    const curSW = pW.clone().sub(pS).normalize();
-    const pole = pE.clone().sub(pS);
-    pole.addScaledVector(curSW, -pole.dot(curSW));
-    if (pole.lengthSq() < 1e-8) pole.set(0, 0, -1).applyQuaternion(uBone.getWorldQuaternion(new Q4()));
-    pole.addScaledVector(dir, -pole.dot(dir));
-    if (pole.lengthSq() < 1e-8) pole.set(0, 1, 0).cross(dir);
-    pole.normalize();
-
-    const cosA = THREE.MathUtils.clamp((L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist), -1, 1);
-    const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
-    const newE = pS.clone().addScaledVector(dir, L1 * cosA).addScaledVector(pole, L1 * sinA);
+    // A straight chain has no bend plane. A near-zero pole would flip at R2 46→47.
+    const newE = pS.clone().addScaledVector(dir, L1);
+    if (!straight) {
+      const dist = THREE.MathUtils.clamp(rawDist, Math.abs(L1 - L2) + 1e-4, (L1 + L2) - 5e-4);
+      const curSW = pW.clone().sub(pS).normalize();
+      const pole = pE.clone().sub(pS);
+      pole.addScaledVector(curSW, -pole.dot(curSW));
+      if (pole.lengthSq() < 1e-8) pole.set(0, 0, -1).applyQuaternion(uBone.getWorldQuaternion(new Q4()));
+      pole.addScaledVector(dir, -pole.dot(dir));
+      if (pole.lengthSq() < 1e-8) pole.set(0, 1, 0).cross(dir);
+      pole.normalize();
+      const cosA = THREE.MathUtils.clamp((L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist), -1, 1);
+      newE.copy(pS).addScaledVector(dir, L1 * cosA).addScaledVector(pole, L1 * Math.sqrt(1 - cosA * cosA));
+    }
 
     const dqU = new Q4().setFromUnitVectors(pE.clone().sub(pS).normalize(), newE.clone().sub(pS).normalize());
     const uParQ = uBone.parent.getWorldQuaternion(new Q4());
@@ -536,9 +537,223 @@ export function createFelt04Kinematics(rig = createRig(), nativePelvisRest = nul
     hBone.updateMatrixWorld(true);
   }
 
-  function adaptSupportAnimClip(frames, studioAbsToChar) {
+  // R2 has two different transfers: a centred rear straddle and a front
+  // sweep where the shoulders travel across the hands ahead of the hips.
+  function fitFlareSupport(frames, raw, out, reach, left, right) {
+    const N = frames.length;
+    const rot = (f, id) => new Q4().fromArray(frames[f].q[id]).normalize();
+    const mirror = q => new Q4(q.x, -q.y, -q.z, q.w);
+    const xAxis = q => new V3(1, 0, 0).applyQuaternion(q);
+    const zAxis = new V3(0, 0, 1);
+    const halfSpan = proxyBones.leftScapula.position.x + proxyBones.leftUpperArm.position.x;
+    const angle = t => t * 2 * Math.PI / N;
+    const contact = raw.findIndex((r, i) => i && r.lock[0] && !raw[i - 1].lock[0]);
+    const release = raw.findIndex((r, i) => i > contact && !r.lock[1]) - 1;
+    const catchFrame = raw.findIndex((r, i) => i > release && r.lock[1]);
+    const lead = N / 2 - contact;
+    const { smoothstep } = THREE.MathUtils;
+    // Keep the original orbit through front support. Ease out the leg
+    // correction before the fastest sweep, then release hip roll with the hand.
+    const front = raw.map((_, f) => smoothstep(-Math.cos(angle(f)), -0.25, 0.72));
+    const pairWeight = front.map((w, f) => 1 - w * smoothstep(f, contact - 12, N / 2 + 1));
+    const shoulders = raw.map((r, f) => r.shoulder.clone().add(out[f].p));
+    const centres = shoulders.map((c, f) => {
+      const peer = shoulders[(N - f) % N];
+      const mix = (1 - front[f]) * (0.35 + 0.15 * Math.cos(angle(f)) ** 4);
+      return c.clone().lerp(new V3(-peer.x, peer.y, peer.z), mix);
+    });
+    const legs = frames.map((_, f) => {
+      const pelvis = rot(f, 'pelvis');
+      return ['left', 'right'].map(side => ({
+        thigh: pelvis.clone().multiply(rot(f, side + 'Thigh')), foot: rot(f, side + 'Foot'),
+      }));
+    });
+    function sweep(f) {
+      // Invert frame = phase - lead * (1 - cos(phase)) / 2.
+      let t = f;
+      for (let i = 0; i < 4; i++) {
+        t -= (t - lead * (1 - Math.cos(angle(t))) / 2 - f) / (1 - lead * Math.PI / N * Math.sin(angle(t)));
+      }
+      const peer = (2 * N + f - 2 * t) % N;
+      const j = Math.floor(peer), u = peer - j;
+      // Keep the original fast low sweep and high-leg dwell on right support.
+      // Carry more of that arc into left support, retaining its own recovery.
+      const lateral = Math.sin(angle(t));
+      const blend = 0.12 + 0.38 * Math.cos(angle(t)) ** 6 + 0.46 * Math.max(0, -lateral) ** 4;
+      // Let the low leg sweep back and up before opening the straddle.
+      // Restore full pairing only as we reach frame zero.
+      const releaseMirror = 0.7 * smoothstep(f, 115, 130) * (1 - smoothstep(f, 131, N));
+      const leg = (side, part) => {
+        const other = legs[j][1 - side][part].clone().slerp(legs[(j + 1) % N][1 - side][part], u);
+        return legs[f][side][part].clone().slerp(mirror(other), blend * pairWeight[f] * (1 - releaseMirror));
+      };
+      return { phase: angle(t), leg };
+    }
+    // On the return to rear support the low leg used to travel almost entirely
+    // in depth while the pelvis rose. Lead the turn with the whole leg, first
+    // reaching low, then lifting through the outside of the sweep. Keep both
+    // the correction and its slope zero at either end of the support phase.
+    function leadReturnSweep(f, thigh) {
+      if (f <= release + 1 || f >= catchFrame) return;
+      const t = (f - release - 1) / (catchFrame - release - 1);
+      const weight = Math.sin(Math.PI * t) ** 2;
+      const up = new V3(0, 1, 0);
+      const liftAxis = proxyBones.leftShin.position.clone().applyQuaternion(thigh).cross(up).normalize();
+      const lift = -THREE.MathUtils.degToRad(8) * Math.sin(2 * Math.PI * t + 0.25);
+      thigh.premultiply(new Q4().setFromAxisAngle(liftAxis, lift * weight));
+      thigh.premultiply(new Q4().setFromAxisAngle(up, -THREE.MathUtils.degToRad(28) * weight));
+    }
+    // At double support both fixed-length arms must reach the ground together.
+    // Solve the small chest roll that makes both required centre heights equal.
+    left.y = right.y = (left.y + right.y) / 2;
+    left.z = right.z = 0;
+    const poses = centres.map((c, f) => {
+      const pelvis = rot(f, 'pelvis');
+      const waist = pelvis.clone().multiply(rot(f, 'spineLower'));
+      const chest = waist.clone().multiply(rot(f, 'spineUpper')).multiply(rot(f, 'torso'));
+      const axis = xAxis(chest);
+      const { phase, leg } = sweep(f);
+      const level = new Q4().slerp(new Q4().setFromUnitVectors(axis, new V3(1, 0, 0)), pairWeight[f] * Math.cos(phase) ** 22);
+      const half = axis.applyQuaternion(level).multiplyScalar(halfSpan);
+      const height = (anchor, sign, angle) => {
+        const h = half.clone().applyAxisAngle(zAxis, angle).multiplyScalar(sign);
+        const dx = c.x + h.x - anchor.x, dz = c.z + h.z - anchor.z;
+        return anchor.y - h.y + Math.sqrt(reach * reach - dx * dx - dz * dz);
+      };
+      const [l, r] = raw[f].lock;
+      let roll = 0;
+      if (l && r) {
+        for (let i = 0; i < 6; i++) roll += (height(left, 1, roll) - height(right, -1, roll)) / (2 * halfSpan);
+      }
+      return { pelvis, waist, chest, leg, level, height, roll, dual: l && r };
+    });
+    const lower = proxyBones.spineLower.position, upper = proxyBones.spineUpper.position;
+    const hipMid = proxyBones.leftThigh.position.clone().lerp(proxyBones.rightThigh.position, 0.5);
+    const hipToWaist = lower.clone().sub(hipMid);
+    // Pass through a square pelvis one frame before the front hand catch.
+    // Offset the authored R2 rotation, preserving its angular velocity as we
+    // pass through level. Ease the offset away over the outgoing sweep.
+    const crossing = contact - 1;
+    const entry = crossing - 8;
+    const square = new Q4().setFromUnitVectors(xAxis(poses[crossing].pelvis), new V3(1, 0, 0));
+    // Keep the descending leg's travel through the next centre crossing.
+    // Match the other leg to it without retiming either side of the sweep.
+    const frontLeg = poses[crossing].leg;
+    function frontBias(part) {
+      const l = frontLeg(0, part), r = frontLeg(1, part);
+      const centre = l.clone().slerp(mirror(r), 0.1);
+      return [centre.clone().multiply(l.invert()), mirror(centre).multiply(r.invert())];
+    }
+    const thighBias = frontBias('thigh'), footBias = frontBias('foot');
+    const support = poses.map(({ pelvis, chest, level, dual, roll }, f) => {
+      // Continue the last correction briefly into flight on either side of contact.
+      for (let k = 1; !dual && k <= 10; k++) {
+        const a = poses[(f + N - k) % N], b = poses[(f + k) % N];
+        if (!a.dual && !b.dual) continue;
+        roll = (a.dual ? a : b).roll * (1 + Math.cos(Math.PI * k / 11)) / 2;
+        break;
+      }
+      const turn = new Q4().setFromAxisAngle(zAxis, roll).multiply(level);
+      const newChest = turn.clone().multiply(chest);
+      const balanced = pelvis.clone().slerp(mirror(poses[(N - f) % N].pelvis), 0.35 * (1 - front[f]));
+      const align = new Q4().setFromUnitVectors(xAxis(balanced), xAxis(newChest));
+      const hipWeight = (1 - Math.sin(angle(f)) ** 6) * (1 - front[f] * smoothstep(f, contact, release));
+      return { roll, turn, newChest, newPelvis: new Q4().slerp(align, hipWeight).multiply(balanced) };
+    });
+    // A constant offset preserves the R2 turn through the loop seam while
+    // matching the centred pose at zero, independent of the locked shoulders.
+    const rearOffset = support[0].newPelvis.clone().multiply(poses[0].pelvis.clone().invert());
+    const entryOffset = support[entry].newPelvis.clone().multiply(poses[entry].pelvis.clone().invert());
+    for (let f = 0; f < N; f++) {
+      const { pelvis, waist, chest, leg, height } = poses[f];
+      const { roll, turn, newChest, newPelvis } = support[f];
+      if (f > entry - 2 && f < release + 10) {
+        const offset = entryOffset.clone().slerp(square, smoothstep(f, entry, crossing));
+        offset.slerp(new Q4(), smoothstep(f, crossing, release + 10));
+        newPelvis.slerp(offset.multiply(pelvis), smoothstep(f, entry - 2, entry + 2));
+      }
+      const rearPhase = f > N / 2 ? f - N : f;
+      const rearMix = smoothstep(rearPhase, -45, -24) * (1 - smoothstep(rearPhase, 6, 24));
+      if (rearMix > 0) newPelvis.slerp(rearOffset.clone().multiply(pelvis), rearMix);
+      const openWeight = smoothstep(f, crossing - 13, crossing) * (1 - smoothstep(f, crossing, crossing + 10));
+      const delta = out[f].qDelta;
+      const set = (id, q) => { delta[id] = rot(f, id).invert().multiply(q).normalize(); };
+      set('pelvis', newPelvis);
+      // Turning the pelvis also moves the waist pivot. Aim the fixed-length
+      // lumbar segment back towards the authored chest position, then undo
+      // that rotation above it so the locked shoulders retain their pose.
+      const waistQ = turn.clone().multiply(waist);
+      const link = upper.clone().applyQuaternion(waistQ);
+      const target = upper.clone().applyQuaternion(waist)
+        .add(hipToWaist.clone().applyQuaternion(pelvis))
+        .sub(hipToWaist.clone().applyQuaternion(newPelvis));
+      const swing = new Q4().setFromUnitVectors(link.clone().normalize(), target.normalize());
+      const correction = new Q4().slerp(swing, front[f]);
+      const newWaist = correction.clone().multiply(waistQ);
+      set('spineLower', newPelvis.clone().invert().multiply(newWaist));
+      set('spineUpper', newWaist.clone().invert().multiply(waistQ).multiply(rot(f, 'spineUpper')));
+      for (const [i, side] of ['left', 'right'].entries()) {
+        const thigh = side + 'Thigh', foot = side + 'Foot';
+        const worldThigh = leg(i, 'thigh');
+        const localFoot = leg(i, 'foot');
+        if (openWeight > 0) {
+          worldThigh.premultiply(new Q4().slerp(thighBias[i], openWeight));
+          localFoot.premultiply(new Q4().slerp(footBias[i], openWeight));
+        }
+        // Reach outward just before the low right leg rounds the corner.
+        // Rotate in the frontal plane so the original depth timing survives.
+        // The pulse and its slope vanish at 27 and 39, before the acceleration.
+        if (side === 'right' && f > 27 && f < 39) {
+          const t = Math.PI * (f - 27) / 12;
+          const reachWeight = Math.sin(t) ** 2 * (1 + 0.25 * Math.sin(2 * t));
+          worldThigh.premultiply(new Q4().setFromAxisAngle(zAxis, THREE.MathUtils.degToRad(3) * reachWeight));
+        }
+        if (side === 'left') leadReturnSweep(f, worldThigh);
+        set(thigh, newPelvis.clone().invert().multiply(worldThigh));
+        set(foot, localFoot);
+        // Counter-rotate the shoulder to retain palm orientation in world space.
+        const upper = side + 'UpperArm';
+        set(upper, newChest.clone().invert().multiply(chest).multiply(rot(f, upper)));
+      }
+      const c = centres[f];
+      c.y = raw[f].lock[0] ? height(left, 1, roll) : height(right, -1, roll);
+      // Reconstruct the root from the shoulders using both corrected links.
+      const offset = raw[f].shoulder.clone().sub(lower.clone().applyQuaternion(pelvis))
+        .applyQuaternion(turn).add(lower.clone().applyQuaternion(newPelvis))
+        .sub(link).add(link.clone().applyQuaternion(correction));
+      out[f].p.copy(c).sub(offset);
+    }
+  }
+
+  function lowerForReach(frames, pelPos, armLen, anchorL, anchorR) {
+    const N = frames.length;
+    const stretch = new Float64Array(N);
+    for (let f = 0; f < N; f++) {
+      const fr = frames[f];
+      for (const id of STUDIO_ORDERED) {
+        const q = fr.q?.[id];
+        if (q) proxyBones[id].quaternion.fromArray(q).normalize();
+        else proxyBones[id].quaternion.identity();
+      }
+      proxyBones.pelvis.position.copy(pelPos[f]);
+      proxyBones.pelvis.updateMatrixWorld(true);
+      let over = 0;
+      if (fr.lock?.[0]) over = Math.max(over, proxyBones.leftUpperArm.getWorldPosition(_pv).distanceTo(anchorL) - (armLen - 0.004));
+      if (fr.lock?.[1]) over = Math.max(over, proxyBones.rightUpperArm.getWorldPosition(_pv).distanceTo(anchorR) - (armLen - 0.004));
+      stretch[f] = over;
+    }
+    for (let f = 0; f < N; f++) {
+      let s = 0, w = 0;
+      for (let k = -6; k <= 6; k++) { const g = Math.exp(-(k * k) / 8); s += stretch[(f + k + N) % N] * g; w += g; }
+      pelPos[f].y -= Math.max(stretch[f], s / w);
+    }
+  }
+
+  function adaptSupportAnimClip(frames, studioAbsToChar, clipId) {
     if (!Array.isArray(frames) || frames.length < 2) return null;
-    if (_supportAnimCache.has(frames)) return _supportAnimCache.get(frames);
+    const flare = clipId === 'flare-arm8legs-front-r2' && frames.length === 162;
+    const cached = _supportAnimCache.get(frames);
+    if (cached?.flare === flare) return cached.clip;
     let hasL = false, hasR = false;
     for (let i = 0; i < frames.length; i++) {
       const lk = frames[i]?.lock;
@@ -546,7 +761,7 @@ export function createFelt04Kinematics(rig = createRig(), nativePelvisRest = nul
       if (lk[0]) hasL = true;
       if (lk[1]) hasR = true;
     }
-    if (!hasL && !hasR) { _supportAnimCache.set(frames, null); return null; }
+    if (!hasL && !hasR) { _supportAnimCache.set(frames, { flare, clip: null }); return null; }
 
     const savedP = proxyBones.pelvis.position.clone();
     const savedQ = {};
@@ -576,6 +791,7 @@ export function createFelt04Kinematics(rig = createRig(), nativePelvisRest = nul
       if (lk[0]) { dropL += lh.y - lhMin; nL++; }
       if (lk[1]) { dropR += rh.y - rhMin; nR++; }
       raw[f] = { lock: lk, p0, lh, rh, lhMin, rhMin };
+      if (flare) raw[f].shoulder = rig.byName.leftUpperArm.world.clone().lerp(rig.byName.rightUpperArm.world, 0.5).sub(p0);
     }
 
     // +0.010 m accounts for Next 04's fleshy palm-pad & phalanx thickness below bone sample points.
@@ -609,28 +825,14 @@ export function createFelt04Kinematics(rig = createRig(), nativePelvisRest = nul
       return r.p0.clone().add(new V3(sx / wx, sy / wy, sz / wx));
     });
 
-    // Smoothly lower pelvis by any tiny over-extension so locked arms always reach anchors cleanly.
     const armLen = proxyBones.leftForearm.position.length() + proxyBones.leftHand.position.length();
-    const stretch = new Float64Array(N);
-    for (let f = 0; f < N; f++) {
-      const fr = frames[f];
-      for (const id of STUDIO_ORDERED) {
-        const q = fr.q?.[id];
-        if (q) proxyBones[id].quaternion.fromArray(q).normalize();
-        else proxyBones[id].quaternion.identity();
-      }
-      proxyBones.pelvis.position.copy(pelPos[f]);
-      proxyBones.pelvis.updateMatrixWorld(true);
-      let over = 0;
-      if (fr.lock?.[0]) over = Math.max(over, proxyBones.leftUpperArm.getWorldPosition(_pv).distanceTo(anchorL) - (armLen - 0.004));
-      if (fr.lock?.[1]) over = Math.max(over, proxyBones.rightUpperArm.getWorldPosition(_pv).distanceTo(anchorR) - (armLen - 0.004));
-      stretch[f] = over;
+    const out = pelPos.map(p => ({ p, qDelta: {} }));
+    if (flare) {
+      fitFlareSupport(frames, raw, out, armLen, anchorL, anchorR);
+    } else {
+      lowerForReach(frames, pelPos, armLen, anchorL, anchorR);
     }
-    for (let f = 0; f < N; f++) {
-      let s = 0, w = 0;
-      for (let k = -6; k <= 6; k++) { const g = Math.exp(-(k * k) / 8); s += stretch[(f + k + N) % N] * g; w += g; }
-      pelPos[f].y -= Math.max(stretch[f], s / w);
-    }
+    for (let f = 0; f < N; f++) out[f].pShift = pelPos[f].clone().sub(raw[f].p0);
 
     // Solve exact 2-bone arm IK deltas on locked frames so planted hands have 0.00 mm slide.
     const armKeys = ['leftUpperArm', 'leftForearm', 'leftHand', 'rightUpperArm', 'rightForearm', 'rightHand'];
@@ -643,10 +845,11 @@ export function createFelt04Kinematics(rig = createRig(), nativePelvisRest = nul
         else proxyBones[id].quaternion.identity();
       }
       const q0 = {};
+      for (const [id, dq] of Object.entries(out[f].qDelta)) proxyBones[id].quaternion.multiply(dq);
       for (const k of armKeys) q0[k] = proxyBones[k].quaternion.clone();
       proxyBones.pelvis.position.copy(pelPos[f]);
-      if (fr.lock?.[0]) _solveArmIK2('left', anchorL);
-      if (fr.lock?.[1]) _solveArmIK2('right', anchorR);
+      if (fr.lock?.[0]) _solveArmIK2('left', anchorL, flare);
+      if (fr.lock?.[1]) _solveArmIK2('right', anchorR, flare);
       for (const [si, side] of [[0, 'left'], [1, 'right']]) {
         if (!fr.lock?.[si]) continue;
         for (const part of ['UpperArm', 'Forearm', 'Hand']) {
@@ -659,12 +862,11 @@ export function createFelt04Kinematics(rig = createRig(), nativePelvisRest = nul
     // Smoothly fade quaternion deltas back to Identity across 12 unlocked frames at takeoff & landing.
     const I = new Q4();
     const FADE = 12;
-    const out = Array.from({ length: N }, (_, f) => ({ p: pelPos[f], qDelta: {} }));
     for (const [si, side] of [[0, 'left'], [1, 'right']]) {
       const keys = [side + 'UpperArm', side + 'Forearm', side + 'Hand'];
       for (let f = 0; f < N; f++) {
         if (frames[f].lock?.[si]) {
-          for (const k of keys) out[f].qDelta[k] = lockDeltas[f][k];
+          for (const k of keys) (out[f].qDelta[k] ??= new Q4()).multiply(lockDeltas[f][k]);
           continue;
         }
         let backK = 0, fwdK = 0;
@@ -680,7 +882,7 @@ export function createFelt04Kinematics(rig = createRig(), nativePelvisRest = nul
             const t = 1 - fwdK / (FADE + 1);
             dq.slerp(lockDeltas[(f + fwdK) % N][k], t * t * (3 - 2 * t));
           }
-          out[f].qDelta[k] = dq;
+          (out[f].qDelta[k] ??= new Q4()).multiply(dq);
         }
       }
     }
@@ -690,7 +892,7 @@ export function createFelt04Kinematics(rig = createRig(), nativePelvisRest = nul
     for (const id of STUDIO_ORDERED) proxyBones[id].quaternion.copy(savedQ[id]);
     sync();
 
-    _supportAnimCache.set(frames, out);
+    _supportAnimCache.set(frames, { flare, clip: out });
     return out;
   }
 
