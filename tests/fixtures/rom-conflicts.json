@@ -143,29 +143,45 @@
  },
  "bboy-stand": {},
  "flare-arm8legs": {
-  "rightHand": [
-   39,
-   4.9
-  ],
-  "leftThigh": [
-   85,
-   45.8
-  ],
-  "rightThigh": [
-   86,
-   45.7
-  ],
-  "leftUpperArm": [
-   20,
-   18.4
+  "spineLower": [
+   104,
+   19.4
   ],
   "leftHand": [
-   55,
-   8.8
+   95,
+   23.1
+  ],
+  "leftThigh": [
+   104,
+   47.6
+  ],
+  "rightThigh": [
+   108,
+   43.2
+  ],
+  "rightHand": [
+   86,
+   24.7
+  ],
+  "rightForearm": [
+   90,
+   18.7
+  ],
+  "leftForearm": [
+   80,
+   22.6
+  ],
+  "head": [
+   42,
+   7.4
   ],
   "rightUpperArm": [
-   10,
-   4.6
+   6,
+   3.3
+  ],
+  "leftUpperArm": [
+   18,
+   18.1
   ]
  }
 }

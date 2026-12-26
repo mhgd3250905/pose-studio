@@ -124,19 +124,55 @@ function handPoint([u, v, w, r]) {
   };
 }
 
-// Flush-knee thigh SDF for Studio smooth materials (flocked-suede / sculpt-clay / soft-wax):
-// smoothly tapers only the excess front patella overhang below the knee pivot (y < 494)
-// so standing knees transition flush into the shin without a hanging U-shaped crease,
-// while preserving full 51 mm lower-cap depth for gap-free 135° deep squats.
+// Studio hip flexion/abduction pivot height (mm): lowered 27 mm from R89's 910 mm to 883 mm
+// so the thigh's inner radius (~80 mm) sits dead-level with the trunk bottom (803 mm) whenever
+// the leg lifts 90°+ in Breaking Flares, splits, side raises, or kicks — zero overhanging crotch bump.
+export const FELT04_STUDIO_HIP_Y = 883;
+
+// Studio trunk SDF matching the lowered hip pivot (883 mm): shifts the anterior hip-socket
+// recess down by 27 mm (838..962 mm) so standing front hips stay flush without hollowing.
+export function studioTrunkSlices() {
+  const core = makeSlices('core');
+  return y => {
+    const field = core(y);
+    if (y >= 962) return field;
+    const reach = 1 - ease(838, 962, y);
+    return (x, z) => {
+      const rim = 0.56 + 0.44 * ease(4, 62, x);
+      const front = ease(-9, 63, z);
+      const outer = ease(96, 148, x) * ease(-81, -4, z) * (1 - ease(0, 68, z));
+      return field(x, z) + reach * (rim * front * 32 + outer * 10);
+    };
+  };
+}
+
+// Flush-knee + lowered-hip-pivot thigh SDF for Studio Next 04:
+//  - Below y=494: tapers excess front patella overhang so standing knees fuse flush
+//  - Above y=737: closes into a concentric rounded hip ball centered at (85, 883, -8) with
+//    radii (80, 82, 92) mm so at any lift angle the thigh's underside kisses y=803 mm flush
+//    with the trunk bottom, while the top cap (965 mm) stays cleanly inside pelvis & waistband.
 export function smoothKneeThighSlices() {
   const base = segmentSlices('thigh');
+  const legField = makeSlices('leg');
   return y => {
-    const f = base(y);
-    if (y >= 494) return f;
-    const drop = ease(494, 464, y);
+    if (y < 494) {
+      const f = base(y);
+      const drop = ease(494, 464, y);
+      return (x, z) => {
+        const front = ease(16, 62, z) * Math.exp(-(((x - 104) / 36) ** 2));
+        return f(x, z) + drop * front * 4.2;
+      };
+    }
+    if (y < 737) return legField(y);
+    const field = legField(y);
+    const amount = ease(737, 868, y);
+    const capBlend = ease(845, FELT04_STUDIO_HIP_Y, y);
     return (x, z) => {
-      const front = ease(16, 62, z) * Math.exp(-(((x - 104) / 36) ** 2));
-      return f(x, z) + drop * front * 4.2;
+      const front = ease(0, 65, z) * amount;
+      const d = field(x, z - front * 3.5);
+      const cap = 80 * (Math.sqrt(((x - 85) / 80) ** 2 + ((y - FELT04_STUDIO_HIP_Y) / 82) ** 2 + ((z + 8) / 92) ** 2) - 1);
+      if (capBlend >= 1) return cap;
+      return mix(d, cap, capBlend);
     };
   };
 }

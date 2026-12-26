@@ -50,9 +50,12 @@ node tools/pose-cli.mjs mocap run "F:/path/to/delivery" --out-dir out/mocap/clip
 | `--felt-suit <ID>` | Next 04 快捷套装（`bare` 素体 / `bruce-lee` 李小龙功夫连体 / `short-set` 短袖短裤 / `long-set` 长袖长裤） |
 | `--felt-top` / `--felt-bottom` | Next 04 贴身纯色四件自由混搭：`--felt-top none\|short-sleeve\|long-sleeve`、`--felt-bottom none\|shorts\|long-pants` |
 | `--felt-top-color` / `--felt-bottom-color` | Next 04 纯色衣裤任意十六进制改色（如 `#c2483c`、`#282e38`），0 穿模且毛毡 3D 飞毛同步染色 |
-| `--felt-shoes <on\|off>` / `--felt-face <none\|bead>` | Next 04 外置 3D 复古跑鞋与五官开关（传 `--face` 会自动开启五官） |
+| `--felt-shoes <on\|off\|ID>` / `--felt-shoe-style <ID>` / `--felt-shoe-color <ID\|#HEX>` | Next 04 经典 3D 球鞋（`shell-toe`/`aj1-low`/`puma-suede`/`retro-runner`）与配色（自动同步本体 4 种融接材质） |
+| `--felt-face <none\|bead>` | Next 04 五官开关（传 `--face` 会自动开启五官） |
+| `--felt-hair <none\|buzz>` / `--felt-hair-color <HEX\|ID>` | Next 04 光头或单色头皮染色圆寸（0 浮层、毛毡 3D 飞毛同步染色） |
 | `--face <preset>` | 快捷设置 12 套漫画表情（Next 03 与 Next 04 通用，如 `smile`/`laugh`/`cool`/`effort`） |
-| `--art` / `--scene` / `--outfit` / `--top` / `--bottom` / `--footwear` | 直接写入序列顶层 `look`（8 个实景通用；18 种画风与 Next 03 穿搭作用于 `next03`） |
+| `--hair <style>` / `--hair-color <ID>` / `--cap <ID\|#HEX>` | Next 03 12 款 3D 发型与帽子快捷设置 |
+| `--art` / `--scene` / `--outfit` / `--top` / `--bottom` / `--footwear` | 直接写入序列顶层 `look`（9 个实景通用，含 `suede-dohyo` 与 `felt-stage`；18 种画风与 Next 03 穿搭作用于 `next03`） |
 | `--look-json <文件>` | 传入完整 `look` JSON（含自定义配色、发型、表情等），可与上述快捷参数叠加 |
 
 ## 3. 接续编辑、换画风与工作台拍摄

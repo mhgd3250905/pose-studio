@@ -40,7 +40,7 @@ export function cleanLook(input) {
   check(typeof cap === 'string' && (CAP_COLORS.some(x => x.id === cap) || /^#?[a-f0-9]{6}$/i.test(cap)));
   return {
     art: choice(art, NEXT_ART_MODES),
-    scene: choice(scene, ['dancehall','rooftop','court','stage','battle-stage','graffiti-cypher','neon-block','felt-stage']),
+    scene: choice(scene, ['dancehall','rooftop','court','stage','battle-stage','graffiti-cypher','neon-block','felt-stage','suede-dohyo']),
     wardrobe: cleanWardrobe(wardrobe),
     hair: { style: choice(style, HAIR_STYLE_IDS), color: choice(color, HAIR_COLORS.map(x => x.id)), cap },
     // face-expr.js imports Three. Keep only its expression IDs here.

@@ -18,6 +18,7 @@ import {
   getNeonFloorTexture,
 } from './stage-graffiti.js';
 import { createFeltStage } from './stage-felt.js';
+import { createSuedeDohyoStage } from './stage-suede-dohyo.js';
 
 const STAGE_VS = /* glsl */ `
 varying vec3 vLocalPos;
@@ -1606,10 +1607,20 @@ export function createDisplayStages({ THREE, sharedUniforms, glsl, registerMat }
     mkHaloMat,
   });
 
+  const suedeDohyoGroup = createSuedeDohyoStage({
+    THREE,
+    STAGE_VS,
+    sharedUniforms,
+    glsl,
+    registerMat,
+    makeSeamlessBowlGeo,
+  });
+
   return {
     'battle-stage': battleGroup,
     'graffiti-cypher': cypherGroup,
     'neon-block': neonGroup,
     'felt-stage': feltGroup,
+    'suede-dohyo': suedeDohyoGroup,
   };
 }

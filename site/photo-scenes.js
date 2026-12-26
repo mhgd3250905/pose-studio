@@ -160,6 +160,22 @@ export const PHOTO_SCENES = [
     frameSub: 'rgba(220,196,170,0.74)',
   },
   {
+    id: 'suede-dohyo', name: '国技馆麂皮台', short: '麂皮台', sceneIdx: 9, dark: true, hideFloor: true, floorY: -0.35, smoothStage: true,
+    sw: 'linear-gradient(135deg,#172448 0%,#9e242a 42%,#c8b296 74%,#2258b0 100%)',
+    lightLocal: [-0.36, 0.80, 0.48],
+    keyCol: [1.04, 0.99, 0.91],
+    ambTint: [0.80, 0.84, 0.98],
+    bounceCol: [0.16, 0.14, 0.11],
+    rimCol: [0.56, 0.28, 0.22],
+    rimDir: [0.74, 0.44],
+    shadowCol: [0.06, 0.08, 0.14],
+    shadowStr: 0.62,
+    contactStr: 0.82,
+    frameBg: 'rgba(16,20,34,0.95)',
+    frameInk: '#f4efe6',
+    frameSub: 'rgba(208,186,158,0.76)',
+  },
+  {
     id: 'transparent', name: '纯透明', short: '透明', sceneIdx: -1, dark: false,
     sw: 'conic-gradient(#d8d5cf 25%,#f7f6f3 0 50%,#d8d5cf 0 75%,#f7f6f3 0) 0 0/12px 12px',
   },
@@ -1075,6 +1091,10 @@ void main() {
     // Crisp subtle contact AO immediately along the curved concrete wall baseboard (r = 4.07m)
     float wallRing = exp(-sq((r - 4.08) / 0.24)) * smoothstep(0.35, -0.45, lz / max(r, 0.01));
     col *= 1.0 - wallRing * 0.24;
+  } else if (uScene > 8.5) {
+    // 9 fallback (suede-dohyo hides floorMesh and renders velvety indigo cyclorama + Blender GLB stage in stage-suede-dohyo.js)
+    isDark = 1.0;
+    col = vec3(0.017, 0.022, 0.040);
   } else if (uScene > 7.5) {
     // 8 fallback (felt-stage hides floorMesh and renders seamless dark wool-felt cyclorama in stage-felt.js)
     isDark = 1.0;
@@ -1106,7 +1126,8 @@ void main() {
             : uScene < 5.5 ? vec3(0.0030, 0.0045, 0.0110)
             : uScene < 6.5 ? vec3(0.62, 0.66, 0.72)
             : uScene < 7.5 ? vec3(0.0055, 0.0075, 0.0155)
-            : vec3(0.012, 0.011, 0.016);
+            : uScene < 8.5 ? vec3(0.012, 0.011, 0.016)
+            : vec3(0.008, 0.011, 0.024);
   col = mix(col, mist, farFade);
 
   // 统一风格化处理
@@ -1230,12 +1251,20 @@ void main() {
     float whiteGlow = exp(-sq((d.x - 0.50) * 1.7) - sq((h - 0.18) * 2.1));
     col += vec3(0.010, 0.072, 0.105) * cyanGlow;
     col += vec3(0.044, 0.056, 0.082) * whiteGlow;
-  } else {
+  } else if (uScene < 8.5) {
     // 8: 毛毡小舞台 — 深邃暖炭灰羊毛微缩棚穹顶（与 feltBowl 穹顶平滑无缝衔接）
     isDark = 1.0;
     col = mix(vec3(0.020, 0.018, 0.025), vec3(0.012, 0.011, 0.016), smoothstep(-0.05, 0.68, h));
     float warmHaze = exp(-sq(d.x * 1.65) - sq((h - 0.14) * 2.1));
     col += vec3(0.036, 0.024, 0.014) * warmHaze;
+  } else {
+    // 9: 国技馆麂皮台 — 深邃午夜靛蓝丝绒穹顶（与 suedeBowl 无缝衔接）
+    isDark = 1.0;
+    col = mix(vec3(0.017, 0.022, 0.040), vec3(0.008, 0.011, 0.024), smoothstep(-0.05, 0.68, h));
+    float redGlow  = exp(-sq((d.x + 0.54) * 1.8) - sq((h - 0.14) * 2.2));
+    float blueGlow = exp(-sq((d.x - 0.54) * 1.8) - sq((h - 0.14) * 2.2));
+    col += vec3(0.030, 0.008, 0.012) * redGlow;
+    col += vec3(0.008, 0.020, 0.048) * blueGlow;
   }
 
   col = uSmoothStage > 0.5
@@ -2242,12 +2271,19 @@ export function createPhotoSceneEngine({ renderer, scene }) {
     g.fillRect(0, 0, w, renH);
   }
 
+  function ensureStageReady(sceneId, onLoaded) {
+    const grp = groups[sceneId];
+    if (grp?.userData?.ensureReady) return grp.userData.ensureReady(onLoaded);
+    return Promise.resolve(false);
+  }
+
   return {
     begin,
     postFinish,
     setLiveScene,
     updateLive,
     markLiveShadowDirty,
+    ensureStageReady,
     get liveScene() { return liveId; },
     scenes: PHOTO_SCENES,
     liveScenes: LIVE_SCENES,

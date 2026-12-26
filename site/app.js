@@ -29,9 +29,14 @@ import {
   FELT04_DEFAULT_TOP_COLOR, FELT04_DEFAULT_BOTTOM_COLOR,
   FELT04_TOP_SWATCHES, FELT04_BOTTOM_SWATCHES,
   FELT04_FACE_IDS,
+  FELT04_HAIRS, FELT04_HAIR_IDS, FELT04_HAIR_MAP,
+  FELT04_DEFAULT_HAIR_COLOR, FELT04_HAIR_SWATCHES,
+  FELT04_SHOE_STYLES, FELT04_SHOE_STYLE_IDS, FELT04_SHOE_STYLE_MAP,
+  FELT04_SHOE_COLORWAYS, FELT04_DEFAULT_SHOE_STYLE,
   normalizeFelt04Material, normalizeFelt04Suit,
   normalizeFelt04Top, normalizeFelt04Bottom, normalizeFelt04Hex,
-  normalizeFelt04Face,
+  normalizeFelt04Face, normalizeFelt04Hair, normalizeFelt04HairColor,
+  normalizeFelt04ShoeStyle, resolveFelt04ShoePalette,
 } from './felt04-materials.js';
 
 // 2026-12-06 rom-r2「生理限位」：开关改为按人体关节活动范围限位（rom.js，swing-twist 判定，替换逐欧拉轴硬夹的「解剖学限位」）。
@@ -194,7 +199,7 @@ const BASES = [
   ['bboy-airchair-b', 'air chair B', 'bboy', 'Breaking 定格底版'],
   ['bboy-handstand', '双手倒立', 'bboy', 'Breaking 定格底版'],
   ['bboy-onehand', '单手倒立', 'bboy', 'Breaking 定格底版'],
-  ['flare-arm8legs', '托马斯全旋', 'anim', '162 帧动画（会刷新页面）'],
+  ['flare-arm8legs', '托马斯全旋', 'anim', '162 帧动画 · 正面循环 R2（会刷新页面）'],
 ].filter(([, , group]) => !STATIC_ONLY || group !== 'anim');
 const isStaticId = id => id.startsWith('bboy-') || id.startsWith('base-');
 const BASE_NAME = Object.fromEntries(BASES.map(([id, lab]) => [id, lab]));
@@ -679,6 +684,7 @@ const LIVE_SCENE_CATALOG = [
   { id: 'graffiti-cypher', short: '涂鸦墙', name: '嘻哈涂鸦墙', sub: '街头狂野涂鸦壁画、音响堆与涂鸦圆场', sw: 'linear-gradient(135deg,#ff3b5c 0%,#ffb820 34%,#00d4ff 68%,#262936 100%)' },
   { id: 'neon-block',      short: '霓虹台', name: '霓虹涂鸦台', sub: '赛博霓虹光管、潮酷涂鸦台与湿地面反光', sw: 'linear-gradient(135deg,#ff2a85 0%,#4e24a8 45%,#00e5ff 80%,#ffe02e 100%)' },
   { id: 'felt-stage',      short: '毛毡台', name: '毛毡小舞台', sub: '拼布缝线毛毡地垫、深色羊毛幕布、毛毡迷你音箱与暖光吊灯', sw: 'linear-gradient(135deg,#2a2630 0%,#453832 38%,#e5cba8 74%,#d5896c 100%)' },
+  { id: 'suede-dohyo',     short: '麂皮台', name: '国技馆麂皮台', sub: '红牛国技馆方座圆台、粉雾麂皮舞池、四角桧木行灯与对称音箱立旗', sw: 'linear-gradient(135deg,#172448 0%,#9e242a 42%,#c8b296 74%,#2258b0 100%)' },
   { id: 'zaun',        short: '祖安',     name: '祖安底城',   sub: '铁桥涂鸦、青绿迷雾与暖琥珀光', sw: 'linear-gradient(135deg,#2ce6c8 0%,#16464f 48%,#b65a34 84%,#111622 100%)' },
 ].filter(s => feltTrial ? s.id === 'none' : !isRetiredScene(s.id));
 const LIVE_SCENE_IDS = LIVE_SCENE_CATALOG.map(x => x.id);
@@ -703,9 +709,14 @@ function setLiveScene(id, { silent = false } = {}) {
   syncSceneUI();
   if (liveScene !== 'none') photoOpt.theme = liveScene;
   if (ready) {
-    getPhotoEngine().setLiveScene(liveScene, { toonCtrl });
-    getPhotoEngine().markLiveShadowDirty(true);
+    const pe = getPhotoEngine();
+    pe.setLiveScene(liveScene, { toonCtrl });
+    pe.markLiveShadowDirty(true);
     floor.visible = liveScene === 'none' || !!(ref && ref.url && ref.behind);
+    const targetId = liveScene;
+    pe.ensureStageReady?.(targetId, () => {
+      if (liveScene === targetId) { pe.markLiveShadowDirty(true); invalidateStage(); }
+    });
   }
   try { localStorage.setItem(SCENE_STORE, liveScene); } catch {}
   dispatchEvent(new Event('ps-scene'));
@@ -1263,6 +1274,7 @@ async function initModel(gltf, apparel) {
   setBaseRest();
   anim = await animP; await staticP;
   if (STATIC_ONLY && (!anim?.static || anim.count !== 1)) throw new Error('静态底版加载失败');
+  loadStoredKeys();
   buildBaseBar(); buildNewMenu();
   buildTimeline();
   if (toon && anim && !anim.static && QS.get('fx') !== '0') { try { const { applyFx } = await import('./fx.js'); window.__fxInfo = applyFx({ scene, root, bones, skinned, renderer, anim, getFrame: () => curFrame, getFrames: () => curFrames(), jointIds: JOINTS.map(j => j.id) }); } catch (e) { console.error('fx failed', e); } }
@@ -1311,18 +1323,31 @@ async function initModel(gltf, apparel) {
   const urlFeltTopColor = QS.get('feltTopColor') || '';
   const urlFeltBottomColor = QS.get('feltBottomColor') || '';
   const hasUrlShoes = QS.has('feltShoes');
+  const urlFeltShoeStyle = QS.get('feltShoeStyle') || '';
+  const urlFeltShoeColor = QS.get('feltShoeColor') || '';
   const hasUrlFace = QS.has('feltFace');
   if (!feltTrial && !window.__STUDIO_ONLINE__ && (urlChar === 'felt04' || urlChar === 'next04')) {
     try {
       await activateFelt04({ preservePose: true, persistActive: false, silent: true });
       if (urlFeltMat) setFeltMaterial(urlFeltMat, { silent: true });
-      if (urlFeltSuit) setFeltSuit(urlFeltSuit, { silent: true, syncDefaults: !hasUrlShoes && !hasUrlFace });
+      if (urlFeltSuit) setFeltSuit(urlFeltSuit, { silent: true, syncDefaults: !hasUrlShoes && !urlFeltShoeStyle && !urlFeltShoeColor && !hasUrlFace });
       if (urlFeltTop) setFeltTop(urlFeltTop, { silent: true });
       if (urlFeltBottom) setFeltBottom(urlFeltBottom, { silent: true });
       if (urlFeltTopColor) setFeltTopColor(urlFeltTopColor, { silent: true });
       if (urlFeltBottomColor) setFeltBottomColor(urlFeltBottomColor, { silent: true });
-      if (hasUrlShoes) setFeltShoes(/^(1|true|yes|on)$/i.test(QS.get('feltShoes')), { silent: true });
+      const rawUrlShoes = hasUrlShoes ? String(QS.get('feltShoes')).trim().toLowerCase() : '';
+      const urlShoesIsStyle = rawUrlShoes && !/^(0|1|true|false|yes|no|on|off)$/i.test(rawUrlShoes);
+      if (urlFeltShoeStyle || urlShoesIsStyle) {
+        setFeltShoeStyle(urlFeltShoeStyle || rawUrlShoes, { color: urlFeltShoeColor || null, autoEnable: true, silent: true });
+      } else if (urlFeltShoeColor) {
+        setFeltShoeColor(urlFeltShoeColor, { autoEnable: true, silent: true });
+      }
+      if (hasUrlShoes && !urlShoesIsStyle) setFeltShoes(/^(1|true|yes|on)$/i.test(rawUrlShoes), { silent: true });
       if (hasUrlFace) setFeltFace(QS.get('feltFace'), { silent: true });
+      const urlFeltHair = QS.get('feltHair') || QS.get('hair') || '';
+      const urlFeltHairColor = QS.get('feltHairColor') || QS.get('hairc') || '';
+      if (urlFeltHair) setFeltHair(urlFeltHair, { silent: true });
+      if (urlFeltHairColor) setFeltHairColor(urlFeltHairColor, { autoEnable: !urlFeltHair, silent: true });
     }
     catch (e) { console.error('felt04 url init failed', e); toast('Next 04 毛毡加载失败：' + e.message); }
   }
@@ -1518,9 +1543,74 @@ function updateGlide(value) {
   bones.torso.userData.scapula03 = glideValue(value);
   if (activeCharCaps().scapula03) window.__jointFix?.updateScapula?.();
 }
-const isMoved = id => (id === 'torso' && activeCharCaps().scapula03 && scapulaValue() !== base.scapula03) || bones[id].quaternion.angleTo(base.q[id] || new THREE.Quaternion()) > 1e-3 || (id === 'pelvis' && bones.pelvis.position.distanceTo(base.p) > 1e-4);
+const isMoved = id => (id === 'torso' && activeCharCaps().scapula03 && scapulaValue() !== base.scapula03) || bones[id].quaternion.angleTo(base.q[id] || new THREE.Quaternion()) > 1e-3 || (id === 'pelvis' && bones.pelvis.position.distanceTo(base.p) > 5e-4);
+function animFrameAdaptation(f = curFrame, frames = curFrames()) {
+  if (!anim || anim.static || f == null || !frames?.[f]) return null;
+  const adapted = activeChar?.adaptSupportAnimClip?.(frames, studioAbsToCharPelvis)?.[f];
+  if (!adapted) return null;
+  const rawCharP = studioAbsToCharPelvis(new V3().fromArray(frames[f].p));
+  return {
+    qDelta: adapted.qDelta || null,
+    pShift: adapted.p ? adapted.p.clone().sub(rawCharP) : new V3(),
+  };
+}
+const _canonInvQ = new THREE.Quaternion();
+function livePoseToCanonical(f = curFrame) {
+  const ad = animFrameAdaptation(f);
+  const q = {};
+  for (const j of JOINTS) {
+    const bq = bones[j.id].quaternion.clone();
+    if (ad?.qDelta?.[j.id]) bq.multiply(_canonInvQ.copy(ad.qDelta[j.id]).invert()).normalize();
+    q[j.id] = bq;
+  }
+  const charP = bones.pelvis.position.clone();
+  if (ad?.pShift) charP.sub(ad.pShift);
+  return {
+    q,
+    pAbs: charPelvisToStudioAbs(charP),
+    pOffset: charPelvisToStudioOffset(charP),
+  };
+}
 function setBaseRest() { for (const j of JOINTS) base.q[j.id] = new THREE.Quaternion(); base.p.copy(pelvisRest); base.scapula03 = 0; }
-function setBaseFrame(f) { const fr = curFrames()[f]; for (const j of JOINTS) base.q[j.id] = new THREE.Quaternion().fromArray(fr.q[j.id] || [0, 0, 0, 1]).normalize(); studioAbsToCharPelvis(new V3().fromArray(fr.p), base.p); base.scapula03 = glideValue(fr.scapula03); }
+function setBaseFrame(f) {
+  const frames = curFrames();
+  const fr = frames[f];
+  const adapted = !anim?.static && activeChar?.adaptSupportAnimClip?.(frames, studioAbsToCharPelvis)?.[f];
+  for (const j of JOINTS) {
+    base.q[j.id] = new THREE.Quaternion().fromArray(fr.q[j.id] || [0, 0, 0, 1]).normalize();
+    if (adapted?.qDelta?.[j.id]) base.q[j.id].multiply(adapted.qDelta[j.id]).normalize();
+  }
+  if (adapted?.p) base.p.copy(adapted.p);
+  else studioAbsToCharPelvis(new V3().fromArray(fr.p), base.p);
+  base.scapula03 = glideValue(fr.scapula03);
+}
+const _playQ0 = new THREE.Quaternion(), _playQ1 = new THREE.Quaternion();
+const _playP0 = new V3(), _playP1 = new V3();
+const _playShadowBounds = { center: new V3(0, 0.72, 0), radius: 1.48 };
+function applyInterpolatedFrame(f0, u) {
+  const frames = curFrames();
+  const N = frames.length;
+  const f1 = (f0 + 1) % N;
+  const fr0 = frames[f0], fr1 = frames[f1];
+  const clip = !anim?.static && activeChar?.adaptSupportAnimClip?.(frames, studioAbsToCharPelvis);
+  const ad0 = clip?.[f0], ad1 = clip?.[f1];
+  for (const j of JOINTS) {
+    _playQ0.fromArray(fr0.q[j.id] || [0, 0, 0, 1]).normalize();
+    if (ad0?.qDelta?.[j.id]) _playQ0.multiply(ad0.qDelta[j.id]).normalize();
+    _playQ1.fromArray(fr1.q[j.id] || [0, 0, 0, 1]).normalize();
+    if (ad1?.qDelta?.[j.id]) _playQ1.multiply(ad1.qDelta[j.id]).normalize();
+    bones[j.id].quaternion.copy(_playQ0).slerp(_playQ1, u);
+  }
+  if (ad0?.p && ad1?.p) bones.pelvis.position.copy(ad0.p).lerp(ad1.p, u);
+  else {
+    studioAbsToCharPelvis(_playP0.fromArray(fr0.p), _playP0);
+    studioAbsToCharPelvis(_playP1.fromArray(fr1.p), _playP1);
+    bones.pelvis.position.copy(_playP0).lerp(_playP1, u);
+  }
+  updateGlide(THREE.MathUtils.lerp(glideValue(fr0.scapula03), glideValue(fr1.scapula03), u));
+  syncActiveCharacter();
+  if (supportEnabled) rebaseSupport();
+}
 function applyBase({ preview = false, rebase = !preview } = {}) {
   if (!preview) parkedForefoot = {};
   for (const j of JOINTS) bones[j.id].quaternion.copy(base.q[j.id]);
@@ -3534,8 +3624,9 @@ function currentLook() {
       ...(feltSuit !== 'bare' ? { feltSuit } : {}),
       ...(feltTop !== 'none' ? { feltTop, feltTopColor } : {}),
       ...(feltBottom !== 'none' ? { feltBottom, feltBottomColor } : {}),
-      ...(feltShoes ? { feltShoes: true } : {}),
+      ...(feltShoes ? { feltShoes: true, feltShoeStyle, feltShoeColor } : {}),
       ...(feltFace !== 'none' ? { feltFace } : {}),
+      ...(feltHair !== 'none' ? { feltHair, feltHairColor } : {}),
     } : {}),
     art: artStyle, scene: liveScene,
     wardrobe: wardrobe ? { ...wardrobe.selection, colors: wardrobe.colors } : null,
@@ -3579,8 +3670,12 @@ function restoreLook(look) {
         setFeltBottom(look.feltBottom ?? 'none', { silent: true });
         if (look.feltTopColor) setFeltTopColor(look.feltTopColor, { silent: true });
         if (look.feltBottomColor) setFeltBottomColor(look.feltBottomColor, { silent: true });
+        if (look.feltShoeStyle) setFeltShoeStyle(look.feltShoeStyle, { color: look.feltShoeColor || null, autoEnable: false, silent: true });
+        else if (look.feltShoeColor) setFeltShoeColor(look.feltShoeColor, { autoEnable: false, silent: true });
         setFeltShoes(!!look.feltShoes, { silent: true });
         setFeltFace(look.feltFace ?? 'none', { silent: true });
+        setFeltHair(look.feltHair ?? 'none', { silent: true });
+        if (look.feltHairColor) setFeltHairColor(look.feltHairColor, { silent: true });
       }
       // Restore bone lengths synchronously, before interpreting a saved pelvis
       // offset. Clothing can finish loading later without moving the skeleton.
@@ -3639,8 +3734,9 @@ async function whenLookReady() {
  * PSA1.<lz(JSON)>：{ v:1, kind:'asset', name, tags, note, base, created, updated, pose:<PS1 内层对象> } */
 function poseObj() {
   const q = { ...parkedForefoot };
-  for (const j of JOINTS) { const b = bones[j.id]; if (b.quaternion.angleTo(new THREE.Quaternion()) > 1e-4) q[j.id] = b.quaternion.toArray().map(r4); }
-  const d = charPelvisToStudioOffset(bones.pelvis.position);
+  const canon = (curFrame != null && !anim?.static) ? livePoseToCanonical(curFrame) : null;
+  for (const j of JOINTS) { const bq = canon ? canon.q[j.id] : bones[j.id].quaternion; if (bq.angleTo(new THREE.Quaternion()) > 1e-4) q[j.id] = bq.toArray().map(r4); }
+  const d = canon ? canon.pOffset : charPelvisToStudioOffset(bones.pelvis.position);
   const o = { v: 1, m: MODEL_ID, ...(curFrame != null ? { a: anim.id, b: ANIM_NAME, f: curFrame } : {}), lim: limitsOn ? 1 : 0, rom: 1, q, p: d.toArray().map(r4), c: fingerFocus?.savedCamera ?? groundContact?.savedCamera ?? camState(), n: notes.map(n => ({ b: n.bone, p: n.p.toArray().map(r4), t: n.text })) };
   if (arrows.length) o.ar = arrows.map(a => ({ a: { b: a.a.b, p: a.a.p.toArray().map(r4) }, z: { b: a.z.b, p: a.z.p.toArray().map(r4) }, t: a.t }));
   if (Object.keys(jc).length) o.jc = { ...jc };
@@ -3672,8 +3768,19 @@ function shareLink(code = exportCode()) {
       url.searchParams.set('feltBottom', feltBottom);
       url.searchParams.set('feltBottomColor', feltBottomColor.replace(/^#/, ''));
     }
-    if (feltShoes) url.searchParams.set('feltShoes', '1');
+    if (feltShoes) {
+      url.searchParams.set('feltShoes', '1');
+      if (feltShoeStyle !== FELT04_DEFAULT_SHOE_STYLE) url.searchParams.set('feltShoeStyle', feltShoeStyle);
+      const defCol = FELT04_SHOE_STYLE_MAP[feltShoeStyle]?.defaultColor;
+      if (feltShoeColor && feltShoeColor !== defCol) url.searchParams.set('feltShoeColor', feltShoeColor.replace(/^#/, ''));
+    }
     if (feltFace !== 'none') url.searchParams.set('feltFace', feltFace);
+    if (feltHair !== 'none') {
+      url.searchParams.set('feltHair', feltHair);
+      if (feltHairColor !== FELT04_DEFAULT_HAIR_COLOR) {
+        url.searchParams.set('feltHairColor', feltHairColor.replace(/^#/, ''));
+      }
+    }
   }
   if (BODY) url.searchParams.set('body', nextBody || BODY);
   else if (RAW_MODEL) url.searchParams.set('model', RAW_MODEL);
@@ -3744,8 +3851,13 @@ function importObj(o, undoable = true, { preview = false, worldReady = false } =
   for (const j of JOINTS) bones[j.id].quaternion.identity();
   restoreForefoot(o.q || {});
   for (const [id, q] of Object.entries(o.q || {})) if (bones[id] && (!isForefoot(id) || J[id])) bones[id].quaternion.fromArray(q).normalize();
+  const ad = (o.f != null && !anim?.static) ? animFrameAdaptation(curFrame) : null;
+  if (ad?.qDelta) {
+    for (const [id, dq] of Object.entries(ad.qDelta)) if (bones[id]) bones[id].quaternion.multiply(dq).normalize();
+  }
   if (isNextStudio && !preview && o.look) restoreLook(o.look);
   studioOffsetToCharPelvis(new V3(...(o.p || [0, 0, 0])), bones.pelvis.position);
+  if (ad?.pShift) bones.pelvis.position.add(ad.pShift);
   updateGlide(o.scapula03);
   syncActiveCharacter();
   restoreHandPose(o.h,o.fingers);
@@ -3826,7 +3938,15 @@ function getCharacterInfo() {
     feltTopSwatches: FELT04_TOP_SWATCHES,
     feltBottomSwatches: FELT04_BOTTOM_SWATCHES,
     feltShoes: c?.kind === 'felt04' ? !!(c.feltShoes ?? feltShoes) : false,
+    feltShoeStyle: c?.kind === 'felt04' ? (c.feltShoeStyle || feltShoeStyle) : FELT04_DEFAULT_SHOE_STYLE,
+    feltShoeColor: c?.kind === 'felt04' ? (c.feltShoeColor || feltShoeColor) : FELT04_SHOE_STYLE_MAP[FELT04_DEFAULT_SHOE_STYLE].defaultColor,
+    feltShoeStyles: FELT04_SHOE_STYLES,
+    feltShoeColorways: FELT04_SHOE_COLORWAYS,
     feltFace: c?.kind === 'felt04' ? (c.feltFace || feltFace) : 'none',
+    feltHair: c?.kind === 'felt04' ? (c.feltHair || feltHair) : 'none',
+    feltHairColor: c?.kind === 'felt04' ? (c.feltHairColor || feltHairColor) : FELT04_DEFAULT_HAIR_COLOR,
+    feltHairs: FELT04_HAIRS,
+    feltHairSwatches: FELT04_HAIR_SWATCHES,
     pendingCharRef: pendingCharRef ? { ...pendingCharRef } : null,
   };
 }
@@ -3874,14 +3994,19 @@ async function switchCharacter(nextChar, { ref = null, preservePose = true, pers
   hoverJ = null; hl.visible = false; if ($('hoverTip')) $('hoverTip').hidden = true;
 
   // 1) Snapshot canonical Studio pose before touching bones.
+  const prevCanon = (anim && !anim.static && curFrame != null) ? livePoseToCanonical(curFrame) : null;
   const savedCoreQ = {};
-  for (const j of LEGACY_JOINTS) savedCoreQ[j.id] = bones[j.id]?.quaternion.clone() || new THREE.Quaternion();
+  for (const j of LEGACY_JOINTS) savedCoreQ[j.id] = prevCanon ? prevCanon.q[j.id] : (bones[j.id]?.quaternion.clone() || new THREE.Quaternion());
   const savedForefootQ = {};
   for (const id of Object.keys(FOREFOOT)) {
     if (J[id] && bones[id]) savedForefootQ[id] = bones[id].quaternion.toArray();
     else if (parkedForefoot[id]) savedForefootQ[id] = parkedForefoot[id].slice();
   }
   const savedPelvisAbs = charPelvisToStudioAbs(bones.pelvis.position);
+  const wasEditedAnim = (anim && !anim.static && curFrame != null) ? anyEdited() : true;
+  const savedPelvisBaseDelta = (anim && !anim.static && curFrame != null)
+    ? bones.pelvis.position.clone().sub(base.p).divideScalar(charRootScale || 1)
+    : null;
   const savedScapula = scapulaValue();
   const savedSelected = selected, savedPin = pin, savedTool = tool, savedIkEnd = ikEnd;
   const savedSupportOn = supportEnabled, savedSupportSel = supportSelected?.slice() ?? null;
@@ -3985,11 +4110,16 @@ async function switchCharacter(nextChar, { ref = null, preservePose = true, pers
   // 4) Re-apply canonical pose, base frame, support, and live scene shadows.
   for (const k in eulC) delete eulC[k];
   if (anim && curFrame != null) setBaseFrame(curFrame); else setBaseRest();
-  if (preservePose) {
-    for (const j of LEGACY_JOINTS) if (bones[j.id]) bones[j.id].quaternion.copy(savedCoreQ[j.id]);
+  if (preservePose && wasEditedAnim) {
+    const nextAd = (anim && !anim.static && curFrame != null) ? animFrameAdaptation(curFrame) : null;
+    for (const j of LEGACY_JOINTS) if (bones[j.id]) {
+      bones[j.id].quaternion.copy(savedCoreQ[j.id]);
+      if (nextAd?.qDelta?.[j.id]) bones[j.id].quaternion.multiply(nextAd.qDelta[j.id]).normalize();
+    }
     restoreForefoot(savedForefootQ);
     for (const [id, q] of Object.entries(savedForefootQ)) if (bones[id] && J[id]) bones[id].quaternion.fromArray(q).normalize();
-    studioAbsToCharPelvis(savedPelvisAbs, bones.pelvis.position);
+    if (savedPelvisBaseDelta) bones.pelvis.position.copy(base.p).addScaledVector(savedPelvisBaseDelta, charRootScale);
+    else studioAbsToCharPelvis(savedPelvisAbs, bones.pelvis.position);
     updateGlide(savedScapula);
   } else {
     applyBase({ rebase: false });
@@ -4245,12 +4375,16 @@ let feltTop = normalizeFelt04Top(QS.get('feltTop') || 'none');
 let feltBottom = normalizeFelt04Bottom(QS.get('feltBottom') || 'none');
 let feltTopColor = normalizeFelt04Hex(QS.get('feltTopColor'), FELT04_DEFAULT_TOP_COLOR);
 let feltBottomColor = normalizeFelt04Hex(QS.get('feltBottomColor'), FELT04_DEFAULT_BOTTOM_COLOR);
+let feltShoeStyle = normalizeFelt04ShoeStyle(QS.get('feltShoeStyle') || FELT04_DEFAULT_SHOE_STYLE);
+let feltShoeColor = resolveFelt04ShoePalette(feltShoeStyle, QS.get('feltShoeColor') || FELT04_SHOE_STYLE_MAP[feltShoeStyle]?.defaultColor).id;
 let feltShoes = QS.has('feltShoes')
-  ? /^(1|true|yes|on)$/i.test(QS.get('feltShoes'))
-  : !!FELT04_SUIT_MAP[feltSuit]?.defaultShoes;
+  ? /^(1|true|yes|on)$/i.test(QS.get('feltShoes')) || !/^(0|false|no|off)$/i.test(String(QS.get('feltShoes')).trim())
+  : (QS.has('feltShoeStyle') || QS.has('feltShoeColor') || !!FELT04_SUIT_MAP[feltSuit]?.defaultShoes);
 let feltFace = QS.has('feltFace')
   ? normalizeFelt04Face(QS.get('feltFace'))
   : (FELT04_SUIT_MAP[feltSuit]?.defaultFace || 'none');
+let feltHair = normalizeFelt04Hair(QS.get('feltHair') || 'none');
+let feltHairColor = normalizeFelt04HairColor(QS.get('feltHairColor'), FELT04_DEFAULT_HAIR_COLOR);
 
 function felt04Label() {
   const matDef = FELT04_MAT_MAP[feltMaterial] || FELT04_MAT_MAP['wool-felt'];
@@ -4259,7 +4393,9 @@ function felt04Label() {
   const parts = [];
   if (feltTop !== 'none') parts.push(FELT04_TOP_MAP[feltTop]?.short || feltTop);
   if (feltBottom !== 'none') parts.push(FELT04_BOTTOM_MAP[feltBottom]?.short || feltBottom);
-  return parts.length ? `Next 04 ${matDef.name} · ${parts.join('+')}` : `Next 04 ${matDef.name}`;
+  if (parts.length) return `Next 04 ${matDef.name} · ${parts.join('+')}`;
+  if (feltShoes) return `Next 04 ${matDef.name} · ${FELT04_SHOE_STYLE_MAP[feltShoeStyle]?.short || feltShoeStyle}`;
+  return `Next 04 ${matDef.name}`;
 }
 function applyFelt04AppearanceToChar(charObj) {
   if (!charObj || charObj.kind !== 'felt04') return;
@@ -4269,9 +4405,12 @@ function applyFelt04AppearanceToChar(charObj) {
   charObj.setBottom?.(feltBottom);
   charObj.setTopColor?.(feltTopColor);
   charObj.setBottomColor?.(feltBottomColor);
+  charObj.setShoeStyle?.(feltShoeStyle, feltShoeColor);
   charObj.setShoes?.(feltShoes);
   charObj.setFace?.(feltFace);
   charObj.setFaceExpr?.(faceExpr);
+  charObj.setHair?.(feltHair);
+  charObj.setHairColor?.(feltHairColor);
 }
 function setFeltMaterial(id, { silent = false } = {}) {
   const next = normalizeFelt04Material(id);
@@ -4294,6 +4433,10 @@ function setFeltSuit(id, { silent = false, syncDefaults = false } = {}) {
   }
   if (syncDefaults && def) {
     if (feltShoes !== !!def.defaultShoes) { feltShoes = !!def.defaultShoes; changed = true; }
+    if (next === 'bruce-lee') {
+      if (feltShoeStyle !== 'retro-runner') { feltShoeStyle = 'retro-runner'; changed = true; }
+      if (feltShoeColor !== 'bruce-yellow') { feltShoeColor = 'bruce-yellow'; changed = true; }
+    }
     const nextFace = def.defaultFace || 'none';
     if (feltFace !== nextFace) { feltFace = nextFace; changed = true; }
   }
@@ -4378,11 +4521,45 @@ function setFeltShoes(on, { silent = false } = {}) {
   const next = !!on;
   const changed = next !== feltShoes;
   feltShoes = next;
-  if (activeChar?.kind === 'felt04') activeChar.setShoes?.(next);
+  if (activeChar?.kind === 'felt04') {
+    if (next) activeChar.setShoeStyle?.(feltShoeStyle, feltShoeColor);
+    activeChar.setShoes?.(next);
+  }
   dispatchEvent(new CustomEvent('ps-character', { detail: getCharacterInfo() }));
   invalidateStage();
   if (!silent && changed) onLookChange();
   return next;
+}
+function setFeltShoeStyle(styleId, { color = null, autoEnable = true, silent = false } = {}) {
+  const next = normalizeFelt04ShoeStyle(styleId);
+  const def = FELT04_SHOE_STYLE_MAP[next];
+  const pal = resolveFelt04ShoePalette(next, color ?? def.defaultColor);
+  let changed = next !== feltShoeStyle || pal.id !== feltShoeColor;
+  feltShoeStyle = next;
+  feltShoeColor = pal.id;
+  if (autoEnable && !feltShoes) { feltShoes = true; changed = true; }
+  if (activeChar?.kind === 'felt04') {
+    activeChar.setShoeStyle?.(feltShoeStyle, feltShoeColor);
+    activeChar.setShoes?.(feltShoes);
+  }
+  dispatchEvent(new CustomEvent('ps-character', { detail: getCharacterInfo() }));
+  invalidateStage();
+  if (!silent && changed) onLookChange();
+  return { style: feltShoeStyle, color: feltShoeColor };
+}
+function setFeltShoeColor(colorId, { autoEnable = true, live = false, silent = false } = {}) {
+  const pal = resolveFelt04ShoePalette(feltShoeStyle, colorId);
+  let changed = pal.id !== feltShoeColor;
+  feltShoeColor = pal.id;
+  if (autoEnable && !feltShoes) { feltShoes = true; changed = true; }
+  if (activeChar?.kind === 'felt04') {
+    activeChar.setShoeStyle?.(feltShoeStyle, feltShoeColor);
+    activeChar.setShoes?.(feltShoes);
+  }
+  if (!live) dispatchEvent(new CustomEvent('ps-character', { detail: getCharacterInfo() }));
+  invalidateStage();
+  if (!silent && !live && changed) onLookChange();
+  return pal;
 }
 function setFeltFace(id, { silent = false } = {}) {
   const next = normalizeFelt04Face(id);
@@ -4392,6 +4569,33 @@ function setFeltFace(id, { silent = false } = {}) {
   dispatchEvent(new CustomEvent('ps-character', { detail: getCharacterInfo() }));
   invalidateStage();
   if (!silent && changed) onLookChange();
+  return next;
+}
+function setFeltHair(id, { silent = false } = {}) {
+  const next = normalizeFelt04Hair(id);
+  const changed = next !== feltHair;
+  feltHair = next;
+  if (activeChar?.kind === 'felt04') activeChar.setHair?.(next);
+  dispatchEvent(new CustomEvent('ps-character', { detail: getCharacterInfo() }));
+  invalidateStage();
+  if (!silent && changed) onLookChange();
+  return FELT04_HAIR_MAP[next];
+}
+function setFeltHairColor(val, { silent = false, live = false, autoEnable = false } = {}) {
+  const next = normalizeFelt04HairColor(val, feltHairColor);
+  let changed = next !== feltHairColor;
+  feltHairColor = next;
+  if (autoEnable && feltHair === 'none') {
+    feltHair = 'buzz';
+    changed = true;
+  }
+  if (activeChar?.kind === 'felt04') {
+    activeChar.setHair?.(feltHair);
+    activeChar.setHairColor?.(feltHairColor);
+  }
+  if (!live) dispatchEvent(new CustomEvent('ps-character', { detail: getCharacterInfo() }));
+  invalidateStage();
+  if (!silent && !live && changed) onLookChange();
   return next;
 }
 function loadFelt04Mod() {
@@ -4520,7 +4724,15 @@ const characterCtrl = {
   get feltTopSwatches() { return FELT04_TOP_SWATCHES; },
   get feltBottomSwatches() { return FELT04_BOTTOM_SWATCHES; },
   get feltShoes() { return feltShoes; },
+  get feltShoeStyle() { return feltShoeStyle; },
+  get feltShoeColor() { return feltShoeColor; },
+  get feltShoeStyles() { return FELT04_SHOE_STYLES; },
+  get feltShoeColorways() { return FELT04_SHOE_COLORWAYS; },
   get feltFace() { return feltFace; },
+  get feltHair() { return feltHair; },
+  get feltHairColor() { return feltHairColor; },
+  get feltHairs() { return FELT04_HAIRS; },
+  get feltHairSwatches() { return FELT04_HAIR_SWATCHES; },
   setFeltMaterial,
   setFeltSuit,
   setFeltTop,
@@ -4529,7 +4741,11 @@ const characterCtrl = {
   setFeltTopColor,
   setFeltBottomColor,
   setFeltShoes,
+  setFeltShoeStyle,
+  setFeltShoeColor,
   setFeltFace,
+  setFeltHair,
+  setFeltHairColor,
   get isCustom() { return !!activeChar && activeChar.kind !== 'native'; },
   get vrm() { return activeChar?.kind === 'vrm' ? activeChar.vrm : null; },
   get caps() { return activeCharCaps(); },
@@ -5109,6 +5325,12 @@ function openPhotoStudio() {
     wrap.querySelectorAll('[data-pfx]').forEach(x => x.disabled = noStage);
     const cv = renderPhoto({ ...photoOpt, hiRes: false });
     img.src = cv.toDataURL('image/png');
+    getPhotoEngine().ensureStageReady?.(photoOpt.theme, () => {
+      if (img.isConnected) {
+        const readyCv = renderPhoto({ ...photoOpt, hiRes: false });
+        img.src = readyCv.toDataURL('image/png');
+      }
+    });
   };
   let sceneChosen = false;
   wrap.querySelectorAll('[data-pa]').forEach(b => b.onclick = () => {
@@ -5139,6 +5361,7 @@ function openPhotoStudio() {
       { label: '复制图片', fn: async () => {
         try {
           if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') throw new Error('浏览器不支持直接复制图片');
+          await getPhotoEngine().ensureStageReady?.(photoOpt.theme);
           const cv = renderPhoto({ ...photoOpt, hiRes: true });
           const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
           await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
@@ -5147,6 +5370,7 @@ function openPhotoStudio() {
         return false;
       } },
       { label: '保存高清图', primary: true, fn: async () => {
+        await getPhotoEngine().ensureStageReady?.(photoOpt.theme);
         const cv = renderPhoto({ ...photoOpt, hiRes: true });
         const size = cv.width + '×' + cv.height;
         try {
@@ -5418,7 +5642,7 @@ function drawViewport() {
   if (ready && liveScene !== 'none') {
     const refBehind = !!(ref && ref.url && ref.behind);
     floor.visible = refBehind;
-    const { center, radius } = bodyCenterAndRadius();
+    const { center, radius } = (playing && anim && !anim.static) ? _playShadowBounds : bodyCenterAndRadius();
     getPhotoEngine().updateLive({ cam: camera, artIdx: artIndex(artStyle), center, radius, stageOrigin: agentWorld.origin ?? liveStageOrigin, toonCtrl: activeToon, hideAux: hideShadowAux, supressed: refBehind || !!agentWorld.background });
   }
   // Apply the same paper as the still render only for this viewport frame.
@@ -5469,15 +5693,36 @@ function goFrame(f, { scrub = false, play = false, silent = false } = {}) {
 }
 function step(d) { pause(); goFrame((curFrame ?? -1) + d + (curFrame == null && d < 0 ? 1 : 0)); }
 function togglePlay() { if (playing) pause(); else { if (curFrame != null && anyEdited() && $('kfAuto')?.checked) saveKey(true); if (curFrame == null) goFrame(0); else pushUndo(); playing = true; playT = curFrame; lastTs = 0; $('tlPlay').textContent = '⏸'; } }
-function pause() { if (!playing) return; playing = false; $('tlPlay').textContent = '▶'; if (supportEnabled) rebaseSupport(); romAfterLoad(); refreshUI(); updateTimeline(); }
+function pause() {
+  if (!playing) return;
+  playing = false;
+  $('tlPlay').textContent = '▶';
+  if (anim && curFrame != null) { setBaseFrame(curFrame); applyBase({ rebase: supportEnabled }); }
+  else if (supportEnabled) rebaseSupport();
+  if (isNextStudio && liveScene !== 'none') photoEngine?.markLiveShadowDirty(true);
+  romAfterLoad(); refreshUI(); updateTimeline();
+}
 function tickPlay(ts) {
   if (!playing || !anim) return;
-  if (lastTs) { playT += (ts - lastTs) / 1000 * anim.fps * +$('tlSpeed').value; }
+  if (lastTs) {
+    const dt = Math.min(100, Math.max(0, ts - lastTs));
+    playT += dt / 1000 * anim.fps * +$('tlSpeed').value;
+  }
   lastTs = ts;
   const f = Math.floor(playT) % anim.count;
-  if (f !== curFrame) {
-    curFrame = f; setBaseFrame(f); applyBase({ rebase: supportEnabled }); updateTimeline();
-    if (isNextStudio && liveScene !== 'none') photoEngine?.markLiveShadowDirty(false);
+  const u = playT - Math.floor(playT);
+  const useIntegerCache = activeChar?.kind === 'native' && isNextStudio && QS.get('quality') !== 'full' && ANIM_NAME === 'flare-arm8legs' && !!tissue?.enabled;
+  if (useIntegerCache) {
+    if (f !== curFrame) {
+      curFrame = f; setBaseFrame(f); applyBase({ rebase: supportEnabled }); updateTimeline();
+      if (liveScene !== 'none') photoEngine?.markLiveShadowDirty(true);
+    }
+  } else {
+    const changed = f !== curFrame;
+    if (changed) { curFrame = f; setBaseFrame(f); }
+    applyInterpolatedFrame(f, u);
+    if (changed) updateTimeline();
+    if (isNextStudio && liveScene !== 'none') photoEngine?.markLiveShadowDirty(true);
   }
 }
 let romFramesDirty = true, romFramesKey = null;
@@ -5518,12 +5763,24 @@ function updateInfo() {
   } else el.textContent = 'T 字站姿（自由摆）';
 }
 
-/* ---------- 托马斯：关键帧编辑（与 v3r8 相同） ---------- */
+/* ---------- 托马斯：关键帧编辑（与 v3r8 相同；按 anim.id 隔离不同版本底版的本地缓存） ---------- */
 let KEY_STORE = 'ps-keys-' + ANIM_NAME + (MODEL ? '-' + MODEL : '');
 let keys = {}, edFrames = null, showEdited = true, blendR = 8, linkGap = 24;
 const CLEAN = QS.get('clean') === '1';
 const IS_STATIC_START = STATIC_IDS.includes(ANIM_NAME);
-if (!CLEAN && !IS_STATIC_START) try { const s = JSON.parse(localStorage.getItem(KEY_STORE) || 'null'); if (s) { keys = s.k || {}; blendR = s.R || 8; linkGap = s.G || 24; } } catch (e) { }
+function loadStoredKeys() {
+  if (anim?.id) KEY_STORE = 'ps-keys-' + anim.id + (MODEL ? '-' + MODEL : '');
+  if (CLEAN || IS_STATIC_START || anim?.static) return;
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY_STORE) || 'null');
+    // Discard pre-v2 Flare R2 keys written before Next 04 canonical keyframe un-adaptation.
+    if (s && anim?.id === 'flare-arm8legs-front-r2' && s.v !== 2) {
+      localStorage.removeItem(KEY_STORE);
+      return;
+    }
+    if (s) { keys = s.k || {}; blendR = s.R || 8; linkGap = s.G || 24; }
+  } catch (e) { }
+}
 function curFrames() { return (showEdited && edFrames && !anim.static) ? edFrames : anim.frames; }
 const ssm = t => t * t * (3 - 2 * t);
 function recompute() {
@@ -5564,16 +5821,24 @@ function recompute() {
   }
   edFrames = out;
 }
-function persist() { if (CLEAN || anim?.static) return; try { localStorage.setItem(KEY_STORE, JSON.stringify({ k: keys, R: blendR, G: linkGap, t: Date.now() })); } catch (e) { toast('浏览器不允许本地保存，记得导出工程码'); } }
-function keysChanged(msg) { romFramesDirty = true; recompute(); persist(); if (curFrame != null && !playing) { setBaseFrame(curFrame); } updateKeyUI(); refreshUI(); if (msg) toast(msg); }
+function persist() { if (CLEAN || anim?.static) return; try { localStorage.setItem(KEY_STORE, JSON.stringify({ v: 2, k: keys, R: blendR, G: linkGap, t: Date.now() })); } catch (e) { toast('浏览器不允许本地保存，记得导出工程码'); } }
+function keysChanged(msg, { apply = false } = {}) {
+  romFramesDirty = true; recompute(); persist();
+  if (curFrame != null && !playing) {
+    setBaseFrame(curFrame);
+    if (apply) { applyBase({ rebase: supportEnabled }); romAfterLoad(); scheduleAnalysis(true); emit('change'); }
+  }
+  updateKeyUI(); refreshUI(); if (msg) toast(msg);
+}
 const _q1 = new THREE.Quaternion();
 function saveKey(auto) {
   if (!anim || anim.static) return;
   if (curFrame == null) { toast('先在时间轴上选一帧'); return; }
   pause();
   const o = anim.frames[curFrame], k = { q: {} };
-  for (const j of JOINTS) { const cur = bones[j.id].quaternion, oq = _q1.fromArray(o.q[j.id] || [0, 0, 0, 1]).normalize(); if (cur.angleTo(oq) > 0.3 * R) k.q[j.id] = cur.toArray().map(r4); }
-  const curCanonicalP = charPelvisToStudioAbs(bones.pelvis.position);
+  const canon = livePoseToCanonical(curFrame);
+  for (const j of JOINTS) { const cur = canon.q[j.id], oq = _q1.fromArray(o.q[j.id] || [0, 0, 0, 1]).normalize(); if (cur.angleTo(oq) > 0.3 * R) k.q[j.id] = cur.toArray().map(r4); }
+  const curCanonicalP = canon.pAbs;
   if (curCanonicalP.distanceTo(new V3().fromArray(o.p)) > 1e-3) k.p = curCanonicalP.toArray().map(r4);
   // An explicit return to neutral must stop both the scalar and its baked
   // rotations. Otherwise sparse keys interpolate the shoulders through zero.
@@ -5584,19 +5849,23 @@ function saveKey(auto) {
     k.scapula03 = glide;
     for (const id of ['pelvis', 'spineLower', 'spineUpper', 'torso', 'neck', 'leftScapula', 'rightScapula',
       'leftUpperArm', 'rightUpperArm', 'leftForearm', 'rightForearm', 'leftHand', 'rightHand', 'leftFoot', 'rightFoot']) {
-      k.q[id] ??= bones[id].quaternion.toArray().map(r4);
+      k.q[id] ??= canon.q[id].toArray().map(r4);
     }
     k.p ??= curCanonicalP.toArray().map(r4);
   }
-  if (!Object.keys(k.q).length && !k.p) { if (keys[curFrame]) { delete keys[curFrame]; keysChanged(`第 ${curFrame} 帧和原版一样，已移除关键帧`); } else toast('这一帧和原版一样，没有可保存的改动'); return; }
+  if (!Object.keys(k.q).length && !k.p) {
+    if (keys[curFrame]) { delete keys[curFrame]; keysChanged(`第 ${curFrame} 帧和原版一样，已移除关键帧`, { apply: true }); }
+    else if (auto !== true) toast('这一帧和原版一样，没有可保存的改动');
+    return;
+  }
   keys[curFrame] = k; showEdited = true;
   const names = k.scapula03 != null ? [`肩胛滑动 ${Math.round(glide * 100)}%`]
     : Object.keys(k.q).map(id => J[id].name).concat(k.p ? ['骨盆位置'] : []);
-  keysChanged(`${auto === true ? '离开前自动' : '已'}保存第 ${curFrame} 帧关键帧（${names.join('、')}）`);
+  keysChanged(`${auto === true ? '离开前自动' : '已'}保存第 ${curFrame} 帧关键帧（${names.join('、')}）`, { apply: true });
 }
 function delKey() {
   if (curFrame == null || !keys[curFrame]) { toast('这一帧不是关键帧'); return; }
-  dialog({ title: `删除第 ${curFrame} 帧的关键帧？`, buttons: [{ label: '取消' }, { label: '删除', danger: true, fn: () => { delete keys[curFrame]; keysChanged(`已删除第 ${curFrame} 帧关键帧`); } }] });
+  dialog({ title: `删除第 ${curFrame} 帧的关键帧？`, buttons: [{ label: '取消' }, { label: '删除', danger: true, fn: () => { delete keys[curFrame]; keysChanged(`已删除第 ${curFrame} 帧关键帧`, { apply: true }); } }] });
 }
 function setShowEdited(v) { showEdited = v; if (curFrame != null) { setBaseFrame(curFrame); if (!playing) applyBase(); } updateKeyUI(); refreshUI(); }
 function exportProject() {
@@ -5621,10 +5890,10 @@ function importProject(code) {
     o.k[frame].q = { ...o.k[frame].q, ...Object.fromEntries(toe) };
   }
   keys = o.k; blendR = o.R || 8; linkGap = o.G || 24; if ($('kfR')) { $('kfR').value = blendR; $('kfG').value = linkGap; } showEdited = true;
-  keysChanged(); return `已导入 ${Object.keys(keys).length} 个关键帧`;
+  keysChanged(null, { apply: true }); return `已导入 ${Object.keys(keys).length} 个关键帧`;
 }
 function buildKeyUI() {
-  if (ANIM_NAME !== 'flare') { const lab = $('phaseRow').querySelector('.lab'); lab.textContent = '托马斯全旋（' + (ANIM_NAME === 'flare-arm8legs' ? '双腿伸直版' : ANIM_NAME) + '）· 关键阶段：'; }
+  if (ANIM_NAME !== 'flare') { const lab = $('phaseRow').querySelector('.lab'); lab.textContent = '托马斯全旋（' + (ANIM_NAME === 'flare-arm8legs' ? '正面循环 R2' : ANIM_NAME) + '）· 关键阶段：'; }
   const tl = $('timeline'), row = document.createElement('div'); row.className = 'kf-row'; row.id = 'kfRow';
   row.innerHTML = `<span class="seg"><button id="kfOrig">${ANIM_NAME === 'flare' ? '原版' : '底版'}</button><button id="kfEd">修改版</button></span>
     <button id="kfSave" class="primary">◆ 存为关键帧</button><button id="kfDel">删除本帧关键帧</button><label class="small" title="改了某一帧后直接切到别的帧，也会自动存成关键帧"><input type="checkbox" id="kfAuto" checked> 切帧自动保存</label>
@@ -5638,13 +5907,13 @@ function buildKeyUI() {
   $('kfR').value = blendR; $('kfG').value = linkGap;
   $('kfOrig').onclick = () => setShowEdited(false); $('kfEd').onclick = () => setShowEdited(true);
   $('kfSave').onclick = () => saveKey(); $('kfDel').onclick = delKey;
-  $('kfR').onchange = e => { blendR = +e.target.value; keysChanged('过渡帧数：' + blendR); };
-  $('kfG').onchange = e => { linkGap = +e.target.value; keysChanged('连接帧数：' + linkGap); };
+  $('kfR').onchange = e => { const apply = !anyEdited(); blendR = +e.target.value; keysChanged('过渡帧数：' + blendR, { apply }); };
+  $('kfG').onchange = e => { const apply = !anyEdited(); linkGap = +e.target.value; keysChanged('连接帧数：' + linkGap, { apply }); };
   $('kfExport').onclick = () => { if (!Object.keys(keys).length) { toast('还没有关键帧'); return; } const c = exportProject(); openModal('工程码', `共 ${Object.keys(keys).length} 个关键帧（过渡 ${blendR} 帧、连接 ≤${linkGap} 帧）。整段发给 Hark，我就能按你的修改版出视频、烘焙资产。`, c, '', null); copy(c, '工程码已复制'); };
   $('kfImport').onclick = () => openModal('导入关键帧', '粘贴 PSK1. 开头的工程码（会替换当前全部关键帧），或 PS1. 开头的单帧分享码（存为那一帧的关键帧）。', '', 'PSK1.… 或 PS1.…', t => { try { toast(importProject(t)); return true; } catch (e) { $('modalMsg').textContent = e.message; return false; } });
-  $('kfClear').onclick = () => { if (!Object.keys(keys).length) return; dialog({ title: '清空全部关键帧？', desc: '建议先导出工程码备份。', buttons: [{ label: '取消' }, { label: '清空', danger: true, fn: () => { keys = {}; keysChanged('已清空关键帧'); } }] }); };
+  $('kfClear').onclick = () => { if (!Object.keys(keys).length) return; dialog({ title: '清空全部关键帧？', desc: '建议先导出工程码备份。', buttons: [{ label: '取消' }, { label: '清空', danger: true, fn: () => { keys = {}; keysChanged('已清空关键帧', { apply: true }); } }] }); };
   recompute(); if (curFrame != null) setBaseFrame(curFrame); updateKeyUI();
-  if (!CLEAN && !localStorage.getItem(KEY_STORE)) (ANIM_NAME === 'flare' ? fetch('./anim/flare-keys-seed.json') : Promise.resolve({ ok: false })).then(r => r.ok ? r.json() : null).then(s => { if (s && !Object.keys(keys).length) { keys = s.k; keysChanged(`已载入你标的 ${Object.keys(keys).length} 个关键帧（${Object.keys(keys).join('、')} 帧）`); } }).catch(() => { });
+  if (!CLEAN && !localStorage.getItem(KEY_STORE)) (ANIM_NAME === 'flare' ? fetch('./anim/flare-keys-seed.json') : Promise.resolve({ ok: false })).then(r => r.ok ? r.json() : null).then(s => { if (s && !Object.keys(keys).length) { keys = s.k; keysChanged(`已载入你标的 ${Object.keys(keys).length} 个关键帧（${Object.keys(keys).join('、')} 帧）`, { apply: !anyEdited() }); } }).catch(() => { });
 }
 function updateKeyUI(frameOnly = false) {
   if (!$('kfRow') || anim?.static) return;
@@ -5667,7 +5936,7 @@ function updateKeyUI(frameOnly = false) {
 /* ---------- 供姿势库模块与测试使用的接口 ---------- */
 const PS = {
   get restoringOutfit() { return !!restoringLook; }, shareLink, whenLookReady, get lookRestoring() { return !!restoringLook || !!wardrobe?.busy; },
-  get base() { return ANIM_NAME; }, get baseName() { return BASE_NAME[ANIM_NAME] || ANIM_NAME; }, BASES, BASE_NAME, STATIC_IDS,
+  get base() { return ANIM_NAME; }, get animId() { return anim?.id || null; }, get baseName() { return BASE_NAME[ANIM_NAME] || ANIM_NAME; }, BASES, BASE_NAME, STATIC_IDS,
   get isStatic() { return !!anim?.static; }, get ref() { return ref; }, setRef, get edited() { return anyEdited() || hasHandPose() || !isDefaultFace(faceExpr); },
   getCharRef: getActiveCharRef, restoreCharRef, restoreLastActiveChar, character: characterCtrl,
   exportCode, loadCode, importObj, parseCode, sig, poseObj, assetCode, harkText, changeBase, reloadWithBase, fitView,
@@ -5717,12 +5986,17 @@ function agentDescribe() {
     ...(isNextStudio ? { studio: 'next', body: nextBody, character: activeChar?.kind === 'felt04' ? 'felt04' : 'next03',
       characters: [
         { id: 'next03', name: 'Next 03', default: true, note: '默认可换装人体，支持体型、发型、表情与 18 种画风' },
-        { id: 'felt04', name: 'Next 04 毛毡', independent: true, note: '独立融接素体（39 闭合部件：9 躯干四肢 + 30 重叠指节，51 骨点，~262k 轻量网格含平顺膝部与雕刻脚型），支持 4 种零接缝融接材质（wool-felt / flocked-suede / sculpt-clay / soft-wax）、纯色贴身四件自由混搭与任意调色（feltTop/feltBottom/feltTopColor/feltBottomColor）、李小龙连体涂装（feltSuit）、外置 3D 跑鞋（feltShoes）、完整 03 豆豆眼漫画表情系统（feltFace + look.face）、15 关节聚焦手指编辑、动作库、动捕、运镜、8 个 3D 实景与透明抠图；自动隔离 Next 03 宽松穿搭/发型/18 画风/体型' },
+        { id: 'felt04', name: 'Next 04 毛毡', independent: true, note: '独立融接素体（39 闭合部件：9 躯干四肢 + 30 重叠指节，51 骨点，~262k 轻量网格含平顺膝部与雕刻脚型），支持 4 种零接缝融接材质（wool-felt / flocked-suede / sculpt-clay / soft-wax）、纯色贴身四件自由混搭与任意调色（feltTop/feltBottom/feltTopColor/feltBottomColor）、零接缝头皮染色光头/圆寸与任意调色（feltHair/feltHairColor）、李小龙连体涂装（feltSuit）、4 款材质随本体自动同步的经典 3D 球鞋与多套配色/自由改色（shell-toe 贝壳头 / aj1-low AJ1 低帮 / puma-suede PUMA Suede / retro-runner 功夫跑鞋；feltShoes/feltShoeStyle/feltShoeColor）、完整 03 豆豆眼漫画表情系统（feltFace + look.face）、15 关节聚焦手指编辑、动作库、动捕、运镜、9 个 3D 实景与透明抠图；自动隔离 Next 03 宽松穿搭/外置长发/18 画风/体型' },
       ],
       feltMaterials: FELT04_MATERIALS.map(({ id, name, short, usesPile, sub }) => ({ id, name, short, usesPile, sub })),
       feltSuits: FELT04_SUITS.map(({ id, name, short, defaultShoes, defaultFace, sub }) => ({ id, name, short, defaultShoes, defaultFace, sub })),
       feltTops: FELT04_TOPS.map(({ id, name, short }) => ({ id, name, short })),
       feltBottoms: FELT04_BOTTOMS.map(({ id, name, short }) => ({ id, name, short })),
+      feltHairs: FELT04_HAIRS.map(({ id, name, short }) => ({ id, name, short })),
+      feltShoeStyles: FELT04_SHOE_STYLES.map(({ id, name, short, defaultColor, sub }) => ({
+        id, name, short, defaultColor, sub,
+        colorways: (FELT04_SHOE_COLORWAYS[id] || []).map(({ id: cid, name: cname }) => ({ id: cid, name: cname })),
+      })),
       feltFaces: [...FELT04_FACE_IDS],
       defaults: agentDefaults,
       ik: { targets: Object.keys(IKCH), torsoDelta: [-1, 1], scapula03: [-1, 1] } } : {}),
@@ -5951,18 +6225,37 @@ function checkAgentSpec(spec) {
   }
   if (C.zoom != null && !(Number.isFinite(C.zoom) && C.zoom > 0)) throw new Error('camera.zoom 应大于 0');
   const L = spec.look || {};
-  fields('look', L, ['character','feltMaterial','feltSuit','feltTop','feltBottom','feltTopColor','feltBottomColor','feltShoes','feltFace','art','scene','wardrobe','hair','face','bodyShape']);
+  fields('look', L, ['character','feltMaterial','feltSuit','feltTop','feltBottom','feltTopColor','feltBottomColor','feltHair','feltHairColor','feltShoes','feltShoeStyle','feltShoeColor','feltFace','art','scene','wardrobe','hair','face','bodyShape']);
   choice('look.character', L.character, ['next03','felt04','native']);
   choice('look.feltMaterial', L.feltMaterial, FELT04_MAT_IDS);
   choice('look.feltSuit', L.feltSuit, FELT04_SUIT_IDS);
   choice('look.feltTop', L.feltTop, FELT04_TOP_IDS);
   choice('look.feltBottom', L.feltBottom, FELT04_BOTTOM_IDS);
+  choice('look.feltHair', L.feltHair, FELT04_HAIR_IDS);
   for (const ck of ['feltTopColor', 'feltBottomColor']) {
     if (L[ck] !== undefined && !(typeof L[ck] === 'string' && /^#?[0-9a-f]{3}([0-9a-f]{3})?$/i.test(L[ck].trim()))) {
       throw new Error(`look.${ck} 需要六位十六进制颜色，例如 #355c87`);
     }
   }
+  if (L.feltHairColor !== undefined) {
+    const raw = typeof L.feltHairColor === 'string' ? L.feltHairColor.trim().toLowerCase() : '';
+    const okName = FELT04_HAIR_SWATCHES.some(x => x.id === raw);
+    if (!okName && !/^#?[0-9a-f]{3}([0-9a-f]{3})?$/i.test(raw)) {
+      throw new Error(`look.feltHairColor 需要六位十六进制颜色或发色名（如 #2b2833、brown）`);
+    }
+  }
   if (L.feltShoes !== undefined && typeof L.feltShoes !== 'boolean') throw new Error('look.feltShoes 需要布尔值');
+  choice('look.feltShoeStyle', L.feltShoeStyle, FELT04_SHOE_STYLE_IDS);
+  if (L.feltShoeColor !== undefined) {
+    const styleKey = L.feltShoeStyle ? normalizeFelt04ShoeStyle(L.feltShoeStyle) : null;
+    const validCols = new Set(
+      (styleKey ? (FELT04_SHOE_COLORWAYS[styleKey] || []) : Object.values(FELT04_SHOE_COLORWAYS).flat()).map(c => c.id)
+    );
+    const raw = typeof L.feltShoeColor === 'string' ? L.feltShoeColor.trim() : '';
+    if (!validCols.has(raw.toLowerCase()) && !/^#?[0-9a-f]{3}([0-9a-f]{3})?$/i.test(raw)) {
+      throw new Error(`look.feltShoeColor 无效: ${L.feltShoeColor}，可选 ${[...validCols].join('、')} 或六位十六进制颜色如 #c8242b`);
+    }
+  }
   choice('look.feltFace', L.feltFace, FELT04_FACE_IDS);
   const shape = L.bodyShape;
   let shapePatch;
@@ -6056,8 +6349,13 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
         if (!spec.look?.feltBottom) setFeltBottom('none', { silent: true });
         if (!spec.look?.feltTopColor) setFeltTopColor(FELT04_DEFAULT_TOP_COLOR, { silent: true });
         if (!spec.look?.feltBottomColor) setFeltBottomColor(FELT04_DEFAULT_BOTTOM_COLOR, { silent: true });
-        if (spec.look?.feltShoes === undefined) setFeltShoes(false, { silent: true });
+        if (!spec.look?.feltShoeStyle && !spec.look?.feltShoeColor) {
+          setFeltShoeStyle(FELT04_DEFAULT_SHOE_STYLE, { autoEnable: false, silent: true });
+        }
+        if (spec.look?.feltShoes === undefined && !spec.look?.feltShoeStyle && !spec.look?.feltShoeColor) setFeltShoes(false, { silent: true });
         if (!spec.look?.feltFace) setFeltFace('none', { silent: true });
+        if (!spec.look?.feltHair && !spec.look?.feltHairColor) setFeltHair('none', { silent: true });
+        if (!spec.look?.feltHairColor) setFeltHairColor(FELT04_DEFAULT_HAIR_COLOR, { silent: true });
       }
     }
     if (spec.look?.wardrobe && activeCharCaps().wardrobe) outfit = agentOutfit(spec.look.wardrobe);
@@ -6190,15 +6488,22 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
         if (L.feltSuit) {
           setFeltSuit(L.feltSuit, {
             silent: true,
-            syncDefaults: L.feltShoes === undefined && L.feltFace === undefined && !L.feltTop && !L.feltBottom,
+            syncDefaults: L.feltShoes === undefined && !L.feltShoeStyle && !L.feltShoeColor && L.feltFace === undefined && !L.feltTop && !L.feltBottom,
           });
         }
         if (L.feltTop !== undefined) setFeltTop(L.feltTop, { silent: true });
         if (L.feltBottom !== undefined) setFeltBottom(L.feltBottom, { silent: true });
         if (L.feltTopColor) setFeltTopColor(L.feltTopColor, { silent: true });
         if (L.feltBottomColor) setFeltBottomColor(L.feltBottomColor, { silent: true });
+        if (L.feltShoeStyle) {
+          setFeltShoeStyle(L.feltShoeStyle, { color: L.feltShoeColor || null, autoEnable: L.feltShoes !== false, silent: true });
+        } else if (L.feltShoeColor) {
+          setFeltShoeColor(L.feltShoeColor, { autoEnable: L.feltShoes !== false, silent: true });
+        }
         if (L.feltShoes !== undefined) setFeltShoes(L.feltShoes, { silent: true });
         if (L.feltFace) setFeltFace(L.feltFace, { silent: true });
+        if (L.feltHair !== undefined) setFeltHair(L.feltHair, { silent: true });
+        if (L.feltHairColor) setFeltHairColor(L.feltHairColor, { autoEnable: L.feltHair === undefined, silent: true });
       }
       if (L.art && activeCharCaps().artStyles) {
         const art = restoreArt(L.art);
@@ -6207,8 +6512,10 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
       }
       if (L.scene) {
         const sceneId = restoreSceneId(L.scene);
-        if (LIVE_SCENE_IDS.includes(sceneId)) setLiveScene(sceneId, { silent: true });
-        else warnings.push(`未知场景: ${L.scene}`);
+        if (LIVE_SCENE_IDS.includes(sceneId)) {
+          setLiveScene(sceneId, { silent: true });
+          await getPhotoEngine().ensureStageReady?.(sceneId);
+        } else warnings.push(`未知场景: ${L.scene}`);
       }
       if (outfit && activeCharCaps().wardrobe) {
         await wardrobe.restoreOutfit(outfit);
@@ -6882,7 +7189,7 @@ window.__poseStudio = { ready: false, PS, setOutline: v => window.__setOutline?.
     get available() { return !!toonCtrl?.face; },
     snap: (dx, w, h) => toonCtrl?.faceSnap?.(dx, w, h),
   },
-  photo: { render: renderPhoto, open: openPhotoStudio, scenes: PHOTO_SCENES, opt: photoOpt },
+  photo: { render: renderPhoto, open: openPhotoStudio, scenes: PHOTO_SCENES, opt: photoOpt, ensureReady: id => getPhotoEngine().ensureStageReady?.(id) ?? Promise.resolve(false) },
   agent: {
     // Online preview reads resolved transforms without seeking or mutating the stage.
     ...(window.__STUDIO_ONLINE__ ? { viewChannels, galleryCover } : {}),

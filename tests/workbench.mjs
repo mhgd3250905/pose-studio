@@ -7,8 +7,8 @@ const server=await serve('site',0);
 const home='http://127.0.0.1:'+server.address().port+'/';
 const out=process.argv[2] || 'out/workbench';
 const artIds=['cel','shinkai','indie','pen','watercolor','oil','oil-classic','gouache','arcane','ghibli','cel-anime','court-ink','pop-noir','risograph','concept-paint','fashion-ink','wool-felt','vinyl-toy'];
-const sceneIds=['dancehall','rooftop','court','stage','battle-stage','graffiti-cypher','neon-block','felt-stage'];
-const studioSceneIds=['felt-stage','battle-stage','graffiti-cypher','neon-block','dancehall','rooftop','court','stage'];
+const sceneIds=['dancehall','rooftop','court','stage','battle-stage','graffiti-cypher','neon-block','felt-stage','suede-dohyo'];
+const studioSceneIds=['suede-dohyo','felt-stage','battle-stage','graffiti-cypher','neon-block','dancehall','rooftop','court','stage'];
 mkdirSync(out,{recursive:true});
 const errors=[];
 let browser;
@@ -78,8 +78,8 @@ try{
       assert.equal(await p.locator('#nxVersion').textContent(),'18 种画风');
       assert.equal(await p.evaluate(()=>__ssOutline.art),10,'Retiring charcoal must not renumber the shaders');
       await tab('scene');
-      assert.equal(await p.locator('#nxVersion').textContent(),'8 个场景');
-      for (const id of ['felt-stage','battle-stage','graffiti-cypher','neon-block','court','stage','dancehall','rooftop']) {
+      assert.equal(await p.locator('#nxVersion').textContent(),'9 个场景');
+      for (const id of ['suede-dohyo','felt-stage','battle-stage','graffiti-cypher','neon-block','court','stage','dancehall','rooftop']) {
         await item('scene',id);
         assert.equal((await current()).scene,id);
       }

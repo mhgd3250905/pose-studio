@@ -196,6 +196,7 @@ function buildDom(wardrobe, hasHair, artCatalog) {
               <button type="button" data-sc="graffiti-cypher">涂鸦墙</button>
               <button type="button" data-sc="neon-block">霓虹台</button>
               <button type="button" data-sc="felt-stage">毛毡台</button>
+              <button type="button" data-sc="suede-dohyo">麂皮台</button>
               <button type="button" data-sc="zaun">祖安</button>
             </div>
           </div>

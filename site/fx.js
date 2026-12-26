@@ -394,7 +394,7 @@ export function applyFx({ scene, root, bones, skinned, renderer, anim, getFrame,
     const f = getFrame();
     const fr = getFrames(); if (fr && fr !== cachedFrames && fr.length === N) precompute(fr);
     if (casters.length) { updateShadow(cam); for (const [s, o] of rigid) { s.matrix.copy(o.matrixWorld); s.matrixWorld.copy(o.matrixWorld); } }
-    const on = f != null; group.visible = on;
+    const on = f != null && root.visible; group.visible = on;
     if (!on) return;
     const wall = f / fps;
     updateRibbons(wall, cam, r);

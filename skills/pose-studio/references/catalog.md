@@ -7,7 +7,7 @@
 | ID | 名称 | 说明 |
 |---|---|---|
 | `next03` | Next 03（默认） | 默认可换装连续人体，支持 12 项参数化体型、全套穿搭、发型、表情与 18 种画风 |
-| `felt04` | Next 04 融接素体 | 独立轻量化融接素体（39 闭合部件：9 躯干四肢 + 30 重叠指节，51 骨点，~262k 面，含平滑零接痕膝部与雕刻解剖脚型），支持 4 种专属零接缝融接材质、躯体表皮纯色四件自由混搭与任意改色、李小龙功夫连体涂装、外置 3D 复古跑鞋及完整 03 豆豆眼漫画表情系统；完整复用 Studio 动作库、2 前脚掌、30 指节（含 15 关节聚焦编辑）、动捕运镜、8 个 3D 实景（推荐 `felt-stage`）与 `transparent` 透明抠图；自动隔离 Next 03 宽松穿搭/发型/体型/18 画风 |
+| `felt04` | Next 04 融接素体 | 独立轻量化融接素体（39 闭合部件：9 躯干四肢 + 30 重叠指节，51 骨点，~262k 面，含平滑零接痕膝部与雕刻解剖脚型），支持 4 种专属零接缝融接材质、躯体表皮纯色四件自由混搭与任意改色、零浮层单色头皮染色圆寸、李小龙功夫连体涂装、4 款材质随本体同步的经典 3D 球鞋（贝壳头/AJ1低帮/PUMA Suede/功夫跑鞋）及完整 03 豆豆眼漫画表情系统；完整复用 Studio 动作库、2 前脚掌、30 指节（含 15 关节聚焦编辑）、动捕运镜、9 个 3D 实景（推荐 `suede-dohyo` 与 `felt-stage`）与 `transparent` 透明抠图；自动隔离 Next 03 宽松穿搭/外置长发/体型/18 画风 |
 
 ### Next 04 专属造型字段（`look.*` 与 CLI 快捷参数）
 
@@ -18,8 +18,11 @@
 | `feltTop` | `--felt-top` | 贴身纯色上装：`none`、`short-sleeve`（圆领短袖）、`long-sleeve`（圆领长袖） |
 | `feltBottom` | `--felt-bottom` | 贴身纯色下装：`none`、`shorts`（膝上短裤）、`long-pants`（及踝长裤） |
 | `feltTopColor` / `feltBottomColor` | `--felt-top-color` / `--felt-bottom-color` | 任意 `#RRGGBB` 十六进制纯色（如 `#c2483c`、`#282e38`），0 穿模、0 跨部串色、毛毡 3D 飞毛同步染色 |
-| `feltShoes` | `--felt-shoes` | `true`/`false`（CLI `on`/`off`）：外置 3D 复古跑鞋开关（含前掌弯折） |
+| `feltShoes` | `--felt-shoes` | `true`/`false`（CLI 可传 `on`/`off` 或直接传鞋款 ID）：外置 3D 球鞋开关（含前掌弯折，自动同步本体 4 种融接材质与毛毡 3D 飞毛） |
+| `feltShoeStyle` | `--felt-shoe-style` | 4 款经典鞋型：`shell-toe`（贝壳头）、`aj1-low`（AJ1 低帮板鞋）、`puma-suede`（PUMA Suede B-Boy 宽鞋带）、`retro-runner`（功夫跑鞋） |
+| `feltShoeColor` | `--felt-shoe-color` | 各鞋款 4–6 套经典配色预设（贝壳头：`classic-wb`/`white-red`/`black-gold`/`cream-green`/`white-royal`/`triple-white`；AJ1 低帮：`chicago`/`panda`/`unc`/`bred`/`shadow`/`mocha`；PUMA Suede：`black-white`/`crimson-white`/`royal-white`/`forest-white`/`mocha-gum`/`sakura-cream`；功夫跑鞋：`bruce-yellow`/`classic-wr`/`navy-cream`/`stealth-black`）或任意 `#RRGGBB` 改色 |
 | `feltFace` | `--felt-face` | `none`（极简素面）或 `bead`（开启完整 03 漫画表情；传 `look.face` 或 `--face` 会自动开启） |
+| `feltHair` / `feltHairColor` | `--felt-hair` / `--felt-hair-color` | `none`（光头）或 `buzz`（单色头皮染色圆寸，0 浮层、毛毡飞毛同步染色、避让双耳）；颜色支持 8 预设名或任意 `#RRGGBB` |
 | `face` | `--face` | 与 Next 03 共用 12 套预设与 `eye`/`mouth`/`brow` 对象组合，见下方[表情 `look.face`](#表情-lookface) |
 
 ```powershell
@@ -105,7 +108,7 @@ node tools/pose-cli.mjs apply --recipe wool-felt-miniature --theme transparent -
 
 ## 场景与成片
 
-`look.scene` 可选 `dancehall` 阳光练舞室（默认）、`felt-stage` 毛毡小舞台（拼布缝线毛毡地垫、深色羊毛幕布、毛毡迷你音箱与暖光吊灯，与 `wool-felt` 手工毛毡画风绝配）、`battle-stage` 街舞决战台、`graffiti-cypher` 嘻哈涂鸦墙、`neon-block` 霓虹涂鸦台、`rooftop` 日落天台、`court` 街头球场、`stage` 聚光舞台。拍照时 `--theme` 可指定这八个场景，另可用 `--theme transparent` 导出纯透明背景。`transparent` 仅用于导出。
+`look.scene` 可选 `dancehall` 阳光练舞室（默认）、`suede-dohyo` 国技馆麂皮台（Blender 精雕红牛国技馆方座圆台、粉雾麂皮舞池、四角桧木行灯与对称音箱立旗，与 Next 04 `flocked-suede` 绝配）、`felt-stage` 毛毡小舞台（拼布缝线毛毡地垫、深色羊毛幕布、毛毡迷你音箱与暖光吊灯，与 `wool-felt` 手工毛毡画风绝配）、`battle-stage` 街舞决战台、`graffiti-cypher` 嘻哈涂鸦墙、`neon-block` 霓虹涂鸦台、`rooftop` 日落天台、`court` 街头球场、`stage` 聚光舞台（共 9 个实时实景）。拍照时 `--theme` 可指定这九个场景，另可用 `--theme transparent` 导出纯透明背景。`transparent` 仅用于导出。
 
 | `--ratio` | 预览 PNG | `--quality 2k` 或 `--hires` | `--quality 4k` |
 |---|---|---|---|

@@ -51,7 +51,7 @@ function saveDraft() {
   if (restoringDraft || (isNextStudio && PS.lookRestoring)) return;
   const charRef = PS.getCharRef?.() || null;
   try { localStorage.setItem('ps4-draft', JSON.stringify({
-    code: PS.exportCode(), base: PS.base, docId: doc.id,
+    code: PS.exportCode(), base: PS.base, animId: PS.animId || null, canon: 1, docId: doc.id,
     meta: { name: doc.name, tags: doc.tags, note: doc.note, created: doc.created },
     savedSig: doc.savedSig, savedMeta: doc.savedMeta, refSig: refSig(), t: Date.now(),
     ...(charRef ? { charRef } : {}),
@@ -586,7 +586,18 @@ export async function initLibrary(api, restored) {
     }
   } else {
     let dr = null; try { dr = JSON.parse(localStorage.getItem('ps4-draft') || 'null'); } catch (e) { }
-    if (dr?.code && PS.canRender(dr.code)) {
+    let staleAnimDraft = false;
+    if (dr?.code && !PS.isStatic) {
+      try {
+        const P = PS.parseCode(dr.code);
+        if (P?.kind === 'pose' && P.pose?.f != null) {
+          const animMismatch = !!(P.pose.a && PS.animId && P.pose.a !== PS.animId);
+          const preCanonFelt04 = dr.charRef?.kind === 'felt04' && dr.canon !== 1;
+          if (animMismatch || preCanonFelt04) staleAnimDraft = true;
+        }
+      } catch { /* ignore malformed draft */ }
+    }
+    if (dr?.code && !staleAnimDraft && PS.canRender(dr.code)) {
       try {
         await PS.loadCode(dr.code, { undoable: false });
         if (dr.charRef) await PS.restoreCharRef?.(dr.charRef, { reason: 'draft', assetName: dr.meta?.name || '' });
@@ -610,7 +621,13 @@ export async function initLibrary(api, restored) {
       } catch (e) { console.error('draft restore failed', e); setDoc(null); }
     } else {
       setDoc(null);
-      await PS.restoreLastActiveChar?.();
+      if (staleAnimDraft) {
+        localStorage.removeItem('ps4-draft');
+        if (dr.charRef) await PS.restoreCharRef?.(dr.charRef, { reason: 'draft', assetName: dr.meta?.name || '', silent: true });
+        else await PS.restoreLastActiveChar?.();
+      } else {
+        await PS.restoreLastActiveChar?.();
+      }
     }
   }
   saveDraft._rs = isNextStudio && restored ? undefined : refSig();

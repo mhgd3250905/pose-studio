@@ -24,7 +24,7 @@ const slots = [['top','上衣','shirt'],['bottom','下装','pants'],['footwear',
 const looks = {wear:'穿搭', body:'体型', hair:'发型', face:'表情', art:'画风', scene:'场景'};
 const isPortrait = key => key === 'hair' || key === 'face';
 const preferred = ['vinyl-toy','wool-felt','court-ink','pop-noir','risograph','concept-paint','fashion-ink','ghibli','cel-anime','indie','pen','oil-classic','arcane'];
-const preferredScenes = ['felt-stage','battle-stage','graffiti-cypher','neon-block','dancehall','rooftop','court','stage'];
+const preferredScenes = ['suede-dohyo','felt-stage','battle-stage','graffiti-cypher','neon-block','dancehall','rooftop','court','stage'];
 const rail = [
   ['style','shirt','造型'],['art','palette','画风'],['scene','image','场景'],
   ['pose','rig','摆姿'],['anno','note','标注'],['library','folder','作品库'],
@@ -452,7 +452,18 @@ function mountEditor(s) {
       const topSwatches = info.feltTopSwatches || s.character?.feltTopSwatches || [];
       const bottomSwatches = info.feltBottomSwatches || s.character?.feltBottomSwatches || [];
       const shoesOn = !!(info.feltShoes ?? s.character?.feltShoes);
+      const activeShoeStyle = info.feltShoeStyle || s.character?.feltShoeStyle || 'retro-runner';
+      const activeShoeColor = info.feltShoeColor || s.character?.feltShoeColor || 'bruce-yellow';
+      const shoeStyles = info.feltShoeStyles || s.character?.feltShoeStyles || [];
+      const shoeColorwaysMap = info.feltShoeColorways || s.character?.feltShoeColorways || {};
+      const shoeColors = shoeColorwaysMap[activeShoeStyle] || [];
+      const activeShoePreset = shoeColors.find(c => c.id === activeShoeColor);
+      const shoePickerHex = activeShoePreset?.primary || (/^#[0-9a-f]{6}$/i.test(activeShoeColor) ? activeShoeColor : '#c8242b');
       const faceOn = (info.feltFace || s.character?.feltFace || 'none') === 'bead';
+      const activeHair = info.feltHair || s.character?.feltHair || 'none';
+      const hairColor = info.feltHairColor || s.character?.feltHairColor || '#2b2833';
+      const hairs = info.feltHairs || s.character?.feltHairs || [];
+      const hairSwatches = info.feltHairSwatches || s.character?.feltHairSwatches || [];
       const triTxt = bs.triangleCount ? ` · ${(bs.triangleCount / 1000).toFixed(0)}k 面` : '';
       const matBtns = mats.map(m => `<button type="button" class="nx-felt-mat${activeMat === m.id ? ' on' : ''}" data-felt-mat="${escHtml(m.id)}" aria-pressed="${activeMat === m.id}" title="${escHtml(m.sub)}">
           <span class="nx-felt-sw" style="background:${m.sw}"></span>
@@ -466,11 +477,22 @@ function mountEditor(s) {
       const botSegs = bottoms.map(b => `<button type="button" class="nx-felt-seg${activeBottom === b.id ? ' on' : ''}" data-felt-bottom="${escHtml(b.id)}" aria-pressed="${activeBottom === b.id}">${escHtml(b.short)}</button>`).join('');
       const topDots = topSwatches.map(sw => `<button type="button" class="nx-felt-dot${topColor.toLowerCase() === sw.hex.toLowerCase() && activeTop !== 'none' ? ' on' : ''}" data-felt-top-color="${escHtml(sw.hex)}" style="--c:${escHtml(sw.hex)}" title="上装 · ${escHtml(sw.name)}" aria-label="上装颜色 ${escHtml(sw.name)}"></button>`).join('');
       const botDots = bottomSwatches.map(sw => `<button type="button" class="nx-felt-dot${bottomColor.toLowerCase() === sw.hex.toLowerCase() && activeBottom !== 'none' ? ' on' : ''}" data-felt-bottom-color="${escHtml(sw.hex)}" style="--c:${escHtml(sw.hex)}" title="下装 · ${escHtml(sw.name)}" aria-label="下装颜色 ${escHtml(sw.name)}"></button>`).join('');
+      const hairSegs = hairs.map(h => `<button type="button" class="nx-felt-seg${activeHair === h.id ? ' on' : ''}" data-felt-hair="${escHtml(h.id)}" aria-pressed="${activeHair === h.id}">${escHtml(h.short)}</button>`).join('');
+      const hairDots = hairSwatches.map(sw => `<button type="button" class="nx-felt-dot${hairColor.toLowerCase() === sw.hex.toLowerCase() && activeHair !== 'none' ? ' on' : ''}" data-felt-hair-color="${escHtml(sw.hex)}" style="--c:${escHtml(sw.hex)}" title="圆寸染色 · ${escHtml(sw.name)}" aria-label="发色 ${escHtml(sw.name)}"></button>`).join('');
+      const shoeStyleBtns = shoeStyles.map(sh => {
+        const on = shoesOn && activeShoeStyle === sh.id;
+        return `<button type="button" class="nx-felt-seg${on ? ' on' : ''}" data-felt-shoe-style="${escHtml(sh.id)}" aria-pressed="${on}" title="${escHtml(sh.sub)}">${escHtml(sh.short)}</button>`;
+      }).join('');
+      const shoeColorDots = shoeColors.map(cw => {
+        const on = shoesOn && activeShoeColor === cw.id;
+        const bg = `linear-gradient(135deg,${cw.sw[0]} 0% 48%,${cw.sw[1]} 48% 76%,${cw.sw[2]} 76% 100%)`;
+        return `<button type="button" class="nx-felt-dot nx-felt-sdot${on ? ' on' : ''}" data-felt-shoe-color="${escHtml(cw.id)}" style="background:${bg}" title="鞋配色 · ${escHtml(cw.name)}" aria-label="球鞋配色 ${escHtml(cw.name)}"></button>`;
+      }).join('');
       vrmInfo.innerHTML = `<div class="nx-vrm-head">
           ${info.thumb ? `<img src="${escHtml(info.thumb)}" alt="">` : `<div class="nx-vrm-ph">${icon('person')}</div>`}
           <div><b>${escHtml(info.name)}</b><small>独立融接素体 · ${bs.partCount ?? 39} 闭合部件 · ${bs.feltJoints ?? 51} 骨点${triTxt}</small></div>
         </div>
-        <div class="nx-vrm-meta">支持动作库、动捕管线、运镜、8 个 3D 实景、2 前脚掌与 30 重叠指节</div>
+        <div class="nx-vrm-meta">支持动作库、动捕管线、运镜、9 个 3D 实景、2 前脚掌与 30 重叠指节</div>
         ${mats.length ? `<div class="nx-vrm-sub">零接缝融接材质（0 ms 实时切换）：</div><div class="nx-felt-mats">${matBtns}</div>` : ''}
         <div class="nx-vrm-sub">贴身纯色穿搭（自由搭配与改色 · 0 穿模）：</div>
         <div class="nx-felt-presets">
@@ -492,14 +514,31 @@ function mountEditor(s) {
             <label class="nx-felt-colpick" style="--c:${escHtml(bottomColor)}" title="自定义下装纯色"><input type="color" data-felt-color="bottom" value="${escHtml(bottomColor)}" aria-label="自定义下装纯色"></label>
           </div>
           <div class="nx-felt-dots">${botDots}</div>
+          <div class="nx-felt-grow">
+            <span class="nx-felt-glab">发型</span>
+            <div class="nx-felt-segs nx-felt-segs2">${hairSegs}</div>
+            <label class="nx-felt-colpick" style="--c:${escHtml(hairColor)}" title="自定义圆寸头皮染色"><input type="color" data-felt-color="hair" value="${escHtml(hairColor)}" aria-label="自定义圆寸头皮染色"></label>
+          </div>
+          <div class="nx-felt-dots">${hairDots}</div>
+        </div>
+        <div class="nx-vrm-sub">经典球鞋（材质随本体自动同步 · 前掌弯折）：</div>
+        <div class="nx-felt-garment">
+          <div class="nx-felt-shoes-row">
+            <button type="button" class="nx-felt-seg${!shoesOn ? ' on' : ''}" data-felt-shoes="off" aria-pressed="${!shoesOn}">赤脚</button>
+            ${shoeStyleBtns}
+          </div>
+          <div class="nx-felt-grow">
+            <span class="nx-felt-glab">配色</span>
+            <div class="nx-felt-dots nx-felt-sdots">${shoeColorDots}</div>
+            <label class="nx-felt-colpick" style="--c:${escHtml(shoePickerHex)}" title="自定义球鞋主色"><input type="color" data-felt-color="shoe" value="${escHtml(shoePickerHex)}" aria-label="自定义球鞋主色"></label>
+          </div>
         </div>
         <div class="nx-felt-acc">
-          <button type="button" class="nx-felt-chip${shoesOn ? ' on' : ''}" data-felt-shoes="1" aria-pressed="${shoesOn}">功夫跑鞋（外置 3D）</button>
           <button type="button" class="nx-felt-chip${faceOn ? ' on' : ''}" data-felt-face="1" aria-pressed="${faceOn}">表情五官（${faceOn ? '开' : '素面'}）</button>
+          <button type="button" class="nx-felt-chip" data-char-action="face">选 03 表情</button>
         </div>
         <div class="nx-vrm-actions">
-          <button type="button" data-char-action="face" class="primary">选 03 表情</button>
-          <button type="button" data-char-action="pose">去摆姿</button>
+          <button type="button" data-char-action="pose" class="primary">去摆姿</button>
           <button type="button" data-char-action="mocap">动捕</button>
           <button type="button" data-char-action="native">切回 03</button>
         </div>`;
@@ -575,7 +614,11 @@ function mountEditor(s) {
     if(b.dataset.feltBottom){s.character?.setFeltBottom(b.dataset.feltBottom);sync();return;}
     if(b.dataset.feltTopColor){s.character?.setFeltTopColor(b.dataset.feltTopColor,{autoEnable:true});sync();return;}
     if(b.dataset.feltBottomColor){s.character?.setFeltBottomColor(b.dataset.feltBottomColor,{autoEnable:true});sync();return;}
-    if(b.dataset.feltShoes){s.character?.setFeltShoes(!s.character.feltShoes);sync();return;}
+    if(b.dataset.feltHair){s.character?.setFeltHair(b.dataset.feltHair);sync();return;}
+    if(b.dataset.feltHairColor){s.character?.setFeltHairColor(b.dataset.feltHairColor,{autoEnable:true});sync();return;}
+    if(b.dataset.feltShoes){s.character?.setFeltShoes(b.dataset.feltShoes==='off'?false:!s.character.feltShoes);sync();return;}
+    if(b.dataset.feltShoeStyle){s.character?.setFeltShoeStyle(b.dataset.feltShoeStyle,{autoEnable:true});sync();return;}
+    if(b.dataset.feltShoeColor){s.character?.setFeltShoeColor(b.dataset.feltShoeColor,{autoEnable:true});sync();return;}
     if(b.dataset.feltFace){s.character?.setFeltFace(s.character.feltFace==='bead'?'none':'bead');sync();return;}
     if(b.dataset.charDel){
       const id=b.dataset.charDel;
@@ -618,6 +661,8 @@ function mountEditor(s) {
       if (e.target.parentElement) e.target.parentElement.style.setProperty('--c', hex);
       if (feltCol === 'top') s.character.setFeltTopColor(hex, { silent: true, live: true, autoEnable: true });
       else if (feltCol === 'bottom') s.character.setFeltBottomColor(hex, { silent: true, live: true, autoEnable: true });
+      else if (feltCol === 'hair') s.character.setFeltHairColor(hex, { silent: true, live: true, autoEnable: true });
+      else if (feltCol === 'shoe') s.character.setFeltShoeColor(hex, { silent: true, live: true, autoEnable: true });
       return;
     }
     const pid = e.target.dataset?.bodyParam;
@@ -640,6 +685,8 @@ function mountEditor(s) {
     if(feltColor && s.character){
       if(feltColor==='top')s.character.setFeltTopColor(value,{autoEnable:true});
       else if(feltColor==='bottom')s.character.setFeltBottomColor(value,{autoEnable:true});
+      else if(feltColor==='hair')s.character.setFeltHairColor(value,{autoEnable:true});
+      else if(feltColor==='shoe')s.character.setFeltShoeColor(value,{autoEnable:true});
       sync();
       return;
     }

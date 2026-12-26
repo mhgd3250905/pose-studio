@@ -1351,13 +1351,17 @@ export function createMocapController(s) {
       if (lk.character === 'felt04' && s.character?.activateFelt04) {
         await s.character.activateFelt04({ preservePose: true, persistActive: false, silent: true });
         if (lk.feltMaterial && s.character?.setFeltMaterial) s.character.setFeltMaterial(lk.feltMaterial, { silent: true });
-        if (lk.feltSuit && s.character?.setFeltSuit) s.character.setFeltSuit(lk.feltSuit, { silent: true, syncDefaults: lk.feltShoes === undefined && lk.feltFace === undefined && !lk.feltTop && !lk.feltBottom });
+        if (lk.feltSuit && s.character?.setFeltSuit) s.character.setFeltSuit(lk.feltSuit, { silent: true, syncDefaults: lk.feltShoes === undefined && !lk.feltShoeStyle && !lk.feltShoeColor && lk.feltFace === undefined && !lk.feltTop && !lk.feltBottom });
         if (lk.feltTop !== undefined && s.character?.setFeltTop) s.character.setFeltTop(lk.feltTop, { silent: true });
         if (lk.feltBottom !== undefined && s.character?.setFeltBottom) s.character.setFeltBottom(lk.feltBottom, { silent: true });
         if (lk.feltTopColor && s.character?.setFeltTopColor) s.character.setFeltTopColor(lk.feltTopColor, { silent: true });
         if (lk.feltBottomColor && s.character?.setFeltBottomColor) s.character.setFeltBottomColor(lk.feltBottomColor, { silent: true });
+        if (lk.feltShoeStyle && s.character?.setFeltShoeStyle) s.character.setFeltShoeStyle(lk.feltShoeStyle, { color: lk.feltShoeColor || null, autoEnable: lk.feltShoes !== false, silent: true });
+        else if (lk.feltShoeColor && s.character?.setFeltShoeColor) s.character.setFeltShoeColor(lk.feltShoeColor, { autoEnable: lk.feltShoes !== false, silent: true });
         if (lk.feltShoes !== undefined && s.character?.setFeltShoes) s.character.setFeltShoes(lk.feltShoes, { silent: true });
         if (lk.feltFace && s.character?.setFeltFace) s.character.setFeltFace(lk.feltFace, { silent: true });
+        if (lk.feltHair !== undefined && s.character?.setFeltHair) s.character.setFeltHair(lk.feltHair, { silent: true });
+        if (lk.feltHairColor && s.character?.setFeltHairColor) s.character.setFeltHairColor(lk.feltHairColor, { autoEnable: lk.feltHair === undefined, silent: true });
       } else if ((lk.character === 'next03' || lk.character === 'native') && s.character?.current?.kind !== 'native') {
         await s.character?.switchToNative?.({ preservePose: true, persistActive: false, silent: true });
       }

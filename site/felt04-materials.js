@@ -70,6 +70,142 @@ export const FELT04_BOTTOM_SWATCHES = Object.freeze([
 
 export const FELT04_FACE_IDS = Object.freeze(['none', 'bead']);
 
+// Minimalist scalp-dyed Next 04 hairstyles (pure uniform scalp color directly on Next 04's
+// head surface & wool-felt strands — zero separate hair mesh, zero floating seam, zero fade split!).
+export const FELT04_HAIRS = Object.freeze([
+  { id: 'none', mode: 0, name: '光头', short: '光头' },
+  { id: 'buzz', mode: 1, name: '圆寸', short: '圆寸' },
+].map(Object.freeze));
+
+export const FELT04_HAIR_IDS = Object.freeze(FELT04_HAIRS.map(h => h.id));
+export const FELT04_HAIR_MAP = Object.freeze(Object.fromEntries(FELT04_HAIRS.map(h => [h.id, h])));
+export const FELT04_DEFAULT_HAIR_COLOR = '#2b2833';
+
+export const FELT04_HAIR_SWATCHES = Object.freeze([
+  { id: 'black',    hex: '#2b2833', name: '酷黑' },
+  { id: 'brown',    hex: '#593b2c', name: '暖棕' },
+  { id: 'blonde',   hex: '#cfa963', name: '亚麻金' },
+  { id: 'silver',   hex: '#cfd4de', name: '银白' },
+  { id: 'navy',     hex: '#283b61', name: '深蓝' },
+  { id: 'wine',     hex: '#6d2c3b', name: '酒红' },
+  { id: 'ashgreen', hex: '#49685f', name: '雾灰绿' },
+  { id: 'pink',     hex: '#cf7d94', name: '樱花粉' },
+].map(Object.freeze));
+
+export function normalizeFelt04Hair(id) {
+  const k = String(id || '').toLowerCase().trim();
+  if (k === 'buzz' || k === 'crew' || k === 'short' || k === 'on' || k === '1' || k === 'true') return 'buzz';
+  return 'none';
+}
+
+export function normalizeFelt04HairColor(val, fallback = FELT04_DEFAULT_HAIR_COLOR) {
+  const k = String(val || '').trim().toLowerCase();
+  const sw = FELT04_HAIR_SWATCHES.find(x => x.id === k);
+  if (sw) return sw.hex;
+  return normalizeFelt04Hex(k, fallback);
+}
+
+// Four articulated Next 04 3D sneaker silhouettes (all synced 0 ms to active Next 04 material:
+// wool-felt + matching 3D wool flyaways / flocked-suede / sculpt-clay / soft-wax!).
+export const FELT04_SHOE_STYLES = Object.freeze([
+  { id: 'shell-toe',    mode: 1, name: '贝壳头',     short: '贝壳头',   sub: '经典 7 肋立体贝壳头、平底杯底与三条平行斜杠', defaultColor: 'classic-wb' },
+  { id: 'aj1-low',      mode: 2, name: 'AJ1 低帮',   short: 'AJ1 低帮', sub: '1985 经典低帮篮球板鞋 · 分色鞋头挡泥板、透气孔与流线侧标', defaultColor: 'chicago' },
+  { id: 'puma-suede',   mode: 3, name: 'PUMA Suede', short: 'Suede',    sub: '传奇 B-Boy 翻毛皮板鞋 · 经典流线弯刀条、宽扁街舞大鞋带与厚实硫化底', defaultColor: 'black-white' },
+  { id: 'retro-runner', mode: 0, name: '功夫跑鞋',   short: '功夫跑鞋', sub: '复古锯齿大底、楔形中底与交叉侧纹慢跑鞋', defaultColor: 'bruce-yellow' },
+].map(Object.freeze));
+
+export const FELT04_SHOE_STYLE_IDS = Object.freeze(FELT04_SHOE_STYLES.map(s => s.id));
+export const FELT04_SHOE_STYLE_MAP = Object.freeze(Object.fromEntries(FELT04_SHOE_STYLES.map(s => [s.id, s])));
+export const FELT04_DEFAULT_SHOE_STYLE = 'retro-runner';
+
+export const FELT04_SHOE_COLORWAYS = Object.freeze({
+  'shell-toe': Object.freeze([
+    { id: 'classic-wb',   name: '经典白黑',   sw: ['#f1eee8', '#1b1d24', '#e8e3d8'], primary: '#f1eee8', secondary: '#ece8de', accent: '#1b1d24', quarter: '#f1eee8', sole: '#e6e1d6', lace: '#f3f1ec' },
+    { id: 'white-red',    name: '白红复古',   sw: ['#f1eee8', '#c4282e', '#e8e3d8'], primary: '#f1eee8', secondary: '#ece8de', accent: '#c4282e', quarter: '#f1eee8', sole: '#e6e1d6', lace: '#f3f1ec' },
+    { id: 'black-gold',   name: '黑金酷黑',   sw: ['#1e2028', '#efeae0', '#d4a63e'], primary: '#1e2028', secondary: '#1a1c22', accent: '#efeae0', quarter: '#1e2028', sole: '#181a20', lace: '#1f2128' },
+    { id: 'cream-green',  name: '奶白复古绿', sw: ['#ebe4d6', '#245c3e', '#dfd7c6'], primary: '#ebe4d6', secondary: '#e6dfd0', accent: '#245c3e', quarter: '#ebe4d6', sole: '#ddd5c5', lace: '#f0eadc' },
+    { id: 'white-royal',  name: '白蓝清爽',   sw: ['#f1eee8', '#2456b2', '#e8e3d8'], primary: '#f1eee8', secondary: '#ece8de', accent: '#2456b2', quarter: '#f1eee8', sole: '#e6e1d6', lace: '#f3f1ec' },
+    { id: 'triple-white', name: '纯白经典',   sw: ['#f4f2ed', '#e4e0d8', '#dcd7ce'], primary: '#f3f1ec', secondary: '#ece9e2', accent: '#ddd8ce', quarter: '#f3f1ec', sole: '#e8e4dc', lace: '#f6f4ef' },
+  ].map(Object.freeze)),
+  'aj1-low': Object.freeze([
+    { id: 'chicago', name: '芝加哥红白黑', sw: ['#c8242b', '#f1eee8', '#1a1c22'], primary: '#c8242b', secondary: '#efeae2', accent: '#1a1c22', quarter: '#f1eee8', sole: '#c8242b', lace: '#1a1c22', vamp: '#f1eee8' },
+    { id: 'panda',   name: '熊猫黑白',     sw: ['#1c1e24', '#f1eee8', '#dcd8cf'], primary: '#1c1e24', secondary: '#efeae2', accent: '#1c1e24', quarter: '#f1eee8', sole: '#1c1e24', lace: '#1c1e24', vamp: '#f1eee8' },
+    { id: 'unc',     name: '北卡蓝白',     sw: ['#5ea6d8', '#f1eee8', '#1c2230'], primary: '#5ea6d8', secondary: '#efeae2', accent: '#1c2230', quarter: '#f1eee8', sole: '#5ea6d8', lace: '#1c2230', vamp: '#f1eee8' },
+    { id: 'bred',    name: '黑红禁穿',     sw: ['#1a1c22', '#c8242b', '#efeae2'], primary: '#1a1c22', secondary: '#efeae2', accent: '#c8242b', quarter: '#1a1c22', sole: '#c8242b', lace: '#1a1c22', vamp: '#c8242b' },
+    { id: 'shadow',  name: '影子灰黑',     sw: ['#1e2026', '#8a8f99', '#efeae2'], primary: '#1e2026', secondary: '#efeae2', accent: '#8a8f99', quarter: '#1e2026', sole: '#1e2026', lace: '#1e2026', vamp: '#8a8f99' },
+    { id: 'mocha',   name: '倒钩摩卡棕',   sw: ['#6d4c38', '#ede7da', '#1d1e24'], primary: '#6d4c38', secondary: '#ece5d6', accent: '#1d1e24', quarter: '#ede7da', sole: '#5d3f2e', lace: '#1d1e24', vamp: '#ede7da' },
+  ].map(Object.freeze)),
+  'puma-suede': Object.freeze([
+    { id: 'black-white',   name: '经典黑白金', sw: ['#1c1e24', '#f0ece3', '#d4a63e'], primary: '#1c1e24', secondary: '#eae4d6', accent: '#f0ece3', quarter: '#1c1e24', sole: '#ddd6c6', lace: '#f2eee6' },
+    { id: 'crimson-white', name: '热血红白',   sw: ['#be262e', '#f2eee6', '#e6dfd0'], primary: '#be262e', secondary: '#ece6d8', accent: '#f2eee6', quarter: '#be262e', sole: '#dfd8c8', lace: '#f2eee6' },
+    { id: 'royal-white',   name: '皇家蓝白',   sw: ['#224fa6', '#f2eee6', '#e6dfd0'], primary: '#224fa6', secondary: '#ece6d8', accent: '#f2eee6', quarter: '#224fa6', sole: '#dfd8c8', lace: '#f2eee6' },
+    { id: 'forest-white',  name: '祖母绿白',   sw: ['#216144', '#f2eee6', '#e6dfd0'], primary: '#216144', secondary: '#ece6d8', accent: '#f2eee6', quarter: '#216144', sole: '#dfd8c8', lace: '#f2eee6' },
+    { id: 'mocha-gum',     name: '焦糖生胶',   sw: ['#9e6b43', '#efe8da', '#a87442'], primary: '#9e6b43', secondary: '#b07b48', accent: '#efe8da', quarter: '#9e6b43', sole: '#966436', lace: '#efe8da' },
+    { id: 'sakura-cream',  name: '樱粉奶白',   sw: ['#d88c9a', '#f3ede2', '#e8e0d2'], primary: '#d88c9a', secondary: '#eee8dc', accent: '#f3ede2', quarter: '#d88c9a', sole: '#e2dacb', lace: '#f3ede2' },
+  ].map(Object.freeze)),
+  'retro-runner': Object.freeze([
+    { id: 'bruce-yellow',  name: '功夫黄黑', sw: ['#f2c21a', '#18191e', '#ece4d2'], primary: '#f2c21a', secondary: '#ece4d2', accent: '#18191e', quarter: '#e4b315', sole: '#1d1e24', lace: '#1b1c22' },
+    { id: 'classic-wr',    name: '白红复古', sw: ['#f0ece4', '#c6282e', '#233352'], primary: '#f0ece4', secondary: '#eae3d6', accent: '#c6282e', quarter: '#dfd8cb', sole: '#1f222a', lace: '#f0ece4' },
+    { id: 'navy-cream',    name: '藏青米白', sw: ['#233352', '#eee7d8', '#c69a45'], primary: '#233352', secondary: '#eee7d8', accent: '#eee7d8', quarter: '#1c2944', sole: '#1a1d26', lace: '#eee7d8' },
+    { id: 'stealth-black', name: '武士酷黑', sw: ['#1f222a', '#484e5c', '#dcd6ca'], primary: '#1f222a', secondary: '#ded8cc', accent: '#484e5c', quarter: '#181a21', sole: '#14161c', lace: '#1c1e24' },
+  ].map(Object.freeze)),
+});
+
+export function normalizeFelt04ShoeStyle(id) {
+  const k = String(id || '').toLowerCase().trim();
+  if (FELT04_SHOE_STYLE_MAP[k]) return k;
+  if (k === 'superstar' || k === 'adidas' || k === 'shell' || k === 'shelltoe') return 'shell-toe';
+  if (k === 'aj1' || k === 'jordan' || k === 'jordan1' || k === 'aj1low' || k === 'dunk') return 'aj1-low';
+  if (k === 'puma' || k === 'suede' || k === 'pumasuede' || k === 'studio' || k === 'bboy') return 'puma-suede';
+  if (k === 'runner' || k === 'bruce' || k === 'bruce-lee' || k === 'onitsuka' || k === 'kungfu') return 'retro-runner';
+  return FELT04_DEFAULT_SHOE_STYLE;
+}
+
+export function resolveFelt04ShoePalette(styleId, colorId) {
+  const style = normalizeFelt04ShoeStyle(styleId);
+  const list = FELT04_SHOE_COLORWAYS[style] || FELT04_SHOE_COLORWAYS['retro-runner'];
+  const raw = String(colorId || '').trim().toLowerCase();
+  const preset = list.find(c => c.id === raw);
+  if (preset) return { id: preset.id, ...preset, vamp: preset.vamp || preset.primary };
+  const hexMatch = raw.replace(/^#/, '');
+  if (/^[0-9a-f]{6}$/.test(hexMatch) || /^[0-9a-f]{3}$/.test(hexMatch)) {
+    const hex = '#' + (hexMatch.length === 3 ? hexMatch.split('').map(c => c + c).join('') : hexMatch);
+    const col = new THREE.Color(hex);
+    const luma = col.r * 0.299 + col.g * 0.587 + col.b * 0.114;
+    const dark = luma < 0.34;
+    const lightInk = '#f1ede4', darkInk = '#1b1d24', creamSole = '#ebe5d8';
+    if (style === 'aj1-low') {
+      return {
+        id: hex, name: hex,
+        primary: hex, secondary: creamSole, accent: dark ? '#242730' : darkInk,
+        quarter: lightInk, vamp: lightInk, sole: hex, lace: darkInk,
+      };
+    }
+    if (style === 'shell-toe') {
+      return {
+        id: hex, name: hex,
+        primary: dark ? hex : lightInk, secondary: dark ? '#1a1c22' : creamSole,
+        accent: dark ? lightInk : hex, quarter: dark ? hex : lightInk,
+        vamp: dark ? hex : lightInk, sole: dark ? '#181a20' : '#e4dfd4', lace: dark ? '#1f2128' : lightInk,
+      };
+    }
+    if (style === 'puma-suede') {
+      return {
+        id: hex, name: hex,
+        primary: hex, secondary: creamSole, accent: dark ? lightInk : (luma > 0.72 ? darkInk : lightInk),
+        quarter: hex, vamp: hex, sole: '#ded8ca', lace: dark ? lightInk : (luma > 0.72 ? darkInk : lightInk),
+      };
+    }
+    return {
+      id: hex, name: hex,
+      primary: hex, secondary: creamSole, accent: dark ? lightInk : darkInk,
+      quarter: hex, vamp: hex, sole: darkInk, lace: dark ? lightInk : darkInk,
+    };
+  }
+  const def = list[0];
+  return { id: def.id, ...def, vamp: def.vamp || def.primary };
+}
+
 export function normalizeFelt04Suit(id) {
   const k = String(id || '').toLowerCase().trim();
   if (FELT04_SUIT_MAP[k]) return k;
@@ -125,6 +261,8 @@ uniform float uFeltShoes;
 uniform float uFeltFace;
 uniform float uFeltHasMouth;
 uniform float uFeltCry;
+uniform float uFeltHair;
+uniform vec3 uFeltHairCol;
 
 float feltHash3(vec3 p) {
   p = fract(p * 0.1031);
@@ -157,6 +295,33 @@ vec3 evalFelt04Suit(vec3 pMm, vec3 nRest, vec3 skinCol, out float suitSeam, floa
   float yE = y + edgeJitter * 0.75;
   float zE = z + edgeJitter;
   float ankleCut = uFeltShoes > 0.5 ? 76.0 : 88.0;
+
+  // Seamless Scalp-Dyed Buzz Cut (uFeltHair > 0.5): single uniform color directly on Next 04's
+  // own head mesh & wool-felt strands — zero separate hair shell, zero step lip, zero fade split!
+  if (uFeltHair > 0.5 && uFeltPart < 0.5 && y > 1595.0) {
+    // 1) Upper crown + forehead hairline (clean gentle arc at y=1711 mm, ~25 mm above brow ridge)
+    float browY = 1711.0 + 3.0 * smoothstep(26.0, 56.0, ax);
+    // 2) Neat short buzz temple right in front of upper ear (tucked cleanly at z < 34 mm, down to y=1678 mm)
+    float sideburnX = smoothstep(50.0, 64.0, ax);
+    float sideburnFront = 1.0 - smoothstep(25.0, 35.0, zE - (yE - 1678.0) * 0.16);
+    float sideburnY = mix(browY, 1678.0, sideburnX * sideburnFront);
+    // 3) Clean rounded occipital nape behind the ears (y=1628 mm at rear center, clear of neck)
+    float napeY = 1628.0 + 18.0 * smoothstep(30.0, 66.0, ax);
+    float frontW = smoothstep(-22.0, 14.0, zE);
+    float hairLineY = mix(napeY, sideburnY, frontW);
+    float aboveLine = smoothstep(hairLineY - 1.5, hairLineY + 1.5, yE);
+
+    // 4) Tight analytical ear exclusion hugging actual sculpted ear rim (0% ear stain, no tall gap!)
+    float earY = (yE - 1666.0) / 28.5;
+    float earZ = (zE - (4.0 - (yE - 1666.0) * 0.22)) / 18.5;
+    float earClear = mix(1.0, smoothstep(0.96, 1.08, length(vec2(earY, earZ))), smoothstep(52.0, 64.0, ax));
+
+    float inBuzz = aboveLine * earClear;
+    if (inBuzz > 0.002) {
+      vec3 buzzCol = feltFuzzEdge > 0.5 ? uFeltHairCol * 1.04 : uFeltHairCol;
+      return mix(skinCol, buzzCol, inBuzz);
+    }
+  }
 
   // Mode A: Custom Mix-and-Match Pure Solid-Color Fitted Apparel (Top x Bottom)
   if (uFeltSuit < 0.5) {
@@ -318,7 +483,7 @@ export function normalizeFelt04Material(id) {
 //   G: needle-felting micro-dimples (hand-poked air cavities) & coarse porous hollows
 //   B: fine raw-wool neps & contrasting heathered melange flecks
 let sharedNapTex = null;
-function getNapTexture() {
+export function getNapTexture() {
   if (sharedNapTex) return sharedNapTex;
   const c = document.createElement('canvas');
   c.width = c.height = 512;
@@ -452,6 +617,8 @@ export function createSeamFusingMaterial(sharedUniforms, fuzz = 0.8, partId = 0)
     shader.uniforms.uFeltPart = { value: partId };
     shader.uniforms.uFeltShoes = sharedUniforms.uFeltShoes;
     shader.uniforms.uFeltFace = sharedUniforms.uFeltFace;
+    shader.uniforms.uFeltHair = sharedUniforms.uFeltHair;
+    shader.uniforms.uFeltHairCol = sharedUniforms.uFeltHairCol;
 
     shader.vertexShader = `varying vec3 woolP, woolN;
     ` + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>

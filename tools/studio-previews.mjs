@@ -49,7 +49,8 @@ try {
     }
     s.art.set('court-ink',{silent:true});
     for(const theme of s.scene.ids){
-      const art = theme === 'felt-stage' ? 'wool-felt' : 'court-ink';
+      await s.photo.ensureReady?.(theme);
+      const art = theme === 'felt-stage' ? 'wool-felt' : theme === 'suede-dohyo' ? 'vinyl-toy' : 'court-ink';
       const cv=s.photo.render({theme,ratio:'16:9',art,keepCam:false,frame:false,shadow:true});
       const thumb=document.createElement('canvas');thumb.width=360;thumb.height=203;
       thumb.getContext('2d').drawImage(cv,0,0,360,203);

@@ -142,13 +142,22 @@ async function execRpcAction(page, method, params = {}) {
         { spec: params.spec || {}, reset: params.reset !== false },
       );
     case 'render':
-      return await page.evaluate(opts => window.__poseStudio.agent.render(opts), params.options || {});
+      return await page.evaluate(async opts => {
+        if (opts?.theme) await window.__poseStudio.photo?.ensureReady?.(opts.theme);
+        return window.__poseStudio.agent.render(opts);
+      }, params.options || {});
     case 'loadSequence':
       return await page.evaluate(({ seq, opts }) => window.__poseStudio.agent.loadSequence(seq, opts), params);
     case 'renderSequenceFrame':
-      return await page.evaluate(({ frameIdx, opts }) => window.__poseStudio.agent.renderSequenceFrame(frameIdx, opts), params);
+      return await page.evaluate(async ({ frameIdx, opts }) => {
+        if (opts?.theme) await window.__poseStudio.photo?.ensureReady?.(opts.theme);
+        return window.__poseStudio.agent.renderSequenceFrame(frameIdx, opts);
+      }, params);
     case 'renderSequenceStrip':
-      return await page.evaluate(opts => window.__poseStudio.agent.renderSequenceStrip(opts), params.opts || {});
+      return await page.evaluate(async opts => {
+        if (opts?.theme) await window.__poseStudio.photo?.ensureReady?.(opts.theme);
+        return window.__poseStudio.agent.renderSequenceStrip(opts);
+      }, params.opts || {});
     case 'export':
       return await page.evaluate(({ format, name }) => {
         const ps = window.__poseStudio;
@@ -346,9 +355,11 @@ function parseCliArgs(argv) {
   const pos = [];
   const VALUE_FLAGS = new Set([
     'json', 'recipe', 'out', 'inspect', 'mode', 'ratio', 'theme', 'art', 'face',
+    'hair', 'hair-color', 'cap',
     'char', 'character', 'felt-mat', 'felt-material', 'felt-suit',
     'felt-top', 'felt-bottom', 'felt-top-color', 'felt-bottom-color',
-    'felt-shoes', 'felt-face',
+    'felt-hair', 'felt-hair-color',
+    'felt-shoes', 'felt-shoe-style', 'felt-shoe-color', 'felt-face',
     'outfit', 'top', 'bottom', 'footwear',
     'lens', 'roll', 'quality', 'blur', 'fx', 'body-preset', 'head-size',
     'title', 'view', 'w', 'h', 'section', 'format', 'name', 'code-out', 'web-url',
@@ -452,12 +463,74 @@ function parseCliArgs(argv) {
       if (!flags.char && cmd !== 'patch') flags.char = 'felt04';
     }
   }
+  const shoeStyleAlias = {
+    'shell-toe':'shell-toe', superstar:'shell-toe', adidas:'shell-toe', shell:'shell-toe', shelltoe:'shell-toe',
+    'aj1-low':'aj1-low', aj1:'aj1-low', jordan:'aj1-low', jordan1:'aj1-low', aj1low:'aj1-low', dunk:'aj1-low',
+    'puma-suede':'puma-suede', puma:'puma-suede', suede:'puma-suede', pumasuede:'puma-suede', studio:'puma-suede', bboy:'puma-suede',
+    'retro-runner':'retro-runner', runner:'retro-runner', bruce:'retro-runner', 'bruce-lee':'retro-runner', onitsuka:'retro-runner', kungfu:'retro-runner',
+  };
+  const shoeColorPresets = new Set([
+    'classic-wb','white-red','black-gold','cream-green','white-royal','triple-white',
+    'chicago','panda','unc','bred','shadow','mocha',
+    'black-white','crimson-white','royal-white','forest-white','mocha-gum','sakura-cream',
+    'bruce-yellow','classic-wr','navy-cream','stealth-black',
+  ]);
   if (flags['felt-shoes'] !== undefined) {
     if (!['apply','patch','animate'].includes(cmd)) throw new Error('--felt-shoes 只用于 apply、patch、animate 和 mocap run');
     const fv = String(flags['felt-shoes']).toLowerCase();
-    if (!['on','off','1','0','true','false','yes','no'].includes(fv)) throw new Error(`--felt-shoes 无效: ${flags['felt-shoes']}，可选 on、off`);
-    if (flags.char === 'next03') throw new Error('--felt-shoes 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
-    flags['felt-shoes'] = ['on','1','true','yes'].includes(fv);
+    if (shoeStyleAlias[fv]) {
+      if (flags.char === 'next03') throw new Error('--felt-shoes 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
+      flags['felt-shoes'] = true;
+      flags['felt-shoe-style'] ??= shoeStyleAlias[fv];
+    } else if (['on','off','1','0','true','false','yes','no'].includes(fv)) {
+      if (flags.char === 'next03') throw new Error('--felt-shoes 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
+      flags['felt-shoes'] = ['on','1','true','yes'].includes(fv);
+    } else {
+      throw new Error(`--felt-shoes 无效: ${flags['felt-shoes']}，可选 on、off 或鞋款 shell-toe、aj1-low、puma-suede、retro-runner`);
+    }
+    if (!flags.char && cmd !== 'patch') flags.char = 'felt04';
+  }
+  if (flags['felt-shoe-style'] !== undefined) {
+    if (!['apply','patch','animate'].includes(cmd)) throw new Error('--felt-shoe-style 只用于 apply、patch、animate 和 mocap run');
+    const norm = shoeStyleAlias[String(flags['felt-shoe-style']).toLowerCase()];
+    if (!norm) throw new Error(`--felt-shoe-style 无效: ${flags['felt-shoe-style']}，可选 shell-toe、aj1-low、puma-suede、retro-runner`);
+    if (flags.char === 'next03') throw new Error('--felt-shoe-style 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
+    flags['felt-shoe-style'] = norm;
+    if (!flags.char && cmd !== 'patch') flags.char = 'felt04';
+  }
+  if (flags['felt-shoe-color'] !== undefined) {
+    if (!['apply','patch','animate'].includes(cmd)) throw new Error('--felt-shoe-color 只用于 apply、patch、animate 和 mocap run');
+    const raw = String(flags['felt-shoe-color']).trim().toLowerCase();
+    const hex = raw.replace(/^#/, '');
+    if (shoeColorPresets.has(raw)) {
+      flags['felt-shoe-color'] = raw;
+    } else if (/^[0-9a-f]{6}$/.test(hex) || /^[0-9a-f]{3}$/.test(hex)) {
+      flags['felt-shoe-color'] = '#' + (hex.length === 3 ? hex.split('').map(c => c + c).join('') : hex);
+    } else {
+      throw new Error(`--felt-shoe-color 无效: ${flags['felt-shoe-color']}，请传配色 ID（如 chicago、panda、classic-wb、crimson-white）或十六进制色如 #c8242b`);
+    }
+    if (flags.char === 'next03') throw new Error('--felt-shoe-color 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
+    if (!flags.char && cmd !== 'patch') flags.char = 'felt04';
+  }
+  if (flags['felt-hair'] !== undefined) {
+    if (!['apply','patch','animate'].includes(cmd)) throw new Error('--felt-hair 只用于 apply、patch、animate 和 mocap run');
+    const fh = String(flags['felt-hair']).toLowerCase();
+    const hAlias = { bald:'none', off:'none', '0':'none', false:'none', crew:'buzz', short:'buzz', on:'buzz', '1':'buzz', true:'buzz' };
+    const norm = hAlias[fh] || fh;
+    if (!['none','buzz'].includes(norm)) throw new Error(`--felt-hair 无效: ${flags['felt-hair']}，可选 none（光头）、buzz（圆寸头皮染色）`);
+    if (flags.char === 'next03') throw new Error('--felt-hair 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
+    flags['felt-hair'] = norm;
+    if (!flags.char && cmd !== 'patch') flags.char = 'felt04';
+  }
+  if (flags['felt-hair-color'] !== undefined) {
+    if (!['apply','patch','animate'].includes(cmd)) throw new Error('--felt-hair-color 只用于 apply、patch、animate 和 mocap run');
+    const raw = String(flags['felt-hair-color']).trim().toLowerCase();
+    const hairNamed = { black:'#2b2833', brown:'#593b2c', blonde:'#cfa963', silver:'#cfd4de', navy:'#283b61', wine:'#6d2c3b', ashgreen:'#49685f', pink:'#cf7d94' };
+    const hex = raw.replace(/^#/, '');
+    if (hairNamed[raw]) flags['felt-hair-color'] = hairNamed[raw];
+    else if (/^[0-9a-f]{6}$/.test(hex) || /^[0-9a-f]{3}$/.test(hex)) flags['felt-hair-color'] = '#' + (hex.length === 3 ? hex.split('').map(c => c + c).join('') : hex);
+    else throw new Error(`--felt-hair-color 无效: ${flags['felt-hair-color']}，请传颜色名（black/brown/blonde/silver/navy/wine/ashgreen/pink）或十六进制色如 #2b2833`);
+    if (flags.char === 'next03') throw new Error('--felt-hair-color 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
     if (!flags.char && cmd !== 'patch') flags.char = 'felt04';
   }
   if (flags['felt-face'] !== undefined) {
@@ -478,6 +551,28 @@ function parseCliArgs(argv) {
       throw new Error(`--face 无效: ${flags.face}，可选 ${validFaces.join('、')}`);
     }
     flags.face = faceId;
+  }
+  if (flags.hair !== undefined) {
+    if (!['apply','patch','animate'].includes(cmd)) throw new Error('--hair 只用于 apply、patch、animate 和 mocap run');
+    const hid = String(flags.hair).toLowerCase();
+    const validHairs = ['spiky','buzz','mid','wolf','slick','curly','dreads','ekko','afro','bun','cap','beanie','none'];
+    if (!validHairs.includes(hid)) throw new Error(`--hair 无效: ${flags.hair}，可选 ${validHairs.join('、')}`);
+    flags.hair = hid;
+  }
+  if (flags['hair-color'] !== undefined) {
+    if (!['apply','patch','animate'].includes(cmd)) throw new Error('--hair-color 只用于 apply、patch、animate 和 mocap run');
+    const hcid = String(flags['hair-color']).toLowerCase();
+    const validHairCols = ['black','brown','blonde','silver','navy','wine','ashgreen','pink'];
+    if (!validHairCols.includes(hcid)) throw new Error(`--hair-color 无效: ${flags['hair-color']}，可选 ${validHairCols.join('、')}`);
+    flags['hair-color'] = hcid;
+  }
+  if (flags.cap !== undefined) {
+    if (!['apply','patch','animate'].includes(cmd)) throw new Error('--cap 只用于 apply、patch、animate 和 mocap run');
+    const raw = String(flags.cap).trim().toLowerCase();
+    const validCaps = ['red','charcoal','navy','khaki','cream','forest'];
+    if (validCaps.includes(raw)) flags.cap = raw;
+    else if (/^#?[0-9a-f]{6}$/.test(raw)) flags.cap = '#' + raw.replace(/^#/, '');
+    else throw new Error(`--cap 无效: ${flags.cap}，可选 ${validCaps.join('、')} 或六位十六进制色`);
   }
   if (flags.outfit || flags.top || flags.bottom || flags.footwear) {
     if (!['apply','patch','animate'].includes(cmd)) throw new Error('--outfit、--top、--bottom 和 --footwear 只用于 apply、patch 和 animate');
@@ -600,11 +695,35 @@ function addBodyFlags(spec, flags) {
   if (flags['felt-shoes'] !== undefined) {
     out = mergeSpec(out, { look: { feltShoes: flags['felt-shoes'] } });
   }
+  if (flags['felt-shoe-style']) {
+    out = mergeSpec(out, { look: { feltShoeStyle: flags['felt-shoe-style'] } });
+  }
+  if (flags['felt-shoe-color']) {
+    out = mergeSpec(out, { look: { feltShoeColor: flags['felt-shoe-color'] } });
+  }
+  if (flags['felt-hair']) {
+    out = mergeSpec(out, { look: { feltHair: flags['felt-hair'] } });
+  }
+  if (flags['felt-hair-color']) {
+    out = mergeSpec(out, { look: { feltHairColor: flags['felt-hair-color'] } });
+  }
   if (flags['felt-face']) {
     out = mergeSpec(out, { look: { feltFace: flags['felt-face'] } });
   }
   if (flags.face) {
     out = mergeSpec(out, { look: { face: flags.face } });
+  }
+  if (flags.hair || flags['hair-color'] || flags.cap) {
+    if (flags.char === 'felt04') {
+      if (flags.hair === 'buzz' || flags.hair === 'none') out = mergeSpec(out, { look: { feltHair: flags.hair } });
+      if (flags['hair-color']) out = mergeSpec(out, { look: { feltHairColor: flags['hair-color'] } });
+    } else {
+      out = mergeSpec(out, { look: { hair: {
+        ...(flags.hair ? { style: flags.hair } : {}),
+        ...(flags['hair-color'] ? { color: flags['hair-color'] } : {}),
+        ...(flags.cap ? { cap: flags.cap } : {}),
+      } } });
+    }
   }
   const preset = flags['body-preset'], head = flags['head-size'];
   if (preset || head !== undefined) {
@@ -756,6 +875,8 @@ function summarizeSchema(desc, section = 'summary') {
       feltSuits: desc.feltSuits,
       feltTops: desc.feltTops,
       feltBottoms: desc.feltBottoms,
+      feltHairs: desc.feltHairs,
+      feltShoeStyles: desc.feltShoeStyles,
       feltFaces: desc.feltFaces,
       bodyShape: desc.bodyShape, photo: desc.photo,
       art: desc.art,
@@ -769,7 +890,7 @@ function summarizeSchema(desc, section = 'summary') {
   }
   return {
     version: desc.version,
-    studio: desc.studio, body: desc.body, character: desc.character, characters: desc.characters?.map(c => `${c.id}(${c.name})`), feltMaterials: desc.feltMaterials?.map(m => `${m.id}(${m.name})`), feltSuits: desc.feltSuits?.map(u => `${u.id}(${u.name})`), feltTops: desc.feltTops?.map(t => `${t.id}(${t.name})`), feltBottoms: desc.feltBottoms?.map(b => `${b.id}(${b.name})`), feltFaces: desc.feltFaces, defaults: desc.defaults, ik: desc.ik,
+    studio: desc.studio, body: desc.body, character: desc.character, characters: desc.characters?.map(c => `${c.id}(${c.name})`), feltMaterials: desc.feltMaterials?.map(m => `${m.id}(${m.name})`), feltSuits: desc.feltSuits?.map(u => `${u.id}(${u.name})`), feltTops: desc.feltTops?.map(t => `${t.id}(${t.name})`), feltBottoms: desc.feltBottoms?.map(b => `${b.id}(${b.name})`), feltShoeStyles: desc.feltShoeStyles?.map(sh => `${sh.id}(${sh.name})`), feltFaces: desc.feltFaces, defaults: desc.defaults, ik: desc.ik,
     coordinateSystem: desc.coordinateSystem,
     bases: desc.bases.map(b => `${b.id}(${b.name})`),
     joints: desc.joints.map(j => ({ id: j.id, name: j.name, axes: j.axes, hinge: j.hinge || undefined })),
@@ -804,14 +925,18 @@ function printHelp() {
   --world 场地.json             apply / patch / animate 共用场地，patch 按 id 合并
   apply [spec.json|-]           使用新版默认值，可加 --recipe ID 或 --code-file 文件
   --ground                      只沿竖直方向移动静态姿势到地面，腾空动作请省略
-  --char next03|felt04          切换人体模型（默认 next03；felt04 为独立 Next 04 融接素体，复用动作库/动捕/运镜/表情/8 个实景）
+  --char next03|felt04          切换人体模型（默认 next03；felt04 为独立 Next 04 融接素体，复用动作库/动捕/运镜/表情/9 个实景）
   --felt-mat <ID>               Next 04 专属 4 种零接缝融接材质：wool-felt（默认，米白针毡羊毛+卷曲飞毛）| flocked-suede | sculpt-clay | soft-wax
   --felt-suit <bare|bruce-lee|short-set|long-set>   Next 04 快捷套装（bare 素体，bruce-lee 功夫连体，short-set 短袖短裤，long-set 长袖长裤）
   --felt-top <none|short-sleeve|long-sleeve> --felt-bottom <none|shorts|long-pants>   Next 04 纯色贴身四件自由混搭（0 穿模、毛丝同步染色）
   --felt-top-color <#RRGGBB> --felt-bottom-color <#RRGGBB>   Next 04 纯色上装/下装任意十六进制改色
-  --felt-shoes <on|off>         Next 04 外置 3D 复古跑鞋开关（含前掌弯折）
+  --felt-hair <none|buzz> [--felt-hair-color <#RRGGBB|颜色名>] Next 04 光头 / 单色头皮染色圆寸（0 浮层、毛毡飞毛同步染色）
+  --felt-shoes <on|off|鞋款ID>  Next 04 外置 3D 球鞋开关（也可直接传 shell-toe|aj1-low|puma-suede|retro-runner）
+  --felt-shoe-style <ID>        Next 04 经典球鞋款式（材质随本体自动同步）：shell-toe（贝壳头）| aj1-low（AJ1低帮）| puma-suede（PUMA Suede）| retro-runner（功夫跑鞋）
+  --felt-shoe-color <ID|#HEX>   Next 04 球鞋多配色预设（如 classic-wb/chicago/panda/unc/bred/black-white/crimson-white/mocha-gum）或任意 #RRGGBB 改色
   --felt-face <none|bead>       Next 04 五官开关（none 素面 / bead 豆豆眼漫画表情；传 --face 或 look.face 会自动开启五官）
   --face <preset>               快捷设置 12 套漫画表情（Next 03 与 Next 04 通用）：classic|smile|laugh|cool|effort|wink|surprise|blank|pout|furious|sob|cry
+  --hair <style> [--hair-color <ID>] [--cap <ID|#HEX>]   Next 03 12 款 3D 发型与帽子快捷设置（spiky|buzz|mid|wolf|slick|curly|dreads|ekko|afro|bun|cap|beanie|none）
   --body-preset ID --head-size -8    Next 03 体型预设与头部百分比。完整参数见 schema --section body
   --outfit 套装ID --top 上衣ID --bottom 下装ID --footwear 鞋ID    Next 03 快速指定穿搭（如 flow-dragon / puffer-jacket / court-af）
   patch [delta.json|-]          微调同一会话的造型和姿势（也支持 --json）
@@ -824,14 +949,14 @@ function printHelp() {
   mocap inspect <目录>          识别 MotionLab / SAM MHR127 动捕目录与已有产出
   mocap run <目录> [选项]       一键动捕重定向→真网格/ROM/QP精修→成片（支持 --out-dir、--versions a,b,c、
                                 --ray-align 0..1、--auto-grab、--sequence-only、--qa-only、--hires、
-                                --char next03|felt04、--felt-mat/--felt-suit/--felt-top/--felt-bottom/--felt-top-color/--felt-bottom-color/--felt-shoes/--felt-face、
+                                --char next03|felt04、--felt-mat/--felt-suit/--felt-top/--felt-bottom/--felt-top-color/--felt-bottom-color/--felt-shoes/--felt-shoe-style/--felt-shoe-color/--felt-face、
                                 --face、--look-json 与 --art/--scene/--outfit/--top/--bottom/--footwear）
   status | stop                 查看或停止指定的后台会话
 
   --session 任务名              多个 Agent 分开制作，默认读取 POSE_CLI_SESSION 或 default
   --no-daemon                   独立运行一次，不保留现场
   --out 图.png --inspect 四视图.png --code-out 分享码.txt --spec-out 复用.json  (apply/patch)
-  --photo --theme dancehall|rooftop|court|stage|battle-stage|graffiti-cypher|neon-block|felt-stage|transparent
+  --photo --theme dancehall|rooftop|court|stage|battle-stage|graffiti-cypher|neon-block|felt-stage|suede-dohyo|transparent
   --art 画风ID                  Next 03 共 18 种画风（含 vinyl-toy 潮玩搪胶、wool-felt 手工毛毡等，见 schema --section look）
   --lens standard|wide|fisheye|panoramic|dof|impact --roll -28..28 --floor
   --ratio 3:4|1:1|16:9 --hires --keep-cam --no-frame|--keep-frame --title 标题
@@ -875,11 +1000,15 @@ function printMocapHelp() {
       --felt-top <ID>         Next 04 贴身纯色上装（none|short-sleeve|long-sleeve）
       --felt-bottom <ID>      Next 04 贴身纯色下装（none|shorts|long-pants）
       --felt-top-color <HEX> / --felt-bottom-color <HEX>   Next 04 纯色衣裤任意改色（如 #c2483c）
-      --felt-shoes <on|off>   Next 04 外置 3D 复古跑鞋开关
+      --felt-hair <none|buzz> / --felt-hair-color <HEX|ID> Next 04 光头或单色头皮染色圆寸（0 浮层）
+      --felt-shoes <on|off|ID> Next 04 外置 3D 球鞋开关（或直接传 shell-toe|aj1-low|puma-suede|retro-runner）
+      --felt-shoe-style <ID>  Next 04 经典球鞋款式（材质随本体自动同步）：shell-toe|aj1-low|puma-suede|retro-runner
+      --felt-shoe-color <ID>  Next 04 球鞋配色预设（如 classic-wb/chicago/panda/crimson-white）或 #RRGGBB 改色
       --felt-face <none|bead> Next 04 五官开关（传 --face 会自动开启）
       --face <preset>         快捷设置 12 套漫画表情（Next 03 / Next 04 通用，如 smile|laugh|cool|effort）
+      --hair <style> / --hair-color <ID> / --cap <ID|#HEX>   Next 03 12 款 3D 发型与帽子快捷设置
       --art <ID>              Next 03 18 种画风之一（如 wool-felt、vinyl-toy、court-ink）
-      --scene / --theme <ID>  指定 8 个 3D 实景之一（如 felt-stage、stage、dancehall）
+      --scene / --theme <ID>  指定 9 个 3D 实景之一（如 suede-dohyo、felt-stage、stage、dancehall）
       --outfit <套装ID>       Next 03 穿搭预设（如 flow-dragon、flow-03、flow-sprint、flow-warmup）
       --top / --bottom / --footwear <单品ID>   Next 03 单件覆盖穿搭`);
 }
@@ -900,7 +1029,7 @@ async function runMocapCommand(argv) {
     return;
   }
   const rest = sub === 'run' ? argv.slice(1) : argv;
-  const valFlags = new Set(['out-dir', 'versions', 'ray-align', 'look-json', 'char', 'character', 'felt-mat', 'felt-material', 'felt-suit', 'felt-top', 'felt-bottom', 'felt-top-color', 'felt-bottom-color', 'felt-shoes', 'felt-face', 'face', 'art', 'scene', 'theme', 'outfit', 'top', 'bottom', 'footwear']);
+  const valFlags = new Set(['out-dir', 'versions', 'ray-align', 'look-json', 'char', 'character', 'felt-mat', 'felt-material', 'felt-suit', 'felt-top', 'felt-bottom', 'felt-top-color', 'felt-bottom-color', 'felt-hair', 'felt-hair-color', 'felt-shoes', 'felt-shoe-style', 'felt-shoe-color', 'felt-face', 'face', 'hair', 'hair-color', 'cap', 'art', 'scene', 'theme', 'outfit', 'top', 'bottom', 'footwear']);
   const boolFlags = new Set(['auto-grab', 'sequence-only', 'qa-only', 'hires', 'help']);
   const flags = {};
   const pos = [];
@@ -1001,11 +1130,69 @@ async function runMocapCommand(argv) {
       if (!flags.char) flags.char = 'felt04';
     }
   }
+  const shoeStyleAlias = {
+    'shell-toe':'shell-toe', superstar:'shell-toe', adidas:'shell-toe', shell:'shell-toe', shelltoe:'shell-toe',
+    'aj1-low':'aj1-low', aj1:'aj1-low', jordan:'aj1-low', jordan1:'aj1-low', aj1low:'aj1-low', dunk:'aj1-low',
+    'puma-suede':'puma-suede', puma:'puma-suede', suede:'puma-suede', pumasuede:'puma-suede', studio:'puma-suede', bboy:'puma-suede',
+    'retro-runner':'retro-runner', runner:'retro-runner', bruce:'retro-runner', 'bruce-lee':'retro-runner', onitsuka:'retro-runner', kungfu:'retro-runner',
+  };
+  const shoeColorPresets = new Set([
+    'classic-wb','white-red','black-gold','cream-green','white-royal','triple-white',
+    'chicago','panda','unc','bred','shadow','mocha',
+    'black-white','crimson-white','royal-white','forest-white','mocha-gum','sakura-cream',
+    'bruce-yellow','classic-wr','navy-cream','stealth-black',
+  ]);
   if (flags['felt-shoes'] !== undefined) {
     const fv = String(flags['felt-shoes']).toLowerCase();
-    if (!['on','off','1','0','true','false','yes','no'].includes(fv)) throw new Error(`--felt-shoes 无效: ${flags['felt-shoes']}，可选 on、off`);
-    if (flags.char === 'next03') throw new Error('--felt-shoes 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
-    flags['felt-shoes'] = ['on','1','true','yes'].includes(fv);
+    if (shoeStyleAlias[fv]) {
+      if (flags.char === 'next03') throw new Error('--felt-shoes 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
+      flags['felt-shoes'] = true;
+      flags['felt-shoe-style'] ??= shoeStyleAlias[fv];
+    } else if (['on','off','1','0','true','false','yes','no'].includes(fv)) {
+      if (flags.char === 'next03') throw new Error('--felt-shoes 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
+      flags['felt-shoes'] = ['on','1','true','yes'].includes(fv);
+    } else {
+      throw new Error(`--felt-shoes 无效: ${flags['felt-shoes']}，可选 on、off 或鞋款 shell-toe、aj1-low、puma-suede、retro-runner`);
+    }
+    if (!flags.char) flags.char = 'felt04';
+  }
+  if (flags['felt-shoe-style'] !== undefined) {
+    const norm = shoeStyleAlias[String(flags['felt-shoe-style']).toLowerCase()];
+    if (!norm) throw new Error(`--felt-shoe-style 无效: ${flags['felt-shoe-style']}，可选 shell-toe、aj1-low、puma-suede、retro-runner`);
+    if (flags.char === 'next03') throw new Error('--felt-shoe-style 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
+    flags['felt-shoe-style'] = norm;
+    if (!flags.char) flags.char = 'felt04';
+  }
+  if (flags['felt-shoe-color'] !== undefined) {
+    const raw = String(flags['felt-shoe-color']).trim().toLowerCase();
+    const hex = raw.replace(/^#/, '');
+    if (shoeColorPresets.has(raw)) {
+      flags['felt-shoe-color'] = raw;
+    } else if (/^[0-9a-f]{6}$/.test(hex) || /^[0-9a-f]{3}$/.test(hex)) {
+      flags['felt-shoe-color'] = '#' + (hex.length === 3 ? hex.split('').map(c => c + c).join('') : hex);
+    } else {
+      throw new Error(`--felt-shoe-color 无效: ${flags['felt-shoe-color']}，请传配色 ID 或十六进制色如 #c8242b`);
+    }
+    if (flags.char === 'next03') throw new Error('--felt-shoe-color 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
+    if (!flags.char) flags.char = 'felt04';
+  }
+  if (flags['felt-hair'] !== undefined) {
+    const fh = String(flags['felt-hair']).toLowerCase();
+    const hAlias = { bald:'none', off:'none', '0':'none', false:'none', crew:'buzz', short:'buzz', on:'buzz', '1':'buzz', true:'buzz' };
+    const norm = hAlias[fh] || fh;
+    if (!['none', 'buzz'].includes(norm)) throw new Error(`--felt-hair 无效: ${flags['felt-hair']}，可选 none、buzz`);
+    if (flags.char === 'next03') throw new Error('--felt-hair 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
+    flags['felt-hair'] = norm;
+    if (!flags.char) flags.char = 'felt04';
+  }
+  if (flags['felt-hair-color'] !== undefined) {
+    const raw = String(flags['felt-hair-color']).trim().toLowerCase();
+    const hairNamed = { black:'#2b2833', brown:'#593b2c', blonde:'#cfa963', silver:'#cfd4de', navy:'#283b61', wine:'#6d2c3b', ashgreen:'#49685f', pink:'#cf7d94' };
+    const hex = raw.replace(/^#/, '');
+    if (hairNamed[raw]) flags['felt-hair-color'] = hairNamed[raw];
+    else if (/^[0-9a-f]{6}$/.test(hex) || /^[0-9a-f]{3}$/.test(hex)) flags['felt-hair-color'] = '#' + (hex.length === 3 ? hex.split('').map(c => c + c).join('') : hex);
+    else throw new Error(`--felt-hair-color 无效: ${flags['felt-hair-color']}，请传颜色名或十六进制色如 #2b2833`);
+    if (flags.char === 'next03') throw new Error('--felt-hair-color 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
     if (!flags.char) flags.char = 'felt04';
   }
   if (flags['felt-face'] !== undefined) {
@@ -1025,6 +1212,25 @@ async function runMocapCommand(argv) {
     }
     flags.face = faceId;
   }
+  if (flags.hair !== undefined) {
+    const hid = String(flags.hair).toLowerCase();
+    const validHairs = ['spiky','buzz','mid','wolf','slick','curly','dreads','ekko','afro','bun','cap','beanie','none'];
+    if (!validHairs.includes(hid)) throw new Error(`--hair 无效: ${flags.hair}，可选 ${validHairs.join('、')}`);
+    flags.hair = hid;
+  }
+  if (flags['hair-color'] !== undefined) {
+    const hcid = String(flags['hair-color']).toLowerCase();
+    const validHairCols = ['black','brown','blonde','silver','navy','wine','ashgreen','pink'];
+    if (!validHairCols.includes(hcid)) throw new Error(`--hair-color 无效: ${flags['hair-color']}，可选 ${validHairCols.join('、')}`);
+    flags['hair-color'] = hcid;
+  }
+  if (flags.cap !== undefined) {
+    const raw = String(flags.cap).trim().toLowerCase();
+    const validCaps = ['red','charcoal','navy','khaki','cream','forest'];
+    if (validCaps.includes(raw)) flags.cap = raw;
+    else if (/^#?[0-9a-f]{6}$/.test(raw)) flags.cap = '#' + raw.replace(/^#/, '');
+    else throw new Error(`--cap 无效: ${flags.cap}，可选 ${validCaps.join('、')} 或六位十六进制色`);
+  }
   const inspected = inspectDirectory(pos[0]);
   if (!inspected.sourceDir) {
     throw new Error(inspected.message || `未在目录中找到可处理的动捕源文件：${path.resolve(pos[0])}`);
@@ -1036,7 +1242,7 @@ async function runMocapCommand(argv) {
   }
   let lookFile = flags['look-json'] ? path.resolve(flags['look-json']) : null;
   let tmpLookFile = null;
-  const hasLookOverrides = !!(flags.char || flags['felt-mat'] || flags['felt-suit'] || flags['felt-top'] || flags['felt-bottom'] || flags['felt-top-color'] || flags['felt-bottom-color'] || flags['felt-shoes'] !== undefined || flags['felt-face'] || flags.face || flags.art || flags.scene || flags.theme || flags.outfit || flags.top || flags.bottom || flags.footwear);
+  const hasLookOverrides = !!(flags.char || flags['felt-mat'] || flags['felt-suit'] || flags['felt-top'] || flags['felt-bottom'] || flags['felt-top-color'] || flags['felt-bottom-color'] || flags['felt-hair'] || flags['felt-hair-color'] || flags['felt-shoes'] !== undefined || flags['felt-shoe-style'] || flags['felt-shoe-color'] || flags['felt-face'] || flags.face || flags.hair || flags['hair-color'] || flags.cap || flags.art || flags.scene || flags.theme || flags.outfit || flags.top || flags.bottom || flags.footwear);
   if (hasLookOverrides) {
     let baseLook = {};
     if (lookFile) {
@@ -1052,8 +1258,25 @@ async function runMocapCommand(argv) {
     if (flags['felt-top-color']) mergedLook.feltTopColor = flags['felt-top-color'];
     if (flags['felt-bottom-color']) mergedLook.feltBottomColor = flags['felt-bottom-color'];
     if (flags['felt-shoes'] !== undefined) mergedLook.feltShoes = flags['felt-shoes'];
+    if (flags['felt-shoe-style']) mergedLook.feltShoeStyle = flags['felt-shoe-style'];
+    if (flags['felt-shoe-color']) mergedLook.feltShoeColor = flags['felt-shoe-color'];
+    if (flags['felt-hair']) mergedLook.feltHair = flags['felt-hair'];
+    if (flags['felt-hair-color']) mergedLook.feltHairColor = flags['felt-hair-color'];
     if (flags['felt-face']) mergedLook.feltFace = flags['felt-face'];
     if (flags.face) mergedLook.face = flags.face;
+    if (flags.hair || flags['hair-color'] || flags.cap) {
+      if (flags.char === 'felt04') {
+        if (flags.hair === 'buzz' || flags.hair === 'none') mergedLook.feltHair = flags.hair;
+        if (flags['hair-color']) mergedLook.feltHairColor = flags['hair-color'];
+      } else {
+        mergedLook.hair = {
+          ...(mergedLook.hair || {}),
+          ...(flags.hair ? { style: flags.hair } : {}),
+          ...(flags['hair-color'] ? { color: flags['hair-color'] } : {}),
+          ...(flags.cap ? { cap: flags.cap } : {}),
+        };
+      }
+    }
     if (flags.art) mergedLook.art = flags.art;
     const sc = flags.scene || flags.theme;
     if (sc && sc !== 'transparent') mergedLook.scene = sc;

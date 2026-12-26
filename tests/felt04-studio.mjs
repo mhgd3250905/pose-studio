@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import * as THREE from '../site/vendor/three.module.min.js';
 import { createFelt04Kinematics, STUDIO_SEGMENT_SPECS, FELT04_MAT_IDS } from '../site/felt04-character.js';
-import { palmOnlyForearmSlices, smoothKneeThighSlices, smoothKneeShinSlices, buildOverlappingPhalanges } from '../site/felt04-hands.js';
+import { palmOnlyForearmSlices, studioTrunkSlices, smoothKneeThighSlices, smoothKneeShinSlices, buildOverlappingPhalanges } from '../site/felt04-hands.js';
 import { sampleSurface, oppositeGeometry } from '../site/felt04/mannequin.js';
 import { segmentSlices } from '../site/felt04/mannequin-field.js';
 import { serve } from './harness.mjs';
@@ -33,7 +33,9 @@ console.log('[1/4] Checking 39-part watertight mesh, poly budget & exact T-pose 
   for (const s of STUDIO_SEGMENT_SPECS) {
     const slices = s.palmOnly
       ? palmOnlyForearmSlices()
-      : (s.field === 'thigh' ? smoothKneeThighSlices() : (s.field === 'knee' ? smoothKneeShinSlices() : segmentSlices(s.field)));
+      : (s.field === 'trunk' ? studioTrunkSlices()
+        : (s.field === 'thigh' ? smoothKneeThighSlices()
+          : (s.field === 'knee' ? smoothKneeShinSlices() : segmentSlices(s.field))));
     const g = sampleSurface(slices, s.part, s.bounds, s.step, s.mirror);
     forms.push(g);
     if (!s.mirror) forms.push(oppositeGeometry(g));
@@ -117,7 +119,36 @@ console.log('[1/4] Checking 39-part watertight mesh, poly budget & exact T-pose 
     const seg1 = chain[2].world.clone().sub(chain[1].world).normalize();
     assert.ok(seg1.y < 0.05 && seg1.y > -0.25, `Open digit ${k} distal segment bent abnormally: y=${seg1.y}`);
   }
-  console.log(`  OK: 39 watertight parts (${totalTris} tris), <0.05mm alignment, fingers open=${lOpen.toFixed(1)}mm / fist=${lFist.toFixed(1)}mm`);
+  // Verify periodic support-pinned 2-bone arm IK retargeting on Flare R2 keeps supporting
+  // hands glued to y=0 (0.00 mm slide, zero double-support yank) and sweeping feet clear.
+  const flareAnim = JSON.parse(readFileSync(path.resolve('site/anim/flare-arm8legs-v3r3.json'), 'utf8'));
+  const nativeRest = new THREE.Vector3(0, 0.963329, 0.0082);
+  const adapted = kin.adaptSupportAnimClip(flareAnim.frames, (v, out = new THREE.Vector3()) =>
+    out.copy(v).sub(nativeRest).multiplyScalar(kin.rootScale).add(kin.pelvisRest));
+  assert.equal(adapted?.length, flareAnim.count, 'Expected adapted clip for Flare R2');
+  let minWristY = Infinity, maxWristY = -Infinity, minAnkleY = Infinity, maxSlide = 0;
+  const lhTrack = [], rhTrack = [];
+  for (let f = 0; f < flareAnim.count; f++) {
+    const fr = flareAnim.frames[f];
+    for (const [id, q] of Object.entries(fr.q)) if (proxyBones[id]) proxyBones[id].quaternion.fromArray(q).normalize();
+    for (const [id, dq] of Object.entries(adapted[f].qDelta)) proxyBones[id].quaternion.multiply(dq).normalize();
+    proxyBones.pelvis.position.copy(adapted[f].p);
+    sync();
+    const lh = rig.byName.leftHand.world.clone(), rh = rig.byName.rightHand.world.clone();
+    lhTrack.push(lh); rhTrack.push(rh);
+    if (fr.lock?.[0]) { minWristY = Math.min(minWristY, lh.y); maxWristY = Math.max(maxWristY, lh.y); }
+    if (fr.lock?.[1]) { minWristY = Math.min(minWristY, rh.y); maxWristY = Math.max(maxWristY, rh.y); }
+    minAnkleY = Math.min(minAnkleY, rig.byName.leftFoot.world.y, rig.byName.rightFoot.world.y);
+  }
+  for (let f = 0; f < flareAnim.count; f++) {
+    const n = (f + 1) % flareAnim.count;
+    if (flareAnim.frames[f].lock?.[0] && flareAnim.frames[n].lock?.[0]) maxSlide = Math.max(maxSlide, lhTrack[f].distanceTo(lhTrack[n]) * 1000);
+    if (flareAnim.frames[f].lock?.[1] && flareAnim.frames[n].lock?.[1]) maxSlide = Math.max(maxSlide, rhTrack[f].distanceTo(rhTrack[n]) * 1000);
+  }
+  assert.ok(minWristY > 0.032 && maxWristY < 0.050, `Flare R2 locked wrist height drift: [${minWristY.toFixed(4)}, ${maxWristY.toFixed(4)}]`);
+  assert.ok(maxSlide < 0.05, `Flare R2 locked hand slid ${maxSlide.toFixed(4)} mm/frame`);
+  assert.ok(minAnkleY > 0.070, `Flare R2 sweeping ankle too close to floor: ${minAnkleY.toFixed(4)}m`);
+  console.log(`  OK: 39 watertight parts (${totalTris} tris), <0.05mm alignment, fingers open=${lOpen.toFixed(1)}mm / fist=${lFist.toFixed(1)}mm, Flare R2 slide=${maxSlide.toFixed(3)}mm wrist=[${(minWristY*1000).toFixed(1)},${(maxWristY*1000).toFixed(1)}]mm ankle>=${(minAnkleY*1000).toFixed(1)}mm`);
 }
 
 // ============================================================================
@@ -180,6 +211,7 @@ try {
   assert.equal(feltUi.caps.wardrobe, false);
   assert.equal(feltUi.caps.artStyles, false);
   assert.equal(feltUi.caps.feltMaterials, true);
+  assert.equal(feltUi.caps.hair, false);
   assert.equal(feltUi.caps.face, true);
   assert.equal(feltUi.caps.fingers, true);
   assert.equal(feltUi.caps.forefoot.leftToe, true);
@@ -238,6 +270,26 @@ try {
       shoes: s.character.feltShoes,
       face: s.character.feltFace,
     };
+    document.querySelector('#nxVrmInfo [data-felt-shoe-style="aj1-low"]')?.click();
+    await new Promise(r => requestAnimationFrame(r));
+    document.querySelector('#nxVrmInfo [data-felt-shoe-color="unc"]')?.click();
+    await new Promise(r => requestAnimationFrame(r));
+    const aj1State = {
+      shoes: s.character.feltShoes,
+      style: s.character.feltShoeStyle,
+      color: s.character.feltShoeColor,
+    };
+    document.querySelector('#nxVrmInfo [data-felt-shoe-style="puma-suede"]')?.click();
+    await new Promise(r => requestAnimationFrame(r));
+    document.querySelector('#nxVrmInfo [data-felt-shoe-color="crimson-white"]')?.click();
+    await new Promise(r => requestAnimationFrame(r));
+    const pumaState = {
+      shoes: s.character.feltShoes,
+      style: s.character.feltShoeStyle,
+      color: s.character.feltShoeColor,
+    };
+    document.querySelector('#nxVrmInfo [data-felt-shoes="off"]')?.click();
+    await new Promise(r => requestAnimationFrame(r));
     document.querySelector('#nxVrmInfo [data-felt-preset="short-set"]')?.click();
     await new Promise(r => requestAnimationFrame(r));
     document.querySelector('#nxVrmInfo [data-felt-top="long-sleeve"]')?.click();
@@ -263,9 +315,15 @@ try {
     };
     document.querySelector('#nxTabs [data-part="wear"]')?.click();
     await new Promise(r => requestAnimationFrame(r));
+    document.querySelector('#nxVrmInfo [data-felt-hair="buzz"]')?.click();
+    document.querySelector('#nxVrmInfo [data-felt-hair-color="#593b2c"]')?.click();
+    await new Promise(r => requestAnimationFrame(r));
+    const hairState = { style: s.character.feltHair, color: s.character.feltHairColor };
+    document.querySelector('#nxVrmInfo [data-felt-hair="none"]')?.click();
+    await new Promise(r => requestAnimationFrame(r));
     document.querySelector('#nxVrmInfo [data-felt-suit="bare"]')?.click();
     await new Promise(r => requestAnimationFrame(r));
-    return { onState, toggled, mixState, exprState, bareSuit: s.character.feltSuit, bareTop: s.character.feltTop, bareBottom: s.character.feltBottom };
+    return { onState, toggled, aj1State, pumaState, mixState, exprState, hairState, bareSuit: s.character.feltSuit, bareTop: s.character.feltTop, bareBottom: s.character.feltBottom };
   });
   assert.equal(appCheck.onState.suit, 'bruce-lee');
   assert.equal(appCheck.onState.shoes, true);
@@ -273,6 +331,12 @@ try {
   assert.ok(appCheck.onState.hud.includes('李小龙'), `Unexpected HUD suit badge: ${appCheck.onState.hud}`);
   assert.equal(appCheck.toggled.shoes, false);
   assert.equal(appCheck.toggled.face, 'none');
+  assert.equal(appCheck.aj1State.shoes, true);
+  assert.equal(appCheck.aj1State.style, 'aj1-low');
+  assert.equal(appCheck.aj1State.color, 'unc');
+  assert.equal(appCheck.pumaState.shoes, true);
+  assert.equal(appCheck.pumaState.style, 'puma-suede');
+  assert.equal(appCheck.pumaState.color, 'crimson-white');
   assert.equal(appCheck.mixState.suit, 'bare');
   assert.equal(appCheck.mixState.top, 'long-sleeve');
   assert.equal(appCheck.mixState.bottom, 'shorts');
@@ -283,6 +347,8 @@ try {
   assert.equal(appCheck.exprState.feltFace, 'bead');
   assert.equal(appCheck.exprState.faceExpr.eye, 'happy');
   assert.equal(appCheck.exprState.faceExpr.mouth, 'grin');
+  assert.equal(appCheck.hairState.style, 'buzz');
+  assert.equal(appCheck.hairState.color, '#593b2c');
   assert.equal(appCheck.bareSuit, 'bare');
   assert.equal(appCheck.bareTop, 'none');
   assert.equal(appCheck.bareBottom, 'none');
@@ -411,8 +477,142 @@ try {
   assert.equal(directBoot.kind, 'felt04', 'Direct ?char=felt04 URL should boot into Next 04');
   assert.equal(directBoot.feltMaterial, 'sculpt-clay', 'Direct ?feltMat=sculpt-clay URL should restore material');
 
+  // 2C. Flare R2 Next 04 keyframe lifecycle: purge stale pre-v2 keys & pre-canon draft,
+  //     canonical round-trip across reload, canonical saveKey (no baked arm/pelvis offset),
+  //     and delete/clear + replay never regenerating the blue diamond.
+  await page.evaluate(() => {
+    localStorage.setItem('next:ps-keys-flare-arm8legs-front-r2-v3r3', JSON.stringify({
+      k: { 58: { q: { pelvis: [0, 0, 0.25, 0.9682] }, p: [0, 0.65, 0] } },
+      R: 8, G: 24, t: Date.now() - 10000,
+    }));
+    localStorage.setItem('next:next03:ps4-active-char', JSON.stringify({ kind: 'felt04', id: 'felt04', name: 'Next 04 · 零接缝毛毡' }));
+  });
+  await page.goto(baseUrl + '?studio=next&anim=flare-arm8legs&mobile=0', { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.waitForFunction(() => window.__poseStudio?.ready && window.__poseStudio?.character?.current?.kind === 'felt04', null, { timeout: 45000 });
+  // Inject a pre-canon felt04 draft from the live exported code (missing canon:1) & reload to verify purge
+  const staleCheck = await page.evaluate(() => {
+    const s = window.__poseStudio;
+    const marksAfterPurge = document.querySelectorAll('#kfMarks i').length;
+    const rawKey = localStorage.getItem('next:ps-keys-flare-arm8legs-front-r2-v3r3');
+    // Seed a legacy pre-canon felt04 draft (without canon:1)
+    localStorage.setItem('next:next03:ps4-draft', JSON.stringify({
+      code: s.exportCode(), base: 'flare-arm8legs', charRef: { kind: 'felt04', id: 'felt04', name: 'Next 04' }, dirty: false, t: Date.now(),
+    }));
+    return { marksAfterPurge, rawKey };
+  });
+  assert.equal(staleCheck.marksAfterPurge, 0, 'Pre-v2 corrupted Flare R2 keys must be purged on load');
+  assert.equal(staleCheck.rawKey, null, 'Pre-v2 Flare R2 key store entry should be removed');
+
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.waitForFunction(() => window.__poseStudio?.ready && window.__poseStudio?.character?.current?.kind === 'felt04', null, { timeout: 45000 });
+  const kfLifecycle = await page.evaluate(async () => {
+    const s = window.__poseStudio;
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const marksAfterDraftPurge = document.querySelectorAll('#kfMarks i').length;
+    // Play & pause cleanly: must NOT auto-create any keyframe
+    document.getElementById('tlPlay').click();
+    await wait(260);
+    document.getElementById('tlPlay').click();
+    await wait(60);
+    const marksAfterPlayClean = document.querySelectorAll('#kfMarks i').length;
+
+    // Scrub to frame 58 with NO edits, wait for canonical draft auto-save
+    const sl = document.getElementById('tlSlider');
+    sl.value = '58';
+    sl.dispatchEvent(new Event('input', { bubbles: true }));
+    sl.dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(850);
+    const savedDraft = JSON.parse(localStorage.getItem('next:next03:ps4-draft') || 'null');
+    return { marksAfterDraftPurge, marksAfterPlayClean, draftCanon: savedDraft?.canon, draftAnimId: savedDraft?.animId };
+  });
+  assert.equal(kfLifecycle.marksAfterDraftPurge, 0, 'Pre-canon felt04 draft must not spawn keyframes');
+  assert.equal(kfLifecycle.marksAfterPlayClean, 0, 'Clean playback must not spawn phantom keyframes');
+  assert.equal(kfLifecycle.draftCanon, 1, 'New drafts must be tagged canon: 1');
+  assert.equal(kfLifecycle.draftAnimId, 'flare-arm8legs-front-r2');
+
+  // Reload with canonical unedited frame-58 draft -> play -> STILL 0 keyframes!
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.waitForFunction(() => window.__poseStudio?.ready && window.__poseStudio?.character?.current?.kind === 'felt04', null, { timeout: 45000 });
+  const roundTripKf = await page.evaluate(async () => {
+    const s = window.__poseStudio;
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const frameAfterReload = Number(document.getElementById('tlSlider').value);
+    const editInfoAfterReload = document.getElementById('editInfo')?.textContent;
+    const movedAfterReload = s.agent.inspect().moved;
+    document.getElementById('tlPlay').click();
+    await wait(240);
+    document.getElementById('tlPlay').click();
+    await wait(60);
+    const marksAfterReloadPlay = document.querySelectorAll('#kfMarks i').length;
+
+    // Intentionally edit ONLY head on frame 58, save keyframe, verify ONLY head stored (no arm/pelvis offset!)
+    const sl = document.getElementById('tlSlider');
+    sl.value = '58';
+    sl.dispatchEvent(new Event('input', { bubbles: true }));
+    sl.dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(40);
+    s.bones.head.rotation.y += 0.45;
+    document.getElementById('kfSave').click();
+    await wait(60);
+    const marksAfterSave = document.querySelectorAll('#kfMarks i').length;
+    const storedAfterSave = JSON.parse(localStorage.getItem('next:ps-keys-flare-arm8legs-front-r2-v3r3') || 'null');
+
+    // Delete via #kfDel + confirm dialog -> click Play -> MUST STAY 0!
+    document.getElementById('kfDel').click();
+    await wait(40);
+    [...document.querySelectorAll('#modalBtns button')].find(b => b.textContent.includes('删除'))?.click();
+    await wait(60);
+    const marksAfterDel = document.querySelectorAll('#kfMarks i').length;
+    const editInfoAfterDel = document.getElementById('editInfo')?.textContent;
+    const movedAfterDel = s.agent.inspect().moved;
+    document.getElementById('tlPlay').click();
+    await wait(240);
+    document.getElementById('tlPlay').click();
+    await wait(60);
+    const marksAfterDelPlay = document.querySelectorAll('#kfMarks i').length;
+
+    // Re-create on frame 58, clear via #kfClear -> click Play -> MUST STAY 0!
+    sl.value = '58';
+    sl.dispatchEvent(new Event('input', { bubbles: true }));
+    sl.dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(40);
+    s.bones.head.rotation.y += 0.45;
+    document.getElementById('kfSave').click();
+    await wait(60);
+    document.getElementById('kfClear').click();
+    await wait(40);
+    [...document.querySelectorAll('#modalBtns button')].find(b => b.textContent.includes('清空'))?.click();
+    await wait(60);
+    document.getElementById('tlPlay').click();
+    await wait(240);
+    document.getElementById('tlPlay').click();
+    await wait(60);
+    const marksAfterClearPlay = document.querySelectorAll('#kfMarks i').length;
+
+    return {
+      frameAfterReload, editInfoAfterReload, movedAfterReload, marksAfterReloadPlay,
+      marksAfterSave, storedV: storedAfterSave?.v,
+      savedQKeys: Object.keys(storedAfterSave?.k?.['58']?.q || {}),
+      savedHasP: !!storedAfterSave?.k?.['58']?.p,
+      marksAfterDel, editInfoAfterDel, movedAfterDel, marksAfterDelPlay, marksAfterClearPlay,
+    };
+  });
+  assert.equal(roundTripKf.frameAfterReload, 58, `Canonical draft should restore frame 58, got ${roundTripKf.frameAfterReload}`);
+  assert.equal(roundTripKf.editInfoAfterReload, '和底版一样', `Unedited canonical Next 04 draft must not drift: ${roundTripKf.editInfoAfterReload}`);
+  assert.deepEqual(roundTripKf.movedAfterReload, [], `Unedited canonical Next 04 draft must have 0 moved joints, got ${roundTripKf.movedAfterReload}`);
+  assert.equal(roundTripKf.marksAfterReloadPlay, 0, 'Playing after canonical draft reload must NOT spawn a keyframe');
+  assert.equal(roundTripKf.marksAfterSave, 1, 'Manual saveKey must create 1 keyframe');
+  assert.equal(roundTripKf.storedV, 2, 'Stored Flare R2 keys must carry v: 2');
+  assert.deepEqual(roundTripKf.savedQKeys, ['head'], `Next 04 saveKey must store ONLY edited joints (head), got ${roundTripKf.savedQKeys}`);
+  assert.equal(roundTripKf.savedHasP, false, 'Next 04 saveKey must NOT bake adaptSupportAnimClip pelvis lift into keyframe');
+  assert.equal(roundTripKf.marksAfterDel, 0, 'delKey must clear the keyframe marker');
+  assert.equal(roundTripKf.editInfoAfterDel, '和底版一样', `delKey must revert live bones: ${roundTripKf.editInfoAfterDel}`);
+  assert.deepEqual(roundTripKf.movedAfterDel, [], `delKey must leave 0 moved joints, got ${roundTripKf.movedAfterDel}`);
+  assert.equal(roundTripKf.marksAfterDelPlay, 0, 'Playing after delKey must NEVER regenerate the deleted keyframe');
+  assert.equal(roundTripKf.marksAfterClearPlay, 0, 'Playing after kfClear must NEVER regenerate cleared keyframes');
+
   assert.equal(pageErrors.length, 0, `Page errors detected:\n${pageErrors.join('\n')}`);
-  console.log(`  OK: UI switch, gpuPick (${picked.join(',')}), grounding, felt-stage, transparent, cached switch (${Math.round(roundTrip.cachedMs)}ms), direct ?char=felt04`);
+  console.log(`  OK: UI switch, gpuPick (${picked.join(',')}), grounding, felt-stage, transparent, cached switch (${Math.round(roundTrip.cachedMs)}ms), direct ?char=felt04, Flare R2 keyframe lifecycle`);
 } finally {
   await browser.close();
   server.close();
@@ -440,6 +640,7 @@ assert.ok(Array.isArray(schemaRes.schema.feltMaterials) && schemaRes.schema.felt
 assert.ok(Array.isArray(schemaRes.schema.feltSuits) && schemaRes.schema.feltSuits.some(s => s.startsWith('bruce-lee')), 'schema should advertise bruce-lee feltSuit');
 assert.ok(Array.isArray(schemaRes.schema.feltTops) && schemaRes.schema.feltTops.some(s => s.startsWith('short-sleeve')) && schemaRes.schema.feltTops.some(s => s.startsWith('long-sleeve')), 'schema should advertise feltTops');
 assert.ok(Array.isArray(schemaRes.schema.feltBottoms) && schemaRes.schema.feltBottoms.some(s => s.startsWith('shorts')) && schemaRes.schema.feltBottoms.some(s => s.startsWith('long-pants')), 'schema should advertise feltBottoms');
+assert.ok(Array.isArray(schemaRes.schema.feltShoeStyles) && schemaRes.schema.feltShoeStyles.length === 4, 'schema should advertise 4 feltShoeStyles');
 
 const airOut = path.join(OUT_DIR, 'cli-airchair.png');
 const airInspect = path.join(OUT_DIR, 'cli-airchair-inspect.png');
@@ -479,6 +680,8 @@ const animRes = runCli([
   'animate', 'skills/pose-studio/references/webster-flip.json',
   '--char', 'felt04', '--felt-top', 'short-sleeve', '--felt-bottom', 'shorts',
   '--felt-top-color', '#c2483c', '--felt-bottom-color', '#282e38',
+  '--felt-shoe-style', 'puma-suede', '--felt-shoe-color', 'crimson-white',
+  '--felt-hair', 'buzz', '--felt-hair-color', '#593b2c',
   '--face', 'laugh',
   '--theme', 'felt-stage', '--no-daemon',
   '--strip', flipStrip,
@@ -489,6 +692,11 @@ assert.equal(animRes.look.feltTop, 'short-sleeve');
 assert.equal(animRes.look.feltBottom, 'shorts');
 assert.equal(animRes.look.feltTopColor, '#c2483c');
 assert.equal(animRes.look.feltBottomColor, '#282e38');
+assert.equal(animRes.look.feltShoes, true);
+assert.equal(animRes.look.feltShoeStyle, 'puma-suede');
+assert.equal(animRes.look.feltShoeColor, 'crimson-white');
+assert.equal(animRes.look.feltHair, 'buzz');
+assert.equal(animRes.look.feltHairColor, '#593b2c');
 assert.equal(animRes.look.feltFace, 'bead');
 assert.equal(animRes.look.face.preset, 'laugh');
 assert.equal(animRes.look.face.eye, 'happy');

@@ -289,13 +289,18 @@ html[lang=en] #stage[aria-busy=true]::after { content:'Preparing style…' }
 .nx-felt-grow { display:flex;align-items:center;gap:6px }
 .nx-felt-glab { font-size:11px;font-weight:650;color:var(--text-2);width:26px;flex:none }
 .nx-felt-segs { flex:1;display:grid;grid-template-columns:repeat(3,1fr);gap:4px }
+.nx-felt-segs2 { grid-template-columns:repeat(2,1fr) }
 .nx-felt-seg { height:26px;padding:0 4px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--text-2);font-size:11px;font-weight:600;cursor:pointer;transition:border-color .15s,background .15s,color .15s }
 .nx-felt-seg:hover { border-color:var(--border-2);color:var(--text) }
 .nx-felt-seg.on { border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,var(--surface));color:var(--accent-text) }
 .nx-felt-colpick { position:relative;width:24px;height:24px;flex:none;border-radius:50%;background:var(--c,#355c87);border:2px solid rgba(255,255,255,.35);box-shadow:0 1px 3px rgba(0,0,0,.35);cursor:pointer;overflow:hidden }
 .nx-felt-colpick input { position:absolute;inset:-6px;width:36px;height:36px;opacity:0;cursor:pointer }
 .nx-felt-dots { display:flex;align-items:center;gap:6px;padding-left:32px;margin-top:-2px }
+.nx-felt-sdots { flex:1;padding-left:0;margin-top:0;flex-wrap:wrap }
+.nx-felt-shoes-row { display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px }
+.nx-felt-shoes-row .nx-felt-seg { padding:0 2px;font-size:10.5px }
 .nx-felt-dot { width:17px;height:17px;padding:0;border-radius:50%;background:var(--c);border:1.5px solid rgba(255,255,255,.24);cursor:pointer;transition:transform .12s,border-color .12s,box-shadow .12s }
+.nx-felt-sdot { width:20px;height:20px }
 .nx-felt-dot:hover { transform:scale(1.14);border-color:rgba(255,255,255,.7) }
 .nx-felt-dot.on { border-color:#fff;box-shadow:0 0 0 2px var(--accent);transform:scale(1.08) }
 .nx-felt-chip { height:30px;padding:0 8px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text-2);font-size:11.5px;font-weight:600;cursor:pointer;transition:border-color .15s,background .15s,color .15s }

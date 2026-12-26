@@ -2,8 +2,8 @@
 // cpu：纯 CPU（rom.js 表驱动边界、方向、幂等、镜像、连续性、联动、无损改写、底版冲突快照、训练者档、正在改的关节让步）
 // page：页面（默认开/偏好、膝不能反折、肘不能侧弯、关开关自由、开时夹回可撤销、超限底版原样+标红、时间轴超限帧、分享码新旧互读、
 //       训练者档、滑块动态范围、IK 夹后重解、支撑点补偿、手机端）。一次只开一个无头 Chromium。
-import fs from 'node:fs'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
-const here = path.dirname(decodeURIComponent(new URL(import.meta.url).pathname));
+import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath, pathToFileURL } from 'node:url';
+const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(process.argv[2] || path.join(here, '../site')), out = process.argv[3] || 'tests/out/rom', part = process.argv[4] || 'all';
 fs.mkdirSync(out, { recursive: true });
 const N = await import(pathToFileURL(path.join(root, 'rom.js')).href);

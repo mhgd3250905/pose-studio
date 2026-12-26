@@ -24,6 +24,16 @@ import {
   FELT04_TOP_SWATCHES,
   FELT04_BOTTOM_SWATCHES,
   FELT04_FACE_IDS,
+  FELT04_HAIRS,
+  FELT04_HAIR_IDS,
+  FELT04_HAIR_MAP,
+  FELT04_DEFAULT_HAIR_COLOR,
+  FELT04_HAIR_SWATCHES,
+  FELT04_SHOE_STYLES,
+  FELT04_SHOE_STYLE_IDS,
+  FELT04_SHOE_STYLE_MAP,
+  FELT04_SHOE_COLORWAYS,
+  FELT04_DEFAULT_SHOE_STYLE,
   FELT04_SUIT_GLSL,
   normalizeFelt04Material,
   normalizeFelt04Suit,
@@ -31,6 +41,10 @@ import {
   normalizeFelt04Bottom,
   normalizeFelt04Hex,
   normalizeFelt04Face,
+  normalizeFelt04Hair,
+  normalizeFelt04HairColor,
+  normalizeFelt04ShoeStyle,
+  resolveFelt04ShoePalette,
 } from './felt04-materials.js';
 
 export {
@@ -41,9 +55,14 @@ export {
   FELT04_DEFAULT_TOP_COLOR, FELT04_DEFAULT_BOTTOM_COLOR,
   FELT04_TOP_SWATCHES, FELT04_BOTTOM_SWATCHES,
   FELT04_FACE_IDS,
+  FELT04_HAIRS, FELT04_HAIR_IDS, FELT04_HAIR_MAP,
+  FELT04_DEFAULT_HAIR_COLOR, FELT04_HAIR_SWATCHES,
+  FELT04_SHOE_STYLES, FELT04_SHOE_STYLE_IDS, FELT04_SHOE_STYLE_MAP,
+  FELT04_SHOE_COLORWAYS, FELT04_DEFAULT_SHOE_STYLE,
   normalizeFelt04Material, normalizeFelt04Suit,
   normalizeFelt04Top, normalizeFelt04Bottom, normalizeFelt04Hex,
-  normalizeFelt04Face,
+  normalizeFelt04Face, normalizeFelt04Hair, normalizeFelt04HairColor,
+  normalizeFelt04ShoeStyle, resolveFelt04ShoePalette,
 };
 
 const V3 = THREE.Vector3;
@@ -54,6 +73,20 @@ const r4 = x => Math.round(x * 1e4) / 1e4;
 
 export const FELT04_CHAR_ID = 'felt04';
 export const FELT04_CHAR_NAME = 'Next 04 毛毡';
+export const FELT04_STUDIO_HIP_Y = 883;
+
+// Lower Studio Next 04 hip pivot from R89's 910 mm to 883 mm (Δy = -27 mm) so a 90° lifted
+// thigh's lower edge (883 - 80 = 803 mm) aligns flush with the trunk bottom (803 mm) with
+// zero standing change and zero protruding crotch lump. Idempotent across repeated calls.
+function lowerStudioHipPivots(rig) {
+  const pelvisRest = rig.byName.pelvis.rest;
+  for (const s of rig.sides) {
+    s.thigh.rest.y = FELT04_STUDIO_HIP_Y;
+    s.thigh.bone.position.copy(s.thigh.rest).sub(pelvisRest).multiplyScalar(0.001);
+    s.knee.bone.position.copy(s.knee.rest).sub(s.thigh.rest).multiplyScalar(0.001);
+  }
+  rig.update();
+}
 
 // Lightweight Euler=2 watertight marching steps (mm) paired with palm-only forearm,
 // flush-knee / sculpted-foot lower limbs, and 30 analytical overlapping phalanges:
@@ -224,6 +257,7 @@ const BUILTIN_HAND_POSES = {
 };
 
 export function createFelt04Kinematics(rig = createRig(), nativePelvisRest = null) {
+  lowerStudioHipPivots(rig);
   const R0 = computeRestBasis(rig);
   const R0Inv = Object.fromEntries(Object.entries(R0).map(([k, q]) => [k, q.clone().invert()]));
 
@@ -427,6 +461,239 @@ export function createFelt04Kinematics(rig = createRig(), nativePelvisRest = nul
     rig.update();
   }
 
+  // Precompute periodic support-hand-pinned retargeting ({ p, qDelta }) for non-native
+  // playback of Studio animations carrying per-frame hand locks (e.g. Thomas Flare R2):
+  //   1) Wide-filtered periodic pelvis orbit removes any double-support horizontal twitch
+  //   2) Reach-safe height lift places planted palms flush on y = 0 with >85 mm ankle clearance
+  //   3) Analytical 2-bone arm IK pins locked wrists to fixed stage anchors (0.00 mm slide)
+  //      and fades arm quaternion deltas cleanly over 12 unlocked frames (zero takeoff/landing snap).
+  const _supportAnimCache = new WeakMap();
+  const _palmSamples = [1, -1].map(s => {
+    const side = rig.sides[s === 1 ? 1 : 0];
+    const pts = [
+      { j: side.wrist, off: new V3(s * 14, -22, 8) },
+      { j: side.wrist, off: new V3(s * 24, -65, 22) },
+      { j: side.wrist, off: new V3(s * -10, -24, -8) },
+      { j: side.wrist, off: new V3(s * 18, -38, -14) },
+    ];
+    for (let k = 0; k < 5; k++) {
+      pts.push({ j: side.digits[k][0], off: new V3(0, 0, 0) });
+      pts.push({ j: side.digits[k][2], off: new V3(0, -18, 0) });
+    }
+    return pts;
+  });
+  const _pv = new V3();
+  function _minPalmY(pts) {
+    let m = Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const { j, off } = pts[i];
+      _pv.copy(off).applyQuaternion(rig.rotations[j.index]);
+      const y = j.world.y + _pv.y * 0.001;
+      if (y < m) m = y;
+    }
+    return m;
+  }
+  function _solveArmIK2(side, targetWorld) {
+    const uBone = proxyBones[side + 'UpperArm'];
+    const fBone = proxyBones[side + 'Forearm'];
+    const hBone = proxyBones[side + 'Hand'];
+    proxyBones.pelvis.updateMatrixWorld(true);
+    const pS = uBone.getWorldPosition(new V3());
+    const pE = fBone.getWorldPosition(new V3());
+    const pW = hBone.getWorldPosition(new V3());
+    const qWOrig = hBone.getWorldQuaternion(new Q4());
+    const L1 = pS.distanceTo(pE), L2 = pE.distanceTo(pW);
+    const toT = targetWorld.clone().sub(pS);
+    const rawDist = toT.length();
+    const dist = THREE.MathUtils.clamp(rawDist, Math.abs(L1 - L2) + 1e-4, (L1 + L2) - 5e-4);
+    const dir = toT.clone().divideScalar(rawDist || 1);
+
+    const curSW = pW.clone().sub(pS).normalize();
+    const pole = pE.clone().sub(pS);
+    pole.addScaledVector(curSW, -pole.dot(curSW));
+    if (pole.lengthSq() < 1e-8) pole.set(0, 0, -1).applyQuaternion(uBone.getWorldQuaternion(new Q4()));
+    pole.addScaledVector(dir, -pole.dot(dir));
+    if (pole.lengthSq() < 1e-8) pole.set(0, 1, 0).cross(dir);
+    pole.normalize();
+
+    const cosA = THREE.MathUtils.clamp((L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist), -1, 1);
+    const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+    const newE = pS.clone().addScaledVector(dir, L1 * cosA).addScaledVector(pole, L1 * sinA);
+
+    const dqU = new Q4().setFromUnitVectors(pE.clone().sub(pS).normalize(), newE.clone().sub(pS).normalize());
+    const uParQ = uBone.parent.getWorldQuaternion(new Q4());
+    uBone.quaternion.copy(uParQ.clone().invert().multiply(dqU.multiply(uBone.getWorldQuaternion(new Q4())))).normalize();
+    uBone.updateMatrixWorld(true);
+
+    const pW2 = hBone.getWorldPosition(new V3()), pE2 = fBone.getWorldPosition(new V3());
+    const dqF = new Q4().setFromUnitVectors(pW2.clone().sub(pE2).normalize(), targetWorld.clone().sub(pE2).normalize());
+    const fParQ = fBone.parent.getWorldQuaternion(new Q4());
+    fBone.quaternion.copy(fParQ.clone().invert().multiply(dqF.multiply(fBone.getWorldQuaternion(new Q4())))).normalize();
+    fBone.updateMatrixWorld(true);
+
+    const hParQ = hBone.parent.getWorldQuaternion(new Q4());
+    hBone.quaternion.copy(hParQ.clone().invert().multiply(qWOrig)).normalize();
+    hBone.updateMatrixWorld(true);
+  }
+
+  function adaptSupportAnimClip(frames, studioAbsToChar) {
+    if (!Array.isArray(frames) || frames.length < 2) return null;
+    if (_supportAnimCache.has(frames)) return _supportAnimCache.get(frames);
+    let hasL = false, hasR = false;
+    for (let i = 0; i < frames.length; i++) {
+      const lk = frames[i]?.lock;
+      if (!lk) continue;
+      if (lk[0]) hasL = true;
+      if (lk[1]) hasR = true;
+    }
+    if (!hasL && !hasR) { _supportAnimCache.set(frames, null); return null; }
+
+    const savedP = proxyBones.pelvis.position.clone();
+    const savedQ = {};
+    for (const id of STUDIO_ORDERED) savedQ[id] = proxyBones[id].quaternion.clone();
+
+    const N = frames.length;
+    const raw = new Array(N);
+    const spanSum = new V3();
+    let spanCount = 0, dropL = 0, nL = 0, dropR = 0, nR = 0;
+    const tmpAbs = new V3();
+    for (let f = 0; f < N; f++) {
+      const fr = frames[f];
+      for (const id of STUDIO_ORDERED) {
+        const q = fr.q?.[id];
+        if (q) proxyBones[id].quaternion.fromArray(q).normalize();
+        else proxyBones[id].quaternion.identity();
+      }
+      const p0 = studioAbsToChar(tmpAbs.fromArray(fr.p), new V3());
+      proxyBones.pelvis.position.copy(p0);
+      sync();
+      const lh = rig.byName.leftHand.world.clone();
+      const rh = rig.byName.rightHand.world.clone();
+      const lhMin = _minPalmY(_palmSamples[0]);
+      const rhMin = _minPalmY(_palmSamples[1]);
+      const lk = fr.lock || [0, 0];
+      if (lk[0] && lk[1]) { spanSum.add(lh).sub(rh); spanCount++; }
+      if (lk[0]) { dropL += lh.y - lhMin; nL++; }
+      if (lk[1]) { dropR += rh.y - rhMin; nR++; }
+      raw[f] = { lock: lk, p0, lh, rh, lhMin, rhMin };
+    }
+
+    // +0.010 m accounts for Next 04's fleshy palm-pad & phalanx thickness below bone sample points.
+    const PALM_PAD_Y = 0.010;
+    const avgSpan = spanCount > 0 ? spanSum.divideScalar(spanCount) : new V3(0.46, 0, 0);
+    const anchorL = new V3(avgSpan.x * 0.5, (nL ? dropL / nL : 0.035) + PALM_PAD_Y, avgSpan.z * 0.5);
+    const anchorR = new V3(-avgSpan.x * 0.5, (nR ? dropR / nR : 0.035) + PALM_PAD_Y, -avgSpan.z * 0.5);
+
+    // Broad periodic XZ smoothing (sigma=12) keeps pelvis glide completely free of sideways
+    // double-support yanks, while Y smoothing (sigma=3) tracks natural torso elevation.
+    const rawDelta = raw.map(r => {
+      const [l, ri] = r.lock;
+      const wl = (l && !ri) ? 1 : (!l && ri) ? 0 : 0.5, wr = 1 - wl;
+      return new V3(
+        wl * (anchorL.x - r.lh.x) + wr * (anchorR.x - r.rh.x),
+        -(wl * r.lhMin + wr * r.rhMin) + PALM_PAD_Y,
+        wl * (anchorL.z - r.lh.z) + wr * (anchorR.z - r.rh.z),
+      );
+    });
+    const pelPos = raw.map((r, f) => {
+      let sx = 0, sz = 0, wx = 0, sy = 0, wy = 0;
+      for (let k = -30; k <= 30; k++) {
+        const d = rawDelta[(f + k + N) % N];
+        const gxz = Math.exp(-(k * k) / 288);
+        sx += d.x * gxz; sz += d.z * gxz; wx += gxz;
+        if (Math.abs(k) <= 9) {
+          const gy = Math.exp(-(k * k) / 18);
+          sy += d.y * gy; wy += gy;
+        }
+      }
+      return r.p0.clone().add(new V3(sx / wx, sy / wy, sz / wx));
+    });
+
+    // Smoothly lower pelvis by any tiny over-extension so locked arms always reach anchors cleanly.
+    const armLen = proxyBones.leftForearm.position.length() + proxyBones.leftHand.position.length();
+    const stretch = new Float64Array(N);
+    for (let f = 0; f < N; f++) {
+      const fr = frames[f];
+      for (const id of STUDIO_ORDERED) {
+        const q = fr.q?.[id];
+        if (q) proxyBones[id].quaternion.fromArray(q).normalize();
+        else proxyBones[id].quaternion.identity();
+      }
+      proxyBones.pelvis.position.copy(pelPos[f]);
+      proxyBones.pelvis.updateMatrixWorld(true);
+      let over = 0;
+      if (fr.lock?.[0]) over = Math.max(over, proxyBones.leftUpperArm.getWorldPosition(_pv).distanceTo(anchorL) - (armLen - 0.004));
+      if (fr.lock?.[1]) over = Math.max(over, proxyBones.rightUpperArm.getWorldPosition(_pv).distanceTo(anchorR) - (armLen - 0.004));
+      stretch[f] = over;
+    }
+    for (let f = 0; f < N; f++) {
+      let s = 0, w = 0;
+      for (let k = -6; k <= 6; k++) { const g = Math.exp(-(k * k) / 8); s += stretch[(f + k + N) % N] * g; w += g; }
+      pelPos[f].y -= Math.max(stretch[f], s / w);
+    }
+
+    // Solve exact 2-bone arm IK deltas on locked frames so planted hands have 0.00 mm slide.
+    const armKeys = ['leftUpperArm', 'leftForearm', 'leftHand', 'rightUpperArm', 'rightForearm', 'rightHand'];
+    const lockDeltas = Array.from({ length: N }, () => ({}));
+    for (let f = 0; f < N; f++) {
+      const fr = frames[f];
+      for (const id of STUDIO_ORDERED) {
+        const q = fr.q?.[id];
+        if (q) proxyBones[id].quaternion.fromArray(q).normalize();
+        else proxyBones[id].quaternion.identity();
+      }
+      const q0 = {};
+      for (const k of armKeys) q0[k] = proxyBones[k].quaternion.clone();
+      proxyBones.pelvis.position.copy(pelPos[f]);
+      if (fr.lock?.[0]) _solveArmIK2('left', anchorL);
+      if (fr.lock?.[1]) _solveArmIK2('right', anchorR);
+      for (const [si, side] of [[0, 'left'], [1, 'right']]) {
+        if (!fr.lock?.[si]) continue;
+        for (const part of ['UpperArm', 'Forearm', 'Hand']) {
+          const k = side + part;
+          lockDeltas[f][k] = q0[k].clone().invert().multiply(proxyBones[k].quaternion).normalize();
+        }
+      }
+    }
+
+    // Smoothly fade quaternion deltas back to Identity across 12 unlocked frames at takeoff & landing.
+    const I = new Q4();
+    const FADE = 12;
+    const out = Array.from({ length: N }, (_, f) => ({ p: pelPos[f], qDelta: {} }));
+    for (const [si, side] of [[0, 'left'], [1, 'right']]) {
+      const keys = [side + 'UpperArm', side + 'Forearm', side + 'Hand'];
+      for (let f = 0; f < N; f++) {
+        if (frames[f].lock?.[si]) {
+          for (const k of keys) out[f].qDelta[k] = lockDeltas[f][k];
+          continue;
+        }
+        let backK = 0, fwdK = 0;
+        for (let k = 1; k <= FADE; k++) { if (frames[(f - k + N) % N].lock?.[si]) { backK = k; break; } }
+        for (let k = 1; k <= FADE; k++) { if (frames[(f + k) % N].lock?.[si]) { fwdK = k; break; } }
+        if (!backK && !fwdK) continue;
+        for (const k of keys) {
+          const dq = I.clone();
+          if (backK && (!fwdK || backK <= fwdK)) {
+            const t = 1 - backK / (FADE + 1);
+            dq.slerp(lockDeltas[(f - backK + N) % N][k], t * t * (3 - 2 * t));
+          } else {
+            const t = 1 - fwdK / (FADE + 1);
+            dq.slerp(lockDeltas[(f + fwdK) % N][k], t * t * (3 - 2 * t));
+          }
+          out[f].qDelta[k] = dq;
+        }
+      }
+    }
+
+    // Restore live proxy pose cleanly.
+    proxyBones.pelvis.position.copy(savedP);
+    for (const id of STUDIO_ORDERED) proxyBones[id].quaternion.copy(savedQ[id]);
+    sync();
+
+    _supportAnimCache.set(frames, out);
+    return out;
+  }
+
   // Surface landmarks (metres, in T-pose proxy local coordinates).
   const tip = {
     head: [0, 0.231, -0.015],
@@ -474,6 +741,7 @@ export function createFelt04Kinematics(rig = createRig(), nativePelvisRest = nul
     sync,
     applyFingers,
     applyHands,
+    adaptSupportAnimClip,
   };
 }
 
@@ -622,7 +890,7 @@ function buildFelt04PickingAndSampling(rig, model, JIDX) {
     addPickCapsule(side + 'UpperArm', side + 'UpperArm', [s * 180, 1396, -8], [s * 220, 1134, -19], 54, 58);
     addPickCapsule(side + 'Forearm', side + 'Forearm', [s * 220, 1134, -19], [s * 247, 880, 19], 40, 40);
     addPickCapsule(side + 'Hand', side + 'Hand', [s * 247, 880, 19], [s * 265, 700, 48], 42, 46);
-    addPickCapsule(side + 'Thigh', side + 'Thigh', [s * 85, 910, -8], [s * 104, 494, 10], 82, 92);
+    addPickCapsule(side + 'Thigh', side + 'Thigh', [s * 85, FELT04_STUDIO_HIP_Y, -8], [s * 104, 494, 10], 82, 92);
     addPickCapsule(side + 'Shin', side + 'Shin', [s * 104, 494, 10], [s * 131, 76, 0], 56, 62);
     addPickCapsule(side + 'Foot', side + 'Foot', [s * 131, 45, -18], [s * 148, 36, 125], 45, 42);
     addPickCapsule(side + 'Toe', side + 'Toe', [s * 151, 22, 125], [s * 158, 18, 196], 48, 24);
@@ -739,7 +1007,7 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
       { segmentSlices },
       { surfacePile },
       { bindStudy },
-      { palmOnlyForearmSlices, smoothKneeThighSlices, smoothKneeShinSlices, buildOverlappingPhalanges, lockPalmWeightsToWrist, createExtendedJointLight },
+      { palmOnlyForearmSlices, studioTrunkSlices, smoothKneeThighSlices, smoothKneeShinSlices, buildOverlappingPhalanges, lockPalmWeightsToWrist, createExtendedJointLight },
       { createSeamFusingMaterial },
       { buildFelt04Sneakers, buildFelt04ComicFace },
     ] = await Promise.all([
@@ -756,7 +1024,9 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
     for (const s of STUDIO_SEGMENT_SPECS) {
       const slices = s.palmOnly
         ? palmOnlyForearmSlices()
-        : (s.field === 'thigh' ? smoothKneeThighSlices() : (s.field === 'knee' ? smoothKneeShinSlices() : segmentSlices(s.field)));
+        : (s.field === 'trunk' ? studioTrunkSlices()
+          : (s.field === 'thigh' ? smoothKneeThighSlices()
+            : (s.field === 'knee' ? smoothKneeShinSlices() : segmentSlices(s.field))));
       const g = sampleSurface(slices, s.part, s.bounds, s.step, s.mirror);
       // Soften excessive baked foot-sole AO slightly so both body surface & 3.5 mm wool strands
       // stay clean without dark smudges when grounded on light mats.
@@ -802,7 +1072,11 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
     let activeTopColor = FELT04_DEFAULT_TOP_COLOR;
     let activeBottomColor = FELT04_DEFAULT_BOTTOM_COLOR;
     let activeShoes = false;
+    let activeShoeStyle = FELT04_DEFAULT_SHOE_STYLE;
+    let activeShoeColor = FELT04_SHOE_STYLE_MAP[FELT04_DEFAULT_SHOE_STYLE].defaultColor;
     let activeFaceId = 'none';
+    let activeHairId = 'none';
+    let activeHairColor = FELT04_DEFAULT_HAIR_COLOR;
     const defaultMatDef = FELT04_MAT_MAP[activeMatId];
     const matUniforms = {
       uFeltMode: { value: defaultMatDef.mode },
@@ -816,6 +1090,8 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
       uFeltFace: { value: 0 },
       uFeltHasMouth: { value: 0 },
       uFeltCry: { value: 0 },
+      uFeltHair: { value: 0 },
+      uFeltHairCol: { value: new THREE.Color(activeHairColor) },
     };
 
     const partCodeOf = ud => {
@@ -859,28 +1135,70 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
     model.scale.setScalar(0.001);
 
     const rig = bindStudy(model, createExtendedJointLight);
-    // Extend hinge normal-fusion plateau across the full knee/elbow/knuckle cap overlap zone
-    // so smooth non-strand materials (flocked-suede / sculpt-clay / soft-wax) have zero
-    // normal-cliff crease line across the lower patella / cap intersection!
-    const patchHingeLight = src => src.replace(
-      'float nearRing=1.-smoothstep(.08,.94,abs(w-u)/pivot.w);\n    float nearPivot=1.-smoothstep(1.1,1.85,length(v)/pivot.w);\n    float facing=smoothstep(-.38,.34,dot(n,target));\n    return normalize(mix(n,target,.96*nearRing*nearPivot*facing));',
-      `float nearRing=1.-smoothstep(.60,1.22,abs(w-u)/pivot.w);
+    lowerStudioHipPivots(rig);
+    // 1) Extend hinge normal-fusion plateau across the full knee/elbow/knuckle cap overlap zone
+    //    so smooth non-strand materials (flocked-suede / sculpt-clay / soft-wax) have zero
+    //    normal-cliff crease line across the lower patella / cap intersection.
+    // 2) Align `hipNap04` SDF centers & anterior apron with the lowered 883 mm Studio hip pivot
+    //    so surface normals fuse seamlessly across the flush thigh-pelvis bottom contour.
+    const patchStudioDeform = src => src
+      .replace(
+        'float nearRing=1.-smoothstep(.08,.94,abs(w-u)/pivot.w);\n    float nearPivot=1.-smoothstep(1.1,1.85,length(v)/pivot.w);\n    float facing=smoothstep(-.38,.34,dot(n,target));\n    return normalize(mix(n,target,.96*nearRing*nearPivot*facing));',
+        `float nearRing=1.-smoothstep(.60,1.22,abs(w-u)/pivot.w);
     float nearPivot=1.-smoothstep(1.25,1.98,length(v)/pivot.w);
     float facing=smoothstep(-.48,.20,dot(n,target));
     return normalize(mix(n,target,.995*nearRing*nearPivot*facing));`
-    );
+      )
+      .replace(
+        'vec3 v=local04(p,q,dual04[id])-vec3(side*85.,909.,-8.);',
+        'vec3 v=local04(p,q,dual04[id])-vec3(side*85.,883.,-8.);'
+      )
+      .replace(
+        'return lobe04(v,vec3(78.,83.,92.),q);',
+        'return lobe04(v,vec3(80.,82.,92.),q);'
+      )
+      .replace(
+        'float apron=(1.-smoothstep(865.,994.,v.y))*smoothstep(-9.,63.,v.z);',
+        'float apron=(1.-smoothstep(838.,962.,v.y))*smoothstep(-9.,63.,v.z);'
+      );
     for (const body of model.children) {
       const prevCompile = body.material.onBeforeCompile;
       body.material.onBeforeCompile = shader => {
         prevCompile(shader);
-        shader.vertexShader = patchHingeLight(shader.vertexShader);
+        shader.vertexShader = patchStudioDeform(shader.vertexShader);
       };
       const prevKey = body.material.customProgramCacheKey;
-      body.material.customProgramCacheKey = () => prevKey() + '-knee2';
+      body.material.customProgramCacheKey = () => prevKey() + '-knee2-hip3';
       body.material.needsUpdate = true;
-      if (body.children[0]?.material?.vertexShader) {
-        body.children[0].material.vertexShader = patchHingeLight(body.children[0].material.vertexShader);
+      if (body.customDepthMaterial) {
+        const prevDepth = body.customDepthMaterial.onBeforeCompile;
+        body.customDepthMaterial.onBeforeCompile = shader => {
+          prevDepth(shader);
+          shader.vertexShader = patchStudioDeform(shader.vertexShader);
+        };
+        const prevDKey = body.customDepthMaterial.customProgramCacheKey;
+        body.customDepthMaterial.customProgramCacheKey = () => prevDKey() + '-hip3';
+        body.customDepthMaterial.needsUpdate = true;
       }
+      if (body.children[0]?.material?.vertexShader) {
+        body.children[0].material.vertexShader = patchStudioDeform(body.children[0].material.vertexShader);
+      }
+    }
+    // With the hip pivot lowered to y=883 mm, the thigh's own lower edge (883 - 80 = 803 mm)
+    // naturally aligns flush with the trunk bottom (803 mm) at 90°+ lifts without needing the
+    // +27 mm artificial thighFill balloon. Keep only subtle buttock follow & flexion tuck.
+    if (rig.updateSeat && pileMeshes[0]?.material?.uniforms?.fillLeft04) {
+      const baseUpdateSeat = rig.updateSeat;
+      const hipU = pileMeshes[0].material.uniforms;
+      const seatScale = new V3(0.30, 0.45, 0.55);
+      rig.updateSeat = () => {
+        baseUpdateSeat();
+        hipU.fillLeft04.value.setScalar(0);
+        hipU.fillRight04.value.setScalar(0);
+        hipU.seatLeft04.value.multiply(seatScale);
+        hipU.seatRight04.value.multiply(seatScale);
+        hipU.flex04.value.multiplyScalar(0.55);
+      };
     }
     // Lock palm vertices (y <= 840) on palmOnly forearm meshes purely to wrist so moving
     // the 30 overlapping phalanges never stretches or pulls palm skin.
@@ -906,6 +1224,8 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
       pMesh.material.uniforms.uFeltFace = matUniforms.uFeltFace;
       pMesh.material.uniforms.uFeltHasMouth = matUniforms.uFeltHasMouth;
       pMesh.material.uniforms.uFeltCry = matUniforms.uFeltCry;
+      pMesh.material.uniforms.uFeltHair = matUniforms.uFeltHair;
+      pMesh.material.uniforms.uFeltHairCol = matUniforms.uFeltHairCol;
       pMesh.material.depthWrite = false;
       pMesh.material.vertexShader = FELT04_SUIT_GLSL + pMesh.material.vertexShader
         .replace(
@@ -985,7 +1305,7 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
       pMesh.material.needsUpdate = true;
     }
 
-    // Build external 3D Retro Runner sneakers (bound to heel->toe DQ rig) & full 03 comic expression rig.
+    // Build external 3D sneakers & full 03 comic expression rig (scalp-dyed buzz runs directly on body shader!).
     const sneakers = buildFelt04Sneakers(rig, model, matUniforms);
     const comicFace = buildFelt04ComicFace(rig, forms[0]);
 
@@ -1016,6 +1336,7 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
           p.geometry.instanceCount = Math.max(1, Math.round(p.userData.maxInstances * currentLod));
         }
       }
+      sneakers.setPileState(wantPile, currentLod);
     }
     function setMaterial(id) {
       const next = normalizeFelt04Material(id);
@@ -1064,7 +1385,20 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
       activeShoes = !!on;
       matUniforms.uFeltShoes.value = activeShoes ? 1 : 0;
       sneakers.setVisible(activeShoes);
+      if (activeShoes) applyPileState();
       return activeShoes;
+    }
+    function setShoeStyle(styleId, colorId = null) {
+      const res = sneakers.setStyle(styleId, colorId);
+      activeShoeStyle = res.style;
+      activeShoeColor = res.color;
+      applyPileState();
+      return res;
+    }
+    function setShoeColor(colorId) {
+      const pal = sneakers.setColor(colorId);
+      activeShoeColor = pal.id;
+      return pal;
     }
     function setFace(id) {
       const next = normalizeFelt04Face(id);
@@ -1078,6 +1412,18 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
       matUniforms.uFeltHasMouth.value = st.mouth && st.mouth !== 'none' ? 1 : 0;
       matUniforms.uFeltCry.value = st.eye === 'cry' ? 1 : 0;
       return st;
+    }
+    function setHair(id) {
+      const next = normalizeFelt04Hair(id);
+      activeHairId = next;
+      matUniforms.uFeltHair.value = FELT04_HAIR_MAP[next].mode;
+      return FELT04_HAIR_MAP[next];
+    }
+    function setHairColor(hex) {
+      const next = normalizeFelt04HairColor(hex, FELT04_DEFAULT_HAIR_COLOR);
+      activeHairColor = next;
+      matUniforms.uFeltHairCol.value.set(next);
+      return next;
     }
     function setPileLod(ratio) {
       const next = THREE.MathUtils.clamp(Number(ratio) || 0, 0, 1);
@@ -1159,7 +1505,7 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
     };
 
     const unsupportedCapabilities = [
-      'Next 03 宽松穿搭与发型（改用 Next 04 贴身纯色自由搭配；完整 03 表情已支持）',
+      'Next 03 宽松穿搭与外置长发（改用 Next 04 贴身纯色穿搭与头皮染色圆寸；完整 03 表情已支持）',
       'Next 03 18 种画风滤镜（改用 4 种专属零接缝融接材质实时切换）',
       'Next 03 参数化体型与肩胛滑移（切回 Next 03 自动恢复原数据）',
     ];
@@ -1196,6 +1542,10 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
       bottoms: FELT04_BOTTOMS,
       topSwatches: FELT04_TOP_SWATCHES,
       bottomSwatches: FELT04_BOTTOM_SWATCHES,
+      shoeStyles: FELT04_SHOE_STYLES,
+      shoeColorways: FELT04_SHOE_COLORWAYS,
+      hairs: FELT04_HAIRS,
+      hairSwatches: FELT04_HAIR_SWATCHES,
       get feltMaterial() { return activeMatId; },
       get feltSuit() { return activeSuitId; },
       get feltTop() { return activeTopId; },
@@ -1203,8 +1553,12 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
       get feltTopColor() { return activeTopColor; },
       get feltBottomColor() { return activeBottomColor; },
       get feltShoes() { return activeShoes; },
+      get feltShoeStyle() { return activeShoeStyle; },
+      get feltShoeColor() { return activeShoeColor; },
       get feltFace() { return activeFaceId; },
       get faceExpr() { return comicFace.state; },
+      get feltHair() { return activeHairId; },
+      get feltHairColor() { return activeHairColor; },
       setMaterial,
       setSuit,
       setTop,
@@ -1212,8 +1566,12 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
       setTopColor,
       setBottomColor,
       setShoes,
+      setShoeStyle,
+      setShoeColor,
       setFace,
       setFaceExpr,
+      setHair,
+      setHairColor,
       thumb,
       caps: {
         wardrobe: false,
@@ -1230,6 +1588,7 @@ export async function loadFelt04Character({ renderer, rawRender, nativePelvisRes
       sync: kin.sync,
       applyHands: kin.applyHands,
       applyFingers: kin.applyFingers,
+      adaptSupportAnimClip: kin.adaptSupportAnimClip,
       setPileLod,
       setInteractive,
       setShadowPass,
