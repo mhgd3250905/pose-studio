@@ -52,6 +52,11 @@ try {
   assert.equal(body.params.find(x=>x.id==='headSize').min,-25);
   assert.deepEqual(schema.lenses.map(s=>s.split('(')[0]), ['standard','wide','fisheye','panoramic','dof','impact']);
   const camSchema = run(['schema','--section','camera']).schema;
+  const auditSchema = run(['schema','--section','audit']).schema;
+  assert.ok(auditSchema.jointIds.includes('leftUpperArm') && auditSchema.surfaceParts.includes('rightShoulder'));
+  for (const kind of ['position','pin','floor','rom','angle','height','trend','turn','contactOrder']) {
+    assert.ok(Array.isArray(auditSchema.checkFields[kind]),kind);
+  }
   assert.equal(camSchema.camera.lenses.length, 6);
   assert.ok(camSchema.camera.operations.includes('lens') && camSchema.camera.operations.includes('roll') && camSchema.camera.operations.includes('floor'));
   assert.ok(camSchema.cameraTrack.wave && camSchema.cameraTrack.roll);
@@ -271,7 +276,9 @@ try {
   assert.equal(inspectedMocap.sourceInfo.fps, 24);
   assert.equal(inspectedMocap.sourceInfo.hasCamera, true);
   run(['mocap', 'run', emptyMocapDir, '--out-dir', file('mocap-out-bad')], undefined, /未在该目录中检测到/);
-  run(['mocap', 'run', miniMocapDir, '--out-dir', miniMocapDir], undefined, /不能与原始动捕源目录相同/);
+  const sourceBefore = readdirSync(miniMocapDir).map(name => [name,readFileSync(join(miniMocapDir,name))]);
+  run(['mocap', 'run', miniMocapDir, '--out-dir', miniMocapDir], undefined, /输出目录不能用动捕源目录/);
+  assert.deepEqual(readdirSync(miniMocapDir).map(name => [name,readFileSync(join(miniMocapDir,name))]), sourceBefore);
   run(['mocap', 'run', miniMocapDir, '--ray-align', '2.5'], undefined, /--ray-align/);
   run(['mocap', 'run', miniMocapDir, '--versions', 'x'], undefined, /--versions/);
 

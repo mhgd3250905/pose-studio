@@ -15,6 +15,7 @@
 | 查看 Hub 试用与分发 | [Windows 个人预览 02](docs/HUB-PREVIEW.md) · [开发与验收记录](docs/HUB-PLAN.md) · [早期试用](docs/HUB-PILOT.md) |
 | 调整人体与美术 | [Next 03](docs/NEXT-03.md) · [画风与场景](docs/ART-AND-SCENES.md) · [表情](docs/FACE-EXPRESSIONS.md) |
 | 使用 CLI 搭景与拍摄 | [场地、抓握与运镜](skills/pose-studio/references/world.md) · [动画制作示例](examples/README.md) |
+| 检查动画是否执行到位 | [逐帧回读、角度、离地、转向、换撑与补帧](skills/pose-studio/references/animation-audit.md) · [托马斯接风车的约束示例](skills/pose-studio/references/flare-windmill-intent.json) |
 | 查独立服务与历史部署 | [静态站部署与回滚](docs/DEPLOY.md) · [在线试验库](docs/STUDIO-LOCAL.md) · [在线计划](docs/STUDIO-ONLINE.md) · [上海限时试用记录](docs/STUDIO-DEPLOY.md) |
 
 离线工作台的 three.js r170 随站点提供，无需构建或登录。原浏览器的姿势和草稿不会自动上传。上海试用的原定期限已过，日常使用无需启动上海连接或初始化在线账号。

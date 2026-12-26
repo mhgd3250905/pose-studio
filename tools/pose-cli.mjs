@@ -4,7 +4,7 @@
  *
  * 用法：
  *   node tools/pose-cli.mjs status
- *   node tools/pose-cli.mjs schema [--section summary|joints|fingers|world|camera|bases|look|body|all]
+ *   node tools/pose-cli.mjs schema [--section summary|joints|fingers|world|camera|bases|look|body|audit|all]
  *   node tools/pose-cli.mjs recipes
  *   node tools/pose-cli.mjs apply [spec.json | - | --json '{...}'] [--recipe <id>] [--char next03|felt04] [--face <preset>] [--out out.png] [...]
  *   node tools/pose-cli.mjs patch [delta.json | - | --json '{...}'] [--out out.png] [--inspect sheet.png] [...]
@@ -148,6 +148,8 @@ async function execRpcAction(page, method, params = {}) {
       }, params.options || {});
     case 'loadSequence':
       return await page.evaluate(({ seq, opts }) => window.__poseStudio.agent.loadSequence(seq, opts), params);
+    case 'sampleSequenceFrames':
+      return await page.evaluate(({start,count}) => window.__poseStudio.agent.sampleSequenceFrames(start,count), params);
     case 'renderSequenceFrame':
       return await page.evaluate(async ({ frameIdx, opts }) => {
         if (opts?.theme) await window.__poseStudio.photo?.ensureReady?.(opts.theme);
@@ -224,7 +226,7 @@ async function runDaemon() {
     const u = new URL(req.url || '/', 'http://127.0.0.1');
     if (req.method === 'GET' && u.pathname === '/health') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ ok: true, pid: process.pid, glMode, staticPort, startedAt, pageErrors: pageErrors.length }));
+      res.end(JSON.stringify({ ok: true, pid: process.pid, glMode, staticPort, startedAt, pageErrors: pageErrors.length, animationAudit:2 }));
       return;
     }
     if (req.method === 'POST' && u.pathname === '/stop') {
@@ -364,7 +366,7 @@ function parseCliArgs(argv) {
     'lens', 'roll', 'quality', 'blur', 'fx', 'body-preset', 'head-size',
     'title', 'view', 'w', 'h', 'section', 'format', 'name', 'code-out', 'web-url',
     'gif', 'mp4', 'strip', 'frames-dir', 'fps', 'hold-start', 'hold-end', 'cols',
-    'session', 'spec-out', 'code-file', 'world',
+    'session', 'spec-out', 'code-file', 'world', 'audit-out', 'reference', 'intent', 'repair-out',
   ]);
   const SWITCHES = new Set(['photo','hires','no-shadow','ground','keep-cam','no-frame','keep-frame','transparent','anno','floor','no-daemon','help']);
   for (let i = 0; i < args.length; i++) {
@@ -608,22 +610,38 @@ function parseCliArgs(argv) {
   for (const key of ['spec-out','world','json']) if (flags[key] && !['apply','patch','animate'].includes(cmd)) {
     throw new Error('--'+key+' 只用于 apply、patch 或 animate');
   }
-  for (const key of ['strip','mp4','gif','frames-dir','fps','hold-start','hold-end','cols']) if (flags[key] && cmd !== 'animate') {
+  for (const key of ['strip','mp4','gif','frames-dir','fps','hold-start','hold-end','cols','audit-out','reference','intent','repair-out']) if (flags[key] && cmd !== 'animate') {
     throw new Error('--'+key+' 只用于 animate');
   }
+  if (flags['repair-out'] && !flags.reference) throw new Error('--repair-out 需要 --reference 逐帧目标');
   if (cmd === 'animate' && ['inspect','sheet'].includes(flags.mode)) throw new Error('动画请用 photo 或 view 模式，分步图使用 --strip');
   if (cmd === 'animate' && flags.view) throw new Error('动画机位请写在序列 camera 或 cameraTrack 中');
   if (cmd === 'export' && flags.format && !['spec','asset','share','world','kp2d'].includes(flags.format)) throw new Error('--format 可用 share、asset、spec、world、kp2d');
   // Keep source poses and editable exports distinct, including relative paths.
   const used = new Map();
-  const keyFor = file => process.platform === 'win32' ? path.resolve(file).toLowerCase() : path.resolve(file);
-  for (const file of [pos[0], flags['code-file'], flags.world]) {
+  const keyFor = file => {
+    // The installed skill may be a junction into this checkout. Resolve existing
+    // aliases and hard links before comparing input/output paths.
+    let abs = path.resolve(file);
+    if (fs.existsSync(abs)) {
+      const {dev,ino} = fs.statSync(abs,{bigint:true});
+      if (ino) return dev + ':' + ino;
+      abs = fs.realpathSync.native(abs);
+    } else if (fs.existsSync(path.dirname(abs))) {
+      abs = path.join(fs.realpathSync.native(path.dirname(abs)),path.basename(abs));
+    }
+    return process.platform === 'win32' ? abs.toLowerCase() : abs;
+  };
+  for (const file of [pos[0], flags['code-file'], flags.world, flags.reference, flags.intent]) {
     if (file && file !== '-') used.set(keyFor(file),'输入文件');
   }
-  for (const key of ['out','inspect','spec-out','code-out','strip','mp4','gif']) if (flags[key]) {
+  for (const key of ['out','inspect','spec-out','code-out','strip','mp4','gif','audit-out','repair-out']) if (flags[key]) {
     const target = keyFor(flags[key]);
     if (used.has(target)) throw new Error('--'+key+' 与'+used.get(target)+' 指向同一文件，请另选输出路径');
     used.set(target,' --'+key);
+  }
+  for (const key of ['repair-out','audit-out']) {
+    if (flags[key] && fs.existsSync(flags[key])) throw new Error('--'+key+' 需要新文件，不能覆盖已有文件');
   }
   return { cmd, pos, flags };
 }
@@ -815,11 +833,11 @@ function readInputSpec(pos, flags) {
   return { spec: merged, recipeMeta };
 }
 
-function saveSpec(file, spec) {
+function saveSpec(file, spec, kind = 'spec') {
   const abs = path.resolve(file);
   fs.mkdirSync(path.dirname(abs), { recursive: true });
-  fs.writeFileSync(abs, JSON.stringify(spec, null, 2) + '\n', 'utf8');
-  return { kind: 'spec', path: abs };
+  fs.writeFileSync(abs, JSON.stringify(spec, null, 2) + '\n', {flag:kind === 'spec' ? 'w' : 'wx'});
+  return { kind, path: abs };
 }
 
 function writePngFromDataUrl(outPath, dataUrl) {
@@ -858,8 +876,7 @@ function buildRenderOptions(flags, recipeMeta = null, defaultMode = null) {
 }
 
 function summarizeSchema(desc, section = 'summary') {
-  if (section === 'all') return desc;
-  if (!['summary','look','body','bases','joints','fingers','world','camera'].includes(section)) throw new Error('--section 可用 summary、joints、fingers、world、camera、bases、look、body、all');
+  if (!['summary','look','body','bases','joints','fingers','world','camera'].includes(section)) throw new Error('--section 可用 summary、joints、fingers、world、camera、bases、look、body、audit、all');
   if (section === 'body') return { body: desc.body, bodyShape: desc.bodyShape };
   if (section==='world' || section==='camera') return {coordinateSystem:desc.coordinateSystem,
     ...(section==='world'?{world:desc.world}:{camera:desc.camera,cameraTrack:desc.cameraTrack}),
@@ -920,7 +937,7 @@ function printHelp() {
   doctor [--offline]            检查安装、渲染器、编码器及素材目录
   studio [--author] [--port N]  启动仅本机工作台，--author 需要本机签名授权
   recipes                       列出配方
-  schema [--section summary|joints|fingers|world|camera|bases|look|body|all]
+  schema [--section summary|joints|fingers|world|camera|bases|look|body|audit|all]
   import-glb 模型.glb           校验并复制到本机道具目录，返回可用于 world.objects 的 src
   --world 场地.json             apply / patch / animate 共用场地，patch 按 id 合并
   apply [spec.json|-]           使用新版默认值，可加 --recipe ID 或 --code-file 文件
@@ -946,6 +963,11 @@ function printHelp() {
   animate 序列.json             --strip 图.png [--cols N] --mp4 文件 --gif 文件
                                 --frames-dir 目录 --fps 8..60 --hold-start N --hold-end N
                                 --spec-out 可编辑序列.json（含命令行覆盖的造型、机位与时间设置）
+                                --audit-out 报告.json  逐帧回读关节、镜头、接地和限位
+                                --intent 约束.json  --reference 目标序列.json  可分别使用，超差返回 2
+                                --repair-out 新序列.json  根据逐帧 reference 自动补帧，复检通过才另存
+                                schema --section audit 查看角度、离地、趋势、转向、接地顺序规则
+                                约束格式见 skills/pose-studio/references/animation-audit.md
   mocap inspect <目录>          识别 MotionLab / SAM MHR127 动捕目录与已有产出
   mocap run <目录> [选项]       一键动捕重定向→真网格/ROM/QP精修→成片（支持 --out-dir、--versions a,b,c、
                                 --camera dynamic|fixed、--ray-align 0..1、--auto-grab、--sequence-only、--qa-only、--hires、
@@ -1348,6 +1370,10 @@ async function runWithBackend(flags, fn) {
     }
   }
   const st = await ensureDaemon();
+  if ((flags['audit-out'] || flags.intent || flags.reference) && !(st.health.animationAudit >= 2)) {
+    // Leave an older editing session untouched when the CLI was just upgraded.
+    return runWithBackend({...flags,'no-daemon':true}, fn);
+  }
   const rpc = async (method, params) => (await httpJson(st.port, st.token, 'POST', '/rpc', { method, params }, method==='renderSequenceStrip' ? 180000 : 60000)).result;
   return await fn(rpc, { glMode: st.glMode, pid: st.pid, daemon: true });
 }
@@ -1505,6 +1531,11 @@ async function main() {
   const out = await runWithBackend(flags, async (rpc, backend) => {
     if (cmd === 'schema') {
       const desc = await rpc('describe', {});
+      if (flags.section === 'audit' || flags.section === 'all') {
+        const { auditSchema } = await import('./animation-audit.mjs');
+        const audit = auditSchema(desc.joints.map(j => j.id));
+        return {backend, schema:flags.section === 'audit' ? audit : {...desc,audit}};
+      }
       return { backend, schema: summarizeSchema(desc, flags.section || 'summary') };
     }
 
@@ -1551,7 +1582,7 @@ async function main() {
     }
 
     if (cmd === 'animate') {
-      const seqRaw = sequence;
+      let seqRaw = sequence;
 
       const loadOpts = {};
       if (flags.fps) loadOpts.fps = Number(flags.fps);
@@ -1569,8 +1600,29 @@ async function main() {
         if (flags.roll != null) seqRaw.camera.roll = Number(flags.roll);
         if (flags.floor) seqRaw.camera.floor = seqRaw.camera.floor ?? true;
       }
-      const seqInfo = await rpc('loadSequence', { seq: seqRaw, opts: loadOpts });
       const outputs = [];
+      let seqInfo, audit;
+      if (flags['audit-out'] || flags.intent || flags.reference) {
+        const { auditAnimation } = await import('./animation-audit.mjs');
+        const intent = flags.intent ? JSON.parse(fs.readFileSync(flags.intent,'utf8').replace(/^\uFEFF/,'')) : undefined;
+        let reference;
+        if (flags.reference) {
+          const input = readJsonInput([flags.reference], {}, 'animate');
+          const {look,world,camera} = input;
+          reference = addBodyFlags(input.sequence ? {look,world,camera,...input.sequence} : input, flags);
+        }
+        const result = await auditAnimation(rpc, seqRaw, loadOpts, {intent,reference,repair:!!flags['repair-out']});
+        ({seq:seqRaw, info:seqInfo, audit} = result);
+        if (flags['audit-out']) {
+          outputs.push(saveSpec(flags['audit-out'], {...audit,frames:result.frames}, 'audit'));
+        }
+        if (flags['repair-out']) {
+          if (audit.status !== 'pass') return { backend,...seqInfo,audit,outputs };
+          outputs.push(saveSpec(flags['repair-out'], {...seqRaw,...loadOpts}, 'repair'));
+        }
+      } else {
+        seqInfo = await rpc('loadSequence', { seq: seqRaw, opts: loadOpts });
+      }
       const baseOpts = buildRenderOptions(flags, null, 'photo');
       baseOpts.frame = !!flags['keep-frame'];
 
@@ -1631,7 +1683,7 @@ async function main() {
       // Keep editable keys (including IK, contacts and easing) instead of
       // replacing them with the sampled diagnostic angles in seqInfo.
       if (flags['spec-out']) outputs.push(saveSpec(flags['spec-out'],{ ...seqRaw, ...loadOpts }));
-      return { backend, ...seqInfo, outputs };
+      return { backend, ...seqInfo, audit, outputs };
     }
 
     if (cmd === 'export') {
@@ -1650,7 +1702,9 @@ async function main() {
     throw new Error(`未知命令: ${cmd}（运行 node tools/pose-cli.mjs help 查看用法）`);
   });
 
-  console.log(JSON.stringify({ ok: true, elapsedMs: Date.now() - t0, ...backendInfo, ...out }, null, 2));
+  const failed = out.audit?.status === 'fail';
+  console.log(JSON.stringify({ ok: !failed, elapsedMs: Date.now() - t0, ...backendInfo, ...out }, null, 2));
+  if (failed) process.exitCode = 2;
 }
 
 main().catch(err => {

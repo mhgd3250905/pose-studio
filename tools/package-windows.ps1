@@ -56,16 +56,20 @@ function Copy-BundleFile([string]$SourcePath,[string]$RelativePath) {
     [IO.File]::Copy($SourcePath, $target, $false)
 }
 
-# Keep the complete Next 03 wardrobe. Five older cuts use the next2/ overrides.
+# Keep the Next 04 runtime imports and complete Next 03 wardrobe.
+# Five older cuts use the next2/ overrides.
 $runtimeFiles = $tracked | Where-Object {
     $_ -match '^site/([^/]+\.(js|css)|index\.html|pose\.svg|seed-assets\.json)$' -or
+    $_ -match '^site/felt04/[^/]+\.js$' -or
     $_ -match '^site/(vendor|anim|studio-previews)/' -or
     $_ -match '^site/model/hair-v5\.glb$' -or
     $_ -match '^site/model/wardrobe/(index\.json|body-next3\.glb|next[23]/[^/]+\.glb)$' -or
     $_ -match '^site/model/wardrobe/(?!body|tank\.|box-tee\.|shorts\.|barrel-pants\.|low-sneakers\.)[^/]+\.glb$' -or
     $_ -match '^skills/pose-studio/(SKILL\.md|agents/openai\.yaml|references/[^/]+\.(md|json))$'
 }
-foreach ($file in @('package.json','tools/pose-cli.mjs') + $runtimeFiles) { Copy-BundleFile "$repo/$file" $file }
+$cliFiles = @('package.json','tools/pose-cli.mjs','tools/animation-audit.mjs','tools/animation-constraints.mjs',
+    'skills/pose-studio/references/animation-audit.md','skills/pose-studio/references/flare-windmill-intent.json')
+foreach ($file in (($cliFiles + $runtimeFiles) | Sort-Object -Unique)) { Copy-BundleFile "$repo/$file" $file }
 foreach ($file in 'tools/pose-hub.mjs','tools/hub-catalog.mjs','tools/hub-channel.json','tools/hub-service/author.mjs','tools/hub-service/signing.mjs','tools/hub-service/publish.mjs','site/hub-save.js') {
     if (!(Test-Path -LiteralPath "$dest/$file")) { Copy-BundleFile "$repo/$file" $file }
 }
@@ -98,6 +102,7 @@ foreach ($file in Get-ChildItem "$dest/skills/pose-studio" -Recurse -Filter '*.m
     $doc = Get-Content -LiteralPath $file.FullName -Raw
     $doc = $doc -replace '(?m)^在含 .*3D-Pose-Studio 项目根目录.*$', 'Windows 便携版。运行 install.cmd 后可在任意工作目录使用 pose，也可以直接调用便携包内的 pose.cmd。示例中的 $skillDir 指当前 SKILL.md 的所在目录，请先将它设为实际路径。'
     $doc = $doc -replace '(?m)^- Node\.js 18\+.*$', '- 此包内置 Node、Playwright Chromium 和 FFmpeg。请保持整个目录完整。'
+    $doc = $doc -replace '(?m)^\| MotionLab .*动捕目录 \|.*$', '| MotionLab 或 SAM MHR127 动捕目录 | 原始动捕转换需要源码版和本地动捕环境。已有可编辑动作序列可直接用便携版 animate 和 --intent 复测。 |'
     $doc = $doc -replace '(?m)^\[完整制作示例\].*\r?\n',''
     $doc = $doc -replace '从项目根目录运行','从可写的工作目录运行'
     $doc = $doc -replace 'node tools/pose-cli\.mjs','pose'
@@ -111,6 +116,7 @@ Pose Studio Windows x64 · 个人测试版
   .\pose.cmd --version
   .\pose.cmd doctor
   .\pose.cmd schema --section body --no-daemon
+  .\pose.cmd schema --section audit --no-daemon
   .\pose.cmd apply --recipe rooftop-wave --head-size -8 --ground --out preview.png --spec-out pose.json --no-daemon
 
 默认通过独立测试频道按需获取素材。安装后将 .\pose.cmd 换成 pose。

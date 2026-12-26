@@ -1,0 +1,22 @@
+{
+  "checks": [
+    {"id":"floor","type":"floor","from":0,"to":391,"toleranceMm":1},
+    {"id":"joint-limits","type":"rom","from":0,"to":391},
+    {"id":"left-elbow-straight","type":"angle","joints":["leftUpperArm","leftForearm","leftHand"],"from":150,"to":182,"minDeg":176},
+    {"id":"left-wrist-fixed","type":"pin","joint":"leftHand","from":140,"to":182,"toleranceMm":1},
+    {"id":"left-hand-down","type":"height","part":"leftHand","from":150,"to":182,"maxMm":2},
+    {"id":"right-hand-clear","type":"height","part":"rightHand","from":150,"to":162,"minMm":100},
+    {"id":"right-shoulder-down","type":"trend","joint":"rightUpperArm","from":162,"to":182,"direction":"decreasing","toleranceMm":1,"minTravelMm":150},
+    {"id":"shoulder-turn","type":"turn","joints":["rightUpperArm","leftUpperArm"],"plane":"xz","from":162,"to":183,"minDeg":85,"maxDeg":95},
+    {"id":"handover","type":"contactOrder","from":150,"to":190,"events":[
+      {"part":"rightHand","state":"touch","thresholdMm":1,"earliest":175,"latest":179},
+      {"part":"rightShoulder","state":"touch","thresholdMm":25,"earliest":181,"latest":184},
+      {"part":"leftHand","state":"lift","thresholdMm":10,"earliest":182,"latest":186}
+    ]},
+    {"id":"right-wrist-fixed","type":"pin","joint":"rightHand","from":177,"to":182,"toleranceMm":1},
+    {"id":"right-hand-down","type":"height","part":"rightHand","from":177,"to":182,"maxMm":1},
+    {"id":"head-clear","type":"height","part":"head","from":151,"to":185,"minMm":25},
+    {"id":"left-foot-clear","type":"height","part":"leftFoot","from":140,"to":203,"minMm":25},
+    {"id":"right-foot-clear","type":"height","part":"rightFoot","from":140,"to":203,"minMm":25}
+  ]
+}

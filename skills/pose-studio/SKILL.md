@@ -2,7 +2,7 @@
 name: pose-studio
 metadata:
   version: "4.7.0"
-description: 用 Pose Studio V4 和 pose CLI 制作、修改或检查 Next 03 与独立 Next 04 融接素体（--char felt04）的人体姿势、关键帧动画和 RGB 动捕重定向。可直接接手工作台 JSON、PS1、PSA1 及 MotionLab/SAM MHR127 动捕目录，支持 Next 03 体型/表情/发型/全套平滑穿搭/18 种画风，以及 Next 04 的 4 种零接缝融接材质、纯色四件自由混搭与任意调色、零浮层头皮染色光头/圆寸、李小龙连体、4 款随本体材质同步的经典 3D 球鞋（贝壳头/AJ1低帮/PUMA Suede/功夫跑鞋）与多套配色、完整 03 豆豆眼漫画表情与 15 关节聚焦手指编辑，搭配道具、9 个 3D 实景（含国技馆麂皮台 suede-dohyo 与毛毡小舞台 felt-stage）和机位，导出图片、透明抠图、视频和可编辑工程。适用于 Breaking 定格、动捕还原、训练示意、手办/毛毡微缩风格图、极简雕塑人偶动作展示和多视角检查。
+description: 用 Pose Studio V4 和 pose CLI 制作、修改或检查 Next 03 与独立 Next 04 融接素体（--char felt04）的人体姿势、关键帧动画和 RGB 动捕重定向。支持用 --intent 逐帧核对关节角度、离地高度、转向和换撑顺序，按参考轨迹补帧并复检。可直接接手工作台 JSON、PS1、PSA1 及 MotionLab/SAM MHR127 动捕目录，支持 Next 03 体型/表情/发型/全套平滑穿搭/18 种画风，以及 Next 04 的 4 种零接缝融接材质、纯色四件自由混搭与任意调色、零浮层头皮染色光头/圆寸、李小龙连体、4 款随本体材质同步的经典 3D 球鞋（贝壳头/AJ1低帮/PUMA Suede/功夫跑鞋）与多套配色、完整 03 豆豆眼漫画表情与 15 关节聚焦手指编辑，搭配道具、9 个 3D 实景（含国技馆麂皮台 suede-dohyo 与毛毡小舞台 felt-stage）和机位，导出图片、透明抠图、视频和可编辑工程。适用于 Breaking 定格、动捕还原、训练示意、手办/毛毡微缩风格图、极简雕塑人偶动作展示和多视角检查。
 ---
 
 # Pose Studio V4
@@ -22,7 +22,7 @@ description: 用 Pose Studio V4 和 pose CLI 制作、修改或检查 Next 03 �
 | 工作台「下载静态文件」、静态工程、姿势配方或 V5 姿势 JSON | `apply 文件.json`。自动解开单项文件的 `payload`，V5 使用内嵌分享码。动作单项只含姿势与双手，原造型需完整工程或分享码。 |
 | PS1、PSA1 或带码的链接 | 保存为 UTF-8 文本，`apply --code-file 文件.txt`。保留标注和原机位。 |
 | 已有现场，只想改头大小、服装、手型或表情 | 同一会话用 `patch`。换会话先 `apply` 原文件再修改。 |
-| 有 `keyframes` 或 `sequence` 的动画 | `animate 文件.json --strip 分步图.png`。保留原时间轴。 |
+| 有 `keyframes` 或 `sequence` 的动画 | `animate 文件.json --strip 分步图.png --audit-out 回读.json`。保留原时间轴，按[动画自检](references/animation-audit.md)核对目标。 |
 | MotionLab (`motion.json` + 可选 `camera.json`) 或 SAM MHR127 动捕目录 | 先 `mocap inspect 目录`，再 `mocap run 目录 --out-dir 新目录 --sequence-only`（或省略 `--sequence-only` 直接出对比 MP4）。详见[动捕导入与运镜还原](references/mocap.md)。 |
 | 整库备份、VRM 或 Humanoit 工程 | 从原工作台导出所需单项。CLI 默认操作 Next 03，可用 `--char felt04` 切换至独立 Next 04 毛毡素体；`import-glb` 用于道具。 |
 
@@ -87,6 +87,10 @@ try {
 - **持物和运镜**　查 `schema --section world` 和 `schema --section camera`。[道具、布光、握把、地面机位与跟拍](references/world.md) · [哑铃抓握](references/grip-curl.json) · [环绕运镜](references/rooftop-freeze.json)
 
 ## 做连续动作
+
+先把意图按阶段写成带名称的条件。明确哪些点要固定、哪些部位必须离地、谁先接地、谁随后释放。用 `schema --section audit` 查看可用规则。关节夹角用 `angle`，离地距离用 `height`，沿轴升降用 `trend`，带方向的累计转角用 `turn`，换撑先后用 `contactOrder`。同时用 `pin` 检查漂移，按需加 `position`、`floor`、`rom`。手腕坐标和手掌表面高度分开检查。见[动画自检与补帧](references/animation-audit.md)和[托马斯接风车示例](references/flare-windmill-intent.json)。按当前动作重设左右、帧段和容差。
+
+用 `animate 动作.json --intent 条件.json --audit-out 新报告.json` 回读实际输出。检查 `audit.status`、`audit.checkResults` 和 `audit.warnings`。退出码 2 时按规则定位首次偏差、最差帧与同帧其他失败项，修正动作后用相同条件复测。有参考序列可加 `--reference 目标.json`，有逐帧参考时用 `--repair-out 新序列.json` 补帧并复查。无目标只回读，不能宣称合格。通过后仍要看原速全片、慢放衔接段，检查遮挡、节奏和支撑的可信度。
 
 以[空翻序列](references/webster-flip.json)为模板。体型与穿搭统一写在顶层 `look`，每个关键帧从底版独立求解，可改变 `face`、`hands` 和 `fingers`。镜头轨迹写在 `cameraTrack`。
 

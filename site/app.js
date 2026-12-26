@@ -2540,9 +2540,14 @@ function inPoly(p, poly) { let c = false; for (let i = 0, j = poly.length - 1; i
 const CONTACT_H = 0.025;
 let lastAnalysis = null;
 function analyze() { return analyzeSamples(sampleBody()); }
-function analyzeSamples(S) {
+function analyzeSamples(S, { preciseHeight = false, surfaceMinima } = {}) {
   const P = jointPts(), com = centerOfMass(P);
-  let minY = Infinity; for (let i = 0; i < S.n; i++) minY = Math.min(minY, S.pos[i * 3 + 1]);
+  let minY = Infinity;
+  for (let i = 0; i < S.n; i++) {
+    const y = S.pos[i * 3 + 1];
+    minY = Math.min(minY, y);
+    if (surfaceMinima && y < surfaceMinima[S.jid[i]]) surfaceMinima[S.jid[i]] = y;
+  }
   const pts = [], parts = new Set();
   if (minY < CONTACT_H) for (let i = 0; i < S.n; i++) if (S.pos[i * 3 + 1] < CONTACT_H) { pts.push([S.pos[i * 3], S.pos[i * 3 + 2]]); parts.add(S.jid[i]); }
   const hull = hull2(pts), c2 = [com.x, com.z];
@@ -2551,7 +2556,7 @@ function analyzeSamples(S) {
   else if (hull.length) { let d = Infinity; for (let i = 0; i < hull.length; i++) d = Math.min(d, distToSeg(c2, hull[i], hull[(i + 1) % hull.length])); inside = d < 0.01; margin = -d; }
   const ORDER = JOINTS.map(j => j.id); const partNames = [...parts].sort((a, b) => a - b).map(i => PART[ORDER[i]]).filter(Boolean);
   // 合并同一肢体的部位名（例如 右肘+右手 → 保留全部，但去重）
-  lastAnalysis = { com: com.toArray().map(r4), minY: r4(minY), floating: minY >= CONTACT_H, hull, inside, margin, contacts: [...new Set(partNames)], angles: limbAngles(P) };
+  lastAnalysis = { com: com.toArray().map(r4), minY: preciseHeight ? minY : r4(minY), floating: minY >= CONTACT_H, hull, inside, margin, contacts: [...new Set(partNames)], angles: limbAngles(P) };
   return lastAnalysis;
 }
 let anTimer = 0, anLast = 0;
@@ -6968,6 +6973,7 @@ async function agentLoadSequence(seq = {}, opts = {}) {
 
   return {
     title: _agentSeq.title,
+    ...(opts.audit && initial.warnings?.length ? {warnings:initial.warnings} : {}),
     base: initial.base,
     look: initial.look,
     camera: initial.camera,
@@ -7105,15 +7111,54 @@ function sequenceRenderOptions(S, opts) {
     stageOrigin: S.stageOrigin,
   };
 }
+function sequenceFrameTime(S, idx) {
+  const motion = idx - S.holdStartFrames;
+  return motion <= 0 ? S.tStart : motion >= S.motionFrames - 1 ? S.tEnd :
+    S.tStart + motion / (S.motionFrames - 1) * (S.tEnd - S.tStart);
+}
+function agentSampleSequenceFrames(start, count) {
+  const S = _agentSeq;
+  if (!S) throw new Error('尚未加载动作序列');
+  if (!Number.isSafeInteger(count) || count < 1 || count > 128) throw new RangeError('count 必须为 1 到 128 的整数');
+  if (!Number.isSafeInteger(start) || start < 0 || start > S.totalFrames - count) {
+    throw new RangeError('start 必须为非负整数，且 start + count 不能超过序列总帧数');
+  }
+  const previous = S.time, previousAnalysis = lastAnalysis;
+  const rows = [];
+  try {
+    for (let frame = start; frame < start + count; frame++) {
+      const t = sequenceFrameTime(S, frame);
+      agentSampleSequenceTime(t);
+      const surfaceMinima = new Float32Array(JOINTS.length).fill(Infinity);
+      const { minY, contacts } = analyzeSamples(sampleBody(), { preciseHeight: true, surfaceMinima });
+      // Like inspectLimb, a foot includes its forefoot. Keep the toe reading separately.
+      for (const [toe, { foot }] of Object.entries(FOREFOOT)) {
+        if (JIDX[toe] != null) surfaceMinima[JIDX[foot]] = Math.min(surfaceMinima[JIDX[foot]], surfaceMinima[JIDX[toe]]);
+      }
+      const surfaceMm = {};
+      const positions = {}, rotations = {}, worldRotations = {};
+      for (const { id } of JOINTS) {
+        const low = surfaceMinima[JIDX[id]];
+        if (Number.isFinite(low)) surfaceMm[id.replace(/Scapula$/, 'Shoulder')] = low * 1000;
+        positions[id] = wp(id).toArray();
+        rotations[id] = bones[id].quaternion.toArray();
+        worldRotations[id] = wq(id).toArray();
+      }
+      rows.push({ frame, t, camera: camState(), positions, rotations, worldRotations,
+        minY, surfaceMm, romOverCount: romOverList().length, contacts });
+    }
+    return rows;
+  } finally {
+    agentSampleSequenceTime(previous);
+    lastAnalysis = previousAnalysis;
+  }
+}
 function agentRenderSequenceFrame(frameIdx, opts = {}) {
   if (!_agentSeq) throw new Error('尚未加载动作序列');
   if (!Number.isFinite(frameIdx)) throw new Error('frameIdx 必须为有限数值');
   const S = _agentSeq;
   const idx = Math.max(0, Math.min(S.totalFrames - 1, Math.round(frameIdx)));
-  const motion = idx - S.holdStartFrames;
-  const timeVal = motion <= 0 ? S.tStart : motion >= S.motionFrames - 1 ? S.tEnd :
-    S.tStart + motion / (S.motionFrames - 1) * (S.tEnd - S.tStart);
-  const { kf, time } = agentSampleSequenceTime(timeVal);
+  const { kf, time } = agentSampleSequenceTime(sequenceFrameTime(S, idx));
   const res = agentRender(sequenceRenderOptions(S, opts));
   return { frameIdx: idx, t: +time.toFixed(3), label: kf.label, camera:camState(), ...res };
 }
@@ -7265,6 +7310,7 @@ window.__poseStudio = { ready: false, PS, setOutline: v => window.__setOutline?.
       sampleTime(t) { agentSampleSequenceTime(t); refreshUI(); invalidateStage(); },
       clearSequence() { _agentSeq=null; },
       loadSequence: window.__STUDIO_ONLINE__ ? loadOnlineSequence : agentLoadSequence,
+      ...(!window.__STUDIO_ONLINE__ ? { sampleSequenceFrames: agentSampleSequenceFrames } : {}),
       renderSequenceFrame: agentRenderSequenceFrame,
       renderSequenceStrip: agentRenderSequenceStrip,
     }),
