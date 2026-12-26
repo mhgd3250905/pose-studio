@@ -116,7 +116,7 @@ node tests/local-library-dir.mjs          # 跨浏览器本机姿势库目录同
 npm run test:edit                         # 连续编辑、裤装和衣摆接触
 npm run test:ink                     # 运动中的领口、肩部描边
 npm run test:paint                   # 油画与水粉五官、遮挡和透明度
-npm run test:pose-cli                # Agent 配方、交接和动作序列
+npm run test:pose-cli                # Agent 配方、交接、动作序列、逐帧自检与参考补帧复检
 ```
 
 本机指定 Chrome 时设置 `CHROMIUM_PATH`。浏览器测试按顺序执行。性能测试条件、实测局限和缓存复测见[工作台说明](docs/WORKBENCH.md)。

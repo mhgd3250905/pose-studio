@@ -168,7 +168,9 @@ node tools/studio-bench.mjs site out/workbench/run-soak.json next desktop 1
 
 浏览器验收覆盖套装与单件、配色、撤销重做、素体切回、发型与表情、风格、场景、摆姿和标注面板、存入作品库、刷新和分享恢复、旧库隔离、手机横竖屏和切回电脑模式。实际下载核对 1440×1920 高清图、1600×1600 透明 PNG 和六视图。快速连点覆盖 41 次换装和 6 次画风选择。大视口测试为 3000×1800，使用浏览器扩展主动模拟上下文丢失，再以轻量预览恢复并比对造型。 旧版 Next 03 的电脑和手机模型菜单、素体与服装切换以及新版首页冒烟测试也已通过。
 
-`test:ink` 检查运动中领口、肩部的描边稳定性。`test:paint` 检查厚涂油画和复古水粉的小尺寸五官及遮挡。`test:pose-cli` 验证 Agent 接手、出图与动作序列。`anime-styles.mjs` 覆盖的是旧版兼容入口。
+`test:ink` 检查运动中领口、肩部的描边稳定性。`test:paint` 检查厚涂油画和复古水粉的小尺寸五官及遮挡。`anime-styles.mjs` 覆盖的是旧版兼容入口。
+
+`npm run test:pose-cli` 覆盖 Agent 接手、出图、动作序列和[动画自检](../skills/pose-studio/references/animation-audit.md)。测试会检查逐帧采样能否定位偏差、按参考序列补帧后能否独立回放通过，以及补帧时是否保留已有关键帧。复测自己的动画时，先写好动作条件，再对各版使用同一份 `--intent`。只用 `--audit-out` 回读时，`unchecked` 表示尚未指定检查目标。
 
 ### 资源维护
 
