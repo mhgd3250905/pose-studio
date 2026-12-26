@@ -20,6 +20,8 @@ CLI 用 `node tools/pose-cli.mjs schema --section joints --no-daemon` 检查 `ik
 
 [动捕导入](../skills/pose-studio/references/mocap.md)时先选目标角色再求解。回放已定稿的序列时保留原始角色、手指和关键帧，避免二次求解。可用 `npm run test:fingers` 和 `npm run test:mocap-support` 验证。
 
+六步 V14 可直接在主线工作台的「动捕」面板打开 `六步-Next04-V14`。本机展示动作库单独保存，已取材时可在副本目录运行 `pose animate styled-六步-V14.json --no-daemon --strip check-v14.png`。原序列为赤脚、低位后撑、左腿伸展和右腿勾脚，首帧左食指为 −52.57°。每秒 30 帧，共 75 帧，F074 直接回到 F000。保留已调好的接地与指根角度。
+
 ## V4 工作台现状与完整能力
 
 核心模块：[felt04-character.js](../site/felt04-character.js)（39 部件几何构建、51 骨点映射、GPU 拾取代理与 124 万根 3 层毛丝）、[felt04-hands.js](../site/felt04-hands.js)（30 重叠指节、平顺膝部切片与雕刻脚型场）、[felt04-materials.js](../site/felt04-materials.js)（4 种零接缝融接材质与躯体表皮涂装着色器）、[felt04-accessories.js](../site/felt04-accessories.js)（外置 3D 复古跑鞋与完整 03 漫画表情曲面投影）。

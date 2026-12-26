@@ -12,6 +12,7 @@ description: 用 Pose Studio V4 和 pose CLI 制作、修改或检查 Next 03 �
 ## 先选输入
 
 - 标准 Flare（托马斯全旋）的动态骨骼透视、肌群高亮与透明叠片，先取 Anatomy Studio 的 `anatomy:flare-motion-r1`。[取材指南](E:/AII-3D/3D-Anatomy-Studio/library/flare-motion-r1/files/取材指南.md) 含已确认的 Next 04 轨迹和离线导出方法。整圈 162 帧，120 fps。仅加载原始 R2 动画会遗漏适配。新动作需重新配准，热度不可照搬。
+- 复用已确认的展示动作时，从 Pose Studio 项目根目录查看本机的 `pose-library/动作资产地图.md` 和 `pose-library/展示动作/index.html`，取用方法见同目录的 `README.md`。动作库单独保存。已配置科普工作台时，可在其根目录运行 `python -B -X utf8 studio.py find "六步" --source showcase`。六步 V14 取材号为 `showcase:breaking-six-step-mario@v14`，用正式版 `pose animate` 回放定稿副本，保留 footwork 手型、原始指根角度和接地。
 - 已有姿势时直接读取用户的文件。没有文件时用 `node tools/pose-cli.mjs recipes` 查本地配方，需要额外动作或道具再查 [Pose Hub](references/hub.md)。
 - 一次出图加 `--no-daemon`，结束自动退出。多步编辑或批量出图用同一个独立会话，按顺序执行，最后只关闭自己启动的会话。用户点名已有会话时，先 `status --session 名称` 确认现场，另存后继续。
 - 接手不同安装时先看 `--version`，再看 `schema` 里的 `version=pose-agent@4`、`studio=next` 和 `body=next3`。同一包版本可能有多轮更新，只查询体型能力可用 `node tools/pose-cli.mjs schema --section body --no-daemon`。改过源码后，用新会话或 `--no-daemon` 验证。
