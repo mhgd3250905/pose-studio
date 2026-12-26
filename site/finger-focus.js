@@ -87,6 +87,7 @@ export function createFingerFocus({ stage, cvs, getCamera, camState, applyCamSta
   let digit = 'index', index = 0, width = 0, height = 0;
 
   const activeRig = () => (typeof rig === 'function' ? rig() : rig);
+  let sideView = false;
 
   function refit() {
     const curRig = activeRig();
@@ -98,7 +99,15 @@ export function createFingerFocus({ stage, cvs, getCamera, camState, applyCamSta
     chainWrist.updateMatrixWorld(true);
     const frameWrist = curRig.wrists?.[active] || chainWrist;
     const center = world(hand.middle[0]);
-    const dir = handView(frameWrist, active, center);
+    let dir;
+    if (sideView) {
+      // Sight along the thumb side, almost level with the contact plane.
+      const sign = active === 'left' ? 1 : -1;
+      const fwd = center.clone().sub(world(frameWrist)).setY(0);
+      if (fwd.lengthSq() < 1e-6) fwd.set(sign,0,0);
+      fwd.normalize();
+      dir = new Vector3(-sign*fwd.z,.066,sign*fwd.x).addScaledVector(fwd,.72).normalize();
+    } else dir = handView(frameWrist, active, center);
     const right = new Vector3().crossVectors(getCamera().up, dir).normalize();
     const up = new Vector3().crossVectors(dir, right);
     // Include the open fingertips even for a fist, so unfolding a finger
@@ -107,7 +116,8 @@ export function createFingerFocus({ stage, cvs, getCamera, camState, applyCamSta
     for (const [a,b,c] of Object.values(hand)) {
       const base = world(a);
       points.push(base, world(b), world(c));
-      points.push(b.position.clone().addScaledVector(c.position, 2).transformDirection(chainWrist.matrixWorld)
+      if (sideView) points.push(world(c).multiplyScalar(2).sub(world(b)));
+      else points.push(b.position.clone().addScaledVector(c.position, 2).transformDirection(chainWrist.matrixWorld)
         .multiplyScalar(b.position.length() + 2 * c.position.length()).add(base));
     }
     const xs = [], ys = [];
@@ -118,8 +128,9 @@ export function createFingerFocus({ stage, cvs, getCamera, camState, applyCamSta
     }
     const mobile = document.documentElement.classList.contains('m-on');
     const top = mobile ? 8 : 58, bottom = 60;
-    const spanX = Math.max(...xs) - Math.min(...xs) + .036;
-    const spanY = Math.max(...ys) - Math.min(...ys) + .036;
+    const margin = sideView ? .085 : .036;
+    const spanX = Math.max(...xs) - Math.min(...xs) + margin;
+    const spanY = Math.max(...ys) - Math.min(...ys) + margin;
     const scale = Math.max(spanX / Math.max(100, width - 120), spanY / Math.max(90, height - top - bottom));
     center.addScaledVector(right, (Math.min(...xs) + Math.max(...xs)) / 2);
     center.addScaledVector(up, (Math.min(...ys) + Math.max(...ys) + (top - bottom) * scale) / 2);
@@ -222,7 +233,16 @@ export function createFingerFocus({ stage, cvs, getCamera, camState, applyCamSta
     redraw();
   }
   toggle.onclick = () => showPoints(layer.classList.contains('no-points'));
-  layer.querySelector('[data-finger-refit]').onclick = refit;
+  layer.querySelector('[data-finger-refit]').onclick = () => {
+    if (sideView) showPoints(true);
+    sideView = false;
+    refit();
+  };
+  function profile() {
+    sideView = true;
+    showPoints(false);
+    refit();
+  }
 
   function enter(side) {
     if (!active) {
@@ -231,6 +251,7 @@ export function createFingerFocus({ stage, cvs, getCamera, camState, applyCamSta
     }
     finish();
     active = side;
+    sideView = false;
     stage.classList.add('finger-editing');
     layer.hidden = false;
     showPoints(true);
@@ -249,5 +270,5 @@ export function createFingerFocus({ stage, cvs, getCamera, camState, applyCamSta
     savedViews = [];
     redraw();
   }
-  return { enter, exit, highlight, frame, get active() { return active; }, get savedCamera() { return savedCamera; } };
+  return { enter, exit, profile, highlight, frame, get active() { return active; }, get savedCamera() { return savedCamera; } };
 }

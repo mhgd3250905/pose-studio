@@ -183,12 +183,25 @@ function fmtRecClock(ms) {
   return `${String(m).padStart(2, '0')}:${s < 10 ? '0' : ''}${s.toFixed(1)}`;
 }
 
-function captureCurrentLook(s) {
+export function captureCurrentLook(s) {
+  const current = s.character?.current;
+  if (current?.kind === 'felt04' || s.character?.isFelt04) {
+    const look = { character: 'felt04', scene: s.scene?.id };
+    for (const key of [
+      'feltMaterial', 'feltSuit', 'feltTop', 'feltBottom', 'feltTopColor', 'feltBottomColor',
+      'feltShoes', 'feltShoeStyle', 'feltShoeColor', 'feltFace', 'feltHair', 'feltHairColor',
+    ]) {
+      const value = current?.[key] ?? s.character[key];
+      if (value !== undefined) look[key] = value;
+    }
+    return look;
+  }
   const w = s.wardrobe;
   const hair = s.hair?.state;
   const face = s.face?.expr;
   const facePreset = s.face?.matchPreset?.() || null;
   return {
+    ...(current?.kind === 'native' ? { character: 'next03' } : {}),
     art: s.art?.style,
     scene: s.scene?.id,
     ...(w ? {
@@ -207,6 +220,7 @@ function captureCurrentLook(s) {
 function describeCurrentLook(s) {
   const artName = s.art?.names?.[s.art?.style] || s.art?.style || '默认画风';
   const sceneName = s.scene?.names?.[s.scene?.id] || s.scene?.id || '默认场景';
+  if (s.character?.isFelt04) return `Next 04 · ${sceneName} · ${captureCurrentLook(s).feltShoes ? '穿鞋' : '赤脚'}`;
   let wearName = '默认穿搭';
   const w = s.wardrobe;
   if (w) {
@@ -231,7 +245,7 @@ function describeCurrentLook(s) {
 }
 
 function captureCurrentBodyShape(s) {
-  if (!s.bodyShape?.state) return null;
+  if (s.character?.isFelt04 || !s.bodyShape?.state) return null;
   return { ...s.bodyShape.state };
 }
 
@@ -291,10 +305,10 @@ export function createMocapController(s) {
       <span class="sx-name" data-mc-name>动捕序列</span>
       <button type="button" class="sx-chip" data-mc-cam title="开启后跟随原视频动态运镜；关闭后可自由旋转镜头观察 3D 动作">原视频运镜</button>
       <button type="button" class="sx-chip" data-mc-fit title="全身居中取景">居中</button>
-      <button type="button" class="sx-chip mc-direct-chip" data-mc-direct title="免手动录制：直接按当前镜头视角（或原视频运镜）、当前画风与画幅逐帧导出完整成片 MP4，与原视频零误差对齐">导出当前镜头成片</button>
+      <button type="button" class="sx-chip mc-direct-chip" data-mc-direct title="免手动录制：直接按当前镜头视角（或原视频运镜）、当前画风与画幅逐帧导出完整成片 MP4">导出当前镜头成片</button>
       <button type="button" class="sx-chip mc-rec-btn" data-mc-rec title="像摄像机一样实时拍摄 3D 画布，录制中可固定机位或自由旋转镜头">● 拍摄</button>
-      <button type="button" class="sx-freeze" data-mc-freeze title="定格当前帧姿态到工作台，方便调关节、拍照或存作品库">定格编辑</button>
-      <button type="button" class="sx-chip mc-export-btn" data-mc-export hidden title="离线逐帧渲染标准 10 秒 MP4 与原视频对比">离线出对比 MP4</button>
+      <button type="button" class="sx-freeze" data-mc-freeze title="将本帧复制到工作台，编辑不会写回原动画">复制单帧</button>
+      <button type="button" class="sx-chip mc-export-btn" data-mc-export hidden title="离线逐帧渲染工程 MP4 与原视频对比">离线出对比 MP4</button>
       <button type="button" class="sx-close" data-mc-close title="收起播放条（保留当前序列）">✕</button>
     </div>`;
   stage.append(bar);
@@ -956,7 +970,7 @@ export function createMocapController(s) {
     syncViewfinder();
     syncRecHud();
     renderPanel();
-    toast(`开始直出当前镜头成片（${totalOut} 帧 · ${outW}×${outH} @ ${outFps}fps，与原视频零误差对齐）…`);
+    toast(`开始直出当前镜头成片（${totalOut} 帧 · ${outW}×${outH} @ ${outFps}fps）…`);
 
     let result = null;
     try {
@@ -1090,7 +1104,8 @@ export function createMocapController(s) {
     elName.title = seq.title;
     elCam.hidden = !seq.track;
     elCam.classList.toggle('on', !!seq.track && followCam);
-    elCam.textContent = followCam ? '原视频运镜：开' : '自由镜头';
+    elCam.textContent = followCam ? seq.cameraLabel : '自由镜头';
+    elCam.title = followCam ? '切到自由镜头并保留当前视角' : '回到序列的原片机位';
     if (elDirect) {
       elDirect.disabled = recording || directExporting || recSaving || !(api && !api.legacyServer);
       elDirect.textContent = directExporting ? `导出中 ${Math.min(100, Math.round((directExportDone / Math.max(1, directExportTotal)) * 100))}%` : '导出当前镜头成片';
@@ -1183,8 +1198,12 @@ export function createMocapController(s) {
       }
     }
 
+    const keys = rawSeq.cameraTrack?.keys;
+    const locked = Array.isArray(keys) && keys.length && keys.every(k =>
+      ['p','target','f','roll'].every(field => JSON.stringify(k[field]) === JSON.stringify(keys[0][field])));
     return {
       title: String(rawSeq.title || '动捕序列'),
+      cameraLabel: locked ? '原片固定机位' : '原片运镜',
       fps,
       duration: Math.max(0.01, tEnd - tStart),
       tStart,
@@ -1203,7 +1222,7 @@ export function createMocapController(s) {
     const n = kfs.length;
     frameIdx = Math.max(0, Math.min(n - 1, Math.round(idx)));
     const a = kfs[frameIdx];
-    const canBlend = livePlay && subAlpha > 0.02 && subAlpha < 0.98 && (frameIdx + 1) < n;
+    const canBlend = livePlay && subAlpha > 0 && (frameIdx + 1) < n;
     const b = canBlend ? kfs[frameIdx + 1] : a;
     const u = canBlend ? subAlpha : 0;
 
@@ -1348,7 +1367,7 @@ export function createMocapController(s) {
     if (!rawSeq || typeof rawSeq !== 'object') return;
     const lk = rawSeq.look;
     if (lk && typeof lk === 'object') {
-      if (lk.character === 'felt04' && s.character?.activateFelt04) {
+      if (['felt04','next04'].includes(lk.character) && s.character?.activateFelt04) {
         await s.character.activateFelt04({ preservePose: true, persistActive: false, silent: true });
         if (lk.feltMaterial && s.character?.setFeltMaterial) s.character.setFeltMaterial(lk.feltMaterial, { silent: true });
         if (lk.feltSuit && s.character?.setFeltSuit) s.character.setFeltSuit(lk.feltSuit, { silent: true, syncDefaults: lk.feltShoes === undefined && !lk.feltShoeStyle && !lk.feltShoeColor && lk.feltFace === undefined && !lk.feltTop && !lk.feltBottom });
@@ -1407,7 +1426,10 @@ export function createMocapController(s) {
   async function loadSequenceData(input, label = '动捕序列', { autoPlay = true, projectRef = null, applyLook = syncLookOnLoad } = {}) {
     const raw = typeof input === 'string' ? JSON.parse(input) : input;
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.keyframes) || !raw.keyframes.length) {
-      throw new Error('不是有效的 Pose Studio 动作序列 JSON（缺少 keyframes）');
+      if (raw?.format === 'smplx-motion@1') {
+        throw new Error('这是 MotionLab 骨骼数据。要按当前模型优化，请选解压后的完整包目录。只看原始骨架可用「导入原始 SMPL-X」。');
+      }
+      throw new Error('需要带 keyframes 的 Pose Studio 序列，例如 version-c-optimized.json。');
     }
     pause?.();
     s.smplxImport?.close?.({ silent: true });
@@ -1417,7 +1439,17 @@ export function createMocapController(s) {
 
     if (applyLook) {
       await applyLookFromSeq(raw);
-    } else if (!s.character || s.character.current?.kind === 'native') {
+    } else {
+      // A solved sequence addresses a specific skeleton. Switching only
+      // that skeleton preserves each character's own styling and the scene.
+      const target = raw.look?.character;
+      if (['felt04', 'next04'].includes(target) && !s.character?.isFelt04) {
+        await s.character?.activateFelt04?.({ preservePose:true, persistActive:false, silent:true });
+      } else if (['next03','native'].includes(target) && s.character?.isFelt04) {
+        await s.character.switchToNative({ preservePose:true, persistActive:false, silent:true });
+      }
+    }
+    if (!applyLook && (!s.character || s.character.current?.kind === 'native')) {
       // Even when keeping custom art/outfit, always sync the dancer's fitted skeletal proportions!
       syncBodyShapeFromSeq(raw);
     }
@@ -1459,7 +1491,7 @@ export function createMocapController(s) {
     applyFrame(0, { livePlay: false });
     setPlaying(autoPlay);
     notifyUI();
-    toast(`已载入动捕序列「${decoded.title}」（${decoded.keyframes.length} 帧 · ${Math.round(decoded.fps)}fps${decoded.track ? ' · 含原视频动态运镜' : ''}）`);
+    toast(`已载入 ${s.character?.isFelt04 ? '04' : '03'} · ${decoded.keyframes.length} 帧 · ${Math.round(decoded.fps)} fps${decoded.track ? ' · '+decoded.cameraLabel : ''}`);
     return decoded;
   }
 
@@ -1494,7 +1526,7 @@ export function createMocapController(s) {
     if (document.getElementById('app')?.dataset.area === 'mocap') {
       document.querySelector('#nxRail [data-area="pose"]')?.click();
     }
-    toast(`已定格第 ${f} 帧到工作台，可直接摆姿、拍照或存入作品库；点左下角胶囊可回到播放`);
+    toast(`已复制第 ${f} 帧到工作台。修改可另存为单姿势，原动画保持不变。`);
     return { title, frame: f };
   }
 
@@ -1553,18 +1585,19 @@ export function createMocapController(s) {
     if (!seq?.track) return;
     followCam = !followCam;
     if (!followCam) {
-      s.fitView?.('q34');
       toast('已切换为自由镜头：可鼠标拖动环绕观察 3D 动作');
     } else {
       applyFrame(frameIdx, { livePlay: false });
-      toast('已开启原视频动态运镜');
+      toast('已切换到' + seq.cameraLabel);
     }
     syncBar();
+    renderPanel();
   };
   elFit.onclick = () => {
     if (seq?.track && followCam) {
       followCam = false;
       syncBar();
+      renderPanel();
     }
     s.fitView?.('front');
   };
@@ -1629,6 +1662,17 @@ export function createMocapController(s) {
   let projects = [];
   let currentJob = null;
   let inspected = null;
+  let scanRevision = 0;
+  let options = {};
+  function selectInput(info) {
+    inspected = info;
+    const si = info?.sourceInfo;
+    options = {
+      mcOptCam: !!si?.hasCamera,
+      mcOptRay: !!(si?.hasCamera && si.cameraMode !== 'fixed' && (si.hasKeypoints || si.hasViews)),
+      mcOptCompare: false, mcOptGrab: false, advanced: false,
+    };
+  }
   let pollTimer = null;
   let lastAutoLoadedJobId = null;
   let panelEl = null;
@@ -1682,6 +1726,11 @@ export function createMocapController(s) {
       const proj = projects.find(p => p.id === projectId);
       const label = proj ? `${proj.name} · ${sequenceName.replace(/\.json$/i, '')}` : sequenceName;
       const isSavedStyle = /^styled-/i.test(sequenceName);
+      if (/^(version-[abc]-|next03-sequence\.json$)/i.test(sequenceName)) {
+        // Older 03 outputs have no look.character. Do not present their poses as a 04 solve.
+        const rig = ['felt04', 'next04'].includes(json.look?.character) ? 'felt04' : 'next03';
+        json.look = { ...json.look, character: rig };
+      }
       await loadSequenceData(json, label, {
         autoPlay: true,
         projectRef: { projectId, sequenceName },
@@ -1704,7 +1753,7 @@ export function createMocapController(s) {
           mode: 'render',
           projectId,
           sequenceName,
-          cameraMode: followCam ? 'dynamic' : 'fixed',
+          cameraMode: 'dynamic',
           lookOverride,
           bodyShapeOverride,
         },
@@ -1737,7 +1786,7 @@ export function createMocapController(s) {
         <b>${esc(currentJob.projectName || '动捕任务')}</b>
         <span>${running ? `${currentJob.percent || 0}% · ${fmtElapsed(currentJob.elapsedMs)}` : esc(currentJob.stage)}</span>
       </div>
-      <div class="mc-job-stage">${esc(currentJob.stage)}</div>
+      ${running ? `<div class="mc-job-stage">${esc(currentJob.stage)}</div>` : ''}
       <div class="mc-progress"><i style="width:${Math.max(2, Math.min(100, currentJob.percent || 0))}%"></i></div>
       ${currentJob.error ? `<div class="mc-job-err">${esc(currentJob.error)}</div>` : ''}
       <div class="mc-job-acts">
@@ -1760,12 +1809,14 @@ export function createMocapController(s) {
     }
     const si = inspected.sourceInfo;
     const badges = [];
+    const fixed = si?.cameraMode === 'fixed';
+    const motionLab = si?.kind === 'motionlab';
+    const rig = captureCurrentLook(s).character === 'felt04' ? '04' : '03';
     if (si) {
-      badges.push(`${si.kindLabel} · ${Math.round(si.fps || 30)}fps`);
-      if (si.hasCamera) badges.push('动态运镜');
-      if (si.hasMhr127) badges.push('127骨架体型');
-      if (si.hasKeypoints) badges.push('2D视线对齐');
-      if (si.hasFingers) badges.push('30指');
+      badges.push(`${Math.round(si.fps || 30)} fps`);
+      if (si.hasCamera) badges.push(fixed ? '固定机位' : '动态运镜');
+      else badges.push('无相机数据');
+      if (si.hasFingers) badges.push('手指数据');
       if (si.hasInputMp4) badges.push('原视频');
     } else {
       badges.push(`已有 ${inspected.sequences.length} 个序列`);
@@ -1777,18 +1828,25 @@ export function createMocapController(s) {
         <span class="mc-tag">${esc(inspected.kindLabel)}</span>
       </div>
       <div class="mc-badges">${badges.map(b => `<span>${esc(b)}</span>`).join('')}</div>
-      <div class="mc-path" title="${esc(inspected.outDir || inspected.dir)}">输出：${esc(inspected.outDir || inspected.dir)}</div>
       ${si ? `
-        <div class="mc-opts">
-          <label><input type="checkbox" id="mcOptCam" ${si.hasCamera ? 'checked' : ''} ${si.hasCamera ? '' : 'disabled'}><span>启用原视频动态运镜 (camera.json)</span></label>
-          <label><input type="checkbox" id="mcOptRay" ${si.hasKeypoints && si.hasCamera ? 'checked' : ''} ${si.hasKeypoints && si.hasCamera ? '' : 'disabled'}><span>镜头防抖 + 相机平移跟拍（稳固落脚点不滑步）</span></label>
-          <label><input type="checkbox" id="mcOptCompare"><span>同时生成版本 A/B 基线供对比 (+3秒)</span></label>
-          <label><input type="checkbox" id="mcOptGrab"><span>启用手抓脚防穿模 IK（定格抓脚动作）</span></label>
+        <div class="mc-plan">
+          <b>${motionLab ? 'Next ' + rig + ' 骨架' : 'MHR127 · 03 比例'} · ${options.mcOptCam ? (fixed ? '原片固定机位' : '跟随原片') : '固定全景'}</b>
+          <span>${motionLab ? '先预览支撑和换手，确认后可直接导出当前视角。' : '旧格式采用 03 骨架比例。04 精修建议使用 MotionLab 完整包。'}</span>
         </div>
+        ${motionLab ? `<details class="mc-advanced" data-mc-advanced ${options.advanced ? 'open' : ''}>
+          <summary>机位与高级选项</summary>
+          <div class="mc-opts">
+          ${si.hasCamera ? `<label><input type="checkbox" id="mcOptCam" ${options.mcOptCam ? 'checked' : ''}><span>${fixed ? '保留原片固定构图' : '跟随原片运镜'}，关闭则用固定全景</span></label>` : ''}
+          ${!fixed && si.hasCamera && (si.hasKeypoints || si.hasViews) && options.mcOptCam ? `<label><input type="checkbox" id="mcOptRay" ${options.mcOptRay ? 'checked' : ''}><span>按人物位置微调相机构图</span></label>` : ''}
+          <label><input type="checkbox" id="mcOptCompare" ${options.mcOptCompare ? 'checked' : ''}><span>额外生成${si.hasCamera ? ' A / B' : ' A'} 基线对比，会增加耗时</span></label>
+          ${si.hasCamera && si.hasMhr127 ? `<label><input type="checkbox" id="mcOptGrab" ${options.mcOptGrab ? 'checked' : ''}><span>辅助抓脚，仅在确有抓脚动作时开启</span></label>` : ''}
+          </div>
+        </details>` : ''}
         <div class="mc-ins-acts">
-          <button type="button" class="primary" data-mc-act="run-optimize" ${busy ? 'disabled' : ''}>一键优化并载入画布</button>
-          <button type="button" data-mc-act="run-full" ${busy ? 'disabled' : ''}>直接出全套 MP4</button>
+          <button type="button" class="primary" data-mc-act="run-optimize" ${busy ? 'disabled' : ''}>优化并预览</button>
+          <button type="button" data-mc-act="run-full" ${busy ? 'disabled' : ''} title="重新求解并离线渲染，使用工程机位">优化并导出 MP4</button>
         </div>` : ''}
+      <details class="mc-advanced"><summary>输出目录</summary><div class="mc-path">${esc(inspected.outDir || inspected.dir)}</div></details>
       ${inspected.sequences?.length ? `
         <div class="mc-ins-existing">
           <div class="mc-mini-lab">该目录已有可用序列（点一下直接播放）：</div>
@@ -1815,7 +1873,7 @@ export function createMocapController(s) {
         <div class="mc-card-top">
           <div class="mc-card-title">
             <b title="${esc(p.outDir || p.sourceDir || '')}">${esc(p.name)}</b>
-            <small>${esc(p.kindLabel)}${si?.hasCamera ? ' · 含运镜' : ''}${p.videos?.length ? ` · ${p.videos.length} 支 MP4` : ''}</small>
+            <small>${esc(p.kindLabel)}${si?.hasCamera ? (si.cameraMode === 'fixed' ? ' · 固定机位' : ' · 动态运镜') : ''}${p.videos?.length ? ` · ${p.videos.length} 支 MP4` : ''}</small>
           </div>
           <button type="button" class="mc-icon-del" data-mc-del="${esc(p.id)}" title="从列表中移除（不删除磁盘文件）" aria-label="移除">✕</button>
         </div>
@@ -1828,12 +1886,12 @@ export function createMocapController(s) {
                 ${sq.badge ? `<em>${esc(sq.badge)}</em>` : ''}
               </button>`;
             }).join('')}
-          </div>` : `<div class="mc-card-empty">尚未生成 Pose Studio 序列${si ? '，点下方按钮一键优化' : ''}</div>`}
+          </div>` : `<div class="mc-card-empty">尚未生成 Pose Studio 序列${si ? '，点下方设置并优化' : ''}</div>`}
         <div class="mc-card-foot">
-          ${primarySeq ? `<button type="button" data-mc-render="${esc(p.id)}" data-mc-seq="${esc(isCurProj ? activeProjectRef.sequenceName : primarySeq)}" ${busy ? 'disabled' : ''} title="用当前画布里的画风、穿搭和场景渲染 10 秒 MP4 与对比视频">按当前画风导 MP4</button>` : ''}
+          ${primarySeq ? `<button type="button" data-mc-render="${esc(p.id)}" data-mc-seq="${esc(isCurProj ? activeProjectRef.sequenceName : primarySeq)}" ${busy ? 'disabled' : ''} title="使用工程机位和当前造型。要保留手调视角，请用上方的导出当前镜头">按工程机位导出</button>` : ''}
           ${primarySeq ? `<button type="button" data-mc-save-style="${esc(p.id)}" data-mc-seq="${esc(isCurProj ? activeProjectRef.sequenceName : primarySeq)}" title="把当前画风/穿搭另存为该工程的新序列 JSON">存造型</button>` : ''}
-          ${!primarySeq && si ? `<button type="button" class="primary" data-mc-reopt="${esc(p.id)}" ${busy ? 'disabled' : ''}>一键优化</button>` : ''}
-          ${primarySeq && si ? `<button type="button" data-mc-reopt="${esc(p.id)}" ${busy ? 'disabled' : ''} title="用最新防抖与落脚点锁点算法重新优化该工程">重跑优化</button>` : ''}
+          ${!primarySeq && si ? `<button type="button" class="primary" data-mc-reopt="${esc(p.id)}" ${busy ? 'disabled' : ''}>设置并优化</button>` : ''}
+          ${primarySeq && si ? `<button type="button" data-mc-reopt="${esc(p.id)}" ${busy ? 'disabled' : ''} title="调出源目录，按当前模型和机位重新优化">重新设置</button>` : ''}
           <button type="button" data-mc-open-proj="${esc(p.id)}" title="在资源管理器中打开输出目录">打开目录</button>
         </div>
       </div>`;
@@ -1850,7 +1908,7 @@ export function createMocapController(s) {
     const statusTxt = recSaving ? '封装 MP4…' : directExporting ? `导出 ${Math.min(100, Math.round((directExportDone / Math.max(1, directExportTotal)) * 100))}%` : recording ? '录制中' : `${outFps}fps`;
     return `<div class="mc-box mc-rec-card${recording || directExporting ? ' is-rec' : ''}">
       <div class="nx-subhead">
-        <span>摄像机导片 / 拍摄</span>
+        <span>当前画布导出</span>
         <span class="mc-tag${recording || directExporting ? ' rec' : ''}">${statusTxt}</span>
       </div>
       <div class="mc-seg-row" title="选择输出画幅，选非全画布时画布上会显示取景框">
@@ -1860,7 +1918,7 @@ export function createMocapController(s) {
       </div>
       <div class="mc-seg-row two">
         <button type="button" class="${!camTrackOn ? 'on' : ''}" data-mc-cam-mode="free" ${directExporting ? 'disabled' : ''} title="不动鼠标即为固定当前镜头视角；拍摄中拖拽鼠标/滚轮即可自由旋转推拉运镜">当前 / 自由机位</button>
-        <button type="button" class="${camTrackOn ? 'on' : ''}" data-mc-cam-mode="track" ${hasTrack && !directExporting ? '' : 'disabled'} title="跟随原视频 VGGT 运镜轨迹">原视频运镜</button>
+        <button type="button" class="${camTrackOn ? 'on' : ''}" data-mc-cam-mode="track" ${hasTrack && !directExporting ? '' : 'disabled'} title="使用序列内保存的机位">${hasTrack ? seq.cameraLabel : '无原片机位'}</button>
       </div>
       <div class="mc-rec-meta-row">
         <label class="mc-sync-look"><input type="checkbox" id="mcRecHideAux" ${recHideAux ? 'checked' : ''} ${busyAny ? 'disabled' : ''}><span>隐藏辅助圆球/坐标轴</span></label>
@@ -1879,7 +1937,7 @@ export function createMocapController(s) {
           <button type="button" data-mc-jump="scene" ${busyAny ? 'disabled' : ''}>换场景</button>
         </div>
       </div>
-      <button type="button" class="mc-direct-btn${directExporting ? ' busy' : ''}" data-mc-act="direct-export" ${(!canDirect && !directExporting) || recording || recSaving ? 'disabled' : ''} title="免手动录制：直接按当前摆好的镜头视角（或原视频运镜）全速逐帧导出完整成片 MP4，与原视频零误差同步">
+      <button type="button" class="mc-direct-btn${directExporting ? ' busy' : ''}" data-mc-act="direct-export" ${(!canDirect && !directExporting) || recording || recSaving ? 'disabled' : ''} title="免手动录制：直接按当前摆好的镜头视角（或原视频运镜）全速逐帧导出完整成片 MP4">
         ${directExporting ? `■ 取消导出（${directExportDone}/${directExportTotal} 帧）` : `⚡ 直接导出当前镜头成片 (${outFps}fps)`}
       </button>
       <div class="mc-seg-row two">
@@ -1926,26 +1984,28 @@ export function createMocapController(s) {
 
     panelEl.innerHTML = `
       ${renderJobCard()}
-      ${renderRecorderCard()}
+      ${seq || recording || lastCapture ? renderRecorderCard() : ''}
       <div class="mc-box mc-proj-sec">
         <div class="nx-subhead">
-          <span>导入动捕目录</span>
-          <button type="button" class="nx-link-btn" data-mc-act="pick-seq" title="直接选单个序列 JSON 播放">选单文件 JSON</button>
+          <span>导入动作</span>
+          <button type="button" class="nx-link-btn" data-mc-act="pick-seq" title="播放已求解的 version-c-optimized.json">播放 Studio 序列</button>
         </div>
         <div class="mc-pick-row">
-          <button type="button" class="primary mc-pick-btn" data-mc-act="pick-dir">选择导出文件夹…</button>
+          <button type="button" class="primary mc-pick-btn" data-mc-act="pick-dir">选择完整包目录</button>
           <button type="button" data-mc-act="pick-existing" title="把之前已经生成好的动捕结果目录添加到下方工程列表">＋ 已有工程</button>
         </div>
+        <p class="mc-tip">选解压后的完整包，按当前模型优化。只有 motion.json 时可<button type="button" class="nx-link-btn" data-mc-act="pick-smplx">导入原始 SMPL-X</button>。</p>
         <div class="mc-input-row">
           <input id="mcDirInput" type="text" placeholder="粘贴导出目录路径，回车扫描" value="${esc(savedInput)}" autocomplete="off">
           <button type="button" data-mc-act="scan-input">扫描</button>
         </div>
         ${renderInspectBox()}
       </div>
+      ${!seq && !recording && !lastCapture ? renderRecorderCard() : ''}
       <div class="mc-box mc-proj-sec">
         <div class="nx-subhead">
           <span>动捕工程 (${projects.length})</span>
-          <label class="mc-sync-look" title="取消勾选（推荐）：载入动捕序列时保留你当前选好的服装、画风和场景（仅同步舞者体型比例）；勾选则会用序列默认造型覆盖当前装扮">
+          <label class="mc-sync-look" title="载入时自动使用求解模型。勾选后也应用序列保存的服装和场景">
             <input type="checkbox" id="mcSyncLook" ${syncLookOnLoad ? 'checked' : ''}><span>载入时覆盖造型</span>
           </label>
         </div>
@@ -1957,6 +2017,16 @@ export function createMocapController(s) {
   function mountPanel(container) {
     panelEl = container;
     renderPanel();
+    panelEl.addEventListener('toggle', e => {
+      if (e.target.matches('[data-mc-advanced]') && e.target.isConnected) options.advanced = e.target.open;
+    }, true);
+    panelEl.addEventListener('input', e => {
+      if (e.target.id !== 'mcDirInput') return;
+      ++scanRevision;
+      // A pasted path is not yet a verified source. Never launch the previous take.
+      selectInput(null);
+      panelEl.querySelector('.mc-inspect')?.remove();
+    }, true);
 
     panelEl.addEventListener('keydown', e => {
       if (e.target.id === 'mcDirInput' && e.key === 'Enter') {
@@ -1966,7 +2036,11 @@ export function createMocapController(s) {
     });
 
     panelEl.addEventListener('change', e => {
-      if (e.target.id === 'mcSyncLook') {
+      if (e.target.id.startsWith('mcOpt')) {
+        options[e.target.id] = e.target.checked;
+        options.advanced = true;
+        if (e.target.id === 'mcOptCam') renderPanel();
+      } else if (e.target.id === 'mcSyncLook') {
         syncLookOnLoad = e.target.checked;
       } else if (e.target.id === 'mcRecHideAux') {
         recHideAux = e.target.checked;
@@ -2000,7 +2074,7 @@ export function createMocapController(s) {
             toast('已切为自由/固定机位：不动鼠标即固定拍摄，拖动画面可自由运镜');
           } else {
             applyFrame(frameIdx, { livePlay: false });
-            toast('已开启原视频动态运镜');
+            toast('已切换到' + seq.cameraLabel);
           }
           syncBar();
           renderPanel();
@@ -2040,12 +2114,13 @@ export function createMocapController(s) {
       try {
         if (act === 'pick-dir') {
           btn.disabled = true;
+          const revision = ++scanRevision;
           const res = await api.req('/pick-dir', {
             method: 'POST',
-            body: { title: '选择 MotionLab 或 SAM 动捕导出文件夹', initialDir: inspected?.dir || undefined },
+            body: { title: '选择 MotionLab 或 SAM 动捕导出文件夹', initialDir: inspected?.dir || undefined, character: captureCurrentLook(s).character },
           });
-          if (!res.cancelled && res.inspection) {
-            inspected = res.inspection;
+          if (revision === scanRevision && !res.cancelled && res.inspection) {
+            selectInput(res.inspection);
             renderPanel();
             const inp = panelEl.querySelector('#mcDirInput');
             if (inp) inp.value = res.dir || '';
@@ -2070,14 +2145,17 @@ export function createMocapController(s) {
         if (act === 'scan-input') {
           const val = panelEl.querySelector('#mcDirInput')?.value?.trim();
           if (!val) { toast('请先输入或选择目录路径'); return; }
-          inspected = await api.req('/inspect', { method: 'POST', body: { dir: val } });
+          const revision = ++scanRevision;
+          const info = await api.req('/inspect', { method: 'POST', body: { dir: val, character: captureCurrentLook(s).character } });
+          if (revision !== scanRevision) return;
+          selectInput(info);
           renderPanel();
           return;
         }
         if (act === 'run-optimize' || act === 'run-full') {
           if (!inspected?.sourceDir) return;
           const camOn = !!panelEl.querySelector('#mcOptCam')?.checked;
-          const rayOn = !!panelEl.querySelector('#mcOptRay')?.checked;
+          const rayOn = camOn && !!panelEl.querySelector('#mcOptRay')?.checked;
           const incCmp = !!panelEl.querySelector('#mcOptCompare')?.checked;
           const grabOn = !!panelEl.querySelector('#mcOptGrab')?.checked;
           const res = await api.req('/run', {
@@ -2092,7 +2170,7 @@ export function createMocapController(s) {
               includeCompare: incCmp,
               autoGrab: grabOn,
               versions: incCmp ? 'a,b,c' : 'c',
-              ...(act === 'run-full' ? { lookOverride: captureCurrentLook(s) } : {}),
+              lookOverride: captureCurrentLook(s),
             },
           });
           currentJob = res.job;
@@ -2114,9 +2192,12 @@ export function createMocapController(s) {
           return;
         }
         if (btn.dataset.mcRegisterLoad && inspected) {
+          // Loading an existing solve follows its rig. New solves still use the active model.
+          const sequence = inspected.sequences.find(sq => sq.name === btn.dataset.mcRegisterLoad);
+          if (!sequence) return;
           const reg = await api.req('/register', {
             method: 'POST',
-            body: { dir: inspected.outDir || inspected.dir, name: inspected.name },
+            body: { dir: inspected.outDir || inspected.dir, name: inspected.name, character: sequence.character },
           });
           await refreshProjects();
           await loadProjectSequence(reg.project.id, btn.dataset.mcRegisterLoad);
@@ -2147,21 +2228,20 @@ export function createMocapController(s) {
         if (btn.dataset.mcReopt) {
           const proj = projects.find(p => p.id === btn.dataset.mcReopt);
           if (!proj?.sourceDir) return;
-          const res = await api.req('/run', {
-            method: 'POST',
-            body: {
-              mode: 'optimize',
-              projectId: proj.id,
-              sourceDir: proj.sourceDir,
-              outDir: proj.outDir,
-              cameraMode: proj.sourceInfo?.hasCamera ? 'dynamic' : 'fixed',
-              rayAlign: 1.0,
-            },
-          });
-          currentJob = res.job;
-          ensurePolling();
+          const revision = ++scanRevision;
+          const info = await api.req('/inspect', { method:'POST', body: {
+            dir:proj.sourceDir, character:captureCurrentLook(s).character,
+          } });
+          if (revision !== scanRevision) return;
+          const prev = inspected?.sourceDir === info.sourceDir && options;
+          selectInput(info);
+          if (prev) options = prev;
+          inspected.name = proj.name;
+          options.advanced = true;
+          panelEl.querySelector('#mcDirInput').value = proj.sourceDir;
           renderPanel();
-          toast(`已启动「${proj.name}」一键优化…`);
+          panelEl.querySelector('.mc-inspect')?.scrollIntoView({block:'nearest'});
+          toast('已载入源目录，请核对模型和机位后开始优化。');
           return;
         }
         if (btn.dataset.mcOpenProj) {
@@ -2196,6 +2276,20 @@ export function createMocapController(s) {
     if (api && !api.legacyServer) refreshProjects();
   }
 
+  let rigKind = s.character?.current?.kind;
+  window.addEventListener('ps-character', () => {
+    const next = s.character?.current?.kind;
+    if (next === rigKind) return;
+    ++scanRevision;
+    rigKind = next;
+    if (seq && seq.rawSeq.look?.character && !recording && !directExporting) {
+      close({silent:true, discard:true});
+      toast('模型已切换。原序列仍保留，需要按新模型重新优化。');
+    }
+    // The scan includes the output folder and cached results for a specific model.
+    if (inspected?.sourceDir) selectInput(null);
+    if (panelEl) renderPanel();
+  });
   return {
     player: playerApi,
     mountPanel,

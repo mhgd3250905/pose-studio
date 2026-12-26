@@ -80,6 +80,7 @@
   gap: 6px;
   margin-top: 7px;
 }
+.finger-presets [data-preset="footwork"] { grid-column: span 2; }
 .finger-sub > span { color: var(--text-3); font-size: 12px; }
 .finger-whole { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 10px; }
 .finger-slider {

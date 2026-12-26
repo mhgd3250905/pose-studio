@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * Pass-2 Exact Skinned-Mesh Refinement & Verification inside Headless Pose Studio Next 03.
+ * Pass-2 Exact Skinned-Mesh Refinement & Verification inside Headless Pose Studio (Next 03 / Next 04).
  *
  * Takes a Pass-1 sequence JSON from tools/mocap/retarget_mhr127.py and refines all frames
- * directly against Next 03's true warped + clothed + sneakered skinned mesh & rom.js:
+ * directly against the selected character’s skinned mesh and rom.js:
  *   1. Smooth palm-flat floor alignment on weight-bearing supporting hands (via groundContact.inspectLimb).
- *   2. Exact Next 03 guard-profile ROM verification & lossless limb twist repair (ROMJ.clampPose).
+ *   2. Studio guard-profile ROM verification & lossless limb twist repair (ROMJ.clampPose).
  *   3. Exact full-body skinned-mesh minY grounding to 0.00 cm on grounded frames while
  *      preserving genuine airborne jump arcs from _mocapMeta.airborneMask.
  *   4. Gentle anti-skating XZ anchor stabilization on sustained planted single-point supports.
@@ -159,8 +159,14 @@ try {
     ps.tissue?.setEnabled?.(false);
     const initInspect = ps.agent.inspect();
     const romTable = ps.rom.table; // guard profile for next3
-    const pelvisRest = ps.bodyShape.pelvisRestLocal.clone();
-    const rootScale = ps.bodyShape.field.heightScale || 1;
+    const felt = ps.character.isFelt04;
+    // Capture the same zero offset and scale that playback applies to the
+    // current character. bodyShape refers to the native Next 03 model.
+    ps.mocapHost.setPelvisOffset(new V3());
+    const pelvisRest = bones.pelvis.position.clone();
+    const rootScale = ps.character.current.rootScale || 1;
+    const {fitSupports} = await import('/mocap-support.js');
+    const {legSample,separateLegs} = await import('/mocap-leg-clearance.js');
 
     function applyPoseToBones(kf) {
       for (const j of JOINTS) bones[j.id].quaternion.identity();
@@ -178,7 +184,9 @@ try {
       if (bones.torso) {
         bones.torso.userData.scapula03 = Number.isFinite(kf.scapula03) ? kf.scapula03 : 0;
       }
-      if (kf.hands || kf.fingers) {
+      if (felt) {
+        ps.mocapHost.restoreHandPose(kf.hands, kf.fingers);
+      } else if (kf.hands || kf.fingers) {
         ps.handShapes?.set?.('left', kf.hands?.left || 'open');
         ps.handShapes?.set?.('right', kf.hands?.right || 'open');
       }
@@ -443,6 +451,17 @@ try {
     const rfwArr = meta.rightFootSupportWeight || new Array(N).fill(0);
     const intentArr = meta.mhrContactIntent || [];
     const selfContacts = meta.selfContacts || [];
+    const anchors = Array.from({length:N},()=>({}));
+    const endIds = {left_wrist:'leftHand',right_wrist:'rightHand',left_ankle:'leftFoot',right_ankle:'rightFoot'};
+    for (const hold of meta.supportHolds || []) {
+      const id = endIds[hold.part];
+      if (!Object.hasOwn(endIds,hold.part) || !Number.isInteger(hold.start) || !Number.isInteger(hold.end)
+          || !Array.isArray(hold.target) || hold.target.length !== 3 || !hold.target.every(Number.isFinite)) continue;
+      for(let i=Math.max(0,hold.start);i<Math.min(N,hold.end);++i) {
+        if (!airMask[i]) anchors[i][id] = new V3(...hold.target);
+      }
+    }
+    const pinned = new Array(N).fill(false);
 
     // Subpass 2A: Per-frame grab-IK, palm/foot flat alignment, secondary-contact floor IK & exact guard ROM
     const posesQ = new Array(N);
@@ -476,8 +495,10 @@ try {
       }
 
       // 2. Smooth continuous palm-flat & planted-foot flat alignment
-      if (lwArr[f] > 0.30) { const r = alignSupportPalm('leftHand', lwArr[f]); if (r) palmAlignedFrames++; }
-      if (rwArr[f] > 0.30) { const r = alignSupportPalm('rightHand', rwArr[f]); if (r) palmAlignedFrames++; }
+      // A supporting hand may be on the fingertips. Preserve the captured
+      // orientation when solving against measured character surfaces.
+      if (!felt && lwArr[f] > 0.30) { const r = alignSupportPalm('leftHand', lwArr[f]); if (r) palmAlignedFrames++; }
+      if (!felt && rwArr[f] > 0.30) { const r = alignSupportPalm('rightHand', rwArr[f]); if (r) palmAlignedFrames++; }
 
       // Preliminary ground shift so foot-flat & secondary-contact floor IK see true y=0 floor plane!
       const anaPre = ps.analyze();
@@ -494,7 +515,7 @@ try {
         if (lfwArr[f] > 0.42) { const r = alignSupportFoot('leftFoot', lfwArr[f]); if (r) footAlignedFrames++; }
         if (rfwArr[f] > 0.42) { const r = alignSupportFoot('rightFoot', rfwArr[f]); if (r) footAlignedFrames++; }
         // 3. Seat hovering secondary floor contacts via ROM-safe 2-link IK!
-        secondarySeatedCount += seatSecondaryContacts(f, lwArr[f], rwArr[f], lfwArr[f], rfwArr[f], intentArr[f]);
+        if (!felt) secondarySeatedCount += seatSecondaryContacts(f, lwArr[f], rwArr[f], lfwArr[f], rfwArr[f], intentArr[f]);
       }
 
       // 4. Exact guard ROM check & lossless repair
@@ -574,8 +595,11 @@ try {
       const kf = seqIn.keyframes[f];
       bones.pelvis.position.set(pelvisRaw[f][0], pelvisRaw[f][1], pelvisRaw[f][2]);
       if (bones.torso) bones.torso.userData.scapula03 = Number.isFinite(kf.scapula03) ? kf.scapula03 : 0;
-      ps.handShapes?.set?.('left', handsOut[f]?.left || 'open');
-      ps.handShapes?.set?.('right', handsOut[f]?.right || 'open');
+      if (felt) ps.mocapHost.restoreHandPose(handsOut[f], fingersOut[f]);
+      else {
+        ps.handShapes?.set?.('left', handsOut[f]?.left || 'open');
+        ps.handShapes?.set?.('right', handsOut[f]?.right || 'open');
+      }
       writePoseQ(posesQ[f]);
 
       // Final ROM guarantee after temporal polish
@@ -647,6 +671,8 @@ try {
     // Build refined keyframes with QP-smoothed pelvis Y & exact Studio Euler poses
     const refined = [];
     const frameStats = [];
+    const legFrames = [];
+    const uncertain = new Set(meta.uncertainFrames || []);
     for (let f = 0; f < N; f++) {
       const kf = seqIn.keyframes[f];
       bones.pelvis.position.set(pelvisRaw[f][0], pelvisRaw[f][1], pelvisRaw[f][2]);
@@ -656,6 +682,59 @@ try {
       bones.pelvis.position.copy(bones.pelvis.parent.worldToLocal(pw));
       bones.pelvis.updateWorldMatrix(true, true);
 
+      let solved = null;
+      if (felt) ps.mocapHost.restoreHandPose(handsOut[f], fingersOut[f]);
+      if ((felt || Object.keys(anchors[f]).length) && !airMask[f]) {
+        const goals = [];
+        const weights = {leftHand:lwArr[f],rightHand:rwArr[f],leftFoot:lfwArr[f],rightFoot:rfwArr[f]};
+        const initial = ps.analyze();
+        for (const [id,confidence] of Object.entries(weights)) {
+          if (selfContacts.some(sc => sc.hand === id && sc.weights?.[f] > .1)) continue;
+          const pin = anchors[f][id];
+          const rep = gc.inspectLimb(id,{sync:false});
+          if (!Number.isFinite(rep?.minY)) continue;
+          const gap = rep.minY;
+          const point = bones[id].getWorldPosition(new V3());
+          // Reject an implausible anchor instead of dragging the entire pose
+          // after an identity swap or a misclassified airborne limb.
+          if (pin && (gap > .30 || Math.hypot(point.x-pin.x, point.z-pin.z) > .30)) continue;
+          const weight = pin ? 1 : smoothstep(.35,.85,confidence) * (1-smoothstep(.06,.16,gap));
+          if (pin) {
+            point.x = pin.x;
+            point.z = pin.z;
+          }
+          // Sliding contacts can move freely along the floor. Feet near the
+          // floor also act as non-penetration guards during a hand plant.
+          if (!pin && weight < .05 && gap > .035) continue;
+          point.y -= gap < 0 ? gap : gap*weight;
+          goals.push({id, point, weight:Math.max(.4,weight), pin:!!pin});
+        }
+        if (goals.length && (felt || goals.some(g=>g.pin))) {
+          fitSupports(ps,goals);
+          if (ps.rom.over().length) {
+            const cl = ROMJ.clampPose(readPoseQ(), romTable, { repair: true });
+            writePoseQ(cl.P);
+            romRepairedFrames++;
+          }
+          pinned[f] = goals.some(g=>g.pin);
+          if (pinned[f]) contactTrack[f] = null;
+          const minY = ps.analyze().minY;
+          const pos = bones.pelvis.getWorldPosition(new V3());
+          pos.y -= minY;
+          bones.pelvis.position.copy(bones.pelvis.parent.worldToLocal(pos));
+          bones.pelvis.updateWorldMatrix(true,true);
+          solved = ps.analyze();
+        } else solved = initial;
+      }
+      if (felt) {
+        const sample = legSample(bones, ps.character.current.feltShoes);
+        const left = gc.inspectLimb('leftFoot',{sync:false})?.minY;
+        const right = gc.inspectLimb('rightFoot',{sync:false})?.minY;
+        const free = left > right ? 'left' : 'right';
+        if (Math.max(left,right) > .055 && !anchors[f][free+'Foot'] && !uncertain.has(f)
+            && !selfContacts.some(sc=>sc.weights?.[f]>.1)) sample.free=free;
+        legFrames.push(sample);
+      }
       const poseOut = {};
       for (const j of JOINTS) {
         const e = ps.jointEuler(j.id);
@@ -668,14 +747,14 @@ try {
         +((bones.pelvis.position.y - pelvisRest.y) / rootScale).toFixed(5),
         +((bones.pelvis.position.z - pelvisRest.z) / rootScale).toFixed(5),
       ];
-      const finalMinY = (airMask[f] ? (airClear[f] || 0) : 0.0) + (yOpt[f] - exactPelvisY[f]);
+      const finalMinY = solved?.minY ?? ((airMask[f] ? (airClear[f] || 0) : 0.0) + (yOpt[f] - exactPelvisY[f]));
       const overFinal = ps.rom.over();
       frameStats.push({
         f,
         t: kf.t,
         minY_cm: +(finalMinY * 100).toFixed(2),
         floating: finalMinY > 0.025,
-        contacts: contactsPerFrame[f],
+        contacts: solved?.contacts ?? contactsPerFrame[f],
         romOverCount: overFinal.length,
         romOver: overFinal.map(o => ({ id: o.id, worstDeg: +o.worst.toFixed(1) })),
       });
@@ -689,6 +768,8 @@ try {
         ...(fingersOut[f] ? { fingers: fingersOut[f] } : {}),
       });
     }
+
+    const legClearance = felt ? separateLegs(legFrames,refined,romTable,seqIn.fps || 30) : null;
 
     // Subpass 2D: True Contact-Velocity Anchor Lock + Smooth Offset Propagation
     // Eliminates residual horizontal floor skating on genuinely planted stances (feet / handstands / pivots)
@@ -741,7 +822,9 @@ try {
     const cumZ = new Array(N).fill(0);
     let accX = 0, accZ = 0;
     for (let f = 0; f < N; f++) {
-      if (dvCorrX[f] !== 0 || dvCorrZ[f] !== 0) {
+      if (pinned[f]) {
+        accX = accZ = 0;
+      } else if (dvCorrX[f] !== 0 || dvCorrZ[f] !== 0) {
         accX = clamp(accX + dvCorrX[f], -0.45, 0.45);
         accZ = clamp(accZ + dvCorrZ[f], -0.45, 0.45);
       } else {
@@ -753,7 +836,18 @@ try {
       cumZ[f] = accZ;
     }
 
-    // Apply cumulative contact lock to pelvis AND keep cameraTrack co-shifted so 2D framing stays pixel-locked!
+    // Fade legacy corrections out before a measured plant. Reset there so
+    // subsequent free stances can lock independently without a release jump.
+    const fade = Math.max(2, Math.round((seqIn.fps || 30) * .25));
+    let nextPin = Infinity;
+    for (let f = N-1; f >= 0; --f) {
+      if (pinned[f]) nextPin = f;
+      const gain = smoothstep(0,fade,nextPin-f);
+      cumX[f] *= gain;
+      cumZ[f] *= gain;
+    }
+
+    // Only moving cameras may follow a residual anti-skate correction.
     const camTrackOut = seqIn.cameraTrack ? structuredClone(seqIn.cameraTrack) : null;
     for (let f = 0; f < N; f++) {
       if (Math.abs(cumX[f]) < 1e-6 && Math.abs(cumZ[f]) < 1e-6) continue;
@@ -761,7 +855,7 @@ try {
       const sz = cumZ[f] / rootScale;
       refined[f].pelvisOffset[0] = +(refined[f].pelvisOffset[0] + sx).toFixed(5);
       refined[f].pelvisOffset[2] = +(refined[f].pelvisOffset[2] + sz).toFixed(5);
-      if (camTrackOut?.keys && camTrackOut.keys[f]) {
+      if (!meta.fixedCamera && camTrackOut?.keys && camTrackOut.keys[f]) {
         const ck = camTrackOut.keys[f];
         if (Array.isArray(ck.p)) {
           ck.p[0] = +(ck.p[0] + cumX[f]).toFixed(5);
@@ -859,6 +953,8 @@ try {
         polishedSpikes,
         romRepairedFrames,
         antiSkateAdjustedFrames: antiSkateAdjusted,
+        anchoredFrames: pinned.filter(Boolean).length,
+        legClearance,
         romOverFrames,
         groundedFrames: groundedStats.length,
         groundedMinY_cm: {

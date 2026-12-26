@@ -21,8 +21,10 @@ const CHROMIUM_PATH = process.env.CHROMIUM_PATH || (
 function launchBrowser() {
   return chromium.launch({
     executablePath: CHROMIUM_PATH,
+    // System Chrome / Edge no longer ship the old headless mode requested by Playwright 1.48.
+    ...(process.platform === 'win32' && CHROMIUM_PATH ? { ignoreDefaultArgs: ['--headless=old'] } : {}),
     args: process.platform === 'win32'
-      ? ['--use-gl=angle', '--use-angle=d3d11', '--enable-webgl', '--ignore-gpu-blocklist']
+      ? [...(CHROMIUM_PATH ? ['--headless=new'] : []), '--use-gl=angle', '--use-angle=d3d11', '--enable-webgl', '--ignore-gpu-blocklist']
       : ['--use-gl=angle', '--use-angle=swiftshader-webgl', '--enable-unsafe-swiftshader'],
   });
 }
@@ -130,6 +132,24 @@ try {
     assert.match(inspectText, /MotionLab/);
     assert.match(inspectText, /动态运镜/);
     assert.match(inspectText, /版本 C/);
+    await page.click('[data-mc-advanced] summary');
+    assert.equal(await page.isChecked('#mcOptRay'), true);
+    await page.uncheck('#mcOptCam');
+    assert.equal(await page.locator('#mcOptRay').count(), 0);
+    assert.match(await page.locator('.mc-plan').innerText(), /固定全景/);
+    // Editing a path must invalidate the old run target, even before a new scan.
+    await page.fill('#mcDirInput', fx.srcDir);
+    assert.equal(await page.locator('[data-mc-act="run-optimize"]').count(), 0);
+    fs.writeFileSync(path.join(fx.srcDir, 'camera.json'), JSON.stringify({cameraMode:'fixed'}));
+    await page.fill('#mcDirInput', fx.root);
+    await page.click('[data-mc-act="scan-input"]');
+    await page.waitForSelector('.mc-inspect.ok');
+    assert.match(await page.locator('.mc-plan').innerText(), /原片固定机位/);
+    assert.equal(await page.locator('#mcOptRay').count(), 0);
+    fs.writeFileSync(path.join(fx.srcDir, 'camera.json'), JSON.stringify({cameraMode:'moving'}));
+    await page.fill('#mcDirInput', fx.root);
+    await page.click('[data-mc-act="scan-input"]');
+    await page.waitForSelector('.mc-inspect.ok');
 
     // Regression 1: pre-select custom wardrobe + art + scene AND fisheye BEFORE loading standard MoCap sequence ->
     // MUST preserve user's chosen wardrobe/art/scene (NOT overwrite with sequence's default look!),
@@ -320,6 +340,17 @@ try {
     await page.click('#modalBtns button.primary');
     await page.waitForSelector('.mc-bar:not([hidden])', { timeout: 15000 });
 
+    const rigs = await page.evaluate(async raw => {
+      const s = window.__poseStudio;
+      const player = s.mocapHost.getPlayer();
+      const seen = [];
+      for (const [character, applyLook] of [['next04',true], ['native',false]]) {
+        await player.loadSequenceData({...raw,look:{character}}, character, {autoPlay:false,applyLook});
+        seen.push(s.character.current.kind);
+      }
+      return seen;
+    }, JSON.parse(seqJson));
+    assert.deepEqual(rigs, ['felt04','native']);
     assert.deepEqual(errors, [], 'Zero console/page/HTTP errors in static mode');
     await ctx.close();
   }

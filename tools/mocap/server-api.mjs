@@ -46,19 +46,20 @@ function peekMotionMeta(filePath) {
     fps: fpsM ? Number(fpsM[1]) : null,
     format: fmtM ? fmtM[1] : null,
     title: titleM ? titleM[1] : null,
+    character: /"character"\s*:\s*"(felt04|next04)"/.test(head) ? 'felt04' : 'next03',
     hasTrack,
   };
 }
 
 function sequenceLabel(fileName) {
   const low = fileName.toLowerCase();
-  if (low === 'version-c-optimized.json') return { label: '版本 C · 优化动态运镜', badge: '推荐', order: 1 };
+  if (low === 'version-c-optimized.json') return { label: '版本 C · 优化', badge: '推荐', order: 1 };
   if (low === 'next03-sequence.json') return { label: '优化版 Next 03', badge: '推荐', order: 2 };
   if (low.startsWith('styled-')) {
     const tag = fileName.slice(7, -5).replace(/[-_]+/g, ' ');
     return { label: `自定义造型 · ${tag}`, badge: '造型版', order: 3 };
   }
-  if (low === 'version-b-dynamic.json') return { label: '版本 B · 原始动态运镜', badge: '运镜基线', order: 4 };
+  if (low === 'version-b-dynamic.json') return { label: '版本 B · 原片机位', badge: '原片基线', order: 4 };
   if (low === 'version-a-fixed.json') return { label: '版本 A · 固定世界', badge: '固定基线', order: 5 };
   return { label: fileName.replace(/\.json$/i, ''), badge: '序列', order: 10 };
 }
@@ -102,7 +103,10 @@ function scanOutputDir(outDir) {
       }
       sequences.push({
         name: ent.name,
-        label: info.label,
+        character: meta.character,
+        label: low === 'version-c-optimized.json'
+          ? `${info.label} · ${meta.character === 'felt04' ? '04' : '03'}`
+          : info.label,
         badge: info.badge,
         order: info.order,
         fps: meta.fps || 30,
@@ -124,18 +128,23 @@ function scanOutputDir(outDir) {
   sequences.sort((a, b) => a.order - b.order || b.mtimeMs - a.mtimeMs);
   videos.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
 
-  // Try to discover original sourceDir from work/*report.json
-  let linkedSource = null;
+  const linkedSource = reportedSources(outDir).find(source => fs.existsSync(source)) || null;
+  return { exists: true, sequences, videos, linkedSource };
+}
+
+// Check every recorded source before a write, even if a previous take is now offline.
+function reportedSources(outDir) {
+  const sources = [];
   for (const rel of ['work/version-c-pass1-report.json', 'work/version-b-report.json', 'work/version-a-report.json', 'work/pass1-report.json']) {
     const rp = path.join(outDir, rel);
     if (fs.existsSync(rp)) {
       try {
         const rep = JSON.parse(fs.readFileSync(rp, 'utf8'));
-        if (rep?.source && fs.existsSync(rep.source)) { linkedSource = path.resolve(rep.source); break; }
+        if (rep?.source) sources.push(path.resolve(rep.source));
       } catch {}
     }
   }
-  return { exists: true, sequences, videos, linkedSource };
+  return sources;
 }
 
 function inspectSourceDir(sourceDir) {
@@ -144,20 +153,26 @@ function inspectSourceDir(sourceDir) {
   const mhrPath = path.join(sourceDir, 'native', 'mhr127.json');
   if (fs.existsSync(motionPath)) {
     const meta = peekMotionMeta(motionPath);
+    const cameraJson = path.join(sourceDir, 'camera.json');
+    const hasCamera = fs.existsSync(cameraJson);
+    const header = hasCamera ? readHeadUtf8(cameraJson, 131072) : '';
+    const fixed = /"cameraMode"\s*:\s*"fixed"|"samplingInterval"\s*:\s*-1(?:\.0+)?(?=\s*[,}])/.test(header);
     const inputMp4 = [path.join(sourceDir, 'input.mp4'), path.join(sourceDir, 'reference', 'input.mp4')].find(p => fs.existsSync(p)) || null;
     return {
       kind: 'motionlab',
       kindLabel: 'MotionLab',
       sourceDir: path.resolve(sourceDir),
       fps: meta.fps || 30,
-      hasCamera: fs.existsSync(path.join(sourceDir, 'camera.json')),
+      hasCamera,
+      cameraMode: !hasCamera ? 'none' : fixed ? 'fixed' : 'moving',
+      hasViews: fs.existsSync(path.join(sourceDir, 'views.npz')),
       hasMhr127: fs.existsSync(path.join(sourceDir, 'mhr127-camera.json')),
       hasKeypoints: fs.existsSync(path.join(sourceDir, 'keypoints70.json')),
       hasFingers: fs.existsSync(path.join(sourceDir, 'sam-full.npz')) || fs.existsSync(path.join(sourceDir, 'full52.json')),
       hasTracking: fs.existsSync(path.join(sourceDir, 'tracking.json')),
       hasInputMp4: !!inputMp4,
       inputMp4,
-      cameraJson: fs.existsSync(path.join(sourceDir, 'camera.json')) ? path.join(sourceDir, 'camera.json') : null,
+      cameraJson: hasCamera ? cameraJson : null,
     };
   }
   if (fs.existsSync(mhrPath)) {
@@ -168,6 +183,8 @@ function inspectSourceDir(sourceDir) {
       sourceDir: path.resolve(sourceDir),
       fps: 30,
       hasCamera: false,
+      cameraMode: 'none',
+      hasViews: false,
       hasMhr127: true,
       hasKeypoints: fs.existsSync(path.join(sourceDir, 'native', 'keypoints70.json')),
       hasFingers: fs.existsSync(path.join(sourceDir, 'native', 'sam-full.npz')),
@@ -190,6 +207,54 @@ function defaultOutDirFor(sourceDir) {
   return path.join(parent, `${base}-next03`);
 }
 
+export function mocapRig(character) {
+  if (['next04', 'felt04'].includes(character)) return 'felt04';
+  if (['native', 'next3', 'next03'].includes(character)) return 'next03';
+  return null;
+}
+
+function hasOtherRig(outDir, character) {
+  return ['version-a-fixed.json', 'version-b-dynamic.json', 'version-c-optimized.json', 'next03-sequence.json']
+    .some(name => {
+      const file = path.join(outDir, name);
+      return fs.existsSync(file) && peekMotionMeta(file).character !== character;
+    });
+}
+
+// Shared by direct pipeline, pose CLI and web jobs, before writing even the first pass.
+export function checkMocapOutput(sourceDir, outDir, character) {
+  const conflict = message => { throw Object.assign(new Error(message), { status: 409 }); };
+  if (!path.relative(sourceDir, outDir) || inspectSourceDir(outDir)) {
+    conflict('输出目录不能用动捕源目录，请指定独立的 --out-dir');
+  }
+  if (hasOtherRig(outDir, mocapRig(character) || 'next03')) {
+    conflict('输出目录含其他模型的动捕结果，请指定独立输出目录');
+  }
+  if (reportedSources(outDir).some(source => path.relative(sourceDir, source))) {
+    conflict('输出目录已有其他动捕源的结果，请指定独立输出目录');
+  }
+}
+
+// Preserve the other rig's work (including pass reports) on a re-run of the same take.
+function outputForCharacter(outDir, character) {
+  character = mocapRig(character);
+  if (!character) return outDir;
+  const other = character === 'felt04' ? 'next03' : 'felt04';
+  const suffix = new RegExp(`-${other}(-v\\d+)?$`, 'i');
+  outDir = outDir.replace(suffix, `-${character}$1`);
+  if (hasOtherRig(outDir, character)) return `${outDir}-${character}`;
+  return outDir;
+}
+
+function checkStyleRig(sequence, look) {
+  const target = mocapRig(look?.character);
+  if (!target) return;
+  const isFelt = mocapRig(sequence.look?.character) === 'felt04';
+  if (isFelt !== (target === 'felt04')) {
+    throw Object.assign(new Error(`该序列按 ${isFelt ? '04' : '03'} 求解。请先用当前模型重跑优化，再保存造型或导出视频。`), { status: 409 });
+  }
+}
+
 function defaultNameFor(sourceDir, outDir) {
   const ref = sourceDir || outDir || 'mocap';
   const resolved = path.resolve(ref);
@@ -197,10 +262,10 @@ function defaultNameFor(sourceDir, outDir) {
   if (/^(delivery|export|output|mocap)$/i.test(base)) {
     return path.basename(path.dirname(resolved)) || base;
   }
-  return base.replace(/-next03(-v\d+)?$/i, '') || base;
+  return base.replace(/-(?:next03|felt04)(-v\d+)?$/i, '') || base;
 }
 
-export function inspectDirectory(rawDir) {
+export function inspectDirectory(rawDir, character) {
   if (!rawDir || !String(rawDir).trim()) {
     throw Object.assign(new Error('目录路径不能为空'), { status: 400 });
   }
@@ -215,9 +280,9 @@ export function inspectDirectory(rawDir) {
   let outScan = null;
 
   if (sourceInfo) {
-    const candidateOut = defaultOutDirFor(dir);
+    const candidateOut = outputForCharacter(defaultOutDirFor(dir), character);
     outDir = candidateOut;
-    // Also check sibling *-next03* dirs in parent if default doesn't exist yet
+    // A sibling with no source report may belong to an entirely different take.
     if (!fs.existsSync(candidateOut)) {
       const parent = path.dirname(dir);
       try {
@@ -226,7 +291,8 @@ export function inspectDirectory(rawDir) {
           .map(d => path.join(parent, d.name));
         for (const sib of sibs) {
           const sc = scanOutputDir(sib);
-          if (sc.sequences.length && (!sc.linkedSource || path.resolve(sc.linkedSource).toLowerCase() === dir.toLowerCase())) {
+          if (sc.sequences.length && outputForCharacter(sib, character) === sib &&
+              sc.linkedSource && path.resolve(sc.linkedSource).toLowerCase() === dir.toLowerCase()) {
             outDir = sib;
             outScan = sc;
             break;
@@ -249,19 +315,17 @@ export function inspectDirectory(rawDir) {
         .map(d => path.join(dir, d.name));
       // Prefer 'delivery' first for source
       subs.sort((a, b) => (path.basename(a).toLowerCase() === 'delivery' ? -1 : path.basename(b).toLowerCase() === 'delivery' ? 1 : 0));
+      // Bind only outputs associated with the selected source, never an unrelated sibling.
       for (const sub of subs) {
-        if (!sourceInfo) {
-          const si = inspectSourceDir(sub);
-          if (si) sourceInfo = si;
-        }
-        if (!outScan || !outScan.sequences.length) {
-          const sc = scanOutputDir(sub);
-          if (sc.sequences.length) { outDir = sub; outScan = sc; }
-        }
+        if (inspectSourceDir(sub)) return { ...inspectDirectory(sub, character), dir };
       }
-      if (sourceInfo && !outDir) {
-        outDir = defaultOutDirFor(sourceInfo.sourceDir);
-        outScan = scanOutputDir(outDir);
+      for (const sub of subs) {
+        const sc = scanOutputDir(sub);
+        if (sc.sequences.length && outputForCharacter(sub, character) === sub) {
+          outDir = sub;
+          outScan = sc;
+          break;
+        }
       }
     }
   }
@@ -376,7 +440,7 @@ export function createMocapApi({ projectRoot, configDir, pickFolderNative, openF
     const normSrc = sourceDir ? path.resolve(sourceDir).toLowerCase() : null;
     let rec = projects.find(p =>
       (normOut && p.outDir && path.resolve(p.outDir).toLowerCase() === normOut) ||
-      (normSrc && p.sourceDir && path.resolve(p.sourceDir).toLowerCase() === normSrc),
+      ((!normOut || !p.outDir) && normSrc && p.sourceDir && path.resolve(p.sourceDir).toLowerCase() === normSrc),
     );
     const now = new Date().toISOString();
     if (rec) {
@@ -520,10 +584,16 @@ export function createMocapApi({ projectRoot, configDir, pickFolderNative, openF
     try {
       const workDir = path.join(job.outDir, 'work');
       fs.mkdirSync(workDir, { recursive: true });
+      const lookArgs = [];
+      if (opts.mode !== 'render' && opts.lookOverride && typeof opts.lookOverride === 'object') {
+        const lookPath = path.join(workDir, 'web-look-override.json');
+        fs.writeFileSync(lookPath, JSON.stringify(opts.lookOverride, null, 2), 'utf8');
+        lookArgs.push('--look-json', lookPath);
+      }
+      const camMode = opts.cameraMode === 'fixed' || !opts.hasCamera ? 'fixed' : 'dynamic';
 
       if (opts.mode === 'optimize') {
         if (opts.kind === 'motionlab') {
-          const camMode = opts.cameraMode === 'fixed' || !opts.hasCamera ? 'fixed' : 'dynamic';
           const pass1Seq = path.join(workDir, 'version-c-pass1.json');
           const pass1Rep = path.join(workDir, 'version-c-pass1-report.json');
           const finalSeq = path.join(job.outDir, 'version-c-optimized.json');
@@ -532,6 +602,7 @@ export function createMocapApi({ projectRoot, configDir, pickFolderNative, openF
             path.join(mocapDir, 'retarget_motionlab.py'), opts.sourceDir,
             '--out', pass1Seq, '--report', pass1Rep,
             '--mode', 'optimized', '--camera', camMode,
+            ...lookArgs,
             '--ray-align', String(opts.rayAlign ?? 1.0),
             ...(opts.autoGrab ? ['--auto-grab'] : []),
           ];
@@ -543,13 +614,15 @@ export function createMocapApi({ projectRoot, configDir, pickFolderNative, openF
               '--out', path.join(job.outDir, 'version-a-fixed.json'),
               '--report', path.join(workDir, 'version-a-report.json'),
               '--mode', 'baseline', '--camera', 'fixed',
+              ...lookArgs,
             ], { base: 30, span: 5 });
             if (opts.hasCamera) {
-              await runStepAsync(job, '附加：生成版本 B（原始动态运镜基线）序列…', 'python', [
+              await runStepAsync(job, '附加：生成版本 B（原片机位基线）序列…', 'python', [
                 path.join(mocapDir, 'retarget_motionlab.py'), opts.sourceDir,
                 '--out', path.join(job.outDir, 'version-b-dynamic.json'),
                 '--report', path.join(workDir, 'version-b-report.json'),
                 '--mode', 'baseline', '--camera', 'dynamic',
+                ...lookArgs,
               ], { base: 35, span: 5 });
             }
           }
@@ -568,6 +641,7 @@ export function createMocapApi({ projectRoot, configDir, pickFolderNative, openF
           await runStepAsync(job, 'Pass 1/2：MHR127 骨架重定向与体型拟合…', 'python', [
             path.join(mocapDir, 'retarget_mhr127.py'), opts.sourceDir,
             '--out', pass1Seq, '--report', pass1Rep,
+            ...lookArgs,
           ], { base: 5, span: 25 });
           await runStepAsync(job, 'Pass 2/2：Pose Studio 网格、IK、ROM 与 QP 接地精修…', process.execPath, [
             path.join(mocapDir, 'refine_in_studio.mjs'), pass1Seq,
@@ -582,6 +656,7 @@ export function createMocapApi({ projectRoot, configDir, pickFolderNative, openF
           path.join(mocapDir, 'render_mocap_deliverables.mjs'), seqPath,
           '--out-dir', job.outDir,
           '--camera-mode', opts.renderCameraMode || 'auto',
+          '--char', opts.renderCharacter,
           '--prefix', prefix,
           '--label', opts.label || job.projectName,
           ...(opts.renderCameraMode === 'track' && opts.cameraJson ? ['--camera-json', opts.cameraJson, '--no-side'] : []),
@@ -592,27 +667,34 @@ export function createMocapApi({ projectRoot, configDir, pickFolderNative, openF
         await runStepAsync(job, '正在渲染 Pose Studio 动画视频与对比视频…', process.execPath, renderArgs, { base: 5, span: 93 });
         const suffix = opts.renderCameraMode === 'track' ? 'dynamic' : 'front';
         const cmpPath = `${prefix}-comparison-input-vs-${suffix}.mp4`;
-        const soloPath = `${prefix}-next03-${suffix}.mp4`;
-        job.renderedVideo = fs.existsSync(path.join(job.outDir, cmpPath)) ? cmpPath : soloPath;
+        const soloPath = `${prefix}-${opts.renderCharacter}-${suffix}.mp4`;
+        job.renderedVideo = opts.inputMp4 && fs.existsSync(path.join(job.outDir, cmpPath)) ? cmpPath : soloPath;
       } else if (opts.mode === 'full') {
-        let lookJsonPath = null;
-        if (opts.lookOverride && typeof opts.lookOverride === 'object') {
-          lookJsonPath = path.join(workDir, 'web-look-override.json');
-          fs.writeFileSync(lookJsonPath, JSON.stringify(opts.lookOverride, null, 2), 'utf8');
-        }
         const pipeArgs = [
           path.join(mocapDir, 'run_pipeline.mjs'), opts.sourceDir,
           '--out-dir', job.outDir,
           '--versions', opts.versions || 'c',
+          '--camera', camMode,
           '--ray-align', String(opts.rayAlign ?? 1.0),
           ...(opts.autoGrab ? ['--auto-grab'] : []),
-          ...(lookJsonPath ? ['--look-json', lookJsonPath] : []),
+          ...lookArgs,
           ...(opts.hires ? ['--hires'] : []),
         ];
         await runStepAsync(job, '正在运行全套动捕优化与多视角视频渲染管线…', process.execPath, pipeArgs, { base: 3, span: 95 });
         const outScan = scanOutputDir(job.outDir);
-        job.autoLoadSequence = outScan.sequences[0]?.name || null;
-        job.renderedVideo = outScan.videos[0]?.name || null;
+        const requested = opts.kind === 'motionlab'
+          ? (opts.versions || 'c').toLowerCase().split(',').map(v => `version-${v.trim()}-`)
+          : ['next03-sequence.json'];
+        job.autoLoadSequence = outScan.sequences.find(sq => requested.some(v => sq.name.startsWith(v)))?.name || null;
+        const prefix = job.autoLoadSequence?.match(/^version-[abc]-/)?.[0] || '';
+        const tag = mocapRig(opts.lookOverride?.character) || 'next03';
+        const track = prefix === 'version-b-' || (prefix === 'version-c-' && camMode === 'dynamic');
+        const suffix = track ? 'dynamic' : 'front';
+        const candidates = [
+          ...(opts.inputMp4 ? [`${prefix}comparison-input-vs-${suffix}.mp4`] : []),
+          `${prefix}${tag}-${suffix}.mp4`,
+        ];
+        job.renderedVideo = candidates.find(name => outScan.videos.some(v => v.name === name)) || null;
       }
 
       job.status = 'done';
@@ -650,26 +732,30 @@ export function createMocapApi({ projectRoot, configDir, pickFolderNative, openF
         const body = await readJsonBody(req);
         const picked = await pickFolderNative(body.initialDir || undefined, body.title || '选择 MotionLab / 动捕导出文件夹');
         if (!picked) return sendJson(res, 200, { ok: true, cancelled: true, dir: null });
-        const inspection = inspectDirectory(picked);
+        const inspection = inspectDirectory(picked, body.character);
         return sendJson(res, 200, { ok: true, cancelled: false, dir: picked, inspection });
       }
 
       if (pathname === '/__mocap/inspect' && req.method === 'POST') {
         const body = await readJsonBody(req);
-        const inspection = inspectDirectory(body.dir);
+        const inspection = inspectDirectory(body.dir, body.character);
         return sendJson(res, 200, inspection);
       }
 
       if (pathname === '/__mocap/register' && req.method === 'POST') {
         const body = await readJsonBody(req);
-        const info = inspectDirectory(body.dir || body.outDir || body.sourceDir);
+        const info = inspectDirectory(body.dir || body.outDir || body.sourceDir, body.character);
         if (!info.recognized) {
           throw Object.assign(new Error(info.message || '未识别到有效的动捕目录或序列目录'), { status: 400 });
+        }
+        const outDir = body.outDir ? path.resolve(body.outDir) : info.outDir;
+        if (outputForCharacter(outDir, body.character) !== outDir) {
+          throw Object.assign(new Error('该结果目录与当前模型不匹配。请选原始动捕目录重新优化。'), { status: 409 });
         }
         const rec = upsertProject({
           name: body.name || info.name,
           sourceDir: info.sourceDir,
-          outDir: body.outDir ? path.resolve(body.outDir) : info.outDir,
+          outDir,
           kind: info.kind,
         });
         return sendJson(res, 200, { ok: true, project: hydrateProject(rec) });
@@ -733,6 +819,7 @@ export function createMocapApi({ projectRoot, configDir, pickFolderNative, openF
         }
         const seq = JSON.parse(fs.readFileSync(srcFile, 'utf8'));
         if (body.look && typeof body.look === 'object') {
+          checkStyleRig(seq, body.look);
           const prevShape = seq.look?.bodyShape || seq.bodyShape || null;
           seq.look = { ...(seq.look || {}), ...body.look };
           if (!seq.look.bodyShape && prevShape) seq.look.bodyShape = prevShape;
@@ -777,7 +864,7 @@ export function createMocapApi({ projectRoot, configDir, pickFolderNative, openF
 
         if (!sourceInfo && sourceDir) {
           // Try smart inspection in case user pasted parent folder
-          const info = inspectDirectory(sourceDir);
+          const info = inspectDirectory(sourceDir, body.lookOverride?.character);
           if (info.sourceInfo) {
             sourceInfo = info.sourceInfo;
             sourceDir = info.sourceDir;
@@ -791,6 +878,10 @@ export function createMocapApi({ projectRoot, configDir, pickFolderNative, openF
           if (sourceDir) outDir = defaultOutDirFor(sourceDir);
           else throw Object.assign(new Error('缺少输出目录'), { status: 400 });
         }
+        if (mode !== 'render') {
+          outDir = outputForCharacter(outDir, body.lookOverride?.character || 'next03');
+          checkMocapOutput(sourceDir, outDir, body.lookOverride?.character);
+        }
         fs.mkdirSync(outDir, { recursive: true });
 
         const projectName = String(body.name || rec?.name || defaultNameFor(sourceDir, outDir)).trim();
@@ -799,6 +890,7 @@ export function createMocapApi({ projectRoot, configDir, pickFolderNative, openF
         // For render mode: prepare target sequence (optionally applying live web UI look/bodyShape!)
         let sequencePath = null;
         let renderCameraMode = body.cameraMode === 'fixed' ? 'fixed' : 'auto';
+        let renderCharacter = null;
         let prefix = null;
         if (mode === 'render') {
           const base = path.resolve(outDir);
@@ -807,10 +899,10 @@ export function createMocapApi({ projectRoot, configDir, pickFolderNative, openF
           if (!origPath.startsWith(base + path.sep) || !fs.existsSync(origPath)) {
             throw Object.assign(new Error(`待渲染的序列不存在：${reqSeq}`), { status: 404 });
           }
-          let seqObj = null;
+          const seqObj = JSON.parse(fs.readFileSync(origPath, 'utf8'));
           if (body.lookOverride || body.bodyShapeOverride) {
-            seqObj = JSON.parse(fs.readFileSync(origPath, 'utf8'));
             if (body.lookOverride) {
+              checkStyleRig(seqObj, body.lookOverride);
               const prevShape = seqObj.look?.bodyShape || seqObj.bodyShape || null;
               seqObj.look = { ...(seqObj.look || {}), ...body.lookOverride };
               if (!seqObj.look.bodyShape && prevShape) seqObj.look.bodyShape = prevShape;
@@ -830,7 +922,8 @@ export function createMocapApi({ projectRoot, configDir, pickFolderNative, openF
             sequencePath = origPath;
             prefix = path.basename(reqSeq, '.json').replace(/[^a-zA-Z0-9_-]+/g, '-');
           }
-          const hasTrack = seqObj ? !!seqObj.cameraTrack : (scanOutputDir(outDir).sequences.find(x => x.name === reqSeq)?.hasCameraTrack || false);
+          renderCharacter = mocapRig(seqObj.look?.character) || 'next03';
+          const hasTrack = seqObj.cameraTrack?.keys?.length > 0;
           renderCameraMode = (body.cameraMode === 'fixed' || !hasTrack) ? 'fixed' : 'track';
         }
 
@@ -875,6 +968,7 @@ export function createMocapApi({ projectRoot, configDir, pickFolderNative, openF
           lookOverride: body.lookOverride || null,
           sequencePath,
           renderCameraMode,
+          renderCharacter,
           prefix,
           cameraJson: hydrated.sourceInfo?.cameraJson || null,
           inputMp4: hydrated.sourceInfo?.inputMp4 || null,

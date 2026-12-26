@@ -12,6 +12,14 @@ Next 04 已作为**独立内置人体角色**完整接入 Pose Studio V4 工作�
 
 **热图解读**　`--heat` 按阶段编排，`--inverse` 用轨迹和手部接触估算各肌群的相对负荷。左右同组共用色阶，跨肌群颜色不能直接比较绝对力量。本版有 64 帧残差偏高，29 帧双手共同支撑，单手分担量无法唯一确定。画面标注「相对负荷估算」，避免解读为实测肌电或精确肌力。
 
+## 地板步指根撑地
+
+选 Next 04，在手指面板选「指根撑地」，用「侧看」检查拇指和四指根部接触、掌根抬起。普通「撑地」仍是平掌。换手时逐段检查肩肘、双脚和前后帧，避免把离地手锁在地上。
+
+CLI 用 `node tools/pose-cli.mjs schema --section joints --no-daemon` 检查 `ik.footwork`。在可达的支撑姿势上用 `{"ik":{"footwork":"right"},"ground":false}` 联动肩肘腕，也可传 `left` 或 `both`。只切手型用 `hands`。留意未贴地警告和同侧自定义手指覆盖，详见[手部参数](../skills/pose-studio/references/joint-axes.md)。
+
+[动捕导入](../skills/pose-studio/references/mocap.md)时先选目标角色再求解。回放已定稿的序列时保留原始角色、手指和关键帧，避免二次求解。可用 `npm run test:fingers` 和 `npm run test:mocap-support` 验证。
+
 ## V4 工作台现状与完整能力
 
 核心模块：[felt04-character.js](../site/felt04-character.js)（39 部件几何构建、51 骨点映射、GPU 拾取代理与 124 万根 3 层毛丝）、[felt04-hands.js](../site/felt04-hands.js)（30 重叠指节、平顺膝部切片与雕刻脚型场）、[felt04-materials.js](../site/felt04-materials.js)（4 种零接缝融接材质与躯体表皮涂装着色器）、[felt04-accessories.js](../site/felt04-accessories.js)（外置 3D 复古跑鞋与完整 03 漫画表情曲面投影）。

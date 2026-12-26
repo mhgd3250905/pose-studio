@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Universal One-Command RGB MoCap -> Pose Studio Next 03 Pipeline.
+ * Universal One-Command RGB MoCap -> Pose Studio Next 03 / Next 04 Pipeline.
  *
  * Automatically detects the input bundle format:
  *   1. MotionLab World+Camera bundle (`motion.json` + optional `camera.json`, `mhr127-camera.json`,
@@ -12,10 +12,11 @@
  *
  * Usage:
  *   node tools/mocap/run_pipeline.mjs <mocap-data-dir> --out-dir <deliverables-dir>
- *     [--versions a,b,c] [--ray-align 0.85] [--auto-grab] [--sequence-only] [--qa-only] [--hires]
+ *     [--versions a,b,c] [--camera dynamic|fixed] [--ray-align 0.85] [--auto-grab] [--sequence-only] [--qa-only] [--hires]
  */
 
 import fs from 'node:fs';
+import { checkMocapOutput, mocapRig } from './server-api.mjs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -23,12 +24,13 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 let dataDir = null, outDir = null, qaOnly = false, seqOnly = false, hiRes = false, autoGrab = false;
-let versions = null, rayAlign = '1.0', lookJson = null, charId = null;
+let versions = null, rayAlign = '1.0', lookJson = null, charId = null, cameraMode = 'dynamic';
 
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--out-dir') outDir = args[++i];
   else if (args[i] === '--versions') versions = args[++i].toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
   else if (args[i] === '--ray-align') rayAlign = args[++i];
+  else if (args[i] === '--camera' || args[i] === '--camera-mode') cameraMode = args[++i];
   else if (args[i] === '--look-json') lookJson = args[++i];
   else if (args[i] === '--char' || args[i] === '--character') charId = args[++i];
   else if (args[i] === '--auto-grab') autoGrab = true;
@@ -37,28 +39,28 @@ for (let i = 0; i < args.length; i++) {
   else if (args[i] === '--hires') hiRes = true;
   else if (!dataDir) dataDir = args[i];
 }
-if (lookJson) {
-  lookJson = path.resolve(lookJson);
-  if (!charId && fs.existsSync(lookJson)) {
-    try {
-      const lj = JSON.parse(fs.readFileSync(lookJson, 'utf8'));
-      const c = lj?.look?.character || lj?.character;
-      if (c) charId = c;
-    } catch {}
-  }
-}
-const isFelt04 = charId === 'felt04' || charId === 'next04';
-const charTag = isFelt04 ? 'felt04' : 'next03';
-const charArgs = isFelt04 ? ['--char', 'felt04'] : [];
-if (!dataDir || !outDir) {
-  console.error('Usage: node tools/mocap/run_pipeline.mjs <mocap-data-dir> --out-dir <deliverables-dir> [--versions a,b,c] [--ray-align 0.85] [--auto-grab] [--sequence-only] [--qa-only] [--hires]');
+const rawLook = lookJson ? JSON.parse(fs.readFileSync(path.resolve(lookJson), 'utf8')) : null;
+const look = rawLook?.look ?? rawLook;
+charId ||= look?.character;
+const charTag = mocapRig(charId) || 'next03';
+const charArgs = charTag === 'felt04' ? ['--char', 'felt04'] : [];
+if (!dataDir || !outDir || !['dynamic', 'fixed'].includes(cameraMode)) {
+  console.error('Usage: node tools/mocap/run_pipeline.mjs <mocap-data-dir> --out-dir <deliverables-dir> [--versions a,b,c] [--camera dynamic|fixed] [--ray-align 0.85] [--auto-grab] [--sequence-only] [--qa-only] [--hires]');
   process.exit(1);
 }
 
 dataDir = path.resolve(dataDir);
 outDir = path.resolve(outDir);
+checkMocapOutput(dataDir, outDir, charTag);
 const workDir = path.join(outDir, 'work');
 fs.mkdirSync(workDir, { recursive: true });
+
+// Python reads a flat look object. Resolve --char before retargeting, not just at render time.
+if (look || charId) {
+  const resolvedLook = { ...look, ...(charId ? { character: charTag } : {}) };
+  lookJson = path.join(workDir, 'pipeline-look.json');
+  fs.writeFileSync(lookJson, JSON.stringify(resolvedLook, null, 2), 'utf8');
+}
 
 function runStep(label, cmd, cmdArgs) {
   console.error(`\n=== [${label}] ${cmd} ${cmdArgs.join(' ')} ===`);
@@ -160,7 +162,9 @@ if (runVers.includes('c')) {
   const p1RepC = path.join(workDir, 'version-c-pass1-report.json');
   const seqC = path.join(outDir, 'version-c-optimized.json');
   const p2RepC = path.join(workDir, 'version-c-pass2-report.json');
-  const camModeC = hasCam ? 'dynamic' : 'fixed';
+  // Even a stationary source camera provides calibrated framing when following the original.
+  const followSource = hasCam && cameraMode !== 'fixed';
+  const camModeC = followSource ? 'dynamic' : 'fixed';
   runStep('Version C Pass 1: Optimized Retargeting', 'python', [
     path.join(HERE, 'retarget_motionlab.py'), dataDir,
     '--out', p1SeqC, '--report', p1RepC, '--mode', 'optimized', '--camera', camModeC,
@@ -172,20 +176,20 @@ if (runVers.includes('c')) {
     path.join(HERE, 'refine_in_studio.mjs'), p1SeqC, '--out', seqC, '--report', p2RepC,
   ]);
   if (!seqOnly) {
-    runStep('Version C Pass 3: Render Optimized Dynamic Camera', 'node', [
+    runStep(`Version C Pass 3: Render Optimized ${camModeC} Camera`, 'node', [
       path.join(HERE, 'render_mocap_deliverables.mjs'), seqC, '--out-dir', outDir,
-      '--camera-mode', hasCam ? 'track' : 'fixed',
-      ...(hasCam ? ['--camera-json', camJson, '--no-side'] : []),
-      '--prefix', 'version-c', '--label', 'Version C · Optimized + Dynamic Cam',
+      '--camera-mode', followSource ? 'track' : 'fixed',
+      ...(followSource ? ['--camera-json', camJson, '--no-side'] : []),
+      '--prefix', 'version-c', '--label', followSource ? 'Version C · Original Cam' : 'Version C · Optimized Fixed World',
       '--report', p1RepC,
       ...(inputMp4 ? ['--input-mp4', inputMp4] : []),
       ...(qaOnly ? ['--qa-only'] : []),
       ...(hiRes ? ['--hires'] : []),
       ...charArgs,
     ]);
-    renderedMp4s.cDyn = path.join(outDir, `version-c-${charTag}-${hasCam ? 'dynamic' : 'front'}.mp4`);
+    if (followSource) renderedMp4s.cDyn = path.join(outDir, `version-c-${charTag}-dynamic.mp4`);
     // Also render a Fixed-Camera world view of Version C for crisp Fixed-vs-Dynamic comparison!
-    if (hasCam && !qaOnly) {
+    if (followSource && !qaOnly) {
       runStep('Version C Pass 3B: Render Optimized Fixed World Front & Side', 'node', [
         path.join(HERE, 'render_mocap_deliverables.mjs'), seqC, '--out-dir', outDir,
         '--camera-mode', 'fixed', '--prefix', 'version-c-fixed', '--label', 'Version C · Optimized Fixed World',

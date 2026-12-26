@@ -1,4 +1,5 @@
 import { Bone, Matrix3, Matrix4, Skeleton, Vector3, Quaternion, MathUtils } from 'three';
+import { footwork } from './footwork.js';
 
 // Next 03 neutral hand, in metres. Based on the measurements used by
 // tools/joint/finger/author-hand-shapes.py. Both hands share anatomical angles.
@@ -11,18 +12,19 @@ const guides = {
 };
 export const digits = Object.keys(guides);
 const sides = ['left', 'right'];
-const regular = [[-25,90],[0,110],[0,80],[-20,20]];
+// Allow the extended MCP pose used for fingertip-base support. PIP and DIP still stop at zero.
+const regular = [[-60,90],[0,110],[0,80],[-20,20]];
 export const limits = {
   thumb: [[-20,55],[-10,65],[-10,80],[-30,35],[0,70]],
   index: regular, middle: regular, ring: regular, pinky: regular,
 };
-export const labels = { grip:'抓握', point:'指向', victory:'比耶', like:'点赞', pinch:'捏合' };
+export const labels = { grip:'抓握', point:'指向', victory:'比耶', like:'点赞', pinch:'捏合', footwork:'指根撑地' };
 const angles = rows => Object.fromEntries(digits.map((d,i) => [d, rows[i]]));
 const open = angles(digits.map(d=>limits[d].map(()=>0)));
 const fist = angles([[21,12,4,0,0],[69,72,48,0],[73,75,47,0],[76,74,46,0],[78,75,43,0]]);
 const relaxed = angles([[7,3,1,0,0],[8,7,3,0],[10,8,4,0],[12,10,5,0],[12,8,4,0]]);
 export const poses = {
-  open, relaxed, fist,
+  open, relaxed, fist, footwork,
   grip: angles([[40.92,50.79,13.91,29.44,48.69],[69.8,61.29,32.56,-11.47],
     [78.37,49.08,49.12,-2.56],[74.21,47.32,51.68,.98],[79.49,41.55,22.15,1.67]]),
   support: angles([[-2,0,0,0,0],[3,1,0,0],[6,2,0,0],[9,2,0,0],[7,1,0,0]]),

@@ -16,6 +16,16 @@ node tools/pose-cli.mjs mocap inspect "F:/path/to/delivery"
 
 ## 2. 一键重定向与精修
 
+### MotionLab 完整包 → Next 04
+
+先解压完整包，在重定向时就指定人物。04 读取自身骨长、肩宽、骨盆和根节点比例。旧的 03 序列只切换外观会沿用原有角度和位移，换人物时应回到源目录重新优化。单独的旧 SAM MHR127 包仍沿用 03 比例。
+
+```powershell
+node tools/pose-cli.mjs mocap run "F:/path/to/delivery" --char felt04 --versions c --out-dir out/mocap/clip-04 --sequence-only
+```
+
+核对 `work/version-c-pass1-report.json` 的 `targetRig`、`cameraMode` 和 `strippedQualityRootDelta`。固定机位可以带逐帧相机轨道，保留原片构图时这些键应静止。支撑目标来自完整包的 `quality.json` 和 `support.json`，在第二阶段与模型手脚表面共同求解。`work/version-c-pass2-report.json` 的 `anchoredFrames` 统计使用约束的帧数，实际贴地和滑动还需回放检查。
+
 **只生成可编辑序列（推荐，约 25 秒–2 分钟，便于立即进工作台或用 `animate` 换画风出片）：**
 
 ```powershell
@@ -38,9 +48,10 @@ node tools/pose-cli.mjs mocap run "F:/path/to/delivery" --out-dir out/mocap/clip
 
 | 参数 | 说明 |
 |---|---|
-| `--out-dir <目录>` | 独立输出目录（默认同级 `<名称>-next03` 或 `<名称>-felt04`），**严禁覆盖原始数据** |
+| `--out-dir <目录>` | 按来源和角色分开输出，默认同级 `<名称>-next03` 或 `<名称>-felt04`。目录冲突时换空目录，保留原始数据 |
 | `--versions a,b,c` | MotionLab 版本列表；有 `camera.json` 时默认仅 `c`，无运镜时默认 `a` |
-| `--ray-align <0..1>` | 基于 `keypoints70.json` 的 2D 视线纠偏权重（默认 `1.0`，消除水平漂移） |
+| `--ray-align <0..1>` | 运动镜头按二维观测调整构图的权重，默认 `1.0`。固定机位不启用，脚底防滑由支撑求解单独处理 |
+| `--camera dynamic\|fixed` | 别名 `--camera-mode`。MotionLab C 版默认 dynamic，按原片机位构图，原片固定时镜头保持静止。fixed 使用固定世界全景 |
 | `--auto-grab` | 启用手抓脚防穿模 IK（抓脚定格动作按需开启） |
 | `--sequence-only` | 仅跑 Pass 1 重定向 + Pass 2 真网格/ROM/QP 精修，输出序列 JSON，跳过 MP4 渲染 |
 | `--qa-only` | 输出序列 JSON 与质检接触拼图，跳过完整 MP4 渲染 |
@@ -60,16 +71,15 @@ node tools/pose-cli.mjs mocap run "F:/path/to/delivery" --out-dir out/mocap/clip
 
 ## 3. 接续编辑、换画风与工作台拍摄
 
-- **CLI 换画风/换人物/镜头再渲染**：生成的 `version-c-optimized.json`（或 `next03-sequence.json`）是标准 Pose Studio 序列 JSON，可直接交给 `animate` 换画风、切到独立 Next 04 毛毡素体或裁切画幅出片：
+- **CLI 换画风或镜头**。用 `animate` 处理已经按目标人物求解的序列。下方两条命令分别使用 03 和 04 的优化结果。
   ```powershell
   node tools/pose-cli.mjs animate out/mocap/clip/version-c-optimized.json --art vinyl-toy --theme stage --outfit flow-dragon --ratio 16:9 --mp4 out/mocap/clip/vinyl.mp4 --no-daemon
-  node tools/pose-cli.mjs animate out/mocap/clip/version-c-optimized.json --char felt04 --felt-mat wool-felt --felt-top short-sleeve --felt-top-color "#c2483c" --felt-bottom shorts --felt-bottom-color "#282e38" --face smile --theme felt-stage --ratio 16:9 --mp4 out/mocap/clip/felt04.mp4 --no-daemon
+  node tools/pose-cli.mjs animate out/mocap/clip-04/version-c-optimized.json --char felt04 --felt-mat wool-felt --felt-top short-sleeve --felt-top-color "#c2483c" --felt-bottom shorts --felt-bottom-color "#282e38" --face smile --theme felt-stage --ratio 16:9 --mp4 out/mocap/clip-04/felt04.mp4 --no-daemon
   ```
 - **工作台交互与一键直出成片**：运行 `npm start` 打开本地 V4 工作台，点击左侧「**动捕**」面板即可：
-  - 导入动捕目录或已有输出工程、一键后台运行优化；
-  - 载入序列时默认保留当前已选画风/服装/场景（可按需勾选「载入时套用序列造型」）；
-  - 一键切换**原视频动态运镜 / 静态世界固定镜头**查看；
-  - 使用「**⚡ 直接导出当前镜头成片**」（默认对齐原始帧率，支持 24/30/60fps 四元数 SLERP 亚帧重采样、锁帧无丢帧导出）或手动运镜拍摄。
+  - 先选人物和鞋子，再点「选择完整包目录」和「优化并预览」。高级选项中可以保留原片机位，关闭后用固定全景。仅在确有抓脚动作时启用辅助抓脚。
+  - 载入 Studio 序列时按文件记录切换模型。「载入时覆盖造型」额外套用保存的服装和场景。「复制单帧」不会修改原动画。
+  - 「按工程机位导出」采用序列保存的镜头。「直接导出当前镜头成片」保留当前画布视角，建议优先使用原帧率。
 
 ## 环境依赖
 

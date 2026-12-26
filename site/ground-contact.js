@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { arch04 } from './footwork.js';
 
 const V3 = THREE.Vector3;
 const Q4 = THREE.Quaternion;
@@ -197,6 +198,17 @@ export function createGroundContact(ctx) {
   } = ctx;
 
   const tx = (zh, en) => (isEnglish?.() ? en : zh);
+  const isPadSupport = m => m.kind === 'hand' && ctx.isFelt04?.() && getHandPose?.(m.side) === 'footwork';
+  // Preserve the horizontal bearing of the hand, including after repeated clicks.
+  function padOrientation(bone, side) {
+    const heading = q => {
+      const x = new V3(1, 0, 0).applyQuaternion(q);
+      return Math.hypot(x.x, x.z) < 1e-5 ? 0 : Math.atan2(-x.z, x.x);
+    };
+    const q = new Q4().setFromEuler(new THREE.Euler(arch04.roll * RAD, 0,
+      (side === 'left' ? -1 : 1) * arch04.slope * RAD));
+    return q.premultiply(new Q4().setFromAxisAngle(UP, heading(worldQ(bone)) - heading(q)));
+  }
   const limbLabel = id => {
     const m = LIMB_META[id];
     if (!m) return '';
@@ -210,6 +222,7 @@ export function createGroundContact(ctx) {
   const limbVerb = id => {
     const m = LIMB_META[id];
     if (!m) return '';
+    if (isPadSupport(m)) return tx('指根撑地', 'Plant finger pads');
     if (!isEnglish?.()) return m.verb;
     return m.kind === 'hand' ? 'Plant palm' : m.kind === 'toe' ? 'Plant forefoot' : 'Plant foot';
   };
@@ -305,7 +318,9 @@ export function createGroundContact(ctx) {
 
     const bone = bones[meta.id];
     const normal = computeSupportPlaneNormal(pts, bone, meta);
-    const tiltDeg = Math.acos(THREE.MathUtils.clamp(normal.dot(DOWN), -1, 1)) * DEG;
+    const pads = isPadSupport(meta);
+    const tiltDeg = pads ? worldQ(bone).angleTo(padOrientation(bone, meta.side)) * DEG
+      : Math.acos(THREE.MathUtils.clamp(normal.dot(DOWN), -1, 1)) * DEG;
 
     const n = pts.length / 3;
     let minY = Infinity, maxY = -Infinity;
@@ -343,7 +358,7 @@ export function createGroundContact(ctx) {
 
     const report = {
       id: limbId, kind: meta.kind, label: limbLabel(limbId), verb: limbVerb(limbId),
-      status, minY, gap, penetration, tiltDeg,
+      status, minY, gap, penetration, tiltDeg, pads,
       contactAreaCm2, contactCount: contactPts.length, penCount: penPts.length,
       contactHull, penHull, center, lowest, normal: normal.toArray(),
     };
@@ -613,14 +628,58 @@ export function createGroundContact(ctx) {
     return best;
   }
 
-  function plantFlat(targetId = getSelected?.(), { silent = false } = {}) {
+  // Explicit edit only. Do not run IK when loading saved poses or interpolating frames.
+  // A failed reach restores the arm, never translating the pelvis or the other contacts.
+  function seatPads(id) {
+    const meta = LIMB_META[id];
+    if (!meta || !isPadSupport(meta) || !solveLimbIK) return null;
+    preSkinSync?.();
+    const wrist = bones[id], arm = [wrist.parent.parent, wrist.parent, wrist];
+    const saved = arm.map(b => b.quaternion.clone());
+    const target = wrist.getWorldPosition(new V3());
+    const desired = padOrientation(wrist, meta.side);
+    target.y = arch04.height;
+    let ok = false;
+    try {
+      for (let pass = 0; pass < 4; pass++) {
+        solveLimbIK(id, target, desired, { forceKeep: true, quiet: true, upperArmFlex: true });
+        const rep = inspectLimb(id, { sync: true });
+        if (!rep) break;
+        const pos = wrist.getWorldPosition(new V3());
+        if (Math.abs(pos.y - arch04.height) < .001 && Math.hypot(pos.x-target.x, pos.z-target.z) < .003
+            && Math.abs(rep.minY) < .002 && rep.tiltDeg < 1) {
+          ok = true;
+          return rep;
+        }
+        target.y += arch04.height - pos.y;
+      }
+      return null;
+    } finally {
+      if (!ok) {
+        arm.forEach((b, i) => b.quaternion.copy(saved[i]));
+        inspectLimb(id, { sync: true });
+      }
+    }
+  }
+
+  function plantFlat(targetId = getSelected?.(), { silent = false, undo = true } = {}) {
     const meta = LIMB_META[targetId];
     if (!meta || !bones[meta.id]) {
       if (!silent) toast(tx('请先选中左手、右手、左脚或右脚', 'Select a hand, foot or forefoot first'));
       return null;
     }
 
-    pushUndo();
+    if (undo) pushUndo();
+    if (isPadSupport(meta)) {
+      const result = seatPads(targetId);
+      if (isMultiSupport?.()) rebaseSupport?.();
+      refreshUI();
+      scheduleAnalysis(true);
+      if (!silent) toast(result ? tx('指根与拇指贴地，掌根抬起', 'Finger pads and thumb planted')
+        : tx('已设手型，尚未贴地。请将肩和手移近落点再试', 'Hand shape set. Move shoulder and hand closer to the floor, then retry.'));
+      return result && { report: result, usedIK: true, switchedHand: false,
+        otherPenMm: Math.max(0, Math.round(-otherLimbsMinY(meta.end) * 1000)) };
+    }
     let switchedHand = false;
     if (meta.kind === 'hand') {
       const curShape = getHandPose?.(meta.side);
@@ -753,7 +812,7 @@ export function createGroundContact(ctx) {
 
     // Keep planted contact glued cleanly at y = 0 if it was already grounded.
     const after = inspectLimb(targetId, { sync: false });
-    if (after && Math.abs(before.minY) <= 0.012 && Math.abs(after.minY) > 0.0004) {
+    if (!before.pads && after && Math.abs(before.minY) <= 0.012 && Math.abs(after.minY) > 0.0004) {
       const P = bones.pelvis;
       const w = P.getWorldPosition(new V3());
       w.y -= after.minY;
@@ -930,6 +989,7 @@ export function createGroundContact(ctx) {
       };
     }
     if (report.status === 'planted') {
+      if (report.pads) return { tone:'green', text:tx('指根撑地 · 掌根抬起', 'Finger pads planted · palm lifted') };
       const area = Math.round(report.contactAreaCm2);
       return {
         tone: 'green',
@@ -940,6 +1000,7 @@ export function createGroundContact(ctx) {
       };
     }
     if (report.status === 'tilted') {
+      if (report.pads) return { tone:'amber', text:tx('指根支撑角度偏差 ' + tilt + '°', 'Pad angle off by ' + tilt + '°') };
       return {
         tone: 'amber',
         text: tx(
@@ -1024,6 +1085,7 @@ export function createGroundContact(ctx) {
     inspectLimb,
     inspectAll,
     updateOverlay,
+    seatPads,
     plantFlat,
     spinPlantedYaw,
     togglePinFor,

@@ -5,7 +5,7 @@ export const rigNames = ('pelvis spineLower spineUpper torso neck head ' +
   'leftThigh leftShin leftFoot rightThigh rightShin rightFoot leftToe rightToe').split(' ');
 const sides = ['left','right'];
 const digits = ['thumb','index','middle','ring','pinky'];
-const hand = 'open relaxed support fist grip point victory like pinch'.split(' ');
+const hand = 'open relaxed support fist grip point victory like pinch footwork'.split(' ');
 const faceKeys = {
   eye:'dot happy wink focus wide closed fierce dizzy glare rage teary cry'.split(' '),
   mouth:'none smile grin smirk open flat grit cat frown shout wobble wail'.split(' '),

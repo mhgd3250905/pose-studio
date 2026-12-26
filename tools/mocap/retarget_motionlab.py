@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Universal MotionLab (smplx-motion@1 + motionlab-camera@1) -> Pose Studio Next 03 Retargeter.
+Universal MotionLab (smplx-motion@1 + motionlab-camera@1) -> Pose Studio Next 03 / Next 04 Retargeter.
 
 Works generally across ANY MotionLab delivery bundle containing:
   - motion.json            (required: smplx-motion@1, 22-joint Y-up world SMPL-H/SMPL-X animation)
@@ -15,7 +15,7 @@ Works generally across ANY MotionLab delivery bundle containing:
 
 Supports two clean retargeting modes + two camera modes:
   --mode baseline   : Faithful world-space motion.json playback (Version A fixed / Version B dynamic camera).
-  --mode optimized  : Full Next 03 proportion matching, direct zig-zag-free spine + shoulder-position solver,
+  --mode optimized  : Target rig proportion matching, direct zig-zag-free spine + shoulder-position solver,
                       continuous lossless limb twist repair, multi-source straight-arm handstand fusion,
                       30-finger retargeting, 2D+3D airborne detection, and optional ray-consistent XZ alignment
                       (Version C Pass 1, ready for Pass 2 headless Pose Studio mesh/IK/QP refinement).
@@ -25,6 +25,7 @@ Supports two clean retargeting modes + two camera modes:
 """
 
 import argparse
+import subprocess
 import json
 import math
 import sys
@@ -37,6 +38,34 @@ from scipy.spatial.transform import Rotation as R
 # Share exact Next 03 proportion warper, ROM math, and finger/airborne utilities from retarget_mhr127.py
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import retarget_mhr127 as rm
+
+
+def felt04_bind():
+    """Read the actual playback rig, including the Studio hip pivot and root scale."""
+    src = Path(__file__).resolve().parents[2] / "site"
+    program = """
+        import {createFelt04Kinematics} from './felt04-character.js';
+        const {restWorld,rootScale}=createFelt04Kinematics();
+        process.stdout.write(JSON.stringify({restWorld,rootScale}));
+    """
+    data = json.loads(subprocess.check_output(
+        ["node", "--input-type=module", "-e", program], cwd=src))
+    rest = {key: np.asarray(data["restWorld"][key], dtype=float) for key in rm.NEXT3_ORDER}
+    def distance(a, b):
+        return float(np.linalg.norm(rest["left"+a] - rest["left"+b]))
+    segments = dict(hip_w=distance_between_sides(rest, "Thigh"),
+                    sh_w=distance_between_sides(rest, "UpperArm"),
+                    thigh=distance("Thigh", "Shin"), shin=distance("Shin", "Foot"),
+                    foot=distance("Foot", "Toe"), upperArm=distance("UpperArm", "Forearm"),
+                    forearm=distance("Forearm", "Hand"),
+                    torso_hip2sh=rest["leftUpperArm"][1]-rest["leftThigh"][1])
+    segments.update(arm=segments["upperArm"]+segments["forearm"],
+                    leg=segments["thigh"]+segments["shin"])
+    return rest, float(data["rootScale"]), segments
+
+
+def distance_between_sides(rest, part):
+    return float(np.linalg.norm(rest["left"+part] - rest["right"+part]))
 
 SMPL_TO_NEXT3 = {
     "pelvis": "pelvis",
@@ -340,6 +369,12 @@ def smooth_camera_rotations_so3(R_wc_list, sigma=2.0):
     return [R.from_rotvec(rvs[i]).as_matrix() @ R0 for i in range(N)]
 
 
+def is_fixed_camera(camera):
+    """MotionLab marks fixed input explicitly; -1 is the older sampling sentinel."""
+    camera = camera or {}
+    return camera.get("cameraMode") == "fixed" or camera.get("samplingInterval") == -1
+
+
 def build_camera_track_from_motionlab(
     cam_json,
     scale,
@@ -370,6 +405,12 @@ def build_camera_track_from_motionlab(
 
     frames = cam_json["frames"]
     N = len(frames)
+    if is_fixed_camera(cam_json):
+        # Keep the source lens, tilt and framing on the native playback track.
+        # A track with timestamps does not imply a moving camera.
+        frames = [frames[0]] * N
+        cam_delta_w = None
+        cam_smooth_sigma = 0.0
     mat_key = "unrefinedWorldToCamera" if use_unrefined else "worldToCamera"
     R_wc_raw = []
     C_fixed = []
@@ -466,6 +507,85 @@ def compute_fixed_world_camera(pelv_studio_seq):
     }
 
 
+def resolve_motion_positions(joints, quality, fixed_camera):
+    """Keep the final fitted trajectory. Legacy moving shots used a framing offset."""
+    quality = quality or {}
+    fit = quality.get("supportFit") or {}
+    if fit.get("applied") is True and quality.get("accepted", True):
+        return joints, False, fit.get("segments") or []
+    # rootDeltaM is a delta against the native body solver, not camera motion.
+    # Only retain the historical subtraction for moving clips without a fit.
+    frames = quality.get("frames")
+    if not fixed_camera and isinstance(frames, list) and len(frames) == len(joints):
+        delta = np.array([f.get("rootDeltaM", [0., 0., 0.]) for f in frames], dtype=float)
+        if np.max(np.abs(delta[:, [0, 2]])) > .02:
+            delta[:, 1] = 0.
+            return joints - delta[:, None, :], True, []
+    return joints, False, []
+
+
+def support_sites(frame):
+    """Join MotionLab's active names to their own confidence and contact mode."""
+    if frame.get("state") != "support":
+        return {}
+    candidates = {c["part"]: c for c in frame.get("candidates", []) if "part" in c}
+    sites = {}
+    for entry in frame.get("supports", []):
+        name = entry.get("part") if isinstance(entry, dict) else entry
+        site = entry if isinstance(entry, dict) else candidates.get(name, {})
+        if site.get("mode") != "candidate" and site.get("confidence", frame.get("confidence", 0)) >= .55:
+            sites[name] = site.get("mode")
+    return sites
+
+
+def support_holds(joints, jidx, fit_segments, support, confidence, air, resets, uncertain, fps):
+    """Convert explicit world-space holds to Studio joint-centre targets, end exclusive."""
+    n = len(joints)
+    frames = (support or {}).get("frames") or []
+    if len(frames) != n:
+        frames = [{} for _ in range(n)]
+    sites = [support_sites(frame) for frame in frames]
+    usable = np.array([not air[i] and f.get("state") != "airborne" and i not in uncertain
+                       for i, f in enumerate(frames)])
+    minimum = max(3, round(fps * .10))
+    holds = []
+    for side in ("left_", "right_"):
+        for joint, surfaces in (("wrist", ["palm"]), ("ankle", ["heel", "forefoot"])):
+            part = side + joint
+            if part not in jidx:
+                continue
+            masks = np.zeros(n, dtype=bool)
+            rolling = np.zeros(n, dtype=bool)
+            for i, active in enumerate(sites):
+                modes = [active[side+s] for s in surfaces if side+s in active]
+                masks[i] = bool(modes) and all(mode == "locked" for mode in modes)
+                rolling[i] = "sliding" in modes or "pivot" in modes
+            # Palm/sole motion can be transient while its fitted wrist/ankle
+            # stays put. Do not elevate sustained rolling or sliding into a hold.
+            for seg in fit_segments:
+                if seg.get("part") != part:
+                    continue
+                a, b = seg.get("start"), seg.get("end")
+                if not (isinstance(a, int) and isinstance(b, int) and 0 <= a < b <= n):
+                    continue
+                if rolling[a:b].mean() < .5:
+                    masks[a:b] = True
+            masks &= usable
+            if part in confidence:
+                masks &= confidence[part] >= .45
+            start = None
+            for t in range(n + 1):
+                if start is not None and (t == n or not masks[t] or t in resets):
+                    if t - start >= minimum:
+                        points = joints[start:t, jidx[part]]
+                        target = np.median(points, axis=0)
+                        holds.append(dict(part=part, start=start, end=t, target=target.tolist()))
+                    start = None
+                if t < n and masks[t] and start is None:
+                    start = t
+    return sorted(holds, key=lambda h: h["start"])
+
+
 def retarget_motionlab_to_next03(
     data_dir,
     out_seq_path,
@@ -481,6 +601,8 @@ def retarget_motionlab_to_next03(
     mot = json.loads((data_dir / "motion.json").read_text(encoding="utf-8"))
     cam_path = data_dir / "camera.json"
     cam_json = json.loads(cam_path.read_text(encoding="utf-8")) if cam_path.exists() else None
+    source_fixed = cam_json is None or is_fixed_camera(cam_json)
+    fixed_camera = camera_mode == "fixed" or source_fixed
     rest_path = data_dir / "rest-and-mapping.json"
     rest = json.loads(rest_path.read_text(encoding="utf-8")) if rest_path.exists() else None
     full52_path = data_dir / "full52.json"
@@ -499,9 +621,7 @@ def retarget_motionlab_to_next03(
     views_npz = np.load(views_path, allow_pickle=False) if views_path.exists() else None
     body_npz_path = data_dir / "body-full.npz"
     body_npz = np.load(body_npz_path, allow_pickle=False) if body_npz_path.exists() else None
-    ref_chk_path = data_dir / "next03-sequence.json.check.json"
-    ref_chk = json.loads(ref_chk_path.read_text(encoding="utf-8")) if ref_chk_path.exists() else None
-    ref_seq_path = data_dir / "next03-sequence.json"
+    felt = (look_override or {}).get("character") in ("felt04", "next04")
 
     jnames = mot["joints"]
     jidx = {n: i for i, n in enumerate(jnames)}
@@ -534,7 +654,10 @@ def retarget_motionlab_to_next03(
     if mode == "baseline":
         # If MotionLab already supplied an audited baseline next03-sequence.json, preserve its exact
         # joint rotations, root coordinates, scale & anchorXZ so Version A & B are 100% faithful to upstream!
-        if ref_seq_path.exists() and ref_chk is not None:
+        ref_chk_path = data_dir / "next03-sequence.json.check.json"
+        ref_seq_path = data_dir / "next03-sequence.json"
+        if not felt and ref_seq_path.exists() and ref_chk_path.exists():
+            ref_chk = json.loads(ref_chk_path.read_text(encoding="utf-8"))
             base_seq = json.loads(ref_seq_path.read_text(encoding="utf-8"))
             scale = float(ref_chk["scale"])
             anchor_xz = [float(ref_chk["anchorXZ"][0]), float(ref_chk["anchorXZ"][1])]
@@ -554,12 +677,15 @@ def retarget_motionlab_to_next03(
                 for kf in base_seq["keyframes"]
             ])
         else:
-            # General fallback when no pre-baked next03-sequence.json exists
-            n3_leg_default = float(
-                np.linalg.norm(rm.NEXT3_JOINTS_REST["leftThigh"] - rm.NEXT3_JOINTS_REST["leftShin"]) +
-                np.linalg.norm(rm.NEXT3_JOINTS_REST["leftShin"] - rm.NEXT3_JOINTS_REST["leftFoot"])
+            # The supplied 03 preview has the wrong pelvis pivot and scale for 04.
+            bind, offset_scale = rm.NEXT3_JOINTS_REST, 1.
+            if felt:
+                bind, offset_scale, _ = felt04_bind()
+            leg_length = float(
+                np.linalg.norm(bind["leftThigh"] - bind["leftShin"]) +
+                np.linalg.norm(bind["leftShin"] - bind["leftFoot"])
             )
-            scale = n3_leg_default / max(src_leg_len, 0.4)
+            scale = leg_length / max(src_leg_len, 0.4)
             pelv_studio = np.zeros((N, 3))
             kfs = []
             for t in range(N):
@@ -573,7 +699,7 @@ def retarget_motionlab_to_next03(
                     M = (Ry180 @ R_smpl_loc[t, j]) if j == 0 else R_smpl_loc[t, j]
                     e = rm.mat_to_euler_xyz_minimal(M)
                     pose_deg[n3] = [round(float(rm._clamp(e[0], -85, 38)), 3), 0, 0] if n3.endswith("Toe") else [round(float(e[0]), 3), round(float(e[1]), 3), round(float(e[2]), 3)]
-                po = ps - rm.NEXT3_JOINTS_REST["pelvis"]
+                po = (ps - bind["pelvis"]) / offset_scale
                 kfs.append({
                     "t": round(t / fps, 6),
                     "pose": pose_deg,
@@ -609,7 +735,8 @@ def retarget_motionlab_to_next03(
         rep = {
             "source": str(data_dir),
             "mode": "baseline",
-            "cameraMode": camera_mode,
+            "targetRig": "felt04" if felt else "next03",
+            "cameraMode": "fixed" if fixed_camera else camera_mode,
             "frames": N,
             "fps": fps,
             "scale": round(scale, 6),
@@ -624,7 +751,7 @@ def retarget_motionlab_to_next03(
         return rep
 
     # ==========================================================================
-    # MODE 2: OPTIMIZED (Version C — Universal Next 03 Retargeting & Refinement)
+    # MODE 2: OPTIMIZED (Version C — Target Rig Retargeting & Refinement)
     # ==========================================================================
     # --- Step A: Fit uniform Next 03 bodyShape proportions + SMPL-X betas build contour ---
     if mhr_cam is not None:
@@ -653,11 +780,18 @@ def retarget_motionlab_to_next03(
         body_shape["limbThickness"] = int(round(rm._clamp(-2.0 + build_idx * 4.5, -10, 10)))
         body_shape["muscle"] = int(round(rm._clamp(5.0 + 2.0 * abs(b0), 2, 12)))
 
-    warper = rm.create_proportion_warper(body_shape)
-    n3_rest = {k: warper(v) for k, v in rm.NEXT3_JOINTS_REST.items()}
+    offset_scale = 1.
+    if felt:
+        # Both characters expose the Studio joint names, but only Next 03
+        # implements the shape sliders. Target lengths come from the live rig.
+        n3_rest, offset_scale, achieved_segs = felt04_bind()
+        body_shape = {}
+    else:
+        warper = rm.create_proportion_warper(body_shape)
+        n3_rest = {k: warper(v) for k, v in rm.NEXT3_JOINTS_REST.items()}
     n3_off = {k: (n3_rest[k] - n3_rest[rm.NEXT3_PARENTS[k]] if rm.NEXT3_PARENTS[k] else np.zeros(3)) for k in rm.NEXT3_ORDER}
 
-    # Exact metric scale matching warped Next 03 leg length to FlowHMR SMPL-H leg length
+    # Exact metric scale matching target rig leg length to FlowHMR SMPL-H leg length
     n3_leg_len = float(np.linalg.norm(n3_off["leftShin"]) + np.linalg.norm(n3_off["leftFoot"]))
     scale = n3_leg_len / max(src_leg_len, 0.4)
 
@@ -765,27 +899,11 @@ def retarget_motionlab_to_next03(
         out[..., 2] = (anchor_xz[1] - pts_w[..., 2]) * scale
         return out
 
-    # 1B. Separate physical floor-locked world position from fixed-center screen-alignment rootDeltaM!
-    J_world_phys = J_world.copy()
-    stripped_root_delta = False
-    if qual_json is not None and isinstance(qual_json.get("frames"), list) and len(qual_json["frames"]) == N:
-        rd = np.array([fr.get("rootDeltaM", [0.0, 0.0, 0.0]) for fr in qual_json["frames"]], dtype=float)
-        if np.max(np.abs(rd[:, [0, 2]])) > 0.02:
-            rd_xz = np.zeros_like(rd)
-            rd_xz[:, 0] = rd[:, 0]
-            rd_xz[:, 2] = rd[:, 2]
-            J_world_phys = J_world - rd_xz[:, None, :]
-            stripped_root_delta = True
-            anchor_xz = [float(J_world_phys[0, 0, 0]), float(J_world_phys[0, 0, 2])]
-
-    def world_to_studio_pts_phys(pts_w):
-        out = np.empty_like(pts_w)
-        out[..., 0] = (anchor_xz[0] - pts_w[..., 0]) * scale
-        out[..., 1] = pts_w[..., 1] * scale
-        out[..., 2] = (anchor_xz[1] - pts_w[..., 2]) * scale
-        return out
-
-    J_st = world_to_studio_pts_phys(J_world_phys)  # (N, 22, 3)
+    J_world_phys, stripped_root_delta, fit_segments = resolve_motion_positions(
+        J_world, qual_json, source_fixed)
+    if stripped_root_delta:
+        anchor_xz = [float(J_world_phys[0, 0, 0]), float(J_world_phys[0, 0, 2])]
+    J_st = world_to_studio_pts(J_world_phys)  # (N, 22, 3)
 
     # Extract per-frame support lock/slide hints from `support.json` (motionlab-contacts@1) when present.
     # NOTE: When `rootDeltaM` was stripped above, `support.json` was computed on the pre-stripped
@@ -819,7 +937,7 @@ def retarget_motionlab_to_next03(
     pelv_w_phys = J_world_phys[:, 0].copy()
     pelv_w_mot = J_world[:, 0].copy()
 
-    if camera_mode == "dynamic" and cam_json is not None and (kp70 is not None or v_tgt_pix is not None) and ray_align > 0.01:
+    if not fixed_camera and (kp70 is not None or v_tgt_pix is not None) and ray_align > 0.01:
         K = np.array(cam_json["flowIntrinsics"], dtype=float)
         fx, fy, cx, cy = float(K[0, 0]), float(K[1, 1]), float(K[0, 2]), float(K[1, 2])
         kidx = {n: i for i, n in enumerate(kp70["joints"])} if kp70 is not None else {}
@@ -928,7 +1046,7 @@ def retarget_motionlab_to_next03(
                 "camDollyDistRangeM": [round(float(dist_after.min()), 2), round(float(dist_after.max()), 2)],
             }
 
-    pelv_st_seq = world_to_studio_pts_phys(pelv_w_phys)
+    pelv_st_seq = J_st[:, 0].copy()
 
     # 3. Multi-Source 2D + 3D + support.json Physics Airborne Detector
     low_px_v = None
@@ -1035,13 +1153,8 @@ def retarget_motionlab_to_next03(
 
         # Incorporate explicit `support.json` multi-part contact labels (palms / heels / forefeet / head)
         sup_parts = set()
-        sup_conf = 0.0
-        if sup_json is not None and isinstance(sup_json.get("frames"), list) and t < len(sup_json["frames"]):
-            sfr = sup_json["frames"][t]
-            sup_conf = float(sfr.get("confidence", 0.0))
-            if sup_conf >= 0.55 and sfr.get("state") == "support":
-                for sp_item in (sfr.get("supports") or []):
-                    sup_parts.add(str(sp_item.get("part") if isinstance(sp_item, dict) else sp_item))
+        if sup_json is not None and len(sup_json.get("frames") or []) == N:
+            sup_parts = support_sites(sup_json["frames"][t])
 
         if "left_palm" in sup_parts: ly = min(ly, 0.025)
         if "right_palm" in sup_parts: ry = min(ry, 0.025)
@@ -1069,6 +1182,15 @@ def retarget_motionlab_to_next03(
     l_foot_w = gaussian_filter1d(l_foot_w, sigma=1.0, mode="nearest")
     r_foot_w = gaussian_filter1d(r_foot_w, sigma=1.0, mode="nearest")
     head_w = gaussian_filter1d(head_w, sigma=1.1, mode="nearest")
+    # Smoothing can leak nonzero weights across takeoff/landing boundaries.
+    for weights in (l_hand_w, r_hand_w, l_foot_w, r_foot_w, head_w):
+        weights[airborne_mask] = 0.
+
+    holds = [] if stripped_root_delta else support_holds(
+        J_st, jidx, fit_segments, sup_json,
+        q_joint_conf, airborne_mask, q_temporal_resets,
+        uncertain_set | set((trk or {}).get("missed", [])), fps,
+    )
 
     # General Multi-Source Support-Arm Straightening (FlowHMR + 4-view views.npz + MHR127 world fusion!)
     arm_straighten_frames = {"left": [], "right": []}
@@ -1194,7 +1316,7 @@ def retarget_motionlab_to_next03(
                     w_arr[k] = rm._smooth(a - 3.5, a + 0.5, k) if k < a else (1.0 - rm._smooth(b - 0.5, b + 3.5, k) if k > b else 1.0)
                 self_contacts.append({"hand": h_n3, "foot": f_n3, "startFrame": int(a), "endFrame": int(b), "weights": [round(float(x), 3) for x in w_arr]})
 
-    # --- Step E: Retarget Every Frame into Next 03 Local Rotations (Zero Spine Zig-Zag, Zero ROM Over!) ---
+    # --- Step E: Retarget Every Frame into Studio Local Rotations ---
     def next03_scap_offset(q_scap, side_sign, u_glide):
         e = rm.mat_to_euler_xyz_minimal(q_scap)
         p_deg = rm._clamp(-side_sign * e[1], -28.0, 35.0)
@@ -1225,8 +1347,12 @@ def retarget_motionlab_to_next03(
         u_sc = float(scap03_seq[t])
         q_lscap = rm.slerp_mat(np.eye(3), R_c_tgt.T @ G_studio["left_collar"][t], 0.72)
         q_rscap = rm.slerp_mat(np.eye(3), R_c_tgt.T @ G_studio["right_collar"][t], 0.72)
-        off_lsh = n3_off["leftScapula"] + next03_scap_offset(q_lscap, +1.0, u_sc)
-        off_rsh = n3_off["rightScapula"] + next03_scap_offset(q_rscap, -1.0, u_sc)
+        if felt:
+            off_lsh = n3_off["leftScapula"] + q_lscap @ n3_off["leftUpperArm"]
+            off_rsh = n3_off["rightScapula"] + q_rscap @ n3_off["rightUpperArm"]
+        else:
+            off_lsh = n3_off["leftScapula"] + next03_scap_offset(q_lscap, +1.0, u_sc)
+            off_rsh = n3_off["rightScapula"] + next03_scap_offset(q_rscap, -1.0, u_sc)
         off_smid = 0.5 * (off_lsh + off_rsh)
 
         mp = J_st[t, 0]
@@ -1450,12 +1576,12 @@ def retarget_motionlab_to_next03(
                 if jid in ("leftToe", "rightToe")
                 else [round(float(e[0]), 3), round(float(e[1]), 3), round(float(e[2]), 3)]
             )
-        p_off = pelv_st_seq[t] - pelv_rest
+        p_off = (pelv_st_seq[t] - pelv_rest) / offset_scale
         kf = {
             "t": round(t / fps, 6),
             "pose": pose_deg,
             "pelvisOffset": [round(float(x), 5) for x in p_off],
-            "scapula03": round(float(scap03_seq[t]), 3),
+            "scapula03": 0. if felt else round(float(scap03_seq[t]), 3),
             "ground": False,
         }
         if raw_fingers is not None:
@@ -1474,7 +1600,8 @@ def retarget_motionlab_to_next03(
         frames_out.append(kf)
 
     look = json.loads(json.dumps(DEFAULT_LOOK))
-    look["bodyShape"] = body_shape
+    if not felt:
+        look["bodyShape"] = body_shape
     if look_override:
         look.update(look_override)
 
@@ -1501,6 +1628,8 @@ def retarget_motionlab_to_next03(
             "selfContacts": self_contacts,
             "uncertainFrames": sorted(uncertain_set),
             "supportSlidingMask": support_sliding_mask,
+            "fixedCamera": fixed_camera,
+            "supportHolds": holds,
         },
     }
     if camera_mode == "dynamic" and cam_json is not None:
@@ -1526,13 +1655,15 @@ def retarget_motionlab_to_next03(
     rep = {
         "source": str(data_dir),
         "mode": "optimized",
-        "cameraMode": camera_mode,
+        "cameraMode": "fixed" if fixed_camera else camera_mode,
+        "strippedQualityRootDelta": stripped_root_delta,
         "frames": N,
         "fps": fps,
         "proportionSource": prop_source,
         "fingerSource": finger_source,
         "viewsRotatedFrames": views_rotated_count,
-        "betasContourApplied": betas_vec is not None,
+        "targetRig": "felt04" if felt else "next03",
+        "betasContourApplied": not felt and betas_vec is not None,
         "bodyShape": body_shape,
         "scale": round(float(scale), 6),
         "anchorXZ": [round(float(anchor_xz[0]), 6), round(float(anchor_xz[1]), 6)],
@@ -1542,7 +1673,7 @@ def retarget_motionlab_to_next03(
                 "achieved": round(achieved_segs[k] * 100.0, 2),
                 "error": round((achieved_segs[k] - target_segs[k]) * 100.0, 2),
             }
-            for k in target_segs
+            for k in target_segs if k in achieved_segs
         },
         "cameraMeta": cam_meta,
         "rayAlignStats": ray_align_stats,
@@ -1564,7 +1695,7 @@ def retarget_motionlab_to_next03(
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(description="Universal MotionLab (smplx-motion@1 + motionlab-camera@1) -> Pose Studio Next 03 Retargeter")
+    ap = argparse.ArgumentParser(description="Universal MotionLab (smplx-motion@1 + motionlab-camera@1) -> Pose Studio Next 03 / Next 04 Retargeter")
     ap.add_argument("data_dir", help="MotionLab delivery directory containing motion.json (and optional camera.json, mhr127-camera.json, etc.)")
     ap.add_argument("--out", required=True, help="Output Pose Studio sequence JSON path")
     ap.add_argument("--report", help="Output diagnostic report JSON path")

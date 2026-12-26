@@ -6,6 +6,7 @@
 
 import * as THREE from './vendor/three.module.min.js';
 import { createRig } from './felt04/articulation.js';
+import { footwork } from './footwork.js';
 import {
   FELT04_MATERIALS,
   FELT04_MAT_IDS,
@@ -245,6 +246,7 @@ const FIST_FINGERS = {
   thumb: [36, 48, 28, 0, 20], index: [69, 72, 48, 0], middle: [73, 75, 47, 0], ring: [76, 74, 46, 0], pinky: [78, 75, 43, 0],
 };
 const BUILTIN_HAND_POSES = {
+  footwork,
   open: DEFAULT_OPEN_FINGERS,
   relaxed: { thumb: [7, 3, 1, 0, 0], index: [8, 7, 3, 0], middle: [10, 8, 4, 0], ring: [12, 10, 5, 0], pinky: [12, 8, 4, 0] },
   fist: FIST_FINGERS,

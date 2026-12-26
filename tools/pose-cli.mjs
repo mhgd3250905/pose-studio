@@ -12,7 +12,7 @@
  *   node tools/pose-cli.mjs render --out out.png [--mode photo|view|inspect|sheet] [...]
  *   node tools/pose-cli.mjs animate sequence.json [--char next03|felt04] [--strip strip.png] [--mp4 video.mp4] [--gif loop.gif]
  *   node tools/pose-cli.mjs mocap inspect <dir>
- *   node tools/pose-cli.mjs mocap run <dir> [--out-dir out] [--versions a,b,c] [--sequence-only|--qa-only] [--char felt04] [--felt-mat ...] [--art ...] [--outfit ...]
+ *   node tools/pose-cli.mjs mocap run <dir> [--out-dir out] [--versions a,b,c] [--camera dynamic|fixed] [--sequence-only|--qa-only] [--char felt04] [--felt-mat ...] [--art ...] [--outfit ...]
  *   node tools/pose-cli.mjs export [--format share|asset|kp2d|spec] [--out file] [--name 标题]
  *   node tools/pose-cli.mjs stop
  */
@@ -948,7 +948,7 @@ function printHelp() {
                                 --spec-out 可编辑序列.json（含命令行覆盖的造型、机位与时间设置）
   mocap inspect <目录>          识别 MotionLab / SAM MHR127 动捕目录与已有产出
   mocap run <目录> [选项]       一键动捕重定向→真网格/ROM/QP精修→成片（支持 --out-dir、--versions a,b,c、
-                                --ray-align 0..1、--auto-grab、--sequence-only、--qa-only、--hires、
+                                --camera dynamic|fixed、--ray-align 0..1、--auto-grab、--sequence-only、--qa-only、--hires、
                                 --char next03|felt04、--felt-mat/--felt-suit/--felt-top/--felt-bottom/--felt-top-color/--felt-bottom-color/--felt-shoes/--felt-shoe-style/--felt-shoe-color/--felt-face、
                                 --face、--look-json 与 --art/--scene/--outfit/--top/--bottom/--footwear）
   status | stop                 查看或停止指定的后台会话
@@ -988,7 +988,8 @@ function printMocapHelp() {
     常用选项：
       --out-dir <目录>        输出目录（默认同级 <名称>-next03 或 <名称>-felt04，保留原始数据不动）
       --versions <a,b,c>      MotionLab 版本列表（默认有 camera.json 时仅 c；填 a,b,c 生成三版与四宫格对比 MP4）
-      --ray-align <0..1>      2D 视线纠偏权重，默认 1.0（设为 0 可关闭）
+      --camera <dynamic|fixed> 版本 C 跟随原片机位（默认，有固定构图则保留）或使用固定全景；无 camera.json 时回退全景
+      --ray-align <0..1>      运动镜头构图纠偏权重，默认 1.0（设为 0 可关闭）
       --auto-grab             启用手抓脚防穿模 IK（定格抓脚动作按需开启）
       --sequence-only         仅输出可编辑序列 JSON（跳过 Pass 3 MP4 渲染，便于立即进工作台或 animate）
       --qa-only               输出序列 JSON + 质检拼图（跳过完整 MP4 渲染）
@@ -1020,7 +1021,7 @@ async function runMocapCommand(argv) {
     printMocapHelp();
     return;
   }
-  const { inspectDirectory } = await import('./mocap/server-api.mjs');
+  const { inspectDirectory, checkMocapOutput, mocapRig } = await import('./mocap/server-api.mjs');
   if (sub === 'inspect') {
     const dir = argv[1];
     if (!dir) throw new Error('mocap inspect 需要提供动捕数据目录路径');
@@ -1029,7 +1030,7 @@ async function runMocapCommand(argv) {
     return;
   }
   const rest = sub === 'run' ? argv.slice(1) : argv;
-  const valFlags = new Set(['out-dir', 'versions', 'ray-align', 'look-json', 'char', 'character', 'felt-mat', 'felt-material', 'felt-suit', 'felt-top', 'felt-bottom', 'felt-top-color', 'felt-bottom-color', 'felt-hair', 'felt-hair-color', 'felt-shoes', 'felt-shoe-style', 'felt-shoe-color', 'felt-face', 'face', 'hair', 'hair-color', 'cap', 'art', 'scene', 'theme', 'outfit', 'top', 'bottom', 'footwear']);
+  const valFlags = new Set(['out-dir', 'versions', 'camera', 'camera-mode', 'ray-align', 'look-json', 'char', 'character', 'felt-mat', 'felt-material', 'felt-suit', 'felt-top', 'felt-bottom', 'felt-top-color', 'felt-bottom-color', 'felt-hair', 'felt-hair-color', 'felt-shoes', 'felt-shoe-style', 'felt-shoe-color', 'felt-face', 'face', 'hair', 'hair-color', 'cap', 'art', 'scene', 'theme', 'outfit', 'top', 'bottom', 'footwear']);
   const boolFlags = new Set(['auto-grab', 'sequence-only', 'qa-only', 'hires', 'help']);
   const flags = {};
   const pos = [];
@@ -1053,6 +1054,9 @@ async function runMocapCommand(argv) {
     return;
   }
   if (!pos[0]) throw new Error('mocap run 需要提供动捕源目录路径');
+  if (flags.camera !== undefined && flags['camera-mode'] !== undefined) throw new Error('--camera 和 --camera-mode 只需传一个');
+  const camera = flags.camera ?? flags['camera-mode'] ?? 'dynamic';
+  if (!['dynamic', 'fixed'].includes(camera)) throw new Error('--camera 仅支持 dynamic 或 fixed');
   if (flags['ray-align'] !== undefined) {
     const rv = Number(flags['ray-align']);
     if (!Number.isFinite(rv) || rv < 0 || rv > 1) throw new Error('--ray-align 必须是 0 到 1 之间的数值');
@@ -1065,9 +1069,8 @@ async function runMocapCommand(argv) {
   if (flags.character) flags.char = flags.character;
   if (flags.char !== undefined) {
     const c = String(flags.char).toLowerCase();
-    if (['next03', 'next3', 'native'].includes(c)) flags.char = 'next03';
-    else if (['felt04', 'next04'].includes(c)) flags.char = 'felt04';
-    else throw new Error(`--char 无效: ${flags.char}，可选 next03、felt04`);
+    flags.char = mocapRig(c);
+    if (!flags.char) throw new Error(`--char 无效: ${c}，可选 next03、felt04`);
   }
   if (flags['felt-mat'] && flags['felt-material']) throw new Error('--felt-mat 和 --felt-material 只需传一个');
   if (flags['felt-material']) flags['felt-mat'] = flags['felt-material'];
@@ -1231,24 +1234,20 @@ async function runMocapCommand(argv) {
     else if (/^#?[0-9a-f]{6}$/.test(raw)) flags.cap = '#' + raw.replace(/^#/, '');
     else throw new Error(`--cap 无效: ${flags.cap}，可选 ${validCaps.join('、')} 或六位十六进制色`);
   }
-  const inspected = inspectDirectory(pos[0]);
+  let lookFile = flags['look-json'] ? path.resolve(flags['look-json']) : null;
+  const parsedLook = lookFile ? JSON.parse(fs.readFileSync(lookFile, 'utf8')) : {};
+  const baseLook = parsedLook?.look ?? parsedLook;
+  const character = flags.char || mocapRig(baseLook?.character) || 'next03';
+  const inspected = inspectDirectory(pos[0], character);
   if (!inspected.sourceDir) {
     throw new Error(inspected.message || `未在目录中找到可处理的动捕源文件：${path.resolve(pos[0])}`);
   }
   const sourceDir = inspected.sourceDir;
-  const outDir = path.resolve(flags['out-dir'] || inspected.outDir || (sourceDir + (flags.char === 'felt04' ? '-felt04' : '-next03')));
-  if (outDir.toLowerCase() === sourceDir.toLowerCase()) {
-    throw new Error('--out-dir 不能与原始动捕源目录相同，请指定独立输出目录以保留原始数据');
-  }
-  let lookFile = flags['look-json'] ? path.resolve(flags['look-json']) : null;
+  const outDir = path.resolve(flags['out-dir'] || inspected.outDir);
+  checkMocapOutput(sourceDir, outDir, character);
   let tmpLookFile = null;
   const hasLookOverrides = !!(flags.char || flags['felt-mat'] || flags['felt-suit'] || flags['felt-top'] || flags['felt-bottom'] || flags['felt-top-color'] || flags['felt-bottom-color'] || flags['felt-hair'] || flags['felt-hair-color'] || flags['felt-shoes'] !== undefined || flags['felt-shoe-style'] || flags['felt-shoe-color'] || flags['felt-face'] || flags.face || flags.hair || flags['hair-color'] || flags.cap || flags.art || flags.scene || flags.theme || flags.outfit || flags.top || flags.bottom || flags.footwear);
   if (hasLookOverrides) {
-    let baseLook = {};
-    if (lookFile) {
-      const parsed = JSON.parse(fs.readFileSync(lookFile, 'utf8'));
-      baseLook = parsed?.look && typeof parsed.look === 'object' ? parsed.look : parsed;
-    }
     const mergedLook = { ...baseLook };
     if (flags.char) mergedLook.character = flags.char;
     if (flags['felt-mat']) mergedLook.feltMaterial = flags['felt-mat'];
@@ -1297,6 +1296,7 @@ async function runMocapCommand(argv) {
     path.join(ROOT, 'tools', 'mocap', 'run_pipeline.mjs'),
     sourceDir,
     '--out-dir', outDir,
+    '--camera', camera,
     ...(flags.versions ? ['--versions', flags.versions] : []),
     ...(flags['ray-align'] !== undefined ? ['--ray-align', String(flags['ray-align'])] : []),
     ...(flags['auto-grab'] ? ['--auto-grab'] : []),
@@ -1320,7 +1320,7 @@ async function runMocapCommand(argv) {
       try { fs.unlinkSync(tmpLookFile); } catch {}
     }
   }
-  const after = inspectDirectory(outDir);
+  const after = inspectDirectory(outDir, character);
   console.log(JSON.stringify({
     ok: true,
     kind: inspected.kind,

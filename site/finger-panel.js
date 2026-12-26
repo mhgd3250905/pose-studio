@@ -37,7 +37,9 @@ export function createFingerPanel(api) {
       <strong>整手</strong>
       <button type="button" class="gb" id="fingerResetAll">${icon('reset')}整手复位</button>
     </div>
-    <div class="finger-presets" role="group" aria-label="手型预设">${buttons(api.presets, 'preset')}</div>
+    <div class="finger-presets" role="group" aria-label="手型预设">${buttons(api.presets, 'preset')}
+      <button type="button" id="fingerProfile">侧看</button>
+    </div>
     ${slider('grip', '握紧', '%')}${slider('spread', '展开', '%')}`;
   $('tab-joint').append(panel);
   const back = $('fingerBack'), mirror = $('fingerMirror'), reset = $('fingerReset');
@@ -197,6 +199,7 @@ export function createFingerPanel(api) {
 
   for (const btn of digitButtons) btn.onclick = () => select(btn.dataset.digit);
   for (const btn of presetButtons) btn.onclick = () => api.preset(active, btn.dataset.preset);
+  $('fingerProfile').onclick = () => api.profile();
   back.onclick = goBack;
   mirror.onclick = () => api.mirror(active);
   reset.onclick = () => {

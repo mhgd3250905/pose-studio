@@ -14,6 +14,7 @@ import { FACE_EYES, FACE_MOUTHS, FACE_BROWS, FACE_PRESETS, DEFAULT_FACE, normali
 import { HAIR_STYLES, HAIR_COLORS, CAP_COLORS, CAP_COLOR_STYLES, capColorLabel } from './hair-catalog.js';
 import { isValidSlotColor } from './wardrobe-palettes.js';
 import * as Fingers from './finger-rig.js';
+import { padOffsets04 } from './footwork.js';
 import { createFingerPanel } from './finger-panel.js';
 import { createFingerFocus } from './finger-focus.js';
 import { createGroundContact } from './ground-contact.js';
@@ -959,18 +960,22 @@ function patchHands(hands = {}, fingers = {}) {
     if (fingers[side]) overrides[side] = { ...overrides[side], ...fingers[side] };
   }
   restoreHandPose({ ...handPose, ...hands }, overrides);
+  syncHandAnchors();
 }
 function copyHands(left, right) {
   const fingers = {};
   if (customFingers[left]) fingers.left = customFingers[left];
   if (customFingers[right]) fingers.right = customFingers[right];
   restoreHandPose({ left:handPose[left], right:handPose[right] }, fingers);
+  syncHandAnchors();
 }
 function chooseHandPose(side, preset) {
-  if (!handShapes.available || !HAND_SIDES.includes(side) || !isHandPreset(preset) || currentHand(side) === preset) return;
+  const seat = preset === 'footwork' && activeChar?.kind === 'felt04';
+  if (!handShapes.available || !HAND_SIDES.includes(side) || !isHandPreset(preset) || (!seat && currentHand(side) === preset)) return;
   pause();
   pushUndo();
   patchHands({ [side]: preset });
+  if (seat) return groundContact.plantFlat(side+'Hand', { undo:false });
   refreshUI();
 }
 
@@ -999,6 +1004,7 @@ function initFingerEditor() {
       syncGizmoVisibility();
     },
     exit() { fingerFocus.exit(); syncGizmoVisibility(); },
+    profile:() => fingerFocus.profile(),
     highlight:(digit,index)=>fingerFocus.highlight(digit,index),
   };
   fingerFocus = createFingerFocus({stage,cvs,getCamera:()=>camera,camState,
@@ -1194,7 +1200,7 @@ async function initModel(gltf, apparel) {
     const pad = new THREE.Vector3();
     armContact = createArmContact(bones, {
       enabled: QS.get('armVolume') !== '0',
-      applicable: () => wardrobe.selection.top === 'box-tee',
+      applicable: () => activeChar?.kind === 'native' && wardrobe.selection.top === 'box-tee',
       locks: () => {
         const pinned = side => pin === side+'Hand' || (supportEnabled && supportAnchors.some(a => a.end === side+'Hand'));
         return +pinned('left') | (+pinned('right') << 1);
@@ -1627,8 +1633,27 @@ function beginEdit() { pushUndo(); pinBegin(); romSnap(); supportAuthored = null
 function endEdit() { editing = false; finishSupportEdit(); if (autoGround && !multiSupportActive() && !isForefoot(pin)) groundNow(true); photoEngine?.markLiveShadowDirty(true); refreshUI(); scheduleAnalysis(true); }
 let supportEnabled = false, supportSelected = null, supportAnchors = [], supportErrors = [];
 let supportAuthored = null, supportEditStart = null;
-const supportAvailable = () => supportOptions(bones, PIN_OFF, activePalmOffsets);
+function padOffset(id) {
+  const side = handSideForJoint(id);
+  return side && activeChar?.kind === 'felt04' && currentHand(side) === 'footwork' ? padOffsets04[id] : null;
+}
+const supportAvailable = () => supportOptions(bones, PIN_OFF, activePalmOffsets).map(o => {
+  const offset = padOffset(o.id);
+  return offset ? { ...o, offset } : o;
+});
 const multiSupportActive = () => supportEnabled && supportAnchors.length > 0;
+function syncHandAnchors() {
+  // Editing or mirroring fingers may switch between a palm and a pad.
+  // Recapture just that contact so the other planted targets stay fixed.
+  if (!multiSupportActive() || activeChar?.kind !== 'felt04') return;
+  const changed = supportAvailable().filter(o => handSideForJoint(o.id) &&
+    supportAnchors.some(a => a.id === o.id && a.offset !== o.offset));
+  if (!changed.length) return;
+  const fresh = captureSupports(bones, changed);
+  supportAnchors = supportAnchors.map(a => fresh.find(o => o.id === a.id) ?? a);
+  supportErrors = supportResiduals(bones, supportAnchors);
+  syncSupportControls();
+}
 function supportState() {
   return { enabled: supportEnabled, selected: supportSelected?.slice() ?? null, anchors: supportAnchors.map(a => ({
     id: a.id, target: a.target.toArray(), rotation: a.rotation.toArray(), endRotation: a.endRotation.toArray(),
@@ -1728,7 +1753,7 @@ const support = { state: supportUI, saved: supportState, setEnabled: setSupportE
   residuals: () => supportResiduals(bones, supportAnchors),
 };
 let pinRef = null;
-function pinWorld() { bones.pelvis.updateWorldMatrix(true, true); return new V3(...PIN_OFF[pin]).applyMatrix4(bones[pin].matrixWorld); }
+function pinWorld() { bones.pelvis.updateWorldMatrix(true, true); return new V3(...(padOffset(pin) ?? PIN_OFF[pin])).applyMatrix4(bones[pin].matrixWorld); }
 let pinQ = null;
 function pinBegin() { pinRef = pin ? pinWorld() : null; pinQ = pin && pin !== 'head' ? bones[pin].getWorldQuaternion(new THREE.Quaternion()) : null; }
 function pinFix(authoredJoint = tool === 'rotate' ? selected : null) {
@@ -2603,6 +2628,7 @@ const groundContact = createGroundContact({
   getSupportAnchors: () => supportAnchors,
   rebaseSupport,
   getHandPose: side => currentHand(side),
+  isFelt04: () => activeChar?.kind === 'felt04',
   setHandPose: (side, preset) => patchHands({ [side]: preset }),
   getForefootIds: () => Object.keys(FOREFOOT),
   onFocusChange(active) {
@@ -2839,7 +2865,7 @@ function mulLocalDeg(id, dx, dy, dz) {
   b.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(dx * R, dy * R, dz * R, 'XYZ'))).normalize();
   if (limitsOn) applyLimit(id, { quiet: true });
 }
-function solveLimbIK(end, T, endQ0, { forceKeep = false, quiet = false } = {}) {
+function solveLimbIK(end, T, endQ0, { forceKeep = false, quiet = false, upperArmFlex = false } = {}) {
   const [u, m, e] = IKCH[end];
   bones.pelvis.updateWorldMatrix(true, true);
   const A = wp(u), a = A.distanceTo(wp(m)), b = wp(m).distanceTo(wp(e));
@@ -2848,7 +2874,8 @@ function solveLimbIK(end, T, endQ0, { forceKeep = false, quiet = false } = {}) {
   for (let it = 0; it < 4; it++) {
     const B = wp(m), C = wp(e), cur = _p3[0].subVectors(A, B).angleTo(_p3[1].subVectors(C, B));
     const diff = cur - want; if (Math.abs(diff) < 1e-4) break;
-    const ax = new V3(...FLEX_AX[m]).applyQuaternion(wq(m)).normalize();
+    // Flex a loaded elbow in the upper-arm frame, independent of forearm pronation.
+    const ax = new V3(...FLEX_AX[m]).applyQuaternion(wq(upperArmFlex ? u : m)).normalize();
     setWorldQ(m, new THREE.Quaternion().setFromAxisAngle(ax, diff).multiply(wq(m)));
   }
   const C1 = wp(e); const sw = new THREE.Quaternion().setFromUnitVectors(C1.sub(A).normalize(), T.clone().sub(A).normalize());
@@ -5998,7 +6025,7 @@ function agentDescribe() {
       })),
       feltFaces: [...FELT04_FACE_IDS],
       defaults: agentDefaults,
-      ik: { targets: Object.keys(IKCH), torsoDelta: [-1, 1], scapula03: [-1, 1] } } : {}),
+      ik: { targets: Object.keys(IKCH), torsoDelta: [-1, 1], scapula03: [-1, 1], footwork: ['left','right','both'] } } : {}),
     coordinateSystem: '+X model-left, +Y up, +Z front, units meters; Euler XYZ local degrees; T-pose rest = 0 deg',
     bases: BASES.filter(b => isStaticId(b[0])).map(([id, name, group, note]) => ({ id, name, group, note })),
     joints: JOINTS.map(j => ({
@@ -6182,9 +6209,13 @@ function checkAgentSpec(spec) {
       }
     }
   }
-  fields('ik', spec.ik, [...Object.keys(IKCH), 'torsoDelta', 'scapula03']);
+  fields('ik', spec.ik, [...Object.keys(IKCH), 'torsoDelta', 'scapula03','footwork']);
   for (const [key,v] of Object.entries({ ...spec.ik, scapula03: spec.ik?.scapula03 ?? spec.scapula03 })) {
     if (v == null) continue;
+    if (key === 'footwork') {
+      choice('ik.footwork', v, ['left','right','both']);
+      continue;
+    }
     if (key in IKCH) vector('ik.'+key, v, 3);
     else if (!Number.isFinite(v) || Math.abs(v)>1) throw new Error(key + ' 须为 -1 到 1 的数值');
   }
@@ -6551,7 +6582,16 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
       }
     }
 
-    if (spec.ground && onlineKey) {
+    if (spec.ik?.footwork) {
+      if (activeChar?.kind !== 'felt04') throw new Error('ik.footwork 需要 Next 04');
+      // If requested, align the starting body first. Never move a solved hand afterwards.
+      if (spec.ground) groundNow(true);
+      for (const side of HAND_SIDES) {
+        if (spec.ik.footwork !== 'both' && spec.ik.footwork !== side) continue;
+        patchHands({ [side]:'footwork' });
+        if (!groundContact.seatPads(side+'Hand')) warnings.push(side+' 指根未能贴地，请调整肩腕位置');
+      }
+    } else if (spec.ground && onlineKey) {
       // Grounding only translates the sampled mesh in world Y. Reuse those
       // exact vertices for diagnostics instead of skinning the full body twice.
       keySamples=sampleBody();
@@ -6946,6 +6986,7 @@ async function agentLoadSequence(seq = {}, opts = {}) {
       base: k.base,
       scapula03: k.scapula03,
       romOverCount: k.diag.rom.overCount,
+      ...(k.diag.warnings?.length ? { warnings: k.diag.warnings } : {}),
       romOver: k.diag.rom.over,
       floating: k.diag.analysis.floating,
       minY_cm: k.diag.analysis.minY_cm,

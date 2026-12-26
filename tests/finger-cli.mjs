@@ -28,7 +28,7 @@ function run(args, input, failure) {
 try {
   const { schema } = run(['schema', '--section', 'fingers']);
   assert.ok(schema.fingers.limits);
-  for (const key of ['open','relaxed','support','fist','grip','point','victory','like','pinch']) {
+  for (const key of ['open','relaxed','support','fist','grip','point','victory','like','pinch','footwork']) {
     assert.ok(schema.hands.presets[key], key);
   }
   assert.deepEqual(run(['schema']).schema.fingers, schema.fingers);

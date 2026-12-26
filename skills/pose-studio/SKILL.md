@@ -60,6 +60,10 @@ try {
 {"look":{"bodyShape":{"headSize":-8},"hair":{"style":"cap","cap":"navy"},"face":"smile"}}
 ```
 
+## 地板步支撑
+
+先用当前工作台对应的 `node tools/pose-cli.mjs schema --section joints --no-daemon` 查 `ik.footwork`。支持时直接用 Next 04 的[指根撑地](references/joint-axes.md)，无需切换专用工作树。旧版缺少该能力时不要把定稿的自定义手指强制改成平掌。检查支撑手、肩肘、脚和循环衔接，回放定稿优先使用原序列。
+
 ## 改角色、动作和画面
 
 - **体型**　`look.bodyShape.headSize` 为相对原头大小的百分比，范围 −25 到 +28。只调头时省略预设。若用户要在当前基础上再缩小 8%，先读取 `bodyShape.state.headSize`，目标值取 `round((100 + 当前值) × 0.92 − 100)`，超出范围时说明限制。使用 `preset` 会重选整套体型，然后覆盖单项。锁定身高会把头长变化分配到腿和躯干。参数和预设查 `schema --section body`，实测值看结果里的 `bodyShape.measurements`。[参数和素材目录](references/catalog.md)

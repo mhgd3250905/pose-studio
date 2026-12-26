@@ -2,6 +2,23 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { posix } from 'node:path';
 import test from 'node:test';
+import { footwork } from '../site/footwork.js';
+import { encodeFrame, decodeFrame, validFrame } from '../site/view-codec.js';
+
+test('footwork survives playback serialization without renumbering hand presets', () => {
+  const hands = 'open relaxed support fist grip point victory like pinch footwork'.split(' ');
+  for (const [index, left] of hands.entries()) {
+    const row = encodeFrame({
+      p: [0,0,0], q: {}, hands: {left, right:'footwork'}, fingers: {left: footwork, right: footwork},
+      face: {eye:'dot', mouth:'none', brow:'flat'}, camera: {p:[0,1,4],t:[0,1,0],f:45},
+    });
+    assert.equal(row[92], index);
+    assert.equal(validFrame(row), true);
+    const frame = decodeFrame(row);
+    assert.deepEqual(frame.hands, {left, right:'footwork'});
+    assert.deepEqual(frame.fingers.right, footwork);
+  }
+});
 import { isViewerAsset } from '../online/view-assets.mjs';
 import { hairModel } from '../online/view-hair.mjs';
 import { HAIR_STYLE_IDS } from '../site/hair-catalog.js';

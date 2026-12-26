@@ -218,6 +218,8 @@ export default {
   '接地与撑地': 'Floor contact',
   '把选中的手掌或脚底压平并精确贴地 (Shift+G)': 'Level and seat the selected palm or sole flat on the floor (Shift+G)',
   '平掌撑地': 'Plant palm',
+  '指根撑地': 'Finger-pad support',
+  '侧看': 'Side view',
   '平脚踩地': 'Plant foot',
   '前脚掌贴地': 'Plant forefoot',
   '拉近低角度贴地特写，看清是否压平或穿地（再点返回原机位）': 'Zoom low to the floor to inspect contact and clipping (click again to return)',
