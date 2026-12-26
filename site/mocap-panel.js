@@ -185,8 +185,11 @@ function fmtRecClock(ms) {
 
 export function captureCurrentLook(s) {
   const current = s.character?.current;
+  const face = s.face?.expr;
+  const preset = s.face?.matchPreset?.();
+  const expression = face ? { face: { eye: face.eye, mouth: face.mouth, brow: face.brow, ...(preset ? { preset } : {}) } } : {};
   if (current?.kind === 'felt04' || s.character?.isFelt04) {
-    const look = { character: 'felt04', scene: s.scene?.id };
+    const look = { character: 'felt04', scene: s.scene?.id, ...expression };
     for (const key of [
       'feltMaterial', 'feltSuit', 'feltTop', 'feltBottom', 'feltTopColor', 'feltBottomColor',
       'feltShoes', 'feltShoeStyle', 'feltShoeColor', 'feltFace', 'feltHair', 'feltHairColor',
@@ -198,8 +201,6 @@ export function captureCurrentLook(s) {
   }
   const w = s.wardrobe;
   const hair = s.hair?.state;
-  const face = s.face?.expr;
-  const facePreset = s.face?.matchPreset?.() || null;
   return {
     ...(current?.kind === 'native' ? { character: 'next03' } : {}),
     art: s.art?.style,
@@ -213,7 +214,7 @@ export function captureCurrentLook(s) {
       },
     } : {}),
     ...(hair ? { hair: { style: hair.style, color: hair.color, ...(hair.cap ? { cap: hair.cap } : {}) } } : {}),
-    ...(face ? { face: { eye: face.eye, mouth: face.mouth, brow: face.brow, ...(facePreset ? { preset: facePreset } : {}) } } : {}),
+    ...expression,
   };
 }
 
@@ -1381,8 +1382,6 @@ export function createMocapController(s) {
         if (lk.feltFace && s.character?.setFeltFace) s.character.setFeltFace(lk.feltFace, { silent: true });
         if (lk.feltHair !== undefined && s.character?.setFeltHair) s.character.setFeltHair(lk.feltHair, { silent: true });
         if (lk.feltHairColor && s.character?.setFeltHairColor) s.character.setFeltHairColor(lk.feltHairColor, { autoEnable: lk.feltHair === undefined, silent: true });
-      } else if ((lk.character === 'next03' || lk.character === 'native') && s.character?.current?.kind !== 'native') {
-        await s.character?.switchToNative?.({ preservePose: true, persistActive: false, silent: true });
       }
     }
     const isNative = !s.character || s.character.current?.kind === 'native';
@@ -1390,8 +1389,9 @@ export function createMocapController(s) {
     if (!lk || typeof lk !== 'object') return;
     if (lk.scene && s.scene?.ids?.includes(lk.scene)) s.scene.set(lk.scene, { silent: true });
     if (lk.face && s.face?.set && (isNative || s.character?.caps?.face)) {
-      if (typeof lk.face === 'string') s.face.setPreset?.(lk.face, { silent: true, autoShow: true });
-      else s.face.set(lk.face, { silent: true, autoShow: true });
+      const opts = { silent: true, autoShow: lk.feltFace !== 'none', undoable: false };
+      if (typeof lk.face === 'string') s.face.setPreset?.(lk.face, opts);
+      else s.face.set(lk.face, opts);
     }
     if (!isNative) return;
     if (lk.art && s.art?.modes?.includes(lk.art)) s.art.set(lk.art, { silent: true });
@@ -1437,16 +1437,19 @@ export function createMocapController(s) {
     if (!s.anim?.static && s.switchBaseSync) s.switchBaseSync(raw.base || 'bboy-stand', { keepPose: false });
     host.pushUndo();
 
+    // Legacy fitted 03 recordings can predate look.character. Untagged
+    // generic poses without a fitted body still follow the current rig.
+    const target = raw.look?.character ?? (extractSeqBodyShape(raw) ? 'next03' : null);
+    if (['next03','next3','native'].includes(target) && s.character?.current?.kind !== 'native') {
+      await s.character?.switchToNative?.({ preservePose: true, persistActive: false, silent: true });
+    }
     if (applyLook) {
       await applyLookFromSeq(raw);
     } else {
       // A solved sequence addresses a specific skeleton. Switching only
       // that skeleton preserves each character's own styling and the scene.
-      const target = raw.look?.character;
       if (['felt04', 'next04'].includes(target) && !s.character?.isFelt04) {
         await s.character?.activateFelt04?.({ preservePose:true, persistActive:false, silent:true });
-      } else if (['next03','native'].includes(target) && s.character?.isFelt04) {
-        await s.character.switchToNative({ preservePose:true, persistActive:false, silent:true });
       }
     }
     if (!applyLook && (!s.character || s.character.current?.kind === 'native')) {

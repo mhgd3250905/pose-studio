@@ -1642,12 +1642,12 @@ const supportAvailable = () => supportOptions(bones, PIN_OFF, activePalmOffsets)
   return offset ? { ...o, offset } : o;
 });
 const multiSupportActive = () => supportEnabled && supportAnchors.length > 0;
-function syncHandAnchors() {
+function syncHandAnchors(plantedId) {
   // Editing or mirroring fingers may switch between a palm and a pad.
-  // Recapture just that contact so the other planted targets stay fixed.
+  // A successful IK placement also moves an existing pad without changing its offset.
   if (!multiSupportActive() || activeChar?.kind !== 'felt04') return;
   const changed = supportAvailable().filter(o => handSideForJoint(o.id) &&
-    supportAnchors.some(a => a.id === o.id && a.offset !== o.offset));
+    supportAnchors.some(a => a.id === o.id && (plantedId ? o.id === plantedId : a.offset !== o.offset)));
   if (!changed.length) return;
   const fresh = captureSupports(bones, changed);
   supportAnchors = supportAnchors.map(a => fresh.find(o => o.id === a.id) ?? a);
@@ -2627,6 +2627,7 @@ const groundContact = createGroundContact({
   isMultiSupport: multiSupportActive,
   getSupportAnchors: () => supportAnchors,
   rebaseSupport,
+  syncHandAnchors,
   getHandPose: side => currentHand(side),
   isFelt04: () => activeChar?.kind === 'felt04',
   setHandPose: (side, preset) => patchHands({ [side]: preset }),

@@ -36,19 +36,20 @@ function isPoseSequenceJson(filePath) {
   return false;
 }
 
-function peekMotionMeta(filePath) {
-  const head = readHeadUtf8(filePath, 131072);
-  const fpsM = head.match(/"fps"\s*:\s*([0-9.]+)/);
-  const fmtM = head.match(/"format"\s*:\s*"([^"]+)"/);
-  const titleM = head.match(/"title"\s*:\s*"([^"]+)"/);
-  const hasTrack = head.includes('"cameraTrack"');
-  return {
-    fps: fpsM ? Number(fpsM[1]) : null,
-    format: fmtM ? fmtM[1] : null,
-    title: titleM ? titleM[1] : null,
-    character: /"character"\s*:\s*"(felt04|next04)"/.test(head) ? 'felt04' : 'next03',
-    hasTrack,
-  };
+// The look can follow megabytes of keyframes. Never infer ownership from a prefix
+// or an unrelated nested "character" field. Only legacy untagged solves imply 03.
+function readSequenceMeta(filePath) {
+  try {
+    const seq = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    if (!Array.isArray(seq?.keyframes) || !seq.keyframes.length) return null;
+    const look = seq.look;
+    if (look !== undefined && (!look || typeof look !== 'object' || Array.isArray(look))) return null;
+    const character = look?.character === undefined ? 'next03' : mocapRig(look.character);
+    if (!character) return null;
+    return { character, fps: Number(seq.fps), title: seq.title, hasCameraTrack: !!seq.cameraTrack };
+  } catch {
+    return null;
+  }
 }
 
 function sequenceLabel(fileName) {
@@ -85,22 +86,10 @@ function scanOutputDir(outDir) {
     const fp = path.join(outDir, ent.name);
     const low = ent.name.toLowerCase();
     if (low.endsWith('.json') && isPoseSequenceJson(fp)) {
+      const meta = readSequenceMeta(fp);
+      if (!meta) continue;
       const st = fs.statSync(fp);
-      const meta = peekMotionMeta(fp);
       const info = sequenceLabel(ent.name);
-      // Tail check for cameraTrack if not in head (often placed near top or bottom of JSON)
-      let hasCameraTrack = meta.hasTrack;
-      if (!hasCameraTrack && st.size < 40 * 1024 * 1024) {
-        try {
-          const tailBytes = Math.min(st.size, 65536);
-          const fd = fs.openSync(fp, 'r');
-          try {
-            const buf = Buffer.allocUnsafe(tailBytes);
-            fs.readSync(fd, buf, 0, tailBytes, Math.max(0, st.size - tailBytes));
-            if (buf.toString('utf8').includes('"cameraTrack"')) hasCameraTrack = true;
-          } finally { fs.closeSync(fd); }
-        } catch {}
-      }
       sequences.push({
         name: ent.name,
         character: meta.character,
@@ -111,7 +100,7 @@ function scanOutputDir(outDir) {
         order: info.order,
         fps: meta.fps || 30,
         title: meta.title || null,
-        hasCameraTrack,
+        hasCameraTrack: meta.hasCameraTrack,
         sizeBytes: st.size,
         mtimeMs: st.mtimeMs,
       });
@@ -152,7 +141,7 @@ function inspectSourceDir(sourceDir) {
   const motionPath = path.join(sourceDir, 'motion.json');
   const mhrPath = path.join(sourceDir, 'native', 'mhr127.json');
   if (fs.existsSync(motionPath)) {
-    const meta = peekMotionMeta(motionPath);
+    const fps = readHeadUtf8(motionPath, 131072).match(/"fps"\s*:\s*([0-9.]+)/);
     const cameraJson = path.join(sourceDir, 'camera.json');
     const hasCamera = fs.existsSync(cameraJson);
     const header = hasCamera ? readHeadUtf8(cameraJson, 131072) : '';
@@ -162,7 +151,7 @@ function inspectSourceDir(sourceDir) {
       kind: 'motionlab',
       kindLabel: 'MotionLab',
       sourceDir: path.resolve(sourceDir),
-      fps: meta.fps || 30,
+      fps: Number(fps?.[1]) || 30,
       hasCamera,
       cameraMode: !hasCamera ? 'none' : fixed ? 'fixed' : 'moving',
       hasViews: fs.existsSync(path.join(sourceDir, 'views.npz')),
@@ -217,7 +206,7 @@ function hasOtherRig(outDir, character) {
   return ['version-a-fixed.json', 'version-b-dynamic.json', 'version-c-optimized.json', 'next03-sequence.json']
     .some(name => {
       const file = path.join(outDir, name);
-      return fs.existsSync(file) && peekMotionMeta(file).character !== character;
+      return fs.existsSync(file) && readSequenceMeta(file)?.character !== character;
     });
 }
 
@@ -228,7 +217,7 @@ export function checkMocapOutput(sourceDir, outDir, character) {
     conflict('输出目录不能用动捕源目录，请指定独立的 --out-dir');
   }
   if (hasOtherRig(outDir, mocapRig(character) || 'next03')) {
-    conflict('输出目录含其他模型的动捕结果，请指定独立输出目录');
+    conflict('输出目录含其他模型或无法识别的动捕结果，请指定独立输出目录');
   }
   if (reportedSources(outDir).some(source => path.relative(sourceDir, source))) {
     conflict('输出目录已有其他动捕源的结果，请指定独立输出目录');

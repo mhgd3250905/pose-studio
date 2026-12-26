@@ -8,7 +8,40 @@ import { spawnSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { captureCurrentLook } from '../site/mocap-panel.js';
-import { createMocapApi } from '../tools/mocap/server-api.mjs';
+import { checkMocapOutput, createMocapApi, inspectDirectory } from '../tools/mocap/server-api.mjs';
+
+test('output checks use the complete sequence look and preserve untagged Next 03 solves', t => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'mocap-output-'));
+  t.after(() => fs.rmSync(out, { recursive: true, force: true }));
+  const file = path.join(out, 'version-c-optimized.json');
+  const check = rig => checkMocapOutput(out + '-source', out, rig);
+  const keyframes = [{ t: 0, note: 'x'.repeat(150000) }];
+  for (const [sequence, expected] of [
+    [{ keyframes, look: { character: 'next04' } }, 'felt04'],
+    [{ keyframes, look: { character: 'felt04' } }, 'felt04'],
+    [{ metadata: { character: 'felt04' }, keyframes, look: { bodyShape: {} } }, 'next03'],
+    [{ keyframes }, 'next03'],
+  ]) {
+    fs.writeFileSync(file, JSON.stringify(sequence));
+    assert.throws(() => check(expected === 'felt04' ? 'next03' : 'felt04'), { status: 409 });
+    assert.doesNotThrow(() => check(expected));
+    assert.equal(inspectDirectory(out).sequences[0].character, expected);
+  }
+});
+
+test('damaged or unidentified outputs cannot be overwritten by either rig', t => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'mocap-damaged-'));
+  t.after(() => fs.rmSync(out, { recursive: true, force: true }));
+  const file = path.join(out, 'version-c-optimized.json');
+  for (const data of ['{"keyframes":[{}],', '{}', '{"keyframes":[]}', '{"keyframes":[{}],"look":"bad"}',
+    '{"keyframes":[{}],"look":{"character":"unknown"}}', '{"keyframes":[{}],"look":{"character":null}}']) {
+    fs.writeFileSync(file, data);
+    for (const rig of ['next03', 'felt04']) {
+      assert.throws(() => checkMocapOutput(out + '-source', out, rig), { status: 409 }, data);
+    }
+    assert.equal(fs.readFileSync(file, 'utf8'), data);
+  }
+});
 
 test('MotionLab web jobs and CLI route the selected rig through every pass', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mocap-rig-'));

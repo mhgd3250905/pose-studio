@@ -672,7 +672,7 @@ export function createGroundContact(ctx) {
     if (undo) pushUndo();
     if (isPadSupport(meta)) {
       const result = seatPads(targetId);
-      if (isMultiSupport?.()) rebaseSupport?.();
+      if (result) ctx.syncHandAnchors?.(targetId);
       refreshUI();
       scheduleAnalysis(true);
       if (!silent) toast(result ? tx('指根与拇指贴地，掌根抬起', 'Finger pads and thumb planted')

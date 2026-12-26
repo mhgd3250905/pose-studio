@@ -79,6 +79,25 @@ try {
   assert.deepEqual(await targets(),edited);
   assert.ok(await page.evaluate(()=>__poseStudio.support.residuals().every(e=>e.metres<1e-5)));
   await page.click('#undo');
+  // Both hands already use pads, but the saved targets have unsolved errors.
+  // Seating one hand must preserve every other target and its warning.
+  const offsetHands=()=>page.evaluate(()=>{
+    const ps=__poseStudio, saved=ps.getState();
+    for(const a of saved.support.anchors) if(a.id.endsWith('Hand')) a.target[0]+=.03;
+    ps.setState(saved);
+    return ps.support.state().warn;
+  });
+  assert.ok(await offsetHands());
+  const unsolved=await targets();
+  await page.click('#fingerPanel [data-preset=footwork]');
+  const seated=await targets();
+  assert.notDeepEqual(seated.leftHand,unsolved.leftHand);
+  assert.deepEqual(seated,{...unsolved,leftHand:seated.leftHand});
+  assert.ok(await page.evaluate(()=>__poseStudio.support.state().warn));
+  await page.click('#undo');
+  assert.deepEqual(await targets(),unsolved);
+  await page.click('#redo');
+  assert.deepEqual(await targets(),seated);
   await page.evaluate(()=>__poseStudio.support.setEnabled(false));
   await page.click('#fingerBack');
   await page.evaluate(()=>__poseStudio.groundContact.plantFlat('leftHand',{silent:true}));
@@ -97,6 +116,13 @@ try {
   assert.ok(failed.warnings?.length);
   assert.deepEqual((await state()).fixed,upright.fixed);
   assert.ok(Math.abs((await state()).right.y-upright.right.y)<1e-6);
+  await page.evaluate(()=>__poseStudio.support.setEnabled(true));
+  assert.ok(await offsetHands());
+  const unreachable=await targets();
+  assert.equal(await page.evaluate(()=>__poseStudio.groundContact.plantFlat('rightHand',{silent:true})),null);
+  assert.deepEqual(await targets(),unreachable);
+  assert.ok(await page.evaluate(()=>__poseStudio.support.state().warn));
+  await page.evaluate(()=>__poseStudio.support.setEnabled(false));
   const animation=await page.evaluate(()=>__poseStudio.agent.loadSequence({
     base:'bboy-stand',look:{character:'felt04'},keyframes:[{t:0},{t:1,ik:{footwork:'right'}}],
   }));

@@ -351,6 +351,28 @@ try {
       return seen;
     }, JSON.parse(seqJson));
     assert.deepEqual(rigs, ['felt04','native']);
+    const replay = await page.evaluate(async raw => {
+      const { captureCurrentLook } = await import('/mocap-panel.js');
+      const s = window.__poseStudio;
+      const player = s.mocapHost.getPlayer();
+      const load = (look, applyLook = true) =>
+        player.loadSequenceData({ ...raw, look }, 'look', { autoPlay: false, applyLook });
+      await load({ character: 'felt04', feltFace: 'bead', face: 'laugh' });
+      const visible = captureCurrentLook(s);
+      await load({ character: 'felt04', feltFace: 'none', face: 'smile' });
+      const hidden = captureCurrentLook(s);
+      await load(raw.look, false);
+      const legacy = [s.character.current.kind, s.bodyShape.state.armLength];
+      await load(visible);
+      const restored = captureCurrentLook(s);
+      await load({ character: 'next3' });
+      return { visible, hidden, legacy, restored, alias: s.character.current.kind };
+    }, JSON.parse(seqJson));
+    assert.deepEqual(replay.visible.face, { eye: 'happy', mouth: 'grin', brow: 'up', preset: 'laugh' }, JSON.stringify(replay));
+    assert.equal(replay.hidden.feltFace, 'none');
+    assert.deepEqual(replay.restored.face, replay.visible.face);
+    assert.deepEqual(replay.legacy, ['native', 10]);
+    assert.equal(replay.alias, 'native');
     assert.deepEqual(errors, [], 'Zero console/page/HTTP errors in static mode');
     await ctx.close();
   }
