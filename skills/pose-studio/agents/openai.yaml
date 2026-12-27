@@ -1,4 +1,4 @@
 interface:
   display_name: "Pose Studio V4"
-  short_description: "制作 Next 03 与 Next 04 姿势、动画与 RGB 动捕重定向，按动作意图逐帧检查关节、转向和换撑"
+  short_description: "制作 03、04、06 人物姿势与动画，支持运动黄人日漫渲染、动捕重定向和逐帧复检"
   default_prompt: "使用 $pose-studio 在工作台制作运动姿势，检查四视图。制作动画时先写明动作条件，用 CLI 逐帧复检，再交付预览和可编辑源文件。"

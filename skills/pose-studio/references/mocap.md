@@ -1,5 +1,7 @@
 # RGB 动捕导入与运镜还原（MoCap → Next 03 / Next 04）
 
+用 [06 角色](next06.md) 展示新动捕时，先由 03 或 04 求解并保留序列，再用 `animate 文件.json --char next06` 复查手脚。已校准的六步和托马斯直接用 `--clip`。
+
 `pose mocap`（项目内 `node tools/pose-cli.mjs mocap`）可将单目视频三维动捕数据（**MotionLab 世界空间+运镜包** 或 **SAM 3D Body MHR127 包**）通用重定向到 Pose Studio 骨架，自动拟合舞者骨骼体型比例、还原 30 指与原视频动态运镜/焦距变化、执行 Pose Studio 真网格/IK/ROM/QP 接地精修，并输出可继续编辑的动作序列 JSON 与可选 MP4 成片；默认使用 Next 03 渲染，也可直接传入 `--char felt04`（及任意 `--felt-*`、`--face` 参数）用独立 Next 04 融接素体渲染动捕成片。
 
 ## 1. 先检查动捕目录

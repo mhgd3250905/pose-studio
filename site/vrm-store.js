@@ -85,6 +85,9 @@ export function sanitizeFileName(name) {
 
 function normalizeActiveRef(raw) {
   if (!raw || typeof raw !== 'object') return null;
+  if (raw.kind === 'next06' && ['yellow','black'].includes(raw.id)) {
+    return { kind:'next06', id:raw.id, name:raw.id==='black'?'黑衣战神':'运动黄人', mappingVersion:1 };
+  }
   if (raw.kind === 'felt04' && raw.id === 'felt04') {
     return {
       kind: 'felt04',

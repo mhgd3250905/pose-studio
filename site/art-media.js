@@ -219,9 +219,15 @@ vec3 printColor(vec3 alb, vec3 shade, vec3 n, vec3 geoN, vec3 v, float nl, vec3 
     vec3 mid = mix(base*vec3(.53,.48,.54),shade*.76,.27);
     vec3 low = mid*vec3(.53,.51,.67);
     if (skin) {
-      top = mix(alb,vec3(.829,.535,.395),.88);
-      mid = vec3(.511,.278,.21);
-      low = vec3(.287,.157,.143);
+      #ifdef ATHLETE_06
+        top = alb*vec3(1.025,1.076,1.)+vec3(.021,.012,.008);
+        mid = alb*vec3(.76,.575,.62)+vec3(.024,.006,.003);
+        low = alb*vec3(.51,.341,.50)+vec3(.028,.004,.005);
+      #else
+        top = mix(alb,vec3(.829,.535,.395),.88);
+        mid = vec3(.511,.278,.21);
+        low = vec3(.287,.157,.143);
+      #endif
     } else if (hair) {
       top = alb*vec3(.83,.74,.61);
       mid = top*vec3(.53,.48,.58);

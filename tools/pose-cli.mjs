@@ -6,11 +6,12 @@
  *   node tools/pose-cli.mjs status
  *   node tools/pose-cli.mjs schema [--section summary|joints|fingers|world|camera|bases|look|body|audit|all]
  *   node tools/pose-cli.mjs recipes
- *   node tools/pose-cli.mjs apply [spec.json | - | --json '{...}'] [--recipe <id>] [--char next03|felt04] [--face <preset>] [--out out.png] [...]
+ *   node tools/pose-cli.mjs apply [spec.json | - | --json '{...}'] [--recipe <id>] [--char next03|felt04|next06] [--face <preset>] [--out out.png] [...]
  *   node tools/pose-cli.mjs patch [delta.json | - | --json '{...}'] [--out out.png] [--inspect sheet.png] [...]
  *   node tools/pose-cli.mjs inspect [--out sheet.png]
  *   node tools/pose-cli.mjs render --out out.png [--mode photo|view|inspect|sheet] [...]
- *   node tools/pose-cli.mjs animate sequence.json [--char next03|felt04] [--strip strip.png] [--mp4 video.mp4] [--gif loop.gif]
+ *   node tools/pose-cli.mjs animate sequence.json [--char next03|felt04|next06] [--strip strip.png] [--mp4 video.mp4] [--gif loop.gif]
+ *   node tools/pose-cli.mjs animate --clip SixStep [--variant yellow|black] [--strip strip.png]
  *   node tools/pose-cli.mjs mocap inspect <dir>
  *   node tools/pose-cli.mjs mocap run <dir> [--out-dir out] [--versions a,b,c] [--camera dynamic|fixed] [--sequence-only|--qa-only] [--char felt04] [--felt-mat ...] [--art ...] [--outfit ...]
  *   node tools/pose-cli.mjs export [--format share|asset|kp2d|spec] [--out file] [--name 标题]
@@ -35,6 +36,14 @@ const ROOT = path.resolve(__dirname, '..');
 const SITE_DIR = path.join(ROOT, 'site');
 const PROP_DIR = process.env.POSE_STUDIO_PROPS_DIR
   ? path.resolve(process.env.POSE_STUDIO_PROPS_DIR) : path.join(SITE_DIR,'props');
+// The installed CLI keeps imported props in a user directory. The private 06
+// library may instead live alongside the checkout. Prefer an explicit file.
+function propPath(name) {
+  const file = path.join(PROP_DIR,name);
+  return fs.existsSync(file) ? file : path.join(SITE_DIR,'props',name);
+}
+const NEXT06_INDEX = propPath('next06.json');
+const NEXT06_MOCAP = 'Next 06 使用已有动作。先用 mocap run 目录 --char next03 --sequence-only 求解，再用 animate 序列.json --char next06 回放并检查接地。';
 const RECIPES_PATH = path.join(ROOT, 'skills', 'pose-studio', 'references', 'recipes.json');
 const WORKBENCH = { studio: 'next', body: 'next3', inspect: '0' };
 const WEB_BASE = process.env.POSE_STUDIO_URL || 'http://127.0.0.1:8989/';
@@ -73,7 +82,7 @@ function startStaticServer() {
         if (rel === '/' || rel === '') rel = '/index.html';
         const fp = path.resolve(SITE_DIR, '.' + rel);
         if (fp !== SITE_DIR && !fp.startsWith(SITE_DIR + path.sep)) { res.writeHead(403); res.end('Forbidden'); return; }
-        let target = /^\/props\/[a-f0-9]{64}\.glb$/.test(rel) ? path.join(PROP_DIR, path.basename(fp)) : fp;
+        let target = /^\/props\/(?:[a-f0-9]{64}\.glb|next06\.json)$/.test(rel) ? propPath(path.basename(fp)) : fp;
         if (fs.existsSync(target) && fs.statSync(target).isDirectory()) target = path.join(target, 'index.html');
         if (!fs.existsSync(target) || !fs.statSync(target).isFile()) { res.writeHead(404); res.end('Not Found'); return; }
         const ext = path.extname(target).toLowerCase();
@@ -332,7 +341,7 @@ async function ensureDaemon() {
   let exitedEarly = null;
   const child = spawn(process.execPath, [__filename, '__daemon'], {
     cwd: ROOT,
-    env: { ...process.env, POSE_CLI_SESSION: session },
+    env: { ...process.env, POSE_CLI_SESSION: session, POSE_STUDIO_PROPS_DIR: PROP_DIR },
     detached: true,
     stdio: ['ignore','ignore','ignore','ipc'],
     windowsHide: true,
@@ -360,7 +369,7 @@ function parseCliArgs(argv) {
   const VALUE_FLAGS = new Set([
     'json', 'recipe', 'out', 'inspect', 'mode', 'ratio', 'theme', 'art', 'face',
     'hair', 'hair-color', 'cap',
-    'char', 'character', 'felt-mat', 'felt-material', 'felt-suit',
+    'char', 'character', 'variant', 'next06-look', 'clip', 'felt-mat', 'felt-material', 'felt-suit',
     'felt-top', 'felt-bottom', 'felt-top-color', 'felt-bottom-color',
     'felt-hair', 'felt-hair-color',
     'felt-shoes', 'felt-shoe-style', 'felt-shoe-color', 'felt-face',
@@ -399,8 +408,29 @@ function parseCliArgs(argv) {
     const c = String(flags.char).toLowerCase();
     if (['next03','next3','native'].includes(c)) flags.char = 'next03';
     else if (['felt04','next04'].includes(c)) flags.char = 'felt04';
-    else throw new Error(`--char 无效: ${flags.char}，可选 next03、felt04`);
+    else if (['next06','next6'].includes(c)) flags.char = 'next06';
+    else throw new Error(`--char 无效: ${flags.char}，可选 next03、felt04、next06`);
   }
+  if (flags.variant || flags['next06-look'] || flags.clip) {
+    if (!['apply','patch','animate'].includes(cmd)) throw new Error('Next 06 角色选项只用于 apply、patch、animate');
+    if (flags.char && flags.char !== 'next06') throw new Error('--variant、--next06-look、--clip 仅用于 Next 06');
+    if (flags.variant && !['yellow','black'].includes(flags.variant)) throw new Error('--variant 可选 yellow、black');
+    if (flags.clip) {
+      if (cmd !== 'animate') throw new Error('--clip 只用于 animate');
+      if (flags.json || pos.length) throw new Error('--clip 与序列 JSON 只能选一个');
+      flags.clip = ['SixStep','Flare'].find(name => name.toLowerCase() === flags.clip.toLowerCase());
+      if (!flags.clip) throw new Error('--clip 可选 SixStep、Flare');
+    }
+    if (flags['next06-look']) {
+      let value;
+      try { value = JSON.parse(flags['next06-look']); }
+      catch { throw new Error('--next06-look 需要合法的 JSON 对象，例如 {"eyes":"sharp"}'); }
+      if (!value || Array.isArray(value) || typeof value !== 'object') throw new Error('--next06-look 需要 JSON 对象');
+      flags['next06-look'] = value;
+    }
+    if (flags.variant || cmd !== 'patch') flags.char = 'next06';
+  }
+  if (flags.char === 'next06' || flags['next06-look']) checkNext06Flags(flags);
   if (flags['felt-mat'] && flags['felt-material']) throw new Error('--felt-mat 和 --felt-material 只需传一个');
   if (flags['felt-material']) flags['felt-mat'] = flags['felt-material'];
   if (flags['felt-mat'] !== undefined) {
@@ -634,7 +664,7 @@ function parseCliArgs(argv) {
     }
     return process.platform === 'win32' ? abs.toLowerCase() : abs;
   };
-  for (const file of [pos[0], flags['code-file'], flags.world, flags.reference, flags.intent]) {
+  for (const file of [pos[0], flags['code-file'], flags.world, flags.reference, flags.intent, NEXT06_INDEX]) {
     if (file && file !== '-') used.set(keyFor(file),'输入文件');
   }
   for (const key of ['out','inspect','spec-out','code-out','strip','mp4','gif','audit-out','repair-out']) if (flags[key]) {
@@ -689,8 +719,52 @@ function mergeSpec(baseSpec, patchSpec) {
   return out;
 }
 
+function next06Conflict(flags) {
+  const other = ['head-size','body-preset','hair','hair-color','cap','face','outfit','top','bottom','footwear'];
+  return Object.keys(flags).find(k => k.startsWith('felt-') || other.includes(k));
+}
+
+function checkNext06Flags(flags, variant = flags.variant) {
+  const other = next06Conflict(flags);
+  if (other) throw new Error('--'+other+' 不适用于 Next 06，运动黄人请用 --next06-look');
+  if (variant === 'black' && (flags.art || flags['next06-look'])) throw new Error('黑衣战神为固定造型，不支持 --art 或 --next06-look');
+  if (flags.art && !['original','court-ink'].includes(flags.art)) throw new Error('运动黄人的 --art 可选 original、court-ink');
+}
+
+function readNext06Clip(name) {
+  if (!fs.existsSync(NEXT06_INDEX)) throw new Error('未找到本机 Next 06 素材索引，请恢复 next06.json 和对应 GLB，或运行 node tools/prepare-next06.mjs');
+  const clip = JSON.parse(fs.readFileSync(NEXT06_INDEX,'utf8').replace(/^\uFEFF/,''))?.clips?.[name];
+  if (!Array.isArray(clip?.keyframes) || !clip.keyframes.length || !clip.camera || !clip.fps) {
+    throw new Error('本机 Next 06 素材索引缺少完整的 '+name+' 动作，请重新生成 next06.json');
+  }
+  // Keep the editable keys and the source timing. The renderer verifies them
+  // against the local take before it uses any fitted animation channels.
+  return {...clip, rom:clip.rom ?? {on:false,profile:'guard'}, next06Clip:name, camera:{state:clip.camera}};
+}
+
+function next06Spec(spec, flags, activeId) {
+  const source = spec.look ?? {};
+  const id = flags.variant ?? source.next06Id ?? activeId ?? 'yellow';
+  checkNext06Flags(flags, id);
+  // A recipe's scene travels with the motion. Its 03/04 wardrobe does not.
+  const look = source.character === 'next06' ? {...source,next06Id:id} : {character:'next06',next06Id:id};
+  if (source.scene !== undefined) look.scene = source.scene;
+  if (flags.variant === 'black' && source.next06Id !== 'black') delete look.next06Look;
+  else if (source.next06Look !== undefined) look.next06Look = source.next06Look;
+  if (flags['next06-look'] || flags.art) {
+    look.next06Look = {...look.next06Look, ...flags['next06-look'], ...(flags.art ? {style:flags.art} : {})};
+  }
+  return {...spec,look};
+}
+
 function addBodyFlags(spec, flags) {
+  if ((flags.char ?? spec.look?.character) === 'next06') return next06Spec(spec,flags);
+  if (flags['next06-look'] && spec.look?.character) throw new Error('--next06-look 仅用于运动黄人');
   let out = spec;
+  if (flags.char && spec.look?.character === 'next06') {
+    out = {...spec, look:{scene:spec.look.scene}};
+    delete out.next06Clip;
+  }
   if (flags.char) {
     out = mergeSpec(out, { look: { character: flags.char } });
   }
@@ -816,7 +890,7 @@ function readInputSpec(pos, flags) {
   // inspection sheet. Alpha is an output property, never a live scene.
   if (flags.art || (flags.theme && flags.theme !== 'transparent')) {
     merged.look ??= {};
-    if (flags.art) merged.look.art = flags.art;
+    if (flags.art && merged.look.character !== 'next06') merged.look.art = flags.art;
     if (flags.theme && flags.theme !== 'transparent') merged.look.scene = flags.theme;
   }
   if (flags.view || flags.lens || flags.roll != null || flags.floor) {
@@ -851,14 +925,14 @@ function writePngFromDataUrl(outPath, dataUrl) {
   return abs;
 }
 
-function buildRenderOptions(flags, recipeMeta = null, defaultMode = null) {
+function buildRenderOptions(flags, recipeMeta = null, defaultMode = null, look = null) {
   const mode = flags.mode || (flags.photo ? 'photo' : (defaultMode || 'view'));
   const opts = { mode };
   if (flags.transparent && mode === 'photo') opts.theme = 'transparent';
   else if (flags.theme) opts.theme = flags.theme;
   if (flags.ratio) opts.ratio = flags.ratio;
   else if (recipeMeta?.photo?.ratio && mode === 'photo') opts.ratio = recipeMeta.photo.ratio;
-  if (flags.art) opts.art = flags.art;
+  if (flags.art && look?.character !== 'next06') opts.art = flags.art;
   if (flags.lens) opts.lens = flags.lens;
   if (flags.roll != null) opts.roll = Number(flags.roll);
   if (flags.title) opts.title = flags.title;
@@ -935,7 +1009,7 @@ const compression = FELT04_BOTTOM_MAP.compression;
 const compressionHelp = `${compression.name}，默认深青黑 ${compression.defaultColor}。${compression.sub}`;
 
 function printHelp() {
-  console.log(`Pose Studio V4 · Next 03 / Next 04   node tools/pose-cli.mjs <命令> [选项]
+  console.log(`Pose Studio V4 · Next 03 / Next 04 / Next 06   node tools/pose-cli.mjs <命令> [选项]
 
   --version                     显示工作台与 CLI 的包版本
   hub help                      探索、搜索、获取 Pose Hub 的动作参考和可编辑素材
@@ -947,7 +1021,10 @@ function printHelp() {
   --world 场地.json             apply / patch / animate 共用场地，patch 按 id 合并
   apply [spec.json|-]           使用新版默认值，可加 --recipe ID 或 --code-file 文件
   --ground                      只沿竖直方向移动静态姿势到地面，腾空动作请省略
-  --char next03|felt04          切换人体模型（默认 next03；felt04 为独立 Next 04 融接素体，复用动作库/动捕/运镜/表情/9 个实景）
+  --char next03|felt04|next06   apply、patch、animate 可切换人物，默认 next03。Next 06 依赖本机 next06.json 和两份 GLB
+  --variant yellow|black        Next 06 运动黄人（默认）或黑衣战神（固定造型）
+  --next06-look JSON对象        黄人配色 body、shorts、accent、shoes 用 #RRGGBB，眼神 eyes 可选 focus、calm、sharp、closed、none
+                                tilt 为 -15..15，openness 为 0.35..1.45，style 也可用 --art original|court-ink 设置
   --felt-mat <ID>               Next 04 专属 4 种零接缝融接材质：wool-felt（默认，米白针毡羊毛+卷曲飞毛）| flocked-suede | sculpt-clay | soft-wax
   --felt-suit <bare|bruce-lee|short-set|long-set>   Next 04 快捷套装（bare 素体，bruce-lee 功夫连体，short-set 短袖短裤，long-set 长袖长裤）
   --felt-top <none|short-sleeve|long-sleeve|mock-neck|cropped-jacket|wrap-top> --felt-bottom <${FELT04_BOTTOM_IDS.join('|')}>   Next 04 贴身及修身时装混搭
@@ -967,7 +1044,8 @@ function printHelp() {
   render --out 图.png           导出当前姿势，--mode view|photo|inspect|sheet
   export --format share|asset|spec|world|kp2d [--out 文件] [--name 标题]
   animate 序列.json             --strip 图.png [--cols N] --mp4 文件 --gif 文件
-                                --frames-dir 目录 --fps 8..60 --hold-start N --hold-end N
+  animate --clip SixStep|Flare  读取 Next 06 本机校准六步或托马斯，保留源关键帧和机位
+                                --frames-dir 目录 --fps 8..60（06 可到 120） --hold-start N --hold-end N
                                 --spec-out 可编辑序列.json（含命令行覆盖的造型、机位与时间设置）
                                 --audit-out 报告.json  逐帧回读关节、镜头、接地和限位
                                 --intent 约束.json  --reference 目标序列.json  可分别使用，超差返回 2
@@ -993,9 +1071,12 @@ function printHelp() {
   --web-url 工作台地址          网页链接前缀，默认 ${WEB_BASE}
   --json JSON对象               也可将 UTF-8 文件路径或 - 传给 apply、patch、animate
   apply / patch 可直接读取工作台下载的姿势、静态工程或包含分享码的 V5 JSON。
-  动画需要序列 JSON。MP4 和 GIF 需要 ffmpeg。静态图与分步图不需要 ffmpeg。
+  动画需要序列 JSON 或 --clip。MP4 和 GIF 需要 ffmpeg。静态图与分步图不需要 ffmpeg。
 
   node tools/pose-cli.mjs apply --recipe studio-stand --head-size -8 --no-daemon --out out/stand.png --inspect out/check.png
+  node tools/pose-cli.mjs apply --char next06 --art court-ink --next06-look '{"eyes":"sharp"}' --out out/athlete.png
+  node tools/pose-cli.mjs animate --clip SixStep --variant yellow --art court-ink --strip out/step.png --spec-out out/step.json
+  node tools/pose-cli.mjs animate --clip Flare --variant black --mp4 out/flare.mp4
   node tools/pose-cli.mjs apply --recipe vinyl-toy-puffer --art vinyl-toy --no-daemon --out out/toy.png
   node tools/pose-cli.mjs apply --recipe studio-stand --char felt04 --felt-mat soft-wax --felt-top none --felt-bottom compression --felt-hair spiky --face smile --ground --no-daemon --out out/felt04/compression.png --spec-out out/felt04/compression.json
   node tools/pose-cli.mjs apply --recipe stage-airchair --char felt04 --felt-mat wool-felt --felt-top short-sleeve --felt-top-color "#c2483c" --felt-bottom shorts --felt-bottom-color "#282e38" --face laugh --theme felt-stage --ground --no-daemon --out out/felt04-solid.png
@@ -1025,6 +1106,7 @@ function printMocapHelp() {
       --hires                 高清 MP4 渲染
       --look-json <文件>      传入完整 look JSON 覆盖默认造型
       --char <next03|felt04>  指定渲染人物模型（默认 next03；felt04 为独立 Next 04 融接素体）
+                              ${NEXT06_MOCAP}
       --felt-mat <ID>         Next 04 专属融接材质（wool-felt|flocked-suede|sculpt-clay|soft-wax）
       --felt-suit <ID>        Next 04 快捷套装（bare|bruce-lee|short-set|long-set）
       --felt-top <ID>         Next 04 上装（none|short-sleeve|long-sleeve|mock-neck|cropped-jacket|wrap-top）
@@ -1099,6 +1181,7 @@ async function runMocapCommand(argv) {
   if (flags.character) flags.char = flags.character;
   if (flags.char !== undefined) {
     const c = String(flags.char).toLowerCase();
+    if (['next06','next6'].includes(c)) throw new Error(NEXT06_MOCAP);
     flags.char = mocapRig(c);
     if (!flags.char) throw new Error(`--char 无效: ${c}，可选 next03、felt04`);
   }
@@ -1267,6 +1350,7 @@ async function runMocapCommand(argv) {
   let lookFile = flags['look-json'] ? path.resolve(flags['look-json']) : null;
   const parsedLook = lookFile ? JSON.parse(fs.readFileSync(lookFile, 'utf8')) : {};
   const baseLook = parsedLook?.look ?? parsedLook;
+  if (['next06','next6'].includes(baseLook?.character)) throw new Error(NEXT06_MOCAP);
   const character = flags.char || mocapRig(baseLook?.character) || 'next03';
   const inspected = inspectDirectory(pos[0], character);
   if (!inspected.sourceDir) {
@@ -1408,6 +1492,7 @@ function summarizeReport(report, webBaseUrl) {
     jointPositions: report.jointPositions,
     pelvisOffset: report.pelvisOffset,
     look: report.look,
+    calibratedClip: report.calibratedClip,
     bodyShape: report.bodyShape,
     ...(report.warnings ? { warnings: report.warnings } : {}),
     shareCode: report.shareCode,
@@ -1530,8 +1615,8 @@ async function main() {
   const stillInput = cmd === 'apply' || cmd === 'patch' ? readInputSpec(pos, flags) : null;
   let sequence;
   if (cmd === 'animate') {
-    if (!flags.json && !pos[0]) throw new Error('animate 命令需要传入序列 JSON 文件路径或 --json');
-    const input = readJsonInput(pos,flags,'animate');
+    if (!flags.json && !pos[0] && !flags.clip) throw new Error('animate 命令需要序列 JSON 文件路径、--json 或 --clip');
+    const input = flags.clip ? readNext06Clip(flags.clip) : readJsonInput(pos,flags,'animate');
     const {look,world,camera} = input;
     sequence = addBodyFlags(input.sequence ? {look,world,camera,...input.sequence} : input, flags);
     addWorld(sequence,flags);
@@ -1559,9 +1644,14 @@ async function main() {
     }
 
     if (cmd === 'apply' || cmd === 'patch') {
-      const { spec, recipeMeta } = stillInput;
+      let { spec, recipeMeta } = stillInput;
+      if (cmd === 'patch' && !spec.look?.character && (flags.art || flags['next06-look'] || next06Conflict(flags))) {
+        const {look} = await rpc('inspect',{});
+        if (look.character === 'next06') spec = next06Spec(spec,flags,look.next06Id);
+        else if (flags['next06-look']) throw new Error('--next06-look 仅用于运动黄人，请先指定 --char next06');
+      }
       const report = await rpc('applySpec', { spec, reset: cmd === 'apply' });
-      const options = buildRenderOptions(flags, recipeMeta, 'photo');
+      const options = buildRenderOptions(flags, recipeMeta, 'photo', report.look);
       const floorOn = spec.camera?.floor === true || (spec.camera?.floor && typeof spec.camera.floor === 'object' && spec.camera.floor.active !== false);
       if (spec.camera?.position || spec.camera?.target || spec.camera?.focus || spec.camera?.fov || floorOn) options.keepCam=true;
       const outputs = [];
@@ -1600,7 +1690,7 @@ async function main() {
 
       if (flags.art || (flags.theme && flags.theme !== 'transparent')) {
         seqRaw.look ??= {};
-        if (flags.art) seqRaw.look.art = flags.art;
+        if (flags.art && seqRaw.look.character !== 'next06') seqRaw.look.art = flags.art;
         if (flags.theme && flags.theme !== 'transparent') seqRaw.look.scene = flags.theme;
       }
       if (flags.lens || flags.roll != null || flags.floor) {
@@ -1632,7 +1722,7 @@ async function main() {
       } else {
         seqInfo = await rpc('loadSequence', { seq: seqRaw, opts: loadOpts });
       }
-      const baseOpts = buildRenderOptions(flags, null, 'photo');
+      const baseOpts = buildRenderOptions(flags, null, 'photo', seqRaw.look);
       baseOpts.frame = !!flags['keep-frame'];
 
       if (flags.strip) {

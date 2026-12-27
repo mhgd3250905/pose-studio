@@ -74,7 +74,8 @@ const SLEEVE_X = 0.305;  // 袖口（世界 |x|，T 字静止姿势）
 const WAIST_Y = 1.0;     // 上衣下摆 / 裤腰
 
 /* ---------- 着色器 ---------- */
-const ART_NOISE = /* glsl */`
+export { OL2, smoothNormalsDual };
+export const ART_NOISE = /* glsl */`
 vec3 satBoost(vec3 c, float k) {
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   return clamp(mix(vec3(l), c, k), 0.0, 1.0);
@@ -1341,6 +1342,17 @@ function syncOutlineColors() {
   }).catch(e => { console.error('ssoutline failed', e); return 'hull'; }) : Promise.resolve('hull');
   info.setOutline = v => { olOn = !!v; if (ss) { ss.setEnabled(olOn); for (const h of hulls()) h.visible = false; } else for (const h of hulls()) h.visible = olOn && (!h.parent || h.parent.visible); };
   info.outlineMode = () => (ss ? 'ss' : 'hull');
+  // An imported character may borrow the existing outline buffers while
+  // the native body is hidden. Do not wrap renderer.render a second time.
+  info.setGuestOutline = guest => {
+    if (!ss) return;
+    ss.setGuestMeshes(guest?.meshes || null);
+    ss.setEnabled(guest ? true : olOn);
+    ss.setArtStyle(guest?.art ?? artUni.value);
+    ss.setLightDir(guest?.light ?? envU.uLight.value);
+    ss.setPaperBg(!guest);
+    (guest?.shade ?? outlineShade).forEach((color, i) => ss.setRegionShade(i, color));
+  };
   info.setArtStyle = applyArt;
   info.getArtStyle = () => curArt;
   info.setSceneLighting = setSceneLighting;

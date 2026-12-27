@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GLB 动画与摆姿 · Pose Studio</title>
+<link rel="icon" href="./pose.svg">
+<link rel="stylesheet" href="./glb-pose.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
+</head>
+<body>
+<header>
+  <a href="./?studio=next"><img src="./pose.svg" width="26" height="26" alt="">Pose Studio</a>
+  <span>动画与摆姿</span>
+  <button id="open">打开 GLB</button><input id="file" type="file" accept=".glb" hidden>
+  <button id="save" class="primary" disabled>导出 PNG</button>
+</header>
+<main>
+  <section id="stage" aria-label="三维模型视图">
+    <canvas></canvas>
+    <div id="views"><button data-view="0">正面</button><button data-view="90">侧面</button><button data-view="180">背面</button><button data-view="32">斜视</button></div>
+    <p id="status" role="status">正在加载本机模型…</p>
+    <div class="hint">拖动旋转　滚轮缩放　右键平移</div>
+  </section>
+  <aside>
+    <h1 id="name">本机模型</h1>
+    <p id="meta">自包含 GLB 2.0 · 最大 32 MiB</p>
+    <fieldset id="playback" hidden>
+      <legend>动作预览</legend>
+      <select id="clip" aria-label="动作片段"></select>
+      <div class="transport">
+        <button id="prev" aria-label="上一帧">‹</button>
+        <button id="play" class="primary">播放</button>
+        <button id="next" aria-label="下一帧">›</button>
+        <select id="speed" aria-label="播放速度">
+          <option value="1">原速</option><option value="0.5">0.5 倍</option><option value="0.25">0.25 倍</option>
+        </select>
+      </div>
+      <input id="frame" aria-label="定位到帧" type="range" min="0" value="0" step="1">
+      <div class="readout"><output id="time" for="frame"></output><button id="poseMode">返回摆姿</button></div>
+    </fieldset>
+    <fieldset id="display" disabled>
+      <legend>显示</legend>
+      <label style="display:none"><input id="portrait" type="checkbox"> 头部特写</label>
+      <label style="display:none"><input id="expression" type="checkbox" checked> 显示眼睛</label>
+      <label style="display:none"><input id="clay" type="checkbox"> 查看灰模</label>
+      <label><input id="rig" type="checkbox"> 骨架</label>
+      <label><input id="wire" type="checkbox"> 线框</label>
+      <label><input id="dark" type="checkbox"> 深色背景</label>
+    </fieldset>
+    <fieldset id="editor" disabled>
+      <legend>调整关节</legend>
+      <select id="joint" aria-label="选择骨骼"></select>
+      <div id="angles"></div>
+      <div class="actions"><button id="reset">复位关节</button><button id="resetAll">复位全身</button></div>
+      <p>沿骨骼局部轴调整。打开骨架可点选关节，滚轮放大后更容易选中。</p>
+      <button id="store">保存当前姿势</button>
+      <button id="restore" disabled>读取姿势</button>
+      <p id="note" role="status">姿势只保存在本机浏览器，不修改源文件。</p>
+    </fieldset>
+  </aside>
+</main>
+<script type="module" src="./glb-pose.js"></script>
+</body>
+</html>

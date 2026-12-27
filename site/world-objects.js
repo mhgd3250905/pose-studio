@@ -170,11 +170,14 @@ function woodGrain() {
   return map;
 }
 
-async function loadGLB(src) {
+export async function loadGLB(src) {
   const response = await fetch(new URL(src, import.meta.url), { mode: 'same-origin', redirect: 'error' });
   if (!response.ok) throw new Error(src + ' 加载失败 HTTP ' + response.status);
   if (Number(response.headers.get('content-length')) > MAX_GLB_BYTES) throw new Error('GLB 超过 32 MiB');
-  const bytes = await response.arrayBuffer();
+  return parseGLB(await response.arrayBuffer());
+}
+
+async function parseGLB(bytes) {
   validateGLB(bytes);
   const { GLTFLoader } = await import('./vendor/addons/GLTFLoader.js');
   const { MeshoptDecoder } = await import('./vendor/addons/meshopt_decoder.module.js');
@@ -186,7 +189,7 @@ async function loadGLB(src) {
   return new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder).parseAsync(bytes, '');
 }
 
-export async function buildObjects(objects, { bones = {} } = {}) {
+export async function buildObjects(objects, { bones = {}, localFiles } = {}) {
   validateObjects(objects, bones);
   const root = new THREE.Group(), nodes = new Map(), bindings = [];
   const resources = new Set(), images = new Set();
@@ -265,7 +268,11 @@ export async function buildObjects(objects, { bones = {} } = {}) {
       const attach=item.grip ? item.grip+'Hand' : item.attach;
       if (attach) bindings.push({ node, bone: bones[attach], local: node.matrix.clone() });
       if (item.type === 'glb') {
-        const { scene, scenes } = await loadGLB(item.src);
+        const file = localFiles?.get(item.src);
+        if (file && file.size > MAX_GLB_BYTES) throw new Error('GLB 超过 32 MiB');
+        const { scene, scenes, animations } = file ? await parseGLB(await file.arrayBuffer()) : await loadGLB(item.src);
+        // Keep clip bindings on the original root. World props remain static.
+        scene.animations = animations;
         for (const s of scenes) s.traverse(collect);
         const lights = [];
         scene.traverse(obj => {

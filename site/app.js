@@ -711,7 +711,7 @@ function setLiveScene(id, { silent = false } = {}) {
   if (liveScene !== 'none') photoOpt.theme = liveScene;
   if (ready) {
     const pe = getPhotoEngine();
-    pe.setLiveScene(liveScene, { toonCtrl });
+    pe.setLiveScene(liveScene, { toonCtrl: activeCharCaps().artStyles ? toonCtrl : null });
     pe.markLiveShadowDirty(true);
     floor.visible = liveScene === 'none' || !!(ref && ref.url && ref.behind);
     const targetId = liveScene;
@@ -1323,6 +1323,14 @@ async function initModel(gltf, apparel) {
   updateUndoBtns(); refreshUI(); scheduleAnalysis(true); setHint();
   try { const { initLibrary } = await import('./lib.js'); await initLibrary(PS, restored); } catch (e) { console.error('library failed', e); toast('姿势库加载失败：' + e.message); }
   const urlChar = (QS.get('char') || QS.get('character') || '').toLowerCase();
+  if (isNextStudio && !window.__STUDIO_ONLINE__ && urlChar==='next06') {
+    try {
+      await activateNext06(QS.get('variant')==='black'?'black':'yellow', {persistActive:false,silent:true});
+      if (['original','court-ink'].includes(QS.get('style06')))
+        setNext06Look({style:QS.get('style06')},{silent:true});
+      if (!restored && !location.hash && anim?.static) fitView('front');
+    } catch (e) { console.error(e); toast('加载 Next 06 失败：'+e.message); }
+  }
   const urlFeltMat = QS.get('feltMat') || QS.get('feltMaterial') || '';
   const urlFeltSuit = QS.get('feltSuit') || '';
   const urlFeltTop = QS.get('feltTop') || '';
@@ -1614,6 +1622,7 @@ function applyInterpolatedFrame(f0, u) {
   if (ad1?.pShift) _playP1.add(ad1.pShift);
   bones.pelvis.position.copy(_playP0).lerp(_playP1, u);
   updateGlide(THREE.MathUtils.lerp(glideValue(fr0.scapula03), glideValue(fr1.scapula03), u));
+  cueStudio06(f0+u);
   syncActiveCharacter();
   if (supportEnabled) rebaseSupport();
 }
@@ -1622,7 +1631,18 @@ function applyBase({ preview = false, rebase = !preview } = {}) {
   for (const j of JOINTS) bones[j.id].quaternion.copy(base.q[j.id]);
   bones.pelvis.position.copy(base.p);
   updateGlide(base.scapula03);
+  cueStudio06(curFrame);
   syncActiveCharacter();
+  // Scale alone cannot predict the lowest hand/shoe in a static break pose.
+  // Settle only a fresh preset. Authored offsets and motion tracks stay free.
+  if(anim?.static && curFrame!=null && activeChar?.kind==='next06'){
+    const low=new THREE.Box3().setFromObject(activeChar.root,true).min.y;
+    if(Number.isFinite(low)){
+      bones.pelvis.position.y-=low;
+      base.p.copy(bones.pelvis.position);
+      syncActiveCharacter();
+    }
+  }
   if (rebase) rebaseSupport();
 }
 const anyEdited = () => JOINTS.some(j => isMoved(j.id));
@@ -1888,6 +1908,7 @@ function getState(authored = false) {
   for (const id of Object.keys(FOREFOOT)) if (!J[id]) q[id] = parkedForefoot[id]?.slice() ?? [0, 0, 0, 1];
   return {
     b: ANIM_NAME,
+    ...(activeChar?.calibratedClip ? {next06Frame:activeChar.frame06()} : {}),
     q,
     p: charPelvisToStudioAbs(bones.pelvis.position).toArray(), f: curFrame,
     ...(scapulaValue() ? { scapula03: scapulaValue() } : {}),
@@ -1909,9 +1930,10 @@ function setState(s, { preview = false } = {}) {
   updateTimeline();
   restoreForefoot(s.q);
   for (const [id, q] of Object.entries(s.q)) if (bones[id] && (!isForefoot(id) || J[id])) bones[id].quaternion.fromArray(q);
-  if (isNextStudio && !preview && s.look) restoreLook(s.look);
+  if (isNextStudio && !preview && s.look) restoreLook(s.look,s.next06Frame);
   studioAbsToCharPelvis(new V3().fromArray(s.p), bones.pelvis.position);
   updateGlide(s.scapula03);
+  restoreFrame06(s.next06Frame);
   syncActiveCharacter();
   restoreHandPose(s.hands,s.fingers);
   if (isNextStudio && !preview) agentWorld.load(s.world ?? null).catch(e=>toast('场景恢复失败：'+e.message));
@@ -3378,7 +3400,9 @@ function fitParams(dirV, aspect, fov, isOrtho) {   // 按身体包围盒算取�
   const PAD = 0.13; x0 -= PAD; x1 += PAD; y0 -= PAD; y1 += PAD;
   c.addScaledVector(right, (x0 + x1) / 2).addScaledVector(up2, (y0 + y1) / 2);
   const ex = (x1 - x0) / 2, ey = (y1 - y0) / 2; ez += PAD;
-  const hh = Math.max(ey, ex / aspect) * (isNextStudio && hairState.style === 'afro' ? 1.14 : 1.08);
+  const next06=activeChar?.kind==='next06';
+  const hh = Math.max(ey, ex / aspect) * (next06 ? 1.20 : isNextStudio && hairState.style === 'afro' ? 1.14 : 1.08);
+  if(next06)c.addScaledVector(up2,-.038*hh);
   const dist = isOrtho ? 6 : hh / Math.tan(fov * R / 2) + ez * 0.6;
   return { target: c, dist, hh, up };
 }
@@ -3387,6 +3411,11 @@ function fitView(v, { animate } = {}) {
   curView = v || curView;
   document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === curView));
   if (curView === 'video') {
+    if (activeChar?.kind==='next06' && anim?.static && curFrame!=null && anim.cams?.v0) {
+      const {p,t,...rest}=anim.cams.v0;
+      setCam({...rest,p:p.map((n,i)=>t[i]+(n-t[i])*1.13),t:[t[0],t[1]-.03,t[2]]});
+      return;
+    }
     if (anim?.cams?.v0 && curFrame != null) { setCam(anim.cams.v0); return; }
     curView = 'q34';
   }
@@ -3652,6 +3681,10 @@ function initCamPad() {
 
 // New studio documents share the pose format. Keep face in the existing fe field.
 function currentLook() {
+  if (activeChar?.kind === 'next06') return {
+    character:'next06', next06Id:activeChar.id, scene:liveScene,
+    ...(activeChar.id==='yellow' ? {next06Look:{...next06Look}} : {}),
+  };
   return {
     ...(activeChar?.kind === 'felt04' ? {
       character: 'felt04',
@@ -3684,7 +3717,7 @@ if (isNextStudio) {
   // A preset updates several slots. Wait for the whole suit before taking one undo step.
   addEventListener('pose-wardrobe', () => queueMicrotask(onLookChange));
 }
-function restoreLook(look) {
+function restoreLook(look,frame06) {
   if (!look || typeof look !== 'object') return;
   if (!restoringLook && !wardrobe?.busy && JSON.stringify(currentLook()) === JSON.stringify(look)) return;
   const revision = ++lookRevision;
@@ -3692,9 +3725,12 @@ function restoreLook(look) {
   lookReady = (async () => {
     try {
       if (!window.__STUDIO_ONLINE__ && look.character) {
-        if (look.character === 'felt04' && activeChar?.kind !== 'felt04') {
+        if (look.character === 'next06') {
+          await activateNext06(look.next06Id, {persistActive:false,silent:true,look:look.next06Look});
+          if (revision===lookRevision && frame06) restoreFrame06(frame06);
+        } else if (look.character === 'felt04' && activeChar?.kind !== 'felt04') {
           await activateFelt04({ preservePose: true, persistActive: false, silent: true });
-        } else if ((look.character === 'next03' || look.character === 'native') && activeChar?.kind === 'felt04') {
+        } else if ((look.character === 'next03' || look.character === 'native') && ['felt04','next06'].includes(activeChar?.kind)) {
           await switchToNative({ preservePose: true, persistActive: false, silent: true });
         }
       }
@@ -3724,7 +3760,7 @@ function restoreLook(look) {
         }
       }
       const art = restoreArt(look.art);
-      if (AVAILABLE_ART.includes(art) && artStyle !== art) setArtStyle(art, { silent: true });
+      if (activeChar?.kind!=='next06' && AVAILABLE_ART.includes(art) && artStyle !== art) setArtStyle(art, { silent: true });
       const sceneId = restoreSceneId(look.scene);
       if (LIVE_SCENE_IDS.includes(sceneId) && liveScene !== sceneId) setLiveScene(sceneId, { silent: true });
       if (look.hair && typeof look.hair === 'object' && activeCharCaps().hair) {
@@ -3780,6 +3816,7 @@ function poseObj() {
   Object.assign(o, fingerState(), agentWorld.snapshot());
   if (!isDefaultFace(faceExpr)) o.fe = { e: faceExpr.eye, m: faceExpr.mouth, b: faceExpr.brow };
   if (isNextStudio) o.look = currentLook();
+  if (activeChar?.calibratedClip) o.next06Frame=activeChar.frame06();
   return o;
 }
 function exportCode() { return CODE_PREFIX + LZString.compressToEncodedURIComponent(JSON.stringify(poseObj())); }
@@ -3791,6 +3828,9 @@ function shareLink(code = exportCode()) {
   if (feltTrial) {
     url.searchParams.set('trial', '1');
     url.searchParams.set('felt04', '1');
+  } else if (activeChar?.kind === 'next06') {
+    url.searchParams.set('char','next06');
+    url.searchParams.set('variant',activeChar.id);
   } else if (activeChar?.kind === 'felt04') {
     url.searchParams.set('char', 'felt04');
     if (feltMaterial !== 'wool-felt') url.searchParams.set('feltMat', feltMaterial);
@@ -3890,10 +3930,11 @@ function importObj(o, undoable = true, { preview = false, worldReady = false } =
   if (ad?.qDelta) {
     for (const [id, dq] of Object.entries(ad.qDelta)) if (bones[id]) bones[id].quaternion.multiply(dq).normalize();
   }
-  if (isNextStudio && !preview && o.look) restoreLook(o.look);
+  if (isNextStudio && !preview && o.look) restoreLook(o.look,o.next06Frame);
   studioOffsetToCharPelvis(new V3(...(o.p || [0, 0, 0])), bones.pelvis.position);
   if (ad?.pShift) bones.pelvis.position.add(ad.pShift);
   updateGlide(o.scapula03);
+  restoreFrame06(o.next06Frame);
   syncActiveCharacter();
   restoreHandPose(o.h,o.fingers);
   restoreFaceExpr(o.fe ? { eye: o.fe.e ?? o.fe.eye, mouth: o.fe.m ?? o.fe.mouth, brow: o.fe.b ?? o.fe.brow } : DEFAULT_FACE);
@@ -3932,6 +3973,9 @@ function loadVrmMods() {
   return vrmModsPromise;
 }
 function getActiveCharRef() {
+  if (activeChar?.kind === 'next06') {
+    return {kind:'next06',id:activeChar.id,name:activeChar.name,mappingVersion:1};
+  }
   if (activeChar?.kind === 'felt04') {
     return { kind: 'felt04', id: 'felt04', name: activeChar.name, mappingVersion: activeChar.mappingVersion || 1 };
   }
@@ -3960,6 +4004,9 @@ function getCharacterInfo() {
     mergedInto: { ...activeMergedInto },
     unsupportedCapabilities: c?.unsupportedCapabilities || [],
     caps: { ...activeCharCaps() },
+    ...(c?.kind==='next06' ? {
+      next06Look:c.id==='yellow'?{...next06Look}:null,calibratedClip:c.calibratedClip,
+    } : {}),
     feltMaterial: c?.kind === 'felt04' ? (c.feltMaterial || feltMaterial) : null,
     feltMaterials: FELT04_MATERIALS,
     feltSuit: c?.kind === 'felt04' ? (c.feltSuit || feltSuit) : null,
@@ -3987,7 +4034,11 @@ function getCharacterInfo() {
   };
 }
 function applyCharacterLights(kind) {
-  if (kind === 'felt04') {
+  if (kind === 'next06') {
+    hemi.color.setHex(0xfffaf7); hemi.groundColor.setHex(0xc5d5ef); hemi.intensity=1.86;
+    sun.color.setHex(0xfff6e8); sun.position.set(-3.9,5.6,4.4); sun.intensity=2.85;
+    rim.color.setHex(0xe4eeff); rim.position.set(3.2,4.1,-3.8); rim.intensity=3.35;
+  } else if (kind === 'felt04') {
     hemi.color.setHex(0xeaf1ff); hemi.groundColor.setHex(0xf9dfca); hemi.intensity = 1.08;
     sun.color.setHex(0xfff7ef); sun.position.set(-3.7, 4.25, 3.6); sun.intensity = 2.12;
     rim.color.setHex(0xffedd3); rim.position.set(2.6, 2.3, -3.2); rim.intensity = 2.12;
@@ -4039,7 +4090,9 @@ async function switchCharacter(nextChar, { ref = null, preservePose = true, pers
     else if (parkedForefoot[id]) savedForefootQ[id] = parkedForefoot[id].slice();
   }
   const savedPelvisAbs = charPelvisToStudioAbs(bones.pelvis.position);
-  const wasEditedAnim = (anim && !anim.static && curFrame != null) ? anyEdited() : true;
+  const savedFrame06=preservePose && nextChar.kind==='next06' && activeChar?.frame06?.();
+  const fitPreset06=anim?.static && (activeChar?.kind==='next06'||nextChar.kind==='next06');
+  const wasEditedAnim = (anim && (!anim.static||fitPreset06) && curFrame != null) ? anyEdited() : true;
   const savedPelvisBaseDelta = (anim && !anim.static && curFrame != null)
     ? bones.pelvis.position.clone().sub(base.p).divideScalar(charRootScale || 1)
     : null;
@@ -4068,7 +4121,7 @@ async function switchCharacter(nextChar, { ref = null, preservePose = true, pers
     preSkin.length = 0;
     prevChar.root.removeFromParent();
     prevChar.proxyRoot.removeFromParent();
-  } else if (prevChar?.kind === 'vrm') {
+  } else if (prevChar?.kind === 'vrm' || prevChar?.kind === 'next06') {
     preSkin.length = 0;
     prevChar.dispose();
   }
@@ -4122,6 +4175,7 @@ async function switchCharacter(nextChar, { ref = null, preservePose = true, pers
     preSkin.push(nextChar.sync);
     activeChar = nextChar;
     applyCharacterLights(nextChar.kind);
+    nextChar.activateLook?.();
     if (nextChar.applyHands) nextChar.applyHands(handPose, customFingers);
     if (nextChar.setFaceExpr) nextChar.setFaceExpr(faceExpr);
   }
@@ -4160,6 +4214,7 @@ async function switchCharacter(nextChar, { ref = null, preservePose = true, pers
   } else {
     applyBase({ rebase: false });
   }
+  if (savedFrame06) restoreFrame06(savedFrame06);
   syncActiveCharacter();
   agentWorld.update();
 
@@ -4176,8 +4231,11 @@ async function switchCharacter(nextChar, { ref = null, preservePose = true, pers
   smplxImport?.onCharacterChanged?.();
 
   if (!keepPendingRef) pendingCharRef = null;
-  if (persistActive && !window.__STUDIO_ONLINE__) {
-    const saveRef = (nextChar.kind === 'vrm' || nextChar.kind === 'felt04') ? ref : null;
+  const changing06=nextChar.kind==='next06'||prevChar?.kind==='next06';
+  // During boot the requested URL still takes priority over an old draft.
+  const saveActive=persistActive || (changing06 && window.__poseStudio?.ready && restoringLook);
+  if (saveActive && !window.__STUDIO_ONLINE__) {
+    const saveRef = nextChar.kind==='native' ? null : ref;
     loadVrmMods().then(({ vrmStore }) => vrmStore.setActiveRef(saveRef)).catch(() => {});
   }
 
@@ -4186,6 +4244,24 @@ async function switchCharacter(nextChar, { ref = null, preservePose = true, pers
     photoEngine?.markLiveShadowDirty(true);
   }
   syncCharacterChrome();
+  if (nextChar.kind==='next06' && mocapPlayer?.active) mocapPlayer.applyFrame(mocapPlayer.frame);
+  if (changing06 && !restoringLook) {
+    observedLook=currentLook();
+  }
+  if (changing06 && saveActive && !window.__STUDIO_ONLINE__) {
+    const url=new URL(location.href);
+    if(url.searchParams.has('char')||url.searchParams.has('character')){
+      url.searchParams.delete('character');
+      url.searchParams.delete('variant');
+      url.searchParams.delete('style06');
+      if(nextChar.kind==='next06'){
+        url.searchParams.set('char','next06');
+        url.searchParams.set('variant',nextChar.id);
+      }else if(nextChar.kind==='felt04')url.searchParams.set('char','felt04');
+      else url.searchParams.delete('char');
+      history.replaceState(history.state,'',url);
+    }
+  }
   buildJointList();
   let nextSel = activeJointOf(savedSelected);
   if (!isJointEditable(nextSel)) {
@@ -4208,6 +4284,7 @@ async function switchCharacter(nextChar, { ref = null, preservePose = true, pers
   if (!silent) {
     toast(nextChar.kind === 'vrm'
       ? `已切换到 VRoid 角色「${nextChar.name}」（${nextChar.boneSummary.corePresent}/20 主关节${nextChar.forefootPresent.length ? ' + ' + nextChar.forefootPresent.length + ' 前脚掌' : ''}）`
+      : nextChar.kind === 'next06' ? '已切换到 Next 06 · '+nextChar.name
       : nextChar.kind === 'felt04'
         ? `已切换到独立人体「${nextChar.name}」（9 闭合部件、51 骨点，支持动作库/动捕/运镜与实景）`
         : `已切回默认人物「${nextChar.name}」（原有穿搭与表情已恢复）`);
@@ -4687,8 +4764,93 @@ async function activateFelt04({ preservePose = true, persistActive = true, silen
   }
 }
 
+// Next 06 uses Studio's editable joint rig for arbitrary poses and the fitted
+// tracks when playing the two corresponding reference sequences.
+let next06Module, next06Look;
+// A frozen showcase pose has fitted hand/foot and helper-bone tracks in
+// addition to the portable Studio rotations. Keep its sample through undo
+// or sharing, until the first manual edit returns to the editable rig.
+function restoreFrame06(frame) {
+  if(activeChar?.kind!=='next06')return;
+  if(frame && ['SixStep','Flare'].includes(frame.name) && Number.isFinite(frame.time) &&
+      frame.time>=0 && frame.time<(frame.name==='SixStep'?75/30:162/120)){
+    activeChar.cue(frame.name,frame.time,frame.correction);
+    invalidateStage();
+  } else activeChar.stop();
+}
+function cueStudio06(frame) {
+  if(activeChar?.kind!=='next06')return;
+  if(frame!=null && anim?.id==='flare-arm8legs-front-r2' && curFrames()===anim.frames) {
+    activeChar.cue('Flare',frame/anim.fps);
+  } else activeChar.stop();
+}
+function setNext06Look(patch,{silent=false}={}) {
+  if(activeChar?.kind!=='next06'||activeChar.id!=='yellow')return false;
+  const next=next06Module.normalize06Look({...next06Look,...patch});
+  if(JSON.stringify(next)===JSON.stringify(next06Look))return true;
+  activeChar.setLook(next);
+  next06Look=next;
+  if(!silent){
+    lsSet('ps-next06-look',JSON.stringify(next));
+    const url=new URL(location.href);
+    if(url.searchParams.has('style06') && url.searchParams.get('style06')!==next.style){
+      url.searchParams.set('style06',next.style);
+      history.replaceState(history.state,'',url);
+    }
+  }
+  if(!silent)onLookChange();
+  else dispatchEvent(new CustomEvent('ps-character',{detail:getCharacterInfo()}));
+  invalidateStage();
+  return true;
+}
+function resetNext06Look() { return setNext06Look(next06Module?.DEFAULT_06_LOOK); }
+async function activateNext06(id='yellow',{preservePose=true,persistActive=true,silent=false,look}={}) {
+  if(!isNextStudio || window.__STUDIO_ONLINE__)throw Error('Next 06 需要本机 Pose Studio');
+  if(!['yellow','black'].includes(id))throw Error('未知的 Next 06 角色');
+  if(vrmBusy)return {ok:false,busy:true};
+  vrmBusy=true;
+  try {
+    next06Module??=await import('./next06-character.js');
+    if(!next06Look){
+      let saved;
+      try { saved=JSON.parse(lsGet('ps-next06-look','null')); } catch {}
+      next06Look=next06Module.normalize06Look(saved);
+    }
+    if(activeChar?.kind==='next06' && activeChar.id===id) {
+      if(look && id==='yellow')setNext06Look(look,{silent:true});
+      return {ok:true,id,reused:true};
+    }
+    const palette=look && id==='yellow'?next06Module.normalize06Look(look):next06Look;
+    const next=await next06Module.loadNext06Character({id,native:nativeChar,look:palette,toonCtrl});
+    next06Look=palette;
+    const ref={kind:'next06',id,name:next.name,mappingVersion:1};
+    await switchCharacter(next,{ref,preservePose,persistActive,silent});
+    if(!silent && !mocapPlayer?.active && anim?.static && !anyEdited() && curView==='video')fitView('video');
+    return {ok:true,id};
+  } finally { vrmBusy=false; }
+}
+async function playNext06(name) {
+  if(activeChar?.kind!=='next06'||!['SixStep','Flare'].includes(name))throw Error('请先选择 Next 06 角色和动作');
+  if(mocapPlayer?.recording || mocapPlayer?.directExporting)throw Error('请等当前录制或导出完成');
+  const character=activeChar, sample=character.showcase(name);
+  if(!mocapPlayer){
+    const mod=await import('./mocap-panel.js');
+    window.__poseStudio.mocap??=mod.createMocapController(window.__poseStudio);
+  }
+  if(character!==activeChar)return;
+  const aspect=persp.aspect||1;
+  if(aspect<1.22){
+    const c=sample.camera;
+    c.p=c.p.map((p,i)=>c.t[i]+(p-c.t[i])*1.22/aspect);
+  }
+  await mocapPlayer.loadSequenceData(sample,sample.title,{autoPlay:true,applyLook:false});
+}
 async function restoreCharRef(charRef, { reason = 'asset', assetName = '', silent = false } = {}) {
   if (!charRef || window.__STUDIO_ONLINE__) return { ok: true, kind: 'native' };
+  if (charRef.kind==='next06') {
+    const res=await activateNext06(charRef.id,{silent:true});
+    return {...res,kind:'next06'};
+  }
   if (charRef.kind === 'felt04') {
     const res = await activateFelt04({ preservePose: true, persistActive: true, silent: true });
     return res.ok ? { ok: true, kind: 'felt04', id: 'felt04' } : res;
@@ -4715,6 +4877,10 @@ async function restoreLastActiveChar() {
     const { vrmStore } = await loadVrmMods();
     const ref = vrmStore.getActiveRef();
     if (!ref) return;
+    if(ref.kind==='next06'){
+      await activateNext06(ref.id,{persistActive:false,silent:true});
+      return;
+    }
     if (ref.kind === 'felt04') {
       await activateFelt04({ preservePose: true, persistActive: false, silent: true });
       return;
@@ -4768,6 +4934,8 @@ async function refreshClassicVrmMenu() {
 
 const characterCtrl = {
   get current() { return getCharacterInfo(); },
+  get isNext06() { return activeChar?.kind==='next06'; },
+  activateNext06, setNext06Look, resetNext06Look, playNext06,
   get isVrm() { return activeChar?.kind === 'vrm'; },
   get isFelt04() { return activeChar?.kind === 'felt04'; },
   get feltMaterial() { return feltMaterial; },
@@ -4955,7 +5123,8 @@ function hideForExport(transparent, renderArt = artStyle) {
   for (const n of notes) hide(n.dot); for (const a of arrows) { hide(a.line); hide(a.head); }
   hide(ghost);
   const hadLive = liveScene !== 'none' && !!photoEngine;
-  if (hadLive) photoEngine.setLiveScene('none', { toonCtrl });
+  const sceneToon = activeCharCaps().artStyles ? toonCtrl : null;
+  if (hadLive) photoEngine.setLiveScene('none', { toonCtrl:sceneToon });
   if (transparent) hide(floor);
   const bg = scene.background; if (transparent) scene.background = null; else scene.background = new THREE.Color(sceneBg);
   const fc = floor.material.color.getHex(), fo = floor.material.opacity, fv = floor.visible;
@@ -4965,7 +5134,7 @@ function hideForExport(transparent, renderArt = artStyle) {
     for (const o of st) o.visible = true;
     scene.background = bg;
     floor.material.color.setHex(fc); floor.material.opacity = fo; floor.visible = fv;
-    if (hadLive) { photoEngine.setLiveScene(liveScene, { toonCtrl }); photoEngine.markLiveShadowDirty(true); }
+    if (hadLive) { photoEngine.setLiveScene(liveScene, { toonCtrl:sceneToon }); photoEngine.markLiveShadowDirty(true); }
   };
 }
 function hideLiveAux() {
@@ -5322,7 +5491,7 @@ function renderPhoto({ theme = 'dancehall', ratio = '1:1', lens = null, roll = n
     g.fillStyle = sceneCfg?.frameSub || (dark ? 'rgba(235,237,242,0.58)' : 'rgba(88,83,76,0.72)');
     const lensTag = useLensId !== DEFAULT_LENS_ID ? `  ·  ${lensCfg.name}` : '';
     const rollTag = Math.abs(useRoll) >= 1 ? `  ·  斜拍${useRoll > 0 ? '+' : ''}${Math.round(useRoll)}°` : '';
-    const rightTxt = `${activeChar?.kind === 'felt04' ? felt04Label() : (ART_NAMES[useArt] || useArt)}  ·  ${sceneCfg?.name || ''}${lensTag}${rollTag}  ·  ${dt}`;
+    const rightTxt = `${activeChar?.kind === 'felt04' ? felt04Label() : activeChar?.kind==='next06'?'Next 06 · '+activeChar.name:(ART_NAMES[useArt] || useArt)}  ·  ${sceneCfg?.name || ''}${lensTag}${rollTag}  ·  ${dt}`;
     const tw = g.measureText(rightTxt).width;
     g.fillText(rightTxt, w - px - tw, cy);
   }
@@ -6042,10 +6211,14 @@ function agentWardrobe() {
 function agentDescribe() {
   return {
     version: isNextStudio ? 'pose-agent@4' : 'pose-agent@1',
-    ...(isNextStudio ? { studio: 'next', body: nextBody, character: activeChar?.kind === 'felt04' ? 'felt04' : 'next03',
+    ...(isNextStudio ? { studio: 'next', body: nextBody, character: activeChar?.kind === 'felt04' ? 'felt04' : activeChar?.kind==='next06'?'next06':'next03',
+      ...(activeChar?.kind==='next06'?{next06Id:activeChar.id,next06Look:getCharacterInfo().next06Look}:{}),
       characters: [
         { id: 'next03', name: 'Next 03', default: true, note: '默认可换装人体，支持体型、发型、表情与 18 种画风' },
         { id: 'felt04', name: 'Next 04 毛毡', independent: true, note: '独立融接素体（39 闭合部件：9 躯干四肢 + 30 重叠指节，51 骨点，含平顺膝部与雕刻脚型），支持 4 种零接缝融接材质（wool-felt / flocked-suede / sculpt-clay / soft-wax）、膝上压缩短裤 compression 与修身服装自由搭配（feltTop/feltBottom/feltTopColor/feltBottomColor）、光头、圆寸及毛毡立体发型调色（feltHair/feltHairColor）、李小龙连体涂装（feltSuit）、4 款材质随本体自动同步的经典 3D 球鞋与多套配色/自由改色（shell-toe 贝壳头 / aj1-low AJ1 低帮 / puma-suede PUMA Suede / retro-runner 功夫跑鞋；feltShoes/feltShoeStyle/feltShoeColor）、完整 03 豆豆眼漫画表情系统（feltFace + look.face）、15 关节聚焦手指编辑、动作库、动捕、运镜、9 个 3D 实景与透明抠图；自动隔离 Next 03 宽松穿搭/外置长发/18 画风/体型' },
+        ...(!window.__STUDIO_ONLINE__?[{id:'next06',name:'Next 06 运动展示',independent:true,variants:['yellow','black'],
+          clips:['SixStep','Flare'],styles:['original','court-ink'],localOnly:true,
+          note:'look.next06Id 选择 yellow 运动黄人或 black 黑衣战神。黄人可用 look.next06Look 设置 style、body、shorts、accent、shoes、eyes、tilt、openness。黑衣为固定造型。需本地 06 素材。'}]:[]),
       ],
       feltMaterials: FELT04_MATERIALS.map(({ id, name, short, usesPile, sub }) => ({ id, name, short, usesPile, sub })),
       feltSuits: FELT04_SUITS.map(({ id, name, short, defaultShoes, defaultFace, sub }) => ({ id, name, short, defaultShoes, defaultFace, sub })),
@@ -6111,11 +6284,12 @@ function agentInspect(keySamples = null, onlineKey = false) {
   }
   const pOff = bones.pelvis ? charPelvisToStudioOffset(bones.pelvis.position).toArray().map(v=>onlineKey?v:r4(v)) : [0, 0, 0];
   const shareCode = ready && !onlineKey ? exportCode() : '';
-  const look = { ...currentLook(), face: { ...faceExpr, preset: matchFacePreset(faceExpr) } };
+  const look = activeChar?.kind==='next06' ? currentLook() : { ...currentLook(), face: { ...faceExpr, preset: matchFacePreset(faceExpr) } };
   return {
     base: ANIM_NAME,
     baseName: BASE_NAME[ANIM_NAME] || ANIM_NAME,
-    ...(bodyShape && !onlineKey ? { bodyShape: { preset:bodyShape.matchPreset(), state:bodyShape.state, measurements:bodyShape.measurements() } } : {}),
+    ...(activeChar?.kind==='next06' ? {calibratedClip:activeChar.calibratedClip} :
+        bodyShape && !onlineKey ? { bodyShape: { preset:bodyShape.matchPreset(), state:bodyShape.state, measurements:bodyShape.measurements() } } : {}),
     scapula03: scapulaValue(),
     rom: {
       on: limitsOn,
@@ -6158,7 +6332,7 @@ function agentInspect(keySamples = null, onlineKey = false) {
       ...agentWorld.snapshot(),
       rom: { on: limitsOn, profile: romProf, ham: romHam },
       camera: { state: camState() },
-      look: { ...look, face: { ...faceExpr } },
+      look: activeChar?.kind==='next06' ? look : { ...look, face: { ...faceExpr } },
     },
     shareCode,
     previewUrl: shareCode ? shareLink(shareCode) : null,
@@ -6289,8 +6463,24 @@ function checkAgentSpec(spec) {
   }
   if (C.zoom != null && !(Number.isFinite(C.zoom) && C.zoom > 0)) throw new Error('camera.zoom 应大于 0');
   const L = spec.look || {};
-  fields('look', L, ['character','feltMaterial','feltSuit','feltTop','feltBottom','feltTopColor','feltBottomColor','feltHair','feltHairColor','feltShoes','feltShoeStyle','feltShoeColor','feltFace','art','scene','wardrobe','hair','face','bodyShape']);
-  choice('look.character', L.character, ['next03','felt04','native']);
+  fields('look', L, ['character','next06Id','next06Look','feltMaterial','feltSuit','feltTop','feltBottom','feltTopColor','feltBottomColor','feltHair','feltHairColor','feltShoes','feltShoeStyle','feltShoeColor','feltFace','art','scene','wardrobe','hair','face','bodyShape']);
+  choice('look.character', L.character, ['next03','felt04','native',...(!window.__STUDIO_ONLINE__?['next06']:[])]);
+  choice('look.next06Id',L.next06Id,['yellow','black']);
+  fields('look.next06Look',L.next06Look,['style','body','shorts','accent','shoes','eyes','tilt','openness']);
+  if(L.next06Look===null)throw Error('look.next06Look 需要 JSON 对象');
+  if(L.next06Id!==undefined && L.character!=='next06')throw Error('look.next06Id 仅用于 next06');
+  if(L.next06Look){
+    if(L.next06Id==='black')throw Error('黑衣战神为固定造型');
+    const look=L.next06Look;
+    choice('look.next06Look.style',look.style,['original','court-ink']);
+    choice('look.next06Look.eyes',look.eyes,['focus','calm','sharp','closed','none']);
+    for(const k of ['body','shorts','accent','shoes']){
+      if(look[k]!==undefined && !/^#[0-9a-f]{6}$/i.test(look[k]))throw Error('look.next06Look.'+k+' 需要 #RRGGBB 颜色');
+    }
+    for(const [k,min,max] of [['tilt',-15,15],['openness',.35,1.45]]){
+      if(look[k]!==undefined && (!Number.isFinite(look[k])||look[k]<min||look[k]>max)) throw Error('look.next06Look.'+k+' 超出范围');
+    }
+  }
   choice('look.feltMaterial', L.feltMaterial, FELT04_MAT_IDS);
   choice('look.feltSuit', L.feltSuit, FELT04_SUIT_IDS);
   choice('look.feltTop', L.feltTop, FELT04_TOP_IDS);
@@ -6361,7 +6551,7 @@ function checkAgentSpec(spec) {
   }
   return shapePatch;
 }
-async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}) {
+async function agentApplySpec(spec = {}, { reset = true, poseOnly = false, sample06 } = {}) {
   if (!ready || !bones.pelvis) throw new Error('模型尚未就绪');
   checkStill(spec);
   const onlineKey = poseOnly && !!window.__STUDIO_ONLINE__;
@@ -6398,10 +6588,18 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
       }
     }
     const rawChar = spec.look?.character ?? (spec.code ? parseCode(spec.code)?.pose?.look?.character : undefined);
+    const target06=rawChar==='next06' || (!fresh && !rawChar && activeChar?.kind==='next06');
+    if(spec.look?.next06Look && !target06)throw Error('look.next06Look 仅用于 Next 06 运动黄人');
+    if(spec.look?.next06Look && (spec.look.next06Id ?? (rawChar ? 'yellow':activeChar.id))==='black')
+      throw Error('黑衣战神为固定造型');
     const wantFelt04 = rawChar === 'felt04';
-    const wantNative = rawChar === 'next03' || rawChar === 'native' || (fresh && !wantFelt04);
+    const wantNative = rawChar === 'next03' || rawChar === 'native' || (fresh && !wantFelt04 && rawChar!=='next06');
     if (!poseOnly && !window.__STUDIO_ONLINE__) {
-      if (wantFelt04 && activeChar?.kind !== 'felt04') {
+      if (rawChar==='next06') {
+        const l=spec.look?.character?spec.look:parseCode(spec.code).pose.look;
+        await activateNext06(l.next06Id,{preservePose:!fresh,persistActive:false,silent:true});
+        if(fresh && !spec.code && activeChar.id==='yellow')setNext06Look(next06Module.DEFAULT_06_LOOK,{silent:true});
+      } else if (wantFelt04 && activeChar?.kind !== 'felt04') {
         await activateFelt04({ preservePose: !fresh, persistActive: false, silent: true });
       } else if (wantNative && activeChar?.kind !== 'native') {
         await switchToNative({ preservePose: !fresh, persistActive: false, silent: true });
@@ -6435,7 +6633,9 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
     if (typeof spec.code === 'string' && spec.code.trim()) {
       await loadCode(spec.code, { undoable: false });
       if (!poseOnly && !window.__STUDIO_ONLINE__ && spec.look?.character) {
-        if (spec.look.character === 'felt04' && activeChar?.kind !== 'felt04') {
+        if (spec.look.character === 'next06') {
+          await activateNext06(spec.look.next06Id,{preservePose:true,persistActive:false,silent:true});
+        } else if (spec.look.character === 'felt04' && activeChar?.kind !== 'felt04') {
           await activateFelt04({ preservePose: true, persistActive: false, silent: true });
         } else if ((spec.look.character === 'next03' || spec.look.character === 'native') && activeChar?.kind !== 'native') {
           await switchToNative({ preservePose: true, persistActive: false, silent: true });
@@ -6547,6 +6747,7 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
     }
     if (spec.look && typeof spec.look === 'object') {
       const L = spec.look;
+      if (activeChar?.kind==='next06' && L.next06Look && !poseOnly) setNext06Look(L.next06Look,{silent:true});
       if (activeChar?.kind === 'felt04') {
         if (L.feltMaterial) setFeltMaterial(L.feltMaterial, { silent: true });
         if (L.feltSuit) {
@@ -6616,7 +6817,9 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
       }
     }
 
-    if (spec.ik?.footwork) {
+    if (sample06) {
+      activeChar.cueFit(sample06.fit,sample06.time);
+    } else if (spec.ik?.footwork) {
       if (activeChar?.kind !== 'felt04') throw new Error('ik.footwork 需要 Next 04');
       // If requested, align the starting body first. Never move a solved hand afterwards.
       if (spec.ground) groundNow(true);
@@ -6735,7 +6938,7 @@ function agentRenderInspectSheet(opts = {}) {
     : '';
   const headMeta = activeChar?.kind === 'felt04'
     ? `角色:${felt04Label()}  场景:${LIVE_SCENE_NAMES[liveScene] || liveScene}${rigInfo}`
-    : activeChar?.kind === 'vrm'
+    : activeChar?.kind === 'vrm' || activeChar?.kind==='next06'
       ? `角色:${activeChar.name}  场景:${LIVE_SCENE_NAMES[liveScene] || liveScene}${rigInfo}`
       : `画风:${ART_NAMES[artStyle] || artStyle}  场景:${LIVE_SCENE_NAMES[liveScene] || liveScene}  表情:${matchFacePreset(faceExpr) || `${faceExpr.eye}/${faceExpr.mouth}`}${rigInfo}`;
   g.fillText(headMeta, PAD, 38);
@@ -6902,7 +7105,8 @@ async function agentLoadSequence(seq = {}, opts = {}) {
   const holdStartFrames = opts.holdStartFrames ?? seq.holdStartFrames ?? 0;
   const holdEndFrames = opts.holdEndFrames ?? seq.holdEndFrames ?? 0;
   const stageOrigin = seq.world?.origin ?? seq.stageOrigin ?? [0, 0, 0];
-  const maxFps = window.__STUDIO_ONLINE__ ? 120 : 60;
+  const is06 = !window.__STUDIO_ONLINE__ && seq.look?.character==='next06';
+  const maxFps = window.__STUDIO_ONLINE__ || is06 ? 120 : 60;
   if (!Number.isFinite(fps) || fps < 8 || fps > maxFps) throw new Error('fps 必须在 8 到 ' + maxFps + ' 之间');
   if (![holdStartFrames, holdEndFrames].every(n => Number.isSafeInteger(n) && n >= 0)) {
     throw new Error('holdStartFrames 和 holdEndFrames 必须是非负整数');
@@ -6940,6 +7144,9 @@ async function agentLoadSequence(seq = {}, opts = {}) {
   // Apply the outfit before grounding. Relative camera moves must run only once.
   _agentSeq = null;
   const initial = await agentApplySpec({ base: seq.base ?? agentDefaults.base, rom: seq.rom, look: seq.look, camera: seq.camera, world:seq.world });
+  const fit06 = is06 ? activeChar.matchSequence(seq) : null;
+  const calibratedClip = fit06?.name ?? null;
+  if (!is06 && seq.next06Clip != null) throw Error('next06Clip 仅适用于 Next 06');
   const track = seq.cameraTrack===undefined ? null : createCameraTrack(seq.cameraTrack,initial.camera,
     {start:t0,end:tEnd,joints:JOINTS.map(j=>j.id)});
   const globalFace = { ...faceExpr };
@@ -6961,7 +7168,7 @@ async function agentLoadSequence(seq = {}, opts = {}) {
         continue;
       }
       diag = await agentApplySpec({ ...spec, base: spec.base ?? initial.base, look: { face: expr } },
-        { reset: true, poseOnly: true });
+        { reset: true, poseOnly: true, sample06: fit06 && {fit:fit06,time:t} });
     } catch (error) {
       throw new Error(`keyframes[${index}]: ${error.message}`);
     }
@@ -6986,6 +7193,7 @@ async function agentLoadSequence(seq = {}, opts = {}) {
     stageOrigin: stageOrigin.slice(),
     sourceTrack: structuredClone(seq.cameraTrack),
     sourceCamera: initial.camera,
+    fit06,
     track,
     look: initial.look,
     keyframes: baked,
@@ -7001,6 +7209,8 @@ async function agentLoadSequence(seq = {}, opts = {}) {
 
   return {
     title: _agentSeq.title,
+    ...(is06 ? {calibratedClip} : {}),
+    ...(fit06?.edits ? {editedJoints06:[...fit06.edits.keys()]} : {}),
     ...(opts.audit && initial.warnings?.length ? {warnings:initial.warnings} : {}),
     base: initial.base,
     look: initial.look,
@@ -7116,7 +7326,9 @@ function agentSampleSequenceTime(timeVal) {
   restoreHandPose(activeKf.hands,fingers);
   setFaceExpr(activeKf.face, { silent: true, undoable: false });
   // Joint rotations change the lowest point, even between two grounded poses.
-  if (u > 0 && u < 1 && a.ground && b.ground) groundNow(true);
+  if (_agentSeq.fit06 && activeChar?.kind==='next06') {
+    activeChar.cueFit(_agentSeq.fit06,THREE.MathUtils.clamp(timeVal,_agentSeq.tStart,_agentSeq.tEnd));
+  } else if (u > 0 && u < 1 && a.ground && b.ground) groundNow(true);
   if (b.arcY && a !== b) bones.pelvis.position.y += 4 * u * (1 - u) * b.arcY;
   armContact?.update();
   bones.pelvis.updateWorldMatrix(true, true);
@@ -7227,7 +7439,7 @@ function drawSequenceStrip(S, opts) {
   g.fillStyle = '#6f6777'; g.font = F(13);
   const sceneName = PHOTO_SCENE_MAP[opts.theme]?.name || LIVE_SCENE_NAMES[opts.theme] || opts.theme;
   const styleLabel = activeChar?.kind === 'felt04' ? felt04Label()
-    : activeChar?.kind === 'vrm' ? activeChar.name
+    : activeChar?.kind === 'vrm' || activeChar?.kind==='next06' ? activeChar.name
       : (ART_NAMES[opts.art] || opts.art);
   g.fillText(`${kfs.length} 个关键帧 · ${S.duration.toFixed(2)}s · ${styleLabel} · ${sceneName}`, PAD, 43, W - 2 * PAD);
 
@@ -7357,6 +7569,8 @@ window.__poseStudio = { ready: false, PS, setOutline: v => window.__setOutline?.
   groundContact,
   smplxImport,
   mocapHost: {
+    prepareSequence(raw) { return activeChar?.prepareSequence?.(raw); },
+    cueSequence(raw,time) { activeChar?.cueSequence?.(raw,time); },
     setPelvisOffset(offV3) { studioOffsetToCharPelvis(offV3, bones.pelvis.position); },
     updateGlide,
     restoreHandPose,

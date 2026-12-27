@@ -10,6 +10,7 @@
 
 | 轮次 | 日期 | 用途 | 本地定位 |
 |---|---|---|---|
+| R95 | 2026-12-27 | [Next 06 运动展示](NEXT-06.md) · [CLI 与 Skill](../skills/pose-studio/references/next06.md) · [建模手册](ONE-DRAWING.md) | `git log -1 --oneline --fixed-strings --grep="(round 95)"`（基线 `33e4070`） |
 | R94 | 2026-12-27 | [Next 04 头肩与手指、表面接地、毛毡发型、修身版型和膝上压缩短裤](FELT04.md#运动版型与姿态检查) · [CLI 与技能](../skills/pose-studio/references/catalog.md) | `git log -1 --oneline --fixed-strings --grep="(round 94)"`（基线 `5814021`） |
 | R93 后续 | 2026-12-27 | [CLI 与 Skill 动画自检、参考补帧及复检](../skills/pose-studio/references/animation-audit.md) | `735c342`，台账与验证 `5814021` |
 | R93 后续 | 2026-12-26 | [地板步指根撑地、动捕按角色求解与六步 V14 回放](FELT04.md#地板步指根撑地) | `b4de058`，审核修复 `be22c86` |

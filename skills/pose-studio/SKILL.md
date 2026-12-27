@@ -2,7 +2,7 @@
 name: pose-studio
 metadata:
   version: "4.7.0"
-description: 用 Pose Studio V4 和 pose CLI 制作、修改或检查 Next 03 与独立 Next 04 融接素体（--char felt04）的人体姿势、关键帧动画和 RGB 动捕重定向。支持用 --intent 逐帧核对关节角度、离地高度、转向和换撑顺序，按参考轨迹补帧并复检。可直接接手工作台 JSON、PS1、PSA1 及 MotionLab/SAM MHR127 动捕目录，支持 Next 03 体型/表情/发型/全套平滑穿搭/18 种画风，以及 Next 04 的 4 种零接缝融接材质、膝上压缩短裤与修身服装混搭、任意调色、毛毡发型、李小龙连体、4 款随本体材质同步的经典 3D 球鞋（贝壳头/AJ1低帮/PUMA Suede/功夫跑鞋）与多套配色、完整 03 豆豆眼漫画表情与 15 关节聚焦手指编辑，搭配道具、9 个 3D 实景（含国技馆麂皮台 suede-dohyo 与毛毡小舞台 felt-stage）和机位，导出图片、透明抠图、视频和可编辑工程。适用于 Breaking 定格、动捕还原、训练示意、手办/毛毡微缩风格图、极简雕塑人偶动作展示和多视角检查。
+description: 用 Pose Studio V4 和 pose CLI 制作、修改或检查 Next 03 与独立 Next 04 融接素体（--char felt04）的人体姿势、关键帧动画和 RGB 动捕重定向。支持用 --intent 逐帧核对关节角度、离地高度、转向和换撑顺序，按参考轨迹补帧并复检。可直接接手工作台 JSON、PS1、PSA1 及 MotionLab/SAM MHR127 动捕目录，支持 Next 03 体型/表情/发型/全套平滑穿搭/18 种画风，以及 Next 04 的 4 种零接缝融接材质、膝上压缩短裤与修身服装混搭、任意调色、毛毡发型、李小龙连体、4 款随本体材质同步的经典 3D 球鞋（贝壳头/AJ1低帮/PUMA Suede/功夫跑鞋）与多套配色、完整 03 豆豆眼漫画表情与 15 关节聚焦手指编辑，搭配道具、9 个 3D 实景（含国技馆麂皮台 suede-dohyo 与毛毡小舞台 felt-stage）和机位，导出图片、透明抠图、视频和可编辑工程。适用于 Breaking 定格、动捕还原、训练示意、手办/毛毡微缩风格图、极简雕塑人偶动作展示和多视角检查。Next 06 支持运动黄人的日漫线影、眼神、配色与黑衣战神固定造型，适用于运动科普、六步与托马斯全旋。新角色建模、辅助骨或动作烘焙见 One Drawing 学习手册。
 ---
 
 # Pose Studio V4
@@ -10,6 +10,9 @@ description: 用 Pose Studio V4 和 pose CLI 制作、修改或检查 Next 03 �
 在含 `tools/pose-cli.mjs` 的 **3D-Pose-Studio 项目根目录**可直接运行下文示例。跨项目使用开发版时，留在用户的工作目录，先运行 `pose --version`。将本文和参考文档中的 `node tools/pose-cli.mjs` 统一替换为 `pose`，将 `skills/pose-studio/references/` 换成本技能 SKILL.md 旁的 `references/` 绝对路径。输入、输出路径仍相对用户工作目录。勿在其他项目安装 Studio 的依赖。
 
 ## 先选输入
+
+- 用户点名 **06、运动黄人、小黄人、黑衣战神**，或希望按 06 的方式做运动科普时，先读 [Next 06 操作与复检](references/next06.md)。黄人可用 `--char next06 --art court-ink`，黑衣用 `--char next06 --variant black`。指定这两款角色做六步或托马斯，优先使用已校准的 `animate --clip SixStep` 或 `animate --clip Flare`。依赖本机素材，缺件时报告具体缺口。
+- 从零做下一位角色或排查皮肤变形时，读项目的 [One Drawing 建模手册](../../docs/ONE-DRAWING.md)。手册区分作者公开思路、06 实践和新模型验收方法。
 
 - 标准 Flare（托马斯全旋）的动态骨骼透视、肌群高亮与透明叠片，先取 Anatomy Studio 的 `anatomy:flare-motion-r1`。[取材指南](E:/AII-3D/3D-Anatomy-Studio/library/flare-motion-r1/files/取材指南.md) 含已确认的 Next 04 轨迹和离线导出方法。整圈 162 帧，120 fps。仅加载原始 R2 动画会遗漏适配。新动作需重新配准，热度不可照搬。
 - 复用已确认的展示动作时，从 Pose Studio 项目根目录查看本机的 `pose-library/动作资产地图.md` 和 `pose-library/展示动作/index.html`，取用方法见同目录的 `README.md`。动作库单独保存。已配置科普工作台时，可在其根目录运行 `python -B -X utf8 studio.py find "六步" --source showcase`。六步 V14 取材号为 `showcase:breaking-six-step-mario@v14`，用正式版 `pose animate` 回放定稿副本，保留 footwork 手型、原始指根角度和接地。

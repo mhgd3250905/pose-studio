@@ -259,6 +259,32 @@ html[lang=en] #stage[aria-busy=true]::after { content:'Preparing style…' }
 .nx-char-del:hover { color:#e0464b;background:var(--surface-3) }
 .nx-char-del .i { width:12px;height:12px }
 .nx-char-hint { margin:8px 0 0!important;font-size:11px!important;color:var(--text-3)!important;line-height:1.45!important }
+#app.nx-next06 #nxRail [data-area=art],
+#app.nx-next06 #nxCharPanel>.nx-char-hint,
+#app.nx-next06 [data-mc-render],
+#app.nx-next06 [data-mc-act="run-full"],
+#app.nx-next06 #mStudioSections button:not([data-studio-section=wear],[data-studio-section=scene]),
+#app.nx-next06 #faceBox { display:none!important }
+.nx06-avatar { background:linear-gradient(135deg,#ffdb65,#f5b414 72%,#1b2940 73%);color:#322406;font:700 12px system-ui }
+#nx06 { margin:12px 0;padding:12px 0;border-block:1px solid var(--border) }
+#nx06 .nx-subhead { margin:12px 0 6px }
+.nx06-row { display:flex;gap:5px }
+.nx06-row>* { flex:1;min-width:0 }
+#nx06 button { height:32px;padding:0 3px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text-2);font-size:12px;box-shadow:none }
+#nx06 button:hover { border-color:var(--border-2);color:var(--text) }
+#nx06 button[aria-pressed=true] { border-color:var(--accent);background:var(--accent-soft);color:var(--accent-text);font-weight:650 }
+#nx06 .nx06-play { margin-top:6px }
+#nx06 .nx06-play button,#nx06 #nx06Reset { background:none;border-color:transparent;color:var(--accent-text);height:26px }
+#nx06 .nx06-play button { background:var(--surface-2) }
+#nx06 .nx06-play button:hover,#nx06 #nx06Reset:hover { background:var(--accent-soft) }
+#nx06 label { color:var(--text-2);font-size:12px;cursor:pointer }
+.nx06-row label { display:grid;gap:4px;text-align:center }
+#nx06 input[type=color] { display:block;width:100%;height:28px;cursor:pointer;padding:2px;border-radius:7px;border:1px solid var(--border-2);background:var(--surface) }
+#nx06 input::-webkit-color-swatch-wrapper { padding:0 }
+#nx06 input::-webkit-color-swatch { border:none;border-radius:4px }
+.nx06-range { display:grid;grid-template-columns:30px minmax(0,1fr) 38px;align-items:center;gap:6px;margin-top:8px }
+.nx06-range input { width:100%;min-width:0;margin:0;accent-color:var(--accent) }
+.nx06-range output { text-align:right;font-variant-numeric:tabular-nums }
 .nx-char-missing { display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;padding:8px 10px;border-radius:9px;background:rgba(224,168,0,.14);border:1px solid rgba(224,168,0,.4);font-size:11.5px;color:var(--text) }
 .nx-char-missing button { flex:none;height:26px;padding:0 9px;border-radius:7px;border:1px solid var(--border-2);background:var(--surface);color:var(--accent-text);font-size:11.5px;font-weight:600 }
 .nx-vrm-info { display:flex;flex-direction:column;gap:10px;padding:12px;border-radius:12px;border:1px solid var(--border);background:var(--surface-2) }

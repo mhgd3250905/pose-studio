@@ -1948,8 +1948,9 @@ export function installSSOutline({ renderer, scene, bones, meshes, hairMeshes = 
       renderer.setRenderTarget(target);
     }
   };
+  let guestMeshes=null;
   function prepareG() {
-    for (const m of meshes) {
+    for (const m of guestMeshes || meshes) {
       if (!m.visible) continue;
       if (!m.geometry.hasAttribute('_binding')) { G.set(m, bodyG); continue; }
       const sleeve = ['box-tee', 'fitted-tee', 'fitted-long'].includes(m.userData.wardrobe?.id);
@@ -1957,6 +1958,7 @@ export function installSSOutline({ renderer, scene, bones, meshes, hairMeshes = 
       if (sleeve) G.set(m, lined ? linedSleeveG : sleeveG);
       else G.set(m, lined ? linedBindingG : bindingG);
     }
+    if (guestMeshes) return;
     for (const m of hairMeshes()) {
       if (!m.visible) continue;
       const r = m.userData.region;
@@ -2164,6 +2166,7 @@ export function installSSOutline({ renderer, scene, bones, meshes, hairMeshes = 
     st.frames++; st.ms += performance.now() - t0;
   };
   return {
+    setGuestMeshes(value) { guestMeshes=value; },
     setEnabled(v) { st.enabled = !!v; },
     setArtStyle(v) {
       const n = Number(v) || 0;

@@ -1,5 +1,7 @@
 # Pose Studio V4 · 姿势摆放
 
+**[Next 06 运动展示](docs/NEXT-06.md)**　从「造型 → 人物角色」选择运动黄人或黑衣战神。黄人可用日漫线影、配色和眼神。已备齐本机模型时，运行 `node tools/pose-cli.mjs animate --clip SixStep --art court-ink --strip out/06/six.png --no-daemon`。参见 [CLI 和 Skill](skills/pose-studio/references/next06.md) 与 [One Drawing 建模手册](docs/ONE-DRAWING.md)。默认角色仍为 03。
+
 **[R94 · Next 04 融接素体](docs/FELT04.md)**　从「造型 → 人物角色」切换到 Next 04 毛毡，或打开 `/?studio=next&char=felt04`。在「服装与发型」里选膝上压缩短裤、修身套装或毛毡发型。Agent 用 `--char felt04 --felt-bottom compression` 调用压缩裤，详见[造型字段与示例](skills/pose-studio/references/catalog.md)。
 
 **标准托马斯全旋**　打开 `/?studio=next&char=felt04&anim=flare-arm8legs`。制作视频时先看[标准 Flare 与透视取材](docs/FELT04.md#标准-flare-与透视取材)，避免把原始 R2 或试片当作定稿。
@@ -108,6 +110,7 @@ npm install
 npx playwright install chromium      # Linux 缺系统库时：npx playwright install --with-deps chromium
 node tests/workbench.mjs                  # V4 桌面和手机视口、作品库、导出与恢复
 npm run test:felt04                       # Next 04 运动版型、发型、肩部、接地、工作台与 CLI
+npm run test:next06                       # 06 本机角色、线影、动作、分享、编辑和 CLI。缺少资产时只测失败路径
 npm run test:fingers                      # 手指面板、CLI 手型编辑与指根撑地
 node tests/felt04-segments.mjs            # Next 04 R89 独立调试几何闭合、权重与落地回归
 node tests/next03-drafts.mjs              # 本地主线草稿隔离与旧草稿兼容

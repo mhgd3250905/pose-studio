@@ -68,6 +68,7 @@ $runtimeFiles = $tracked | Where-Object {
     $_ -match '^skills/pose-studio/(SKILL\.md|agents/openai\.yaml|references/[^/]+\.(md|json))$'
 }
 $cliFiles = @('package.json','tools/pose-cli.mjs','tools/animation-audit.mjs','tools/animation-constraints.mjs',
+    'tools/prepare-next06.mjs','site/glb-pose.html','docs/NEXT-06.md','docs/ONE-DRAWING.md',
     'skills/pose-studio/references/animation-audit.md','skills/pose-studio/references/flare-windmill-intent.json')
 foreach ($file in (($cliFiles + $runtimeFiles) | Sort-Object -Unique)) { Copy-BundleFile "$repo/$file" $file }
 foreach ($file in 'tools/pose-hub.mjs','tools/hub-catalog.mjs','tools/hub-channel.json','tools/hub-service/author.mjs','tools/hub-service/signing.mjs','tools/hub-service/publish.mjs','site/hub-save.js') {

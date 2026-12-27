@@ -104,8 +104,39 @@ function buildLooks(s) {
   pane.innerHTML = `${!window.__STUDIO_ONLINE__ ? `<div id="nxCharPanel" class="nx-char-panel">
       <div class="nx-subhead"><span>人物角色</span><button id="nxImportVrm" type="button" class="nx-vrm-btn" title="读取带内嵌资源的 VRM 1.0 (.vrm)；请另行保留可编辑的 .vroid 工程">${icon('upload')}导入 VRM</button></div>
       <div id="nxCharList" class="nx-char-list"></div>
+      <div id="nx06" hidden>
+        <div class="nx06-row" role="group" aria-label="运动展示角色">
+          <button type="button" data-next06-id="yellow">运动黄人</button>
+          <button type="button" data-next06-id="black">黑衣战神</button>
+        </div>
+        <div class="nx06-row nx06-play" role="group" aria-label="动作演示">
+          <button type="button" data-next06-play="SixStep">六步</button>
+          <button type="button" data-next06-play="Flare">托马斯</button>
+        </div>
+        <p id="nx06Fixed" class="nx-char-hint" hidden>黑衣战神的外观固定。可切换动作、摆姿和调整镜头。</p>
+        <div id="nx06Look" hidden>
+          <div class="nx-subhead"><span>渲染</span><button type="button" id="nx06Reset" title="恢复默认材质、配色和眼神">恢复默认</button></div>
+          <div class="nx06-row" role="group" aria-label="运动黄人渲染">
+            <button type="button" data-next06-style="original">原材质</button>
+            <button type="button" data-next06-style="court-ink">日漫线影</button>
+          </div>
+          <div class="nx-subhead"><span>配色</span></div>
+          <div class="nx06-row">
+            ${[['body','肤色'],['shorts','短裤'],['accent','饰条'],['shoes','鞋子']].map(([key,title])=>
+              `<label><input type="color" data-next06-look="${key}">${title}</label>`).join('')}
+          </div>
+          <div class="nx-subhead"><span>眼神</span></div>
+          <div class="nx06-row" role="group" aria-label="眼神">
+            ${[['focus','专注'],['calm','平静'],['sharp','锐利'],['closed','闭眼'],['none','隐藏']].map(([key,title])=>
+              `<button type="button" data-next06-eyes="${key}">${title}</button>`).join('')}
+          </div>
+          <label class="nx06-range">倾角<input type="range" min="-15" max="15" step="1" data-next06-look="tilt"><output></output></label>
+          <label class="nx06-range">开合<input type="range" min="0.35" max="1.45" step="0.01" data-next06-look="openness"><output></output></label>
+        </div>
+      </div>
       <div id="nxCharMissing" class="nx-char-missing" hidden><span></span><button type="button" id="nxCharRelink">重新选择 .vrm</button></div>
       <p class="nx-char-hint">支持选文件或拖入 VRM 1.0 (.vrm)，请保留可编辑的 .vroid 原工程；仅存于本机浏览器。</p>
+      <a id="nxGlbPose" class="nx-vrm-btn" style="margin-top:8px;text-decoration:none" href="./glb-pose.html" target="_blank" rel="noopener">GLB 动画与摆姿 ↗</a>
     </div>
     <div id="nxVrmInfo" class="nx-vrm-info" hidden></div>` : ''}
     <section data-shelf="wear">${garmentPanel(s.wardrobe)}</section>
@@ -235,19 +266,21 @@ function mountEditor(s) {
       return;
     }
     if(!Object.hasOwn(looks,key))return;
+    const charKind=s.character?.current?.kind || 'native';
+    const is06=charKind==='next06';
+    if(is06 && key!=='scene')key='wear';
     section=key;
     if(!['art','scene'].includes(key))part=key;
     const tabbed=part===key;
-    const charKind=s.character?.current?.kind || 'native';
     const isVrm=charKind==='vrm';
     const isFelt04=charKind==='felt04';
     if (isFelt04 && tabbed && key !== 'wear' && key !== 'face') { key = 'wear'; section = 'wear'; part = 'wear'; }
     const showFeltInfo = tabbed && isFelt04 && key === 'wear';
     const showVrmInfo = tabbed && isVrm;
     $('nxTitle').textContent=tabbed?'角色造型':key==='art'?'美术画风':'场景背景';
-    $('nxVersion').textContent=tabbed?(isVrm?'VRM 1.0':isFelt04?'Next 04 毛毡':w?.catalog.body==='body-next3.glb'?'Next 03':'兼容模式'):
+    $('nxVersion').textContent=tabbed?(is06?'Next 06':isVrm?'VRM 1.0':isFelt04?'Next 04 毛毡':w?.catalog.body==='body-next3.glb'?'Next 03':'兼容模式'):
       (key==='art'?s.art.catalog.length+' 种画风':s.scene.catalog.length+' 个场景');
-    $('nxTabs').hidden=!tabbed || isVrm;
+    $('nxTabs').hidden=!tabbed || isVrm || is06;
     for(const b of $('nxTabs').children){
       b.hidden = isFelt04 && (b.dataset.part === 'body' || b.dataset.part === 'hair');
       b.setAttribute('aria-pressed',b.dataset.part===key);
@@ -256,7 +289,7 @@ function mountEditor(s) {
     const vrmInfo=pane.querySelector('#nxVrmInfo');
     if(charPanel)charPanel.hidden=!tabbed || key==='body' || (isFelt04 && key==='face');
     if(vrmInfo)vrmInfo.hidden=!(showFeltInfo || showVrmInfo);
-    for(const p of pane.querySelectorAll('[data-shelf]'))p.hidden=p.dataset.shelf!==key || showFeltInfo || showVrmInfo;
+    for(const p of pane.querySelectorAll('[data-shelf]'))p.hidden=p.dataset.shelf!==key || showFeltInfo || showVrmInfo || (tabbed && is06);
     pane.parentElement.scrollTop=0;
     edit(false);
     if(isPortrait(key) && !isVrm)frameHead();else endPortrait();
@@ -264,6 +297,7 @@ function mountEditor(s) {
   }
   function navigate(next){
     if(phone())return;
+    if(next==='art' && s.character?.current?.kind==='next06')next='style';
     area=next;
     app.dataset.area=next;
     if(next==='library')dispatchEvent(new Event('studio-library'));
@@ -351,7 +385,7 @@ function mountEditor(s) {
       ? `Next 04 · ${hudFeltMat?.name || '手工毛毡'}${hudFeltTag ? ' · ' + hudFeltTag : ''}`
       : hudCk === 'vrm'
         ? `VRM · ${s.character.current.name}`
-        : s.art.names[s.art.style];
+        : hudCk === 'next06' ? `Next 06 · ${s.character.current.name}` : s.art.names[s.art.style];
     $('nxMedia').querySelector('[data-jump="scene"] span').textContent=s.scene.names[s.scene.id];
     const bs = s.bodyShape;
     if (bs) {
@@ -392,6 +426,28 @@ function mountEditor(s) {
   }
   const escHtml = str => String(str ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   let charSyncSeq = 0;
+  function syncNext06(info) {
+    const panel = pane.querySelector('#nx06');
+    const active = info.kind === 'next06';
+    panel.hidden = !active;
+    if (!active) return;
+    pane.querySelector('#nxGlbPose').href=info.id==='yellow'?'./glb-pose.html?model=next06-yellow':'./glb-pose.html';
+    for (const b of panel.querySelectorAll('[data-next06-id]')) b.setAttribute('aria-pressed', b.dataset.next06Id === info.id);
+    const look = info.next06Look;
+    const controls = panel.querySelector('#nx06Look');
+    panel.querySelector('#nx06Fixed').hidden = info.id !== 'black';
+    controls.hidden = info.id !== 'yellow' || !look;
+    if (controls.hidden) return;
+    for (const b of controls.querySelectorAll('[data-next06-style]')) b.setAttribute('aria-pressed', b.dataset.next06Style === look.style);
+    for (const b of controls.querySelectorAll('[data-next06-eyes]')) b.setAttribute('aria-pressed', b.dataset.next06Eyes === look.eyes);
+    for (const input of controls.querySelectorAll('[data-next06-look]')) {
+      const key = input.dataset.next06Look;
+      if (input.value !== String(look[key])) input.value = look[key];
+      if (input.type !== 'range') continue;
+      input.parentElement.hidden = look.eyes === 'none' || (key === 'openness' && look.eyes === 'closed');
+      input.nextElementSibling.value = key === 'tilt' ? input.value + '°' : Math.round(input.valueAsNumber * 100) + '%';
+    }
+  }
   async function syncCharacterUI() {
     const listBox = pane.querySelector('#nxCharList');
     if (!listBox || !s.character || window.__STUDIO_ONLINE__) return;
@@ -399,14 +455,32 @@ function mountEditor(s) {
     const info = s.character.current;
     const isVrm = info.kind === 'vrm';
     const isFelt04 = info.kind === 'felt04';
-    const isCustom = isVrm || isFelt04;
+    const is06 = info.kind === 'next06';
+    const isCustom = isVrm || isFelt04 || is06;
+    app.classList.toggle('nx-next06', is06);
+    const mobileWear = $('mStudioSections')?.querySelector('[data-studio-section="wear"]');
+    if (mobileWear && is06 && !mobileWear.dataset.before06) {
+      mobileWear.dataset.before06 = mobileWear.textContent;
+      mobileWear.textContent = '人物';
+    } else if (mobileWear && !is06 && mobileWear.dataset.before06) {
+      mobileWear.textContent = mobileWear.dataset.before06;
+      delete mobileWear.dataset.before06;
+    }
+    if (is06 && !['wear','scene','mocap'].includes(section)) {
+      part = 'wear';
+      if (phone()) dispatchEvent(new CustomEvent('studio-section', { detail: 'wear' }));
+      else if (area === 'art') navigate('style');
+      else renderSection('wear');
+      return;
+    }
+    syncNext06(info);
     const tabbed = !['art', 'scene', 'mocap'].includes(section);
     if (tabbed) {
       if (isFelt04 && section !== 'wear' && section !== 'face') { section = 'wear'; part = 'wear'; }
       const showFeltInfo = isFelt04 && section === 'wear';
       const showVrmInfo = isVrm;
-      $('nxVersion').textContent = isVrm ? 'VRM 1.0' : isFelt04 ? 'Next 04 毛毡' : (w?.catalog.body === 'body-next3.glb' ? 'Next 03' : '兼容模式');
-      $('nxTabs').hidden = isVrm;
+      $('nxVersion').textContent = is06 ? 'Next 06' : isVrm ? 'VRM 1.0' : isFelt04 ? 'Next 04 毛毡' : (w?.catalog.body === 'body-next3.glb' ? 'Next 03' : '兼容模式');
+      $('nxTabs').hidden = isVrm || is06;
       for (const b of $('nxTabs').children) {
         b.hidden = isFelt04 && (b.dataset.part === 'body' || b.dataset.part === 'hair');
         b.setAttribute('aria-pressed', b.dataset.part === section);
@@ -415,7 +489,7 @@ function mountEditor(s) {
       if (charPanel) charPanel.hidden = section === 'body' || (isFelt04 && section === 'face');
       const vrmInfo = pane.querySelector('#nxVrmInfo');
       if (vrmInfo) vrmInfo.hidden = !(showFeltInfo || showVrmInfo);
-      for (const p of pane.querySelectorAll('[data-shelf]')) p.hidden = p.dataset.shelf !== section || showFeltInfo || showVrmInfo;
+      for (const p of pane.querySelectorAll('[data-shelf]')) p.hidden = p.dataset.shelf !== section || showFeltInfo || showVrmInfo || is06;
     }
     const faceBar = pane.querySelector('#nxFeltFaceBar');
     if (faceBar) {
@@ -580,6 +654,11 @@ function mountEditor(s) {
       <button type="button" class="nx-char-sel" data-char-id="felt04" aria-pressed="${isFelt04}">
         <span class="nx-char-av">${feltThumb}</span>
         <span class="nx-char-tx"><b>Next 04 毛毡</b><small>独立融接素体</small></span>
+      </button></div>`,
+      `<div class="nx-char-item${is06 ? ' on' : ''}">
+      <button type="button" class="nx-char-sel" data-char-id="next06" aria-pressed="${is06}">
+        <span class="nx-char-av nx06-avatar">06</span>
+        <span class="nx-char-tx"><b>Next 06</b><small>运动展示</small></span>
       </button></div>`];
     for (const item of items) {
       const active = isVrm && info.id === item.id;
@@ -610,6 +689,26 @@ function mountEditor(s) {
   pane.addEventListener('click',e=>{
     const b=e.target.closest('button');if(!b)return;
     if(b.id==='nxImportVrm'){s.character?.pickFile();return;}
+    if (b.dataset.charId === 'next06' || b.dataset.next06Id) {
+      const current = s.character.current;
+      const id = b.dataset.next06Id || 'yellow';
+      if (current.kind !== 'next06' || (b.dataset.next06Id && current.id !== id)) {
+        s.character.activateNext06(id).catch(err => s.PS.dialog({title:'加载 Next 06 失败',desc:err.message}));
+      }
+      return;
+    }
+    if (b.dataset.next06Play) {
+      Promise.resolve().then(() => s.character.playNext06(b.dataset.next06Play))
+        .catch(err => s.PS.dialog({title:'播放动作失败',desc:err.message}));
+      return;
+    }
+    if (b.dataset.next06Eyes || b.dataset.next06Style || b.id === 'nx06Reset') {
+      if (b.id === 'nx06Reset') s.character.resetNext06Look();
+      else if (b.dataset.next06Style) s.character.setNext06Look({style:b.dataset.next06Style});
+      else s.character.setNext06Look({eyes:b.dataset.next06Eyes});
+      syncNext06(s.character.current);
+      return;
+    }
     if(b.id==='nxCharRelink'){const ref=s.character?.pendingRef;if(ref)s.character.showMissingDialog(ref);return;}
     if(b.dataset.charAction==='face'){if(s.character?.isFelt04 && s.character.feltFace==='none')s.character.setFeltFace('bead');part='face';navigate('style');return;}
     if(b.dataset.charAction==='pose'){navigate('pose');return;}
@@ -663,6 +762,12 @@ function mountEditor(s) {
   });
   let shapeFrame = 0;
   pane.addEventListener('input',e=>{
+    const next06Key = e.target.dataset?.next06Look;
+    if (next06Key) {
+      s.character.setNext06Look({[next06Key]:e.target.type === 'color' ? e.target.value : e.target.valueAsNumber});
+      syncNext06(s.character.current);
+      return;
+    }
     const feltCol = e.target.dataset?.feltColor;
     if (feltCol && s.character) {
       const hex = e.target.value;

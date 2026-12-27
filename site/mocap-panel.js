@@ -185,6 +185,8 @@ function fmtRecClock(ms) {
 
 export function captureCurrentLook(s) {
   const current = s.character?.current;
+  if(current?.kind==='next06')return {character:'next06',next06Id:current.id,scene:s.scene?.id,
+    ...(current.next06Look?{next06Look:{...current.next06Look}}:{})};
   const face = s.face?.expr;
   const preset = s.face?.matchPreset?.();
   const expression = face ? { face: { eye: face.eye, mouth: face.mouth, brow: face.brow, ...(preset ? { preset } : {}) } } : {};
@@ -218,9 +220,16 @@ export function captureCurrentLook(s) {
   };
 }
 
+// MotionLab solves still belong to 03 or 04. A local 06 display model
+// must never select an unknown solver or write into another rig's folder.
+function solverLook(s) {
+  return s.character?.isNext06 ? {character:'next03'} : captureCurrentLook(s);
+}
+
 function describeCurrentLook(s) {
   const artName = s.art?.names?.[s.art?.style] || s.art?.style || '默认画风';
   const sceneName = s.scene?.names?.[s.scene?.id] || s.scene?.id || '默认场景';
+  if(s.character?.isNext06)return `Next 06 · ${s.character.current.name} · ${sceneName}`;
   if (s.character?.isFelt04) return `Next 04 · ${sceneName} · ${captureCurrentLook(s).feltShoes ? '穿鞋' : '赤脚'}`;
   let wearName = '默认穿搭';
   const w = s.wardrobe;
@@ -246,7 +255,7 @@ function describeCurrentLook(s) {
 }
 
 function captureCurrentBodyShape(s) {
-  if (s.character?.isFelt04 || !s.bodyShape?.state) return null;
+  if (s.character?.isFelt04 || s.character?.isNext06 || !s.bodyShape?.state) return null;
   return { ...s.bodyShape.state };
 }
 
@@ -1116,7 +1125,7 @@ export function createMocapController(s) {
       elRec.disabled = recSaving || directExporting;
       elRec.textContent = recSaving ? '封装中…' : recording ? (recLockStep ? `■ ${Math.min(100, Math.round((recLockIdx / Math.max(1, recLockTotal || n)) * 100))}%` : ('■ ' + fmtRecClock(performance.now() - recStartMs))) : '● 拍摄';
     }
-    elExport.hidden = !(api && activeProjectRef?.projectId && activeProjectRef?.sequenceName);
+    elExport.hidden = s.character?.isNext06 || !(api && activeProjectRef?.projectId && activeProjectRef?.sequenceName);
     elPillLabel.textContent = `动捕：${seq.title} · ${frameIdx}/${n - 1}`;
   }
 
@@ -1148,7 +1157,10 @@ export function createMocapController(s) {
   function decodeKeyframes(rawSeq) {
     const kfsIn = Array.isArray(rawSeq?.keyframes) ? rawSeq.keyframes : [];
     if (!kfsIn.length) throw new Error('动作序列缺少 keyframes 数组');
-    const fps = Number.isFinite(rawSeq.fps) && rawSeq.fps > 0 ? rawSeq.fps : 30;
+    // CLI output fps can differ from the calibrated keyframe rate. This
+    // player advances a key at a time and needs the original sample rate.
+    const fps = host.prepareSequence?.(rawSeq) ??
+      (Number.isFinite(rawSeq.fps) && rawSeq.fps > 0 ? rawSeq.fps : 30);
     const n = kfsIn.length;
     const defaultDur = Number.isFinite(rawSeq.duration) && rawSeq.duration > 0 ? rawSeq.duration : Math.max(0.1, (n - 1) / fps);
     const jointIds = JOINTS.map(j => j.id);
@@ -1253,6 +1265,7 @@ export function createMocapController(s) {
     }
 
     s.armContact?.update();
+    host.cueSequence?.(seq.rawSeq,canBlend ? a.t + (b.t - a.t) * u : a.t);
     bones.pelvis.updateWorldMatrix(true, true);
 
     if (seq.track && followCam) {
@@ -1368,6 +1381,9 @@ export function createMocapController(s) {
     if (!rawSeq || typeof rawSeq !== 'object') return;
     const lk = rawSeq.look;
     if (lk && typeof lk === 'object') {
+      if(lk.character==='next06') {
+        await s.character?.activateNext06?.(lk.next06Id,{preservePose:true,persistActive:false,silent:true,look:lk.next06Look});
+      }
       if (['felt04','next04'].includes(lk.character) && s.character?.activateFelt04) {
         await s.character.activateFelt04({ preservePose: true, persistActive: false, silent: true });
         if (lk.feltMaterial && s.character?.setFeltMaterial) s.character.setFeltMaterial(lk.feltMaterial, { silent: true });
@@ -1424,7 +1440,9 @@ export function createMocapController(s) {
   }
 
   async function loadSequenceData(input, label = '动捕序列', { autoPlay = true, projectRef = null, applyLook = syncLookOnLoad } = {}) {
-    const raw = typeof input === 'string' ? JSON.parse(input) : input;
+    const data = typeof input === 'string' ? JSON.parse(input) : input;
+    const raw = data?.look?.character==='next06' && data.camera?.state
+      ? {...data,camera:{...data.camera,...data.camera.state}} : data;
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.keyframes) || !raw.keyframes.length) {
       if (raw?.format === 'smplx-motion@1') {
         throw new Error('这是 MotionLab 骨骼数据。要按当前模型优化，请选解压后的完整包目录。只看原始骨架可用「导入原始 SMPL-X」。');
@@ -1440,7 +1458,10 @@ export function createMocapController(s) {
     // Legacy fitted 03 recordings can predate look.character. Untagged
     // generic poses without a fitted body still follow the current rig.
     const target = raw.look?.character ?? (extractSeqBodyShape(raw) ? 'next03' : null);
-    if (['next03','next3','native'].includes(target) && s.character?.current?.kind !== 'native') {
+    // Keep an explicitly selected 06 branch when trying 03/04 recordings.
+    // Only an explicit look override should change the presentation model.
+    const keep06=s.character?.isNext06 && !applyLook;
+    if (!keep06 && ['next03','next3','native'].includes(target) && s.character?.current?.kind !== 'native') {
       await s.character?.switchToNative?.({ preservePose: true, persistActive: false, silent: true });
     }
     if (applyLook) {
@@ -1448,7 +1469,10 @@ export function createMocapController(s) {
     } else {
       // A solved sequence addresses a specific skeleton. Switching only
       // that skeleton preserves each character's own styling and the scene.
-      if (['felt04', 'next04'].includes(target) && !s.character?.isFelt04) {
+      if (target==='next06' && !keep06) {
+        await s.character?.activateNext06?.(raw.look.next06Id,{preservePose:true,persistActive:false,silent:true});
+      }
+      if (!keep06 && ['felt04', 'next04'].includes(target) && !s.character?.isFelt04) {
         await s.character?.activateFelt04?.({ preservePose:true, persistActive:false, silent:true });
       }
     }
@@ -1494,7 +1518,8 @@ export function createMocapController(s) {
     applyFrame(0, { livePlay: false });
     setPlaying(autoPlay);
     notifyUI();
-    toast(`已载入 ${s.character?.isFelt04 ? '04' : '03'} · ${decoded.keyframes.length} 帧 · ${Math.round(decoded.fps)} fps${decoded.track ? ' · '+decoded.cameraLabel : ''}`);
+    const rigLabel=s.character?.isNext06?'06 '+s.character.current.name:s.character?.isFelt04?'04':'03';
+    toast(`已载入 ${rigLabel} · ${decoded.keyframes.length} 帧 · ${Math.round(decoded.fps)} fps${decoded.track ? ' · '+decoded.cameraLabel : ''}`);
     return decoded;
   }
 
@@ -1729,15 +1754,20 @@ export function createMocapController(s) {
       const proj = projects.find(p => p.id === projectId);
       const label = proj ? `${proj.name} · ${sequenceName.replace(/\.json$/i, '')}` : sequenceName;
       const isSavedStyle = /^styled-/i.test(sequenceName);
+      // The registry needs the source solver in look.character. Resolve the
+      // presentation model only in the copy used by the local player.
+      if (/^styled-next06-/i.test(sequenceName) && ['yellow','black'].includes(json.look?.next06Id)) {
+        json.look={...json.look,character:'next06'};
+      }
       if (/^(version-[abc]-|next03-sequence\.json$)/i.test(sequenceName)) {
         // Older 03 outputs have no look.character. Do not present their poses as a 04 solve.
-        const rig = ['felt04', 'next04'].includes(json.look?.character) ? 'felt04' : 'next03';
+        const rig = json.look?.character==='next06'?'next06':['felt04', 'next04'].includes(json.look?.character) ? 'felt04' : 'next03';
         json.look = { ...json.look, character: rig };
       }
       await loadSequenceData(json, label, {
         autoPlay: true,
         projectRef: { projectId, sequenceName },
-        applyLook: syncLookOnLoad || isSavedStyle,
+        applyLook: syncLookOnLoad || (isSavedStyle && (!s.character?.isNext06 || json.look?.character==='next06')),
       });
       renderPanel();
     } catch (err) {
@@ -1814,7 +1844,7 @@ export function createMocapController(s) {
     const badges = [];
     const fixed = si?.cameraMode === 'fixed';
     const motionLab = si?.kind === 'motionlab';
-    const rig = captureCurrentLook(s).character === 'felt04' ? '04' : '03';
+    const rig = solverLook(s).character === 'felt04' ? '04' : '03';
     if (si) {
       badges.push(`${Math.round(si.fps || 30)} fps`);
       if (si.hasCamera) badges.push(fixed ? '固定机位' : '动态运镜');
@@ -1997,7 +2027,7 @@ export function createMocapController(s) {
           <button type="button" class="primary mc-pick-btn" data-mc-act="pick-dir">选择完整包目录</button>
           <button type="button" data-mc-act="pick-existing" title="把之前已经生成好的动捕结果目录添加到下方工程列表">＋ 已有工程</button>
         </div>
-        <p class="mc-tip">选解压后的完整包，按当前模型优化。只有 motion.json 时可<button type="button" class="nx-link-btn" data-mc-act="pick-smplx">导入原始 SMPL-X</button>。</p>
+        <p class="mc-tip">${s.character?.isNext06 ? '06 可播放已有序列。新动捕包用 03 骨架求解，预览时请复查手脚支撑。出片用「导出当前镜头成片」。' : '选解压后的完整包，按当前模型优化。'}只有 motion.json 时可<button type="button" class="nx-link-btn" data-mc-act="pick-smplx">导入原始 SMPL-X</button>。</p>
         <div class="mc-input-row">
           <input id="mcDirInput" type="text" placeholder="粘贴导出目录路径，回车扫描" value="${esc(savedInput)}" autocomplete="off">
           <button type="button" data-mc-act="scan-input">扫描</button>
@@ -2120,7 +2150,7 @@ export function createMocapController(s) {
           const revision = ++scanRevision;
           const res = await api.req('/pick-dir', {
             method: 'POST',
-            body: { title: '选择 MotionLab 或 SAM 动捕导出文件夹', initialDir: inspected?.dir || undefined, character: captureCurrentLook(s).character },
+            body: { title: '选择 MotionLab 或 SAM 动捕导出文件夹', initialDir: inspected?.dir || undefined, character: solverLook(s).character },
           });
           if (revision === scanRevision && !res.cancelled && res.inspection) {
             selectInput(res.inspection);
@@ -2149,7 +2179,7 @@ export function createMocapController(s) {
           const val = panelEl.querySelector('#mcDirInput')?.value?.trim();
           if (!val) { toast('请先输入或选择目录路径'); return; }
           const revision = ++scanRevision;
-          const info = await api.req('/inspect', { method: 'POST', body: { dir: val, character: captureCurrentLook(s).character } });
+          const info = await api.req('/inspect', { method: 'POST', body: { dir: val, character: solverLook(s).character } });
           if (revision !== scanRevision) return;
           selectInput(info);
           renderPanel();
@@ -2173,7 +2203,7 @@ export function createMocapController(s) {
               includeCompare: incCmp,
               autoGrab: grabOn,
               versions: incCmp ? 'a,b,c' : 'c',
-              lookOverride: captureCurrentLook(s),
+              lookOverride: solverLook(s),
             },
           });
           currentJob = res.job;
@@ -2215,12 +2245,18 @@ export function createMocapController(s) {
           return;
         }
         if (btn.dataset.mcSaveStyle && btn.dataset.mcSeq) {
+          const look=captureCurrentLook(s);
+          let outName;
+          if(look.character==='next06'){
+            outName='styled-next06-'+look.next06Id+'-'+Date.now()+'.json';
+            delete look.character;
+          }
           const res = await api.req('/save-styled', {
             method: 'POST',
             body: {
               id: btn.dataset.mcSaveStyle,
               sequenceName: btn.dataset.mcSeq,
-              look: captureCurrentLook(s),
+              look, outName,
               bodyShape: captureCurrentBodyShape(s),
             },
           });
@@ -2233,7 +2269,7 @@ export function createMocapController(s) {
           if (!proj?.sourceDir) return;
           const revision = ++scanRevision;
           const info = await api.req('/inspect', { method:'POST', body: {
-            dir:proj.sourceDir, character:captureCurrentLook(s).character,
+            dir:proj.sourceDir, character:solverLook(s).character,
           } });
           if (revision !== scanRevision) return;
           const prev = inspected?.sourceDir === info.sourceDir && options;
@@ -2285,7 +2321,8 @@ export function createMocapController(s) {
     if (next === rigKind) return;
     ++scanRevision;
     rigKind = next;
-    if (seq && seq.rawSeq.look?.character && !recording && !directExporting) {
+    if(seq)syncBar();
+    if (next!=='next06' && seq && seq.rawSeq.look?.character && !recording && !directExporting) {
       close({silent:true, discard:true});
       toast('模型已切换。原序列仍保留，需要按新模型重新优化。');
     }

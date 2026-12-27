@@ -156,7 +156,8 @@ export function authorServer({svc=publisher(),props=process.env.POSE_STUDIO_PROP
       const rel=pathname==='/'?'index.html':pathname.slice(1);
       if(!/^[\w./-]+$/.test(rel)||rel.split('/').some(s=>s.startsWith('.')||!s))return send(404,{ok:false});
       let fp=path.join(site,rel);
-      if(fileRef.test(rel)&&fs.existsSync(path.join(props,rel.slice(6))))fp=path.join(props,rel.slice(6));
+      const localIndex=/^props\/(?:next06|glb-pose(?:-next06-yellow)?)\.json$/.test(rel);
+      if((fileRef.test(rel)||localIndex)&&fs.existsSync(path.join(props,rel.slice(6))))fp=path.join(props,rel.slice(6));
       if(!fs.existsSync(fp)||!fs.lstatSync(fp).isFile())return send(404,{ok:false});
       res.writeHead(200,{'Content-Type':mime[path.extname(fp)]||'application/octet-stream'});
       if(req.method==='HEAD')res.end();else fs.createReadStream(fp).on('error',()=>res.destroy()).pipe(res);
