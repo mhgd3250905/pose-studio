@@ -2,15 +2,15 @@
 // Exploits Next 04's shared continuous joint normal field (light04 + hipNap04 + SPLIT_SHOULDER)
 // across 4 matte/soft-boundary materials so overlapping 9+30 shells visually fuse into one body:
 //   0: wool-felt     (手工毛毡 · 精修版：三平面毛纹 + 均匀洗牌微纤维，保留温暖手作绒晕)
-//   1: flocked-suede (麂皮植绒：0 毛丝开销、细腻短绒肌理 + 柔和丝绒掠射光，浅底层次极稳)
-//   2: sculpt-clay   (素烧陶泥：0 毛丝开销、哑光矿砂微粒 + 包裹漫反射，如手捏融接泥坯)
-//   3: soft-wax      (柔雾软蜡：0 毛丝开销、磨砂半透蜡质 + 次表面暖色透光散射，润泽消缝)
+//   1: flocked-suede (麂皮植绒：身体不绘制长绒、细腻短绒肌理 + 柔和丝绒掠射光，浅底层次极稳)
+//   2: sculpt-clay   (素烧陶泥：身体不绘制长绒、哑光矿砂微粒 + 包裹漫反射，如手捏融接泥坯)
+//   3: soft-wax      (柔雾软蜡：身体不绘制长绒、磨砂半透蜡质 + 次表面暖色透光散射，润泽消缝)
 
 import * as THREE from './vendor/three.module.min.js';
 
 export const FELT04_MATERIALS = Object.freeze([
   { id: 'wool-felt',     mode: 0, name: '手工毛毡', short: '毛毡',   usesPile: true,  color: 0xf5f0e8, sub: '米白原毛多孔针毡与蓬松卷曲飞毛（经典默认）', sw: 'linear-gradient(135deg,#fcfaf6 0%,#efe8dd 58%,#c6bcb0 100%)' },
-  { id: 'flocked-suede', mode: 1, name: '麂皮植绒', short: '植绒',   usesPile: false, color: 0xe5cbb0, sub: '细腻短绒丝绒掠射光，零长毛丝开销、60fps 丝滑', sw: 'linear-gradient(135deg,#f4e5d4 0%,#d7b593 58%,#8d6a4c 100%)' },
+  { id: 'flocked-suede', mode: 1, name: '麂皮植绒', short: '植绒',   usesPile: false, color: 0xe5cbb0, sub: '细腻短绒与丝绒掠射光，身体不绘制长绒', sw: 'linear-gradient(135deg,#f4e5d4 0%,#d7b593 58%,#8d6a4c 100%)' },
   { id: 'sculpt-clay',   mode: 2, name: '素烧陶泥', short: '陶泥',   usesPile: false, color: 0xddd0be, sub: '哑光矿砂颗粒与包裹漫反射，重叠如手捏泥坯融接', sw: 'linear-gradient(135deg,#eee4d6 0%,#cbbba6 58%,#7c6d5c 100%)' },
   { id: 'soft-wax',      mode: 3, name: '柔雾软蜡', short: '软蜡',   usesPile: false, color: 0xf0e1ce, sub: '次表面暖色散射与亲肤磨砂玉感，柔和吃掉接缝影', sw: 'linear-gradient(135deg,#fff3e4 0%,#ebc7a6 55%,#c47d5a 100%)' },
 ].map(Object.freeze));
@@ -18,9 +18,7 @@ export const FELT04_MATERIALS = Object.freeze([
 export const FELT04_MAT_IDS = Object.freeze(FELT04_MATERIALS.map(m => m.id));
 export const FELT04_MAT_MAP = Object.freeze(Object.fromEntries(FELT04_MATERIALS.map(m => [m.id, m])));
 
-// Extensible tight-suit & mix-and-match solid-color body-surface apparel for Next 04
-// (0 ms GPU uniform switching, zero clipping, works across all 4 seam-fusing materials
-// including wool-felt's 1.24M 3D curly micro-strands!).
+// Coatings and shaped cuts share a material across the mesh and wool strands.
 export const FELT04_SUITS = Object.freeze([
   { id: 'bare',      mode: 0, name: '原色素体', short: '素体',   defaultShoes: false, defaultFace: 'none', sub: '纯净无衣极简融接素体', sw: 'linear-gradient(135deg,#fcfaf6 0%,#efe8dd 62%,#c6bcb0 100%)' },
   { id: 'bruce-lee', mode: 1, name: '功夫连体', short: '李小龙', defaultShoes: true,  defaultFace: 'bead', sub: '明黄经典连体功夫服 · 黑侧杠与前中拉链（可配功夫跑鞋与豆豆眼）', sw: 'linear-gradient(135deg,#f6cd2a 0%,#e6b012 58%,#1a1b22 58%,#1a1b22 72%,#f6cd2a 72%)' },
@@ -33,6 +31,9 @@ export const FELT04_TOPS = Object.freeze([
   { id: 'none',         mode: 0, name: '无上装',   short: '无' },
   { id: 'short-sleeve', mode: 1, name: '贴身短袖', short: '短袖' },
   { id: 'long-sleeve',  mode: 2, name: '贴身长袖', short: '长袖' },
+  { id: 'mock-neck', mode: 3, name: '无袖半高领针织衫', short: '半高领' },
+  { id: 'cropped-jacket', mode: 4, name: '收腰立领短夹克', short: '夹克' },
+  { id: 'wrap-top', mode: 5, name: '斜襟长袖上衣', short: '斜襟' },
 ].map(Object.freeze));
 export const FELT04_TOP_IDS = Object.freeze(FELT04_TOPS.map(t => t.id));
 export const FELT04_TOP_MAP = Object.freeze(Object.fromEntries(FELT04_TOPS.map(t => [t.id, t])));
@@ -40,10 +41,25 @@ export const FELT04_TOP_MAP = Object.freeze(Object.fromEntries(FELT04_TOPS.map(t
 export const FELT04_BOTTOMS = Object.freeze([
   { id: 'none',       mode: 0, name: '无下装',   short: '无' },
   { id: 'shorts',     mode: 1, name: '贴身短裤', short: '短裤' },
+  { id: 'compression', mode: 6, name: '膝上压缩短裤', short: '压缩裤', defaultColor: '#112f34',
+    sub: '加高的纯色宽腰头，裤口在膝盖上方一点，后侧略高。弧线、04 编号和三道斜纹只在大腿上，不跨髋、膝关节。' },
   { id: 'long-pants', mode: 2, name: '贴身长裤', short: '长裤' },
+  { id: 'cigarette', mode: 3, name: '九分烟管裤', short: '烟管' },
+  { id: 'tailored', mode: 4, name: '高腰中缝直筒裤', short: '直筒' },
+  { id: 'bootcut', mode: 5, name: '修身微喇裤', short: '微喇' },
 ].map(Object.freeze));
 export const FELT04_BOTTOM_IDS = Object.freeze(FELT04_BOTTOMS.map(b => b.id));
 export const FELT04_BOTTOM_MAP = Object.freeze(Object.fromEntries(FELT04_BOTTOMS.map(b => [b.id, b])));
+
+// One-click coordinated looks. Do not change the user's pose, face or camera.
+export const FELT04_LOOKS = Object.freeze([
+  { id:'sand', name:'黑茶燕麦', top:'mock-neck', bottom:'tailored', topColor:'#28262a', bottomColor:'#b9a892',
+    hair:'curls', hairColor:'#302221', shoeStyle:'shell-toe', shoeColor:'classic-wb', material:'flocked-suede' },
+  { id:'chalk', name:'象牙墨蓝', top:'cropped-jacket', bottom:'cigarette', topColor:'#e6e3db', bottomColor:'#252933',
+    hair:'quiff', hairColor:'#29222a', shoeStyle:'retro-runner', shoeColor:'stealth-black', material:'sculpt-clay' },
+  { id:'berry', name:'酒红乌梅', top:'wrap-top', bottom:'bootcut', topColor:'#77283d', bottomColor:'#302a34',
+    hair:'topknot', hairColor:'#271c21', shoeStyle:'puma-suede', shoeColor:'black-white', material:'soft-wax' },
+].map(Object.freeze));
 
 export const FELT04_DEFAULT_TOP_COLOR = '#355c87';
 export const FELT04_DEFAULT_BOTTOM_COLOR = '#282e38';
@@ -60,6 +76,7 @@ export const FELT04_TOP_SWATCHES = Object.freeze([
 
 export const FELT04_BOTTOM_SWATCHES = Object.freeze([
   { hex: '#282e38', name: '炭黑' },
+  { hex: FELT04_BOTTOM_MAP.compression.defaultColor, name: '深青黑' },
   { hex: '#2f598a', name: '牛仔蓝' },
   { hex: '#8c765a', name: '卡其' },
   { hex: '#3f5746', name: '军绿' },
@@ -70,11 +87,16 @@ export const FELT04_BOTTOM_SWATCHES = Object.freeze([
 
 export const FELT04_FACE_IDS = Object.freeze(['none', 'bead']);
 
-// Minimalist scalp-dyed Next 04 hairstyles (pure uniform scalp color directly on Next 04's
-// head surface & wool-felt strands — zero separate hair mesh, zero floating seam, zero fade split!).
+// Modes 6+ and buzz share the cropped temple and nape below the 3D crown.
 export const FELT04_HAIRS = Object.freeze([
   { id: 'none', mode: 0, name: '光头', short: '光头' },
   { id: 'buzz', mode: 1, name: '圆寸', short: '圆寸' },
+  { id: 'spiky', mode: 6, name: '刺猬头 · Next 03 移植', short: '刺猬头' },
+  { id: 'dreads', mode: 7, name: '散开脏辫', short: '散开脏辫' },
+  { id: 'quiff', mode: 2, name: '偏分短发', short: '偏分' },
+  { id: 'curls', mode: 3, name: '蓬松短卷', short: '短卷' },
+  { id: 'topknot', mode: 4, name: '高丸子头', short: '丸子' },
+  { id: 'twin-buns', mode: 5, name: '双丸子头', short: '双丸' },
 ].map(Object.freeze));
 
 export const FELT04_HAIR_IDS = Object.freeze(FELT04_HAIRS.map(h => h.id));
@@ -94,6 +116,7 @@ export const FELT04_HAIR_SWATCHES = Object.freeze([
 
 export function normalizeFelt04Hair(id) {
   const k = String(id || '').toLowerCase().trim();
+  if (Object.hasOwn(FELT04_HAIR_MAP, k)) return k;
   if (k === 'buzz' || k === 'crew' || k === 'short' || k === 'on' || k === '1' || k === 'true') return 'buzz';
   return 'none';
 }
@@ -105,7 +128,7 @@ export function normalizeFelt04HairColor(val, fallback = FELT04_DEFAULT_HAIR_COL
   return normalizeFelt04Hex(k, fallback);
 }
 
-// Four articulated Next 04 3D sneaker silhouettes (all synced 0 ms to active Next 04 material:
+// Four articulated Next 04 3D sneaker silhouettes (all synced to active Next 04 material:
 // wool-felt + matching 3D wool flyaways / flocked-suede / sculpt-clay / soft-wax!).
 export const FELT04_SHOE_STYLES = Object.freeze([
   { id: 'shell-toe',    mode: 1, name: '贝壳头',     short: '贝壳头',   sub: '经典 7 肋立体贝壳头、平底杯底与三条平行斜杠', defaultColor: 'classic-wb' },
@@ -249,7 +272,7 @@ export function normalizeFelt04Face(id) {
 
 // Shared rest-mm GLSL body-surface apparel evaluator used identically by BOTH the 39 body
 // surface meshes and wool-felt's 3D curly micro-strands (so dyed tops & bottoms grow
-// matching colored wool fibers with zero clipping and 0 ms real-time color updates!).
+// matching colored wool fibers using the same color uniforms.).
 export const FELT04_SUIT_GLSL = /* glsl */`
 uniform float uFeltSuit;
 uniform float uFeltTop;
@@ -281,8 +304,76 @@ float feltNoise3(vec3 p) {
   );
 }
 
-vec3 evalFelt04Suit(vec3 pMm, vec3 nRest, vec3 skinCol, out float suitSeam, float feltFuzzEdge) {
+// Shared by the solid surface and the dyed strands. All measurements in mm.
+float band04(float d, float halfWidth) {
+  return 1.0-smoothstep(halfWidth-1.1,halfWidth+1.1,abs(d));
+}
+float box04(vec2 p,vec2 size,float r) {
+  vec2 q=abs(p)-size+r;
+  return length(max(q,0.0))+min(max(q.x,q.y),0.0)-r;
+}
+// A quiet leading edge under the locks, with the original temple and nape.
+// Shared in head-local space by the solid dye and the fibre roots.
+float croppedEdge04(float a) {
+  float brow = uFeltHair == 6. ? 1718.5 : 1723.;
+  return mix(brow, 1693., smoothstep(40., 46., a))
+               - 30. * smoothstep(48., 68., a)
+               + 20. * smoothstep(68., 82., a)
+               - 54. * smoothstep(94., 153., a);
+}
+// Compression shorts. Draft on the rest surface so the flatlock seams,
+// hem and marks follow the same deformation as the underlying thigh.
+float compressionHem04(vec3 p) {
+  // Raise the back edge clear of the knee crease.
+  return 553. + .05*(abs(p.x)-102.) + 12.*(1.-smoothstep(-44.,54.,p.z));
+}
+vec3 compression04(vec3 p, float waist, float hem, vec3 dye) {
+  vec3 base=max(dye,vec3(.004));
+  // The pelvis only carries the solid elastic band. No design crosses
+  // the boundary between the two independently rotating surfaces.
+  if (uFeltPart<.5) return base*mix(.59,1.,smoothstep(36.,39.,waist-p.y));
+  if (p.y>=806.) return base;
+
+  float x=abs(p.x), y=p.y, h=y-hem;
+  float front=smoothstep(8.,53.,p.z);
+  float light=dot(base,vec3(.213,.715,.072));
+  vec3 silver=mix(vec3(.32,.39,.45),base*.27,smoothstep(.15,.55,light));
+  // One tapered stripe per thigh, ending well below the hip pivot.
+  float t=clamp(h/250.,0.,1.);
+  float cx=104.-.049*(y-494.);
+  float arc=x-cx+6.-13.*t-38.*t*t;
+  float stop=1.-smoothstep(759.,806.,y);
+  float side=mix(smoothstep(cx+8.,cx+50.,x),smoothstep(-1.,1.,arc),front)*stop;
+  vec3 cloth=base*mix(vec3(1.),vec3(.52,.61,.72),side);
+  float piping=band04(arc,2.4)*stop*front*smoothstep(10.,16.,h);
+  cloth=mix(cloth,silver,.64*piping);
+  cloth=mix(cloth,base*.46,1.-smoothstep(10.,13.,h));
+  cloth*=1.-.38*band04(h-14.,1.2);
+  // A small slanted 04 number and a matching three-stroke insignia.
+  float printMask=0.;
+  if (uFeltPart<.5) return cloth;
+  if (p.x<0. && h<62.) {
+    vec2 q=vec2(p.x+123.-.16*(h-36.),h-36.)*1.1;
+    float zero=abs(box04(q+vec2(10.,0.),vec2(6.7,12.),3.))-2.3;
+    float four=min(box04(q-vec2(14.,0.),vec2(2.2,14.),.5),
+                   box04(q-vec2(10.,-3.),vec2(9.,2.),.5));
+    four=min(four,box04(vec2(q.x-4.-.32*q.y,q.y-5.),vec2(2.2,9.),.5));
+    printMask=1.-smoothstep(-.8,.8,min(zero,four));
+  } else if (p.x>0. && y>720.) {
+    vec2 q=vec2(x-79.,y-764.);
+    q=vec2(.86*q.x-.51*q.y,.51*q.x+.86*q.y);
+    float mark=min(box04(q-vec2(0.,11.),vec2(21.,3.2),1.2),
+                   box04(q-vec2(4.,0.),vec2(17.,3.2),1.2));
+    mark=min(mark,box04(q-vec2(8.,-11.),vec2(13.,3.2),1.2));
+    printMask=1.-smoothstep(-1.,1.,mark);
+  }
+  return mix(cloth,silver,.92*front*printMask);
+}
+
+vec3 evalFelt04Suit(vec3 pMm, vec3 nRest, vec3 skinCol, out float suitSeam, float feltFuzzEdge, out float hairMask) {
   suitSeam = 0.0;
+  hairMask = step(4.5,uFeltPart);
+  if (uFeltPart > 4.5) return uFeltHairCol;
   // Fingers (uFeltPart == 4) always remain bare skin across all outfits!
   if (uFeltPart > 3.5) return skinCol;
 
@@ -296,9 +387,25 @@ vec3 evalFelt04Suit(vec3 pMm, vec3 nRest, vec3 skinCol, out float suitSeam, floa
   float zE = z + edgeJitter;
   float ankleCut = uFeltShoes > 0.5 ? 76.0 : 88.0;
 
-  // Seamless Scalp-Dyed Buzz Cut (uFeltHair > 0.5): single uniform color directly on Next 04's
-  // own head mesh & wool-felt strands — zero separate hair shell, zero step lip, zero fade split!
-  if (uFeltHair > 0.5 && uFeltPart < 0.5 && y > 1595.0) {
+  // The 03 crest has cropped sides. Trace the temple point and ear arch
+  // on the 04 skin instead of layering the differently shaped 03 scalp.
+  if ((uFeltHair > 5.5 || uFeltHair == 1.) && uFeltPart < 0.5 && y > 1600.) {
+    float a = degrees(atan(max(ax, .001), z));
+    // Retain a fine felt edge across the brow and full texture at the nape.
+    float d = y - croppedEdge04(a) + edgeJitter*mix(.34,.75,smoothstep(44.,72.,a));
+    if (d > -1.5) {
+      float undercut = smoothstep(35., 54., a);
+      float fade = undercut * (1. - smoothstep(0., 55., d));
+      float blend = .09*fade + .025*undercut;
+      vec3 crop = mix(uFeltHairCol, skinCol, blend);
+      hairMask = smoothstep(-1.5, 1.5, d);
+      return mix(skinCol, crop, hairMask);
+    }
+    return skinCol;
+  }
+
+  // Scalp backing below the longer swept styles.
+  if (uFeltHair > 1.5 && uFeltPart < 0.5 && y > 1700.) {
     // 1) Upper crown + forehead hairline (clean gentle arc at y=1711 mm, ~25 mm above brow ridge)
     float browY = 1711.0 + 3.0 * smoothstep(26.0, 56.0, ax);
     // 2) Neat short buzz temple right in front of upper ear (tucked cleanly at z < 34 mm, down to y=1678 mm)
@@ -319,6 +426,7 @@ vec3 evalFelt04Suit(vec3 pMm, vec3 nRest, vec3 skinCol, out float suitSeam, floa
     float inBuzz = aboveLine * earClear;
     if (inBuzz > 0.002) {
       vec3 buzzCol = feltFuzzEdge > 0.5 ? uFeltHairCol * 1.04 : uFeltHairCol;
+      hairMask = inBuzz;
       return mix(skinCol, buzzCol, inBuzz);
     }
   }
@@ -327,7 +435,18 @@ vec3 evalFelt04Suit(vec3 pMm, vec3 nRest, vec3 skinCol, out float suitSeam, floa
   if (uFeltSuit < 0.5) {
     if (uFeltTop < 0.5 && uFeltBottom < 0.5) return skinCol;
 
-    float waistY = 978.0;
+    bool tank = uFeltTop==3.;
+    bool jacket = uFeltTop==4.;
+    bool wrap = uFeltTop==5.;
+    bool compression = uFeltBottom==6.;
+    bool pressed = uFeltBottom>2.5 && !compression;
+    float waistY = pressed ? 1026. : 978.;
+    float front = smoothstep(0.,53.,z);
+    if (compression) waistY=1022.-10.*front+6.*smoothstep(35.,132.,ax);
+    float crewCut = 1478.-34.*smoothstep(-24.,55.,z)*exp(-pow(ax/72.,2.));
+    if (tank) crewCut=1519.-4.*front;
+    if (jacket) crewCut=1509.-12.*front;
+    if (wrap) crewCut=mix(1474.,min(1474.,1331.+1.48*ax),front);
     float inTop = 0.0;
     float inBottom = 0.0;
     float seam = 0.0;
@@ -336,18 +455,25 @@ vec3 evalFelt04Suit(vec3 pMm, vec3 nRest, vec3 skinCol, out float suitSeam, floa
     if (uFeltTop > 0.5) {
       if (uFeltPart < 0.5) {
         // Core (torso/chest/back/shoulder socket): smooth curved U crew-neck -> beltline hem
-        float frontDrop = smoothstep(-24.0, 55.0, z) * exp(-pow(ax / 72.0, 2.0));
-        float crewY = 1478.0 - 34.0 * frontDrop;
+        float crewY = crewCut;
         float underCrew = 1.0 - smoothstep(crewY - 2.2, crewY + 2.2, yE);
         float aboveWaist = smoothstep(waistY - 2.2, waistY + 2.2, yE);
         inTop = underCrew * aboveWaist;
+        if (tank) {
+          float armhole=177.-45.*smoothstep(1258.,1410.,yE)-22.*smoothstep(1410.,1470.,yE);
+          float edge=armhole-ax;
+          inTop*=smoothstep(-2.,2.,edge);
+          seam+=.55*inTop*band04(edge-7.,2.);
+        }
         float collarRim = (1.0 - smoothstep(0.9, 3.0, abs(yE - crewY))) * 0.55;
         float collarRib = (1.0 - smoothstep(0.9, 2.8, abs(yE - (crewY - 9.5)))) * 0.28;
         float hemCrease = (1.0 - smoothstep(0.9, 3.2, abs(yE - waistY))) * 0.58;
         seam += (collarRim + collarRib + hemCrease) * inTop;
       } else if (uFeltPart < 1.5) {
         // Arm (UpperArm + Forearm): perpendicular sleeve cuff
-        if (uFeltTop < 1.5) {
+        if (tank) {
+          inTop = 0.;
+        } else if (uFeltTop < 1.5) {
           // Short-sleeve: ends cleanly mid-upper-arm (alongArm = 148 mm, 117 mm above elbow)
           float alongArm = dot(vec3(ax - 180.0, y - 1396.0, z + 8.0), vec3(0.151, -0.988, -0.041));
           float alongE = alongArm - edgeJitter * 0.75;
@@ -372,7 +498,9 @@ vec3 evalFelt04Suit(vec3 pMm, vec3 nRest, vec3 skinCol, out float suitSeam, floa
         seam += waistCrease * inBottom;
       } else if (uFeltPart > 1.5 && uFeltPart < 2.5) {
         // Thigh: shorts end perpendicular right above kneecap (~y=541 mm); long pants cover full thigh
-        if (uFeltBottom < 1.5) {
+        if (compression) {
+          inBottom = smoothstep(-1.6,1.6,yE-compressionHem04(pMm));
+        } else if (uFeltBottom < 1.5) {
           float alongLeg = dot(vec3(ax - 85.0, y - 910.0, z + 8.0), vec3(0.0456, -0.9980, 0.0432));
           float legE = alongLeg - edgeJitter * 0.75;
           inBottom = 1.0 - smoothstep(365.5, 370.5, legE);
@@ -383,7 +511,10 @@ vec3 evalFelt04Suit(vec3 pMm, vec3 nRest, vec3 skinCol, out float suitSeam, floa
         }
       } else if (uFeltPart > 2.5 && uFeltPart < 3.5) {
         // Shin: completely bare in shorts mode (0 bleed on 135 deg squats!); ankle-cut in long pants
-        if (uFeltBottom > 1.5) {
+        if (pressed) {
+          float hem=uFeltBottom==3. ? 123. : (uFeltBottom==4. ? 95. : 80.);
+          inBottom=smoothstep(hem-1.,hem+2.,yE);
+        } else if (!compression && uFeltBottom > 1.5) {
           inBottom = smoothstep(ankleCut - 2.4, ankleCut + 2.4, yE);
           float ankleCrease = (1.0 - smoothstep(0.9, 3.2, abs(yE - (ankleCut + 14.0)))) * 0.40;
           seam += ankleCrease * inBottom;
@@ -396,7 +527,77 @@ vec3 evalFelt04Suit(vec3 pMm, vec3 nRest, vec3 skinCol, out float suitSeam, floa
     // In wool-felt mode, gently lift dead-zero blacks to natural dyed charcoal wool so pore detail stays alive
     vec3 topCol = feltFuzzEdge > 0.5 ? max(uFeltTopCol, vec3(0.024, 0.023, 0.025)) : max(uFeltTopCol, vec3(0.014));
     vec3 botCol = feltFuzzEdge > 0.5 ? max(uFeltBottomCol, vec3(0.024, 0.023, 0.025)) : max(uFeltBottomCol, vec3(0.014));
+    if (uFeltTop>2.5 && inTop>0.) {
+      float neck=crewCut-yE;
+      vec3 ink=vec3(.016,.019,.024);
+      if (uFeltPart<.5) {
+        if (tank) {
+          // A narrow rib at the neck and subtle vertical knit channels.
+          float rib=cos(pMm.x*1.52+z*.05);
+          topCol*=1.+.038*rib-.17*band04(neck-17.,17.);
+          topCol*=1.-.26*band04(neck-35.,1.5);
+        } else if (jacket) {
+          float hem=yE-1031.;
+          float yoke=yE-1362.+.24*ax;
+          float line=ax-91.-.15*(yE-1155.);
+          float welt=band04(ax-106.-.33*(yE-1132.),4.)*band04(yE-1132.,50.);
+          topCol*=1.-.23*band04(yoke,1.8)-.22*band04(line,1.5)*smoothstep(15.,70.,hem)*(1.-smoothstep(1330.,1365.,yE));
+          topCol*=1.-.56*front*welt;
+          topCol=mix(topCol,ink,1.-smoothstep(0.,2.,hem));
+          topCol=mix(topCol,ink,max(band04(hem-6.,4.),band04(neck-5.,3.)));
+          float zip=front*band04(ax,5.);
+          topCol=mix(topCol,ink,zip);
+          topCol=mix(topCol,vec3(.54,.51,.44),zip*band04(ax,1.4));
+          topCol=mix(topCol,vec3(.56,.51,.42),front*band04(ax,5.)*band04(neck-23.,13.));
+        } else {
+          float fold=yE-1331.+1.48*pMm.x;
+          float wrapEdge=min(neck,abs(fold)*.56);
+          float panel=smoothstep(-1.,1.,fold);
+          topCol*=1.-.18*front*(1.-panel)-.18*band04(wrapEdge-14.,14.)*front;
+          topCol*=1.-.32*band04(wrapEdge-28.,1.5)*front;
+        }
+      } else {
+        float cuff=yE-892.;
+        topCol*=1.-.15*band04(cuff-21.,20.);
+        if (jacket) {
+          float up=clamp((y-1134.)/262.,0.,1.);
+          float line=z+19.-11.*up-38.*clamp((1134.-y)/254.,0.,1.);
+          float outer=smoothstep(222.-40.*up,246.-40.*up,ax);
+          topCol=mix(topCol,ink,outer*band04(line,3.8)*smoothstep(9.,13.,cuff));
+          topCol=mix(topCol,ink,band04(cuff-6.,4.));
+        }
+      }
+    }
+    if (compression && inBottom>0.) {
+      botCol=compression04(pMm,waistY,compressionHem04(pMm),uFeltBottomCol);
+    }
+    if (pressed && inBottom>0.) {
+      if (uFeltPart<.5) {
+        float level=yE-1005.;
+        vec3 belt=botCol*.49;
+        if (uFeltBottom==4.) belt=vec3(.047,.031,.023);
+        if (uFeltBottom==5.) belt=botCol*.82;
+        botCol=mix(botCol,belt,band04(level,16.));
+        float loop=band04(ax-75.,6.)*band04(level,20.)*front;
+        if (uFeltBottom==4.) botCol=mix(botCol,uFeltBottomCol*.84,loop);
+        vec2 q=vec2(ax,level);
+        float clasp=max(box04(q,vec2(23.,14.),3.),-box04(q,vec2(18.,9.),2.));
+        if (uFeltBottom==4.) botCol=mix(botCol,vec3(.67,.52,.32),front*(1.-smoothstep(-1.,1.,clasp)));
+        if (uFeltBottom==5.) {
+          vec2 offset=vec2(pMm.x-81.,level);
+          float tab=box04(offset,vec2(16.,4.),2.);
+          botCol=mix(botCol,vec3(.56,.39,.24),front*(1.-smoothstep(-1.,1.,tab)));
+        }
+      } else {
+        float crease=ax-104.-(494.-y)*(y>494. ? .049 : .061);
+        float longitudinal=1.-smoothstep(741.,843.,y);
+        botCol*=1.+.085*band04(crease,2.)*longitudinal;
+        float hem=uFeltBottom==3. ? 123. : (uFeltBottom==4. ? 95. : 80.);
+        botCol*=1.-.20*band04(yE-hem-11.,1.3);
+      }
+    }
     vec3 col = skinCol;
+    if (uFeltPart<.5 && uFeltTop>.5 && uFeltBottom>.5 && yE<waistY+2.2) inBottom=1.;
     col = mix(col, botCol, inBottom);
     col = mix(col, topCol, inTop);
     return col * (1.0 - 0.14 * suitSeam);
@@ -596,8 +797,7 @@ export function getNapTexture() {
 
 /**
  * Create a unified seam-fusing MeshStandardMaterial driven by shared uniforms
- * (`uFeltMode`, `uFeltBaseCol`) so switching between all 4 materials is instant (0 ms,
- * zero shader recompile) while keeping binding.js's vertex deformation & normal fusion intact.
+ * (`uFeltMode`, `uFeltBaseCol`) so switching between all 4 materials uses the same shader while keeping binding.js's vertex deformation & normal fusion intact.
  */
 export function createSeamFusingMaterial(sharedUniforms, fuzz = 0.8, partId = 0) {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
@@ -636,15 +836,21 @@ export function createSeamFusingMaterial(sharedUniforms, fuzz = 0.8, partId = 0)
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 pRestMm = woolP * 1000.0;
         if (uFeltShoes > 0.5 && pRestMm.y < 76.0) discard;
-        float isWoolMode = uFeltMode < 0.5 ? 1.0 : 0.0;
-        float suitSeam = 0.0;
-        vec3 baseTone = evalFelt04Suit(pRestMm, normalize(woolN), uFeltBaseCol, suitSeam, isWoolMode);
+        // Use the same irregular hairline on the scalp and its wool fibres.
+        float woolEdge = (uFeltMode < .5 || (uFeltHair > .5 && pRestMm.y > 1600.)) ? 1. : 0.;
+        float suitSeam = 0.0, hairMask;
+        vec3 baseTone = evalFelt04Suit(pRestMm, normalize(woolN), uFeltBaseCol, suitSeam, woolEdge, hairMask);
         diffuseColor.rgb *= baseTone;
+        // Dark dyes hide small variations in the common nap texture, while a
+        // pale grazing highlight outlines every lock. Balance both in linear RGB.
+        // Both the cropped scalp and the separate locks always use wool.
+        float surfaceMode = hairMask > .5 ? 0. : uFeltMode;
+        float darkDye = hairMask * (1.-smoothstep(.03,.65,dot(baseTone,vec3(.213,.715,.072))));
 
         vec3 mixW = pow(abs(woolN), vec3(5.0));
         mixW /= max(dot(mixW, vec3(1.0)), 0.00001);
 
-        float texScale = uFeltMode < 0.5 ? 2.65 : (uFeltMode < 1.5 ? 4.85 : (uFeltMode < 2.5 ? 6.6 : 8.2));
+        float texScale = surfaceMode < 0.5 ? 2.65 : (surfaceMode < 1.5 ? 4.85 : (surfaceMode < 2.5 ? 6.6 : 8.2));
         vec3 u = woolP * texScale;
         vec3 nap = mixW.x * texture2D(woolTex, u.yz, -0.55).rgb +
                    mixW.y * texture2D(woolTex, u.xz, -0.55).rgb +
@@ -664,7 +870,7 @@ export function createSeamFusingMaterial(sharedUniforms, fuzz = 0.8, partId = 0)
         // Plush pillowy wool-batt height field (favors soft cloud lumps over sharp stony micro-ridges!)
         float woolHeight = 0.42 * macroCloud + 0.50 * woolBatt + 0.38 * woolTangle - 0.34 * woolPore + 0.16 * woolNep;
 
-        if (uFeltMode < 0.5) {
+        if (surfaceMode < 0.5) {
           // 0: Plush Hand-Needle-Felted Raw Ivory Wool — clean milky off-white melange & soft pores
           float tuftVal = 1.0 + amount * (woolTangle * 0.25 + woolBatt * 0.16 + macroCloud * 0.11 + woolNep * 0.18);
           // Natural undyed milk-ivory to pale oatmeal melange (clean off-white, zero yellow straw cast!)
@@ -673,14 +879,15 @@ export function createSeamFusingMaterial(sharedUniforms, fuzz = 0.8, partId = 0)
             vec3(1.045, 1.038, 1.022),
             clamp(0.5 + woolNep * 1.15 + woolBatt * 0.55 + macroCloud * 0.85, 0.0, 1.0)
           );
+          tuftVal += darkDye * (.23*woolTangle + .20*woolBatt + .18*woolNep);
           diffuseColor.rgb *= tuftVal * melangeTint * (1.0 - 0.14 * woolPore);
-        } else if (uFeltMode < 1.5) {
+        } else if (surfaceMode < 1.5) {
           // 1: Flocked Suede (fine dense tactile micro-nap)
-          diffuseColor.rgb *= 1.0 + pile * 0.20;
-        } else if (uFeltMode < 2.5) {
+          diffuseColor.rgb *= 1.0 + pile * (0.20 + .24 * darkDye);
+        } else if (surfaceMode < 2.5) {
           // 2: Matte Sculpting Clay / Bisque stoneware (subtle warm mineral micro-speckle)
           float grain = (nap.b - 0.5) * 0.16 + (nap.r - 0.5) * 0.06;
-          diffuseColor.rgb *= 1.0 + grain;
+          diffuseColor.rgb *= 1.0 + grain * (1.0 + 1.65 * darkDye);
         } else {
           // 3: Soft Matte Wax / Frosted Silicone (ultra-fine silk micro-tooth)
           diffuseColor.rgb *= 1.0 + (nap.b - 0.5) * 0.055;
@@ -692,20 +899,20 @@ export function createSeamFusingMaterial(sharedUniforms, fuzz = 0.8, partId = 0)
           // Warm, unmistakable hand-felted speckled dusty-peach/terracotta rosy wool cheeks!
           float cheekD = length(vec2((abs(pRestMm.x) - 36.5) / 17.0, (pRestMm.y - 1622.0) / 12.5));
           float cheekMask = pow(clamp(1.0 - cheekD, 0.0, 1.0), 1.45) * smoothstep(70.0, 84.0, pRestMm.z);
-          float tuftSpeck = uFeltMode < 0.5
+          float tuftSpeck = surfaceMode < 0.5
             ? clamp(0.74 + (nap.r - 0.5) * 1.05 + (nap.b - 0.5) * 0.72 - 0.16 * woolPore, 0.30, 1.28)
             : 0.80;
           vec3 rosyWool = vec3(0.84, 0.30, 0.24);
-          diffuseColor.rgb = mix(diffuseColor.rgb, rosyWool, clamp(cheekMask * tuftSpeck * (uFeltMode < 0.5 ? 0.44 : 0.18), 0.0, 0.48));
+          diffuseColor.rgb = mix(diffuseColor.rgb, rosyWool, clamp(cheekMask * tuftSpeck * (surfaceMode < 0.5 ? 0.44 : 0.18), 0.0, 0.48));
 
           // Cozy warm hand-felted blush on the sculpted nose tip
           float noseD = length(vec3(pRestMm.x / 10.5, (pRestMm.y - 1628.0) / 9.2, (pRestMm.z - 107.0) / 10.0));
-          float noseBlush = pow(clamp(1.0 - noseD, 0.0, 1.0), 1.8) * (uFeltMode < 0.5 ? 0.18 : 0.08);
+          float noseBlush = pow(clamp(1.0 - noseD, 0.0, 1.0), 1.8) * (surfaceMode < 0.5 ? 0.18 : 0.08);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.37, 0.28), noseBlush);
         }
       `)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        if (uFeltMode < 0.5) {
+        if (surfaceMode < 0.5) {
           // Mikkelsen unparametrized bump-from-height: physically breaks up smooth CG normals
           // across every coarse wool clump, tangled yarn ridge & needle-poke dimple!
           vec3 dPosX = dFdx(-vViewPosition);
@@ -713,16 +920,18 @@ export function createSeamFusingMaterial(sharedUniforms, fuzz = 0.8, partId = 0)
           vec3 r1 = cross(dPosY, normal);
           vec3 r2 = cross(normal, dPosX);
           float det = dot(dPosX, r1);
-          float dHx = dFdx(woolHeight);
-          float dHy = dFdy(woolHeight);
+          float relief = woolHeight;
+          float dHx = dFdx(relief);
+          float dHy = dFdy(relief);
           vec3 surfGrad = sign(det) * (dHx * r1 + dHy * r2);
           float absDet = abs(det);
           if (absDet > 1e-10) {
             float gLen = length(surfGrad);
             // Soft pillowy wool-batt relief (breaks smooth CG curvature WITHOUT dry cork/stucco ridges!)
-            vec3 bumpStep = surfGrad * 0.0020;
-            float maxStep = absDet * 0.34;
-            if (gLen * 0.0020 > maxStep) bumpStep *= maxStep / (gLen * 0.0020);
+            float height = .002;
+            vec3 bumpStep = surfGrad * height;
+            float maxStep = absDet * .34;
+            if (gLen * height > maxStep) bumpStep *= maxStep / (gLen * height);
             normal = normalize(absDet * normal - bumpStep);
           }
         }
@@ -733,7 +942,7 @@ export function createSeamFusingMaterial(sharedUniforms, fuzz = 0.8, partId = 0)
         float ndv = clamp(dot(nView, vDir), 0.0, 1.0);
         float rimSoft = pow(1.0 - ndv, 2.45);
 
-        if (uFeltMode < 0.5) {
+        if (surfaceMode < 0.5) {
           // 0: Plush Translucent Hand-Needle-Felted Ivory Wool — clean milky-ivory internal fleece
           // multi-scattering lifts bump valleys gently without adding yellow straw cast or rim fog!
           vec3 fleeceBounce = diffuseColor.rgb * vec3(0.215, 0.208, 0.198) * (1.0 - 0.13 * woolPore);
@@ -743,19 +952,20 @@ export function createSeamFusingMaterial(sharedUniforms, fuzz = 0.8, partId = 0)
           vec3 matteEdgeCol = mix(diffuseColor.rgb * 0.94, vec3(0.98, 0.965, 0.945), 0.08);
           outgoingLight += amount * matteEdgeCol * rimSoft * clumpEdge * 0.08;
           outgoingLight += amount * max(woolTangle * 0.65 + woolNep * 0.35, 0.0) * 0.018;
-        } else if (uFeltMode < 1.5) {
+        } else if (surfaceMode < 1.5) {
           // 1: Flocked Suede — strong velvety sheen melts overlapping shells without needing 3D strands
           float sheen = pow(1.0 - ndv, 2.05);
           vec3 sheenCol = mix(diffuseColor.rgb * 1.15, vec3(0.99, 0.93, 0.86), 0.42);
           outgoingLight = mix(outgoingLight, outgoingLight * 0.94 + diffuseColor.rgb * 0.08, 0.45);
           outgoingLight += sheenCol * sheen * (0.34 + 0.14 * pile);
           outgoingLight += max(pile, 0.0) * 0.018;
-        } else if (uFeltMode < 2.5) {
+        } else if (surfaceMode < 2.5) {
           // 2: Sculpting Clay / Bisque — wrapped matte diffuse + gentle dusty chalky grazing edge
           float chalkRim = pow(1.0 - ndv, 3.0);
           vec3 clayBounce = diffuseColor.rgb * vec3(0.96, 0.92, 0.88);
           outgoingLight = outgoingLight * 0.93 + clayBounce * 0.11;
-          outgoingLight += vec3(0.94, 0.90, 0.84) * chalkRim * 0.16;
+          vec3 chalk = mix(vec3(.94,.90,.84), sqrt(diffuseColor.rgb), .90*darkDye);
+          outgoingLight += chalk * chalkRim * .16;
         } else {
           // 3: Soft Wax / Frosted Silicone — analytic subsurface scattering (warm apricot terminator glow)
           vec3 keyDir = normalize(vec3(-0.52, 0.62, 0.58));
@@ -766,7 +976,12 @@ export function createSeamFusingMaterial(sharedUniforms, fuzz = 0.8, partId = 0)
           vec3 sssTint = vec3(0.96, 0.50, 0.31);
           outgoingLight = outgoingLight * 0.92 + diffuseColor.rgb * vec3(0.11, 0.085, 0.072);
           outgoingLight += diffuseColor.rgb * sssTint * termBand * 0.24;
-          outgoingLight += mix(diffuseColor.rgb, vec3(1.0, 0.84, 0.72), 0.55) * backScatter * 0.30;
+          vec3 waxLight = mix(diffuseColor.rgb, vec3(1.0, .84, .72), .55);
+          // Avoid a pale ring on the dark compression panels at a bent hip.
+          if (uFeltSuit<.5 && uFeltBottom==6. && uFeltPart==2. && pRestMm.y>compressionHem04(pRestMm)) {
+            waxLight=mix(waxLight,sqrt(diffuseColor.rgb),.8*(1.-smoothstep(770.,852.,pRestMm.y)));
+          }
+          outgoingLight += waxLight * backScatter * .30;
         }
         #include <opaque_fragment>
       `);

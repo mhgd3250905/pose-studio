@@ -2,14 +2,14 @@
 // depth at greatest breadth, anterior and posterior radii. Interpolating
 // squared breadth lets both poles close roundly without a separate cap.
 const sections = [
-  [1565,  0,  75,  0,   0],
-  [1568, 17,  70, 16,  22],
-  [1575, 30,  59, 33,  35],
-  [1585, 42,  42, 52,  48],
-  [1598, 54,  22, 70,  51],
-  [1610, 60,  12, 80.2,60],
-  [1624, 64,   8, 83.5,82],
-  [1642, 68,   6, 83,  98],
+  [1565,  0,  70,  0,   0],
+  [1568, 17,  65, 15,  22],
+  [1575, 30,  55, 31,  35],
+  [1585, 42,  40, 49,  48],
+  [1598, 54,  22, 69,  51],
+  [1610, 60,  12, 80,  60],
+  [1624, 64,   8, 84,  82],
+  [1642, 68,   6, 84,  98],
   [1661, 72,   4, 84, 105],
   [1684, 73,   0, 87, 104],
   [1702, 75,  -4, 94, 100],
@@ -22,6 +22,7 @@ const sections = [
   [1800,  0, -16,  0,   0]
 ].map(([y,w,c,f,b]) => [y,w*w,c,w ? f/w : 1.1,w ? b/w : 1.17,c+f]);
 const last=sections.length-1;
+const chinY=sections[0][0];
 const bell = t => Math.exp(-t*t);
 const smoothMin = (a,b,r) => {
   const h=Math.max(r-Math.abs(a-b),0);
@@ -29,7 +30,7 @@ const smoothMin = (a,b,r) => {
 };
 
 export function headSlice(y) {
-  if (y<1535 || y>1830) return () => Math.max(1565-y,y-1800);
+  if (y<1535 || y>1830) return () => Math.max(chinY-y,y-1800);
   let j=0;
   while(j<last-1 && sections[j+1][0]<y)j++;
   const a=sections[Math.max(0,j-1)], b=sections[j];
@@ -42,13 +43,16 @@ export function headSlice(y) {
   const r2=interpolate(1), centre=interpolate(2);
   // Interpolate the actual facial profile over the jaw. The centre of the
   // section moves quickly here, otherwise leaving a shelf under the chin.
-  const blend=Math.max(0, Math.min(1,(y-1568)/10,(1797-y)/16));
+  const blend=Math.max(0, Math.min(1,(y-sections[1][0])/10,(1797-y)/16));
   const ratio=interpolate(3), absolute=(interpolate(5)-centre)/Math.max(1,Math.sqrt(r2));
   const front=ratio+(absolute-ratio)*blend*blend*(3-2*blend), back=interpolate(4);
-  const outside=Math.max(0,1565-y,y-1800);
-  const capSlope=92*bell((y-1800)/31)+48*bell((y-1565)/22);
+  const outside=Math.max(0,chinY-y,y-1800);
+  const capSlope=92*bell((y-1800)/31)+48*bell((y-chinY)/22);
   const plane=bell((y-1669)/71);
   const cheek=2.8*bell((y-1660)/20), temple=1.2*bell((y-1687)/15);
+  // Round the cheek beside the mouth without pushing the centre line forward.
+  // Normalise by the width of each slice so the effect tapers into the chin.
+  const fullness=.105*bell((y-1626)/34);
   const bridge=8.4*bell((y-1665)/25);
   const tip=6.2*bell((y-1649)/11.5);
   const wing=2.2*bell((y-1645)/9.5);
@@ -61,6 +65,8 @@ export function headSlice(y) {
       // has no eye holes, lip grooves or seams.
       const planes=plane*4.8*bell((x*x-1444)/1840)+cheek*bell((x*x-1764)/1490)-temple*bell((x*x-1156)/1340);
       const nose=bridge*bell(x/12)+tip*bell(x/11)+wing*bell((x*x-120)/155);
+      const side=Math.min(1,x*x/Math.max(1,r2));
+      u*=1-fullness*side;
       const t=Math.min(u/85,1);
       u-=(planes+nose)*t*t*(3-2*t);
     }

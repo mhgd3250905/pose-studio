@@ -1,5 +1,5 @@
-// Comprehensive acceptance test for Next 04 (R91) independent character integration
-// in Pose Studio V4 (39 watertight shells, lightweight ~230k mesh, 30 overlapping phalanges,
+// Comprehensive acceptance test for Next 04 independent character integration
+// in Pose Studio V4 (39 watertight shells, <300k triangle budget, 30 overlapping phalanges,
 // 4 seam-fusing materials, workbench UI, kinematics, grounding, picking, scenes, sequences & CLI).
 // Run with: node tests/felt04-studio.mjs
 
@@ -757,6 +757,7 @@ assert.ok(Array.isArray(schemaRes.schema.feltMaterials) && schemaRes.schema.felt
 assert.ok(Array.isArray(schemaRes.schema.feltSuits) && schemaRes.schema.feltSuits.some(s => s.startsWith('bruce-lee')), 'schema should advertise bruce-lee feltSuit');
 assert.ok(Array.isArray(schemaRes.schema.feltTops) && schemaRes.schema.feltTops.some(s => s.startsWith('short-sleeve')) && schemaRes.schema.feltTops.some(s => s.startsWith('long-sleeve')), 'schema should advertise feltTops');
 assert.ok(Array.isArray(schemaRes.schema.feltBottoms) && schemaRes.schema.feltBottoms.some(s => s.startsWith('shorts')) && schemaRes.schema.feltBottoms.some(s => s.startsWith('long-pants')), 'schema should advertise feltBottoms');
+assert.ok(schemaRes.schema.feltBottoms.some(s => s.startsWith('compression(')), 'schema should advertise compression shorts');
 assert.ok(Array.isArray(schemaRes.schema.feltShoeStyles) && schemaRes.schema.feltShoeStyles.length === 4, 'schema should advertise 4 feltShoeStyles');
 
 const airOut = path.join(OUT_DIR, 'cli-airchair.png');

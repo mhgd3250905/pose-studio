@@ -2,6 +2,36 @@
 
 Next 04 已作为**独立内置人体角色**完整接入 Pose Studio V4 工作台、动捕管线、CLI 与外部 Skill（日常默认人体仍为 Next 03，两者与 VRM 1.0 并列共存）。轮次演进与提交定位见[版本总索引](VERSIONS.md)与[迭代台账](CHANGELOG.md)。
 
+## 运动版型与姿态检查
+
+**R94** 保留 04 的头型、脸长与下颌线，调整面颊、下巴及后脑到颈部的过渡。借用 03 发束时只适配发根与轮廓。检查低头、仰头和侧面时先切光头，再换回目标发型。
+
+在工作台中选 **Next 04 → 服装与发型**。下列三个预设会一起设置服装、颜色、鞋、发型和材质，并保留当前动作、表情与镜头。上衣、裤子、发型和配色也能单独改。
+
+| 搭配 | 上装 | 裤型 | 发型 | 材质 |
+| --- | --- | --- | --- | --- |
+| 黑茶燕麦 | 半高领无袖针织衫 `mock-neck` | 高腰中缝直筒裤 `tailored` | 短卷 `curls` | 麂皮植绒 |
+| 象牙墨蓝 | 收腰立领短夹克 `cropped-jacket` | 九分烟管裤 `cigarette` | 偏分 `quiff` | 素烧陶泥 |
+| 酒红乌梅 | 斜襟长袖 `wrap-top` | 微喇裤 `bootcut` | 高丸子头 `topknot` | 柔雾软蜡 |
+
+**膝上压缩短裤**（`compression`）可从下装栏单独选择。默认深青黑 `#112f34`，主色可调。加高的宽腰头和胯部保留纯色，裤口刚好在膝盖上方，后侧略高。两道弧线、04 编号和三道斜纹都限于大腿，不跨髋、膝关节。示例命令为 `node tools/pose-cli.mjs apply --recipe stage-handstand --char felt04 --felt-bottom compression --ground --no-daemon --out out/compression.png`。
+
+另有双丸子头 `twin-buns` 和刺猬头 `spiky`。刺猬头沿用 Next 03 的 126 束尖发，在 04 头皮上重新贴合发根和两侧短发。选择「刺猬头」或使用 `--char felt04 --felt-hair spiky --felt-hair-color brown`，不会切换头型。四种人体材质下的头发都使用毛毡。圆寸 `buzz` 仅保留头皮上的短绒，与散开脏辫共用鬓角和耳上发际线。散开脏辫 `dreads` 沿用 03 的双股编织，发根适配 04。
+
+下例在仓库根目录运行，查看毛毡材质下的支撑动作。
+
+```powershell
+node tools/pose-cli.mjs apply --recipe stage-airchair --char felt04 --felt-top wrap-top --felt-bottom bootcut --felt-hair twin-buns --felt-top-color "#77283d" --felt-bottom-color "#302a34" --felt-mat wool-felt --felt-shoe-style puma-suede --felt-shoe-color black-white --face wink --ground --theme felt-stage --no-daemon --out out/felt04/air.png --inspect out/felt04/air-check.png --spec-out out/felt04/air.json --code-out out/felt04/air.txt
+```
+
+[修身版型](../site/felt04-tailor.js)直接调整闭合表面的截面、衣摆和领口。烟管、直筒和微喇裤从大腿到小腿保持连续轮廓。压缩裤只在表面着色，保留原腿型。毛毡绒毛依照原三角面和重心坐标重新附着。切回原款会从原始顶点恢复。[立体发型](../site/felt04-hair.js)随头骨运动。上述版型没有独立布料、发丝动力学或全身防自碰撞解算，交叉抱膝、手触头发等近距离接触仍需多角度检查。
+
+[肩部](../site/felt04-shoulder.js)按上臂相对肩带的方向调节上臂端面与肩窝，关节位置与 IK 目标不变。[接地](../site/felt04-surface.js)按当前双四元数蒙皮和形变取样，包括鞋底与立体发型，不计装饰绒毛。静态支撑用 `ground:true`，腾空阶段保留原始高度。标准 Flare 使用双侧各自的锁腕高度和扫腿净空修正，源动画保持不变。
+
+Agent 可从 `inspect` 和本地逐帧采样结果的 `fingerTips.left.index` 等字段读取十个指尖的世界坐标，单位为米。该点是末节网格尖端，指腹支撑要看接触面。只覆盖一个手指会保留其他手指的 04 角度。旧文件里为补偿四指弯曲放大而手调的角度需要重新查看。
+
+在仓库根目录运行 `npm run test:felt04` 检查肩部、裤线、发型闭合、鞋底、手型读写与插值、Flare 逐帧接地和工作台导出。运行 `npm run test:fingers` 检查手指面板、CLI 与指根撑地。
+
 ## 标准 Flare 与透视取材
 
 **工作台定稿**　打开 `/?studio=next&char=felt04&anim=flare-arm8legs`。一圈 162 帧（000–161），120 fps。原始 R2 保存在 `site/anim/flare-arm8legs-v3r3.json`。Next 04 通过 [角色适配](../site/felt04-character.js) 修正锁腕、直臂和髋腿轨迹，[工作台](../site/app.js) 将关键帧编辑与底版修正分开。只加载原始 JSON 会漏掉这些修正。
@@ -22,41 +52,14 @@ CLI 用 `node tools/pose-cli.mjs schema --section joints --no-daemon` 检查 `ik
 
 六步 V14 可直接在主线工作台的「动捕」面板打开 `六步-Next04-V14`。本机展示动作库单独保存，已取材时可在副本目录运行 `pose animate styled-六步-V14.json --no-daemon --strip check-v14.png`。原序列为赤脚、低位后撑、左腿伸展和右腿勾脚，首帧左食指为 −52.57°。每秒 30 帧，共 75 帧，F074 直接回到 F000。保留已调好的接地与指根角度。
 
-## V4 工作台现状与完整能力
+## 工作台与 CLI
 
-核心模块：[felt04-character.js](../site/felt04-character.js)（39 部件几何构建、51 骨点映射、GPU 拾取代理与 124 万根 3 层毛丝）、[felt04-hands.js](../site/felt04-hands.js)（30 重叠指节、平顺膝部切片与雕刻脚型场）、[felt04-materials.js](../site/felt04-materials.js)（4 种零接缝融接材质与躯体表皮涂装着色器）、[felt04-accessories.js](../site/felt04-accessories.js)（外置 3D 复古跑鞋与完整 03 漫画表情曲面投影）。
+打开 `/?studio=next&char=felt04`。角色沿用 V4 的作品库、分享码、动作库、动捕运镜、IK、关节限位、实景和透明导出。Next 03 的体型、独立服装、发型库和 18 种画风只用于 03。
 
-- **39 块轻量闭合网格与形体细节（259,688 面，全 Euler=2 水密）**：
-  - 9 块躯干四肢轻量化闭合网格 + 30 块解析光滑椭圆重叠指节；全部 30 个指节与肘膝共用扩展 `light04` 法线融接场，张开修长平整无指尖翘起，握拳四指并齐贴掌、拇指自然横向包覆，并在 V4 工作台完整支持「编辑手指」15 关节聚焦点位交互。
-  - **光滑材质膝部零接痕修形**：通过 `smoothKneeThighSlices` / `smoothKneeShinSlices` 与扩展膝部法线融接场（`r = 62`），在保持 51 mm 深蹲防开缝重叠的前提下，消除 `flocked-suede` / `sculpt-clay` / `soft-wax` 站姿与屈膝时的髌骨下 U 形接痕。
-  - **雕刻解剖轮廓脚型**：`sculptedStudioFootField`（`3.4 mm` 采样）塑造 C2 平滑足缘、自然前掌展开与 5 枚柔和圆润脚趾过渡，站姿平贴地面 `y = 0`。
-- **4 种零接缝融接材质（0 ms 实时切换）**：
-  - `wool-felt`（**手工毛毡**，默认）：温润米白生羊毛底色（`#f5f0e8`）、三通道手工针毡法线/微孔肌理与暖色内部羊毛多散射，配 **124 万根三层 3D 卷曲毛丝**（77% 贴体绒底 + 18% 簇状蓬松层 + 5% 稀疏卷曲长飞毛，按交互/导出自动 LOD，在深色舞台与浅色/透明背景下均保持轻盈毛边）及毛毡颗粒暖腮红。
-  - `flocked-suede`（**麂皮植绒**）：0 毛丝绘制开销、细腻短绒丝绒掠射光，60fps 丝滑。
-  - `sculpt-clay`（**素烧陶泥**）：0 毛丝绘制开销、哑光矿砂微粒与包裹漫反射，重叠区如泥坯手捏融接。
-  - `soft-wax`（**柔雾软蜡**）：0 毛丝绘制开销、磨砂半透蜡质与明暗交界次表面暖色散射。
-- **贴身纯色四件自由混搭、李小龙涂装与外置 3D 球鞋**：
-  - **纯色贴身四件自由混搭（0 ms · 0 穿模 · 0 跨部串色）**：采用与躯体表皮一体的 rest-mm 着色器（含 `uFeltPart` 部件隔离防深蹲/高踢腿串色）——**上装**可选 `none` / `short-sleeve`（圆领短袖）/ `long-sleeve`（圆领长袖），**下装**可选 `none` / `shorts`（膝上短裤）/ `long-pants`（及踝长裤），内置 7 组精选色卡与任意 RGB 调色盘；`wool-felt` 模式下 124 万根 3D 卷曲毛丝同步染成对应纯色并带 ±3 mm 针毡毛边交错。
-  - **经典李小龙功夫连体涂装（`bruce-lee`）**：明黄紧身连体服（立领、前中拉链、肩臂与体侧/腿外贯通黑杠）。
-  - **球鞋与发型**　支持贝壳头、AJ1 低帮、PUMA Suede 和复古跑鞋，可单独调色。头皮可选光头或圆寸。
-- **完整 03 豆豆眼漫画表情系统（`feltFace: "bead"` + `look.face`）**：
-  - 完整移植 Next 03 的 **12 眼型 × 12 嘴型 × 5 眉型 × 12 套快捷预设**，由 `buildFelt04ComicFace` 按 Next 04 真实前脸三角网格精确重心投影贴合（与鼻梁、额头和下颌严丝合缝）。
-  - 在 `wool-felt` 下自动采用亮面黑曜石玻璃珠豆豆眼、暖色毛毡色板、动态眼眉/嘴部飞毛清退与羊毛腮红；在 `flocked-suede` / `sculpt-clay` / `soft-wax` 下自动切换潮玩哑光配色；支持工作台 `[穿搭] [表情]` 页签、一键「素面 / 五官」切换、关键帧换表情、分享码与 CLI。
-- **工作台入口与分享链接**：
-  - 在 `/?studio=next` 左栏「造型 → 人物角色」点击「**Next 04 毛毡**」即可切换，或直接打开 `/?studio=next&char=felt04`（可附加 `&feltMat=...&feltTop=short-sleeve&feltBottom=shorts&feltTopColor=c2483c&feltBottomColor=282e38&feltFace=bead`）。
-  - 完整复用动作库、作品库、分享码、动捕面板（含原视频动态运镜与一键直出成片）、[9 个 3D 实景](ART-AND-SCENES.md)、`transparent` 透明抠图、IK/ROM、2 前脚掌与 30 重叠指节；自动隔离 Next 03 的宽松穿搭、发型、参数化体型与 18 种画风。
-- **CLI 与 Skill 调用**：`apply`、`patch`、`animate` 与 `mocap run` 均支持 `--char felt04`、`--felt-mat`、`--felt-suit <bare|bruce-lee|short-set|long-set>`、`--felt-top`、`--felt-bottom`、`--felt-top-color`、`--felt-bottom-color`、`--felt-shoes <on|off|鞋款ID>`、`--felt-shoe-color`、`--felt-hair <none|buzz>`、`--felt-hair-color`、`--felt-face <none|bead>` 与 `--face <preset>`：
-  ```powershell
-  # 纯色贴身四件自由混搭 + 自由调色 + 漫画表情
-  node tools/pose-cli.mjs apply --recipe stage-airchair --char felt04 --felt-mat wool-felt --felt-top short-sleeve --felt-top-color "#c2483c" --felt-bottom shorts --felt-bottom-color "#282e38" --face laugh --theme felt-stage --ground --no-daemon --out out/felt04-studio/solid.png --inspect out/felt04-studio/check.png
-  # 麂皮植绒 + 李小龙功夫连体 + 3D 跑鞋
-  node tools/pose-cli.mjs apply --recipe stage-airchair --char felt04 --felt-mat flocked-suede --felt-suit bruce-lee --face effort --theme felt-stage --ground --no-daemon --out out/felt04-studio/bruce.png
-  # 连续动画分步图
-  node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --char felt04 --felt-mat wool-felt --felt-suit long-set --felt-top-color "#2f598a" --felt-bottom-color "#1d222b" --face cool --theme felt-stage --strip out/felt04-studio/flip.png --no-daemon
-  # RGB 动捕重定向直接渲染为 Next 04
-  node tools/pose-cli.mjs mocap run "<动捕目录>" --out-dir out/mocap/felt04 --char felt04 --felt-mat soft-wax --felt-suit short-set --face smile --scene felt-stage --qa-only
-  ```
-- **端到端验收测试**：运行 `node tests/felt04-studio.mjs` 验证 39 块水密网格（Euler=2）、4 种材质切换、纯色混搭/李小龙涂装/3D 跑鞋、03 漫画表情、15 关节手指编辑、分享码往返与 CLI `apply`/`animate` 全链路。
+- **人体**　`site/felt04-character.js` 组装 9 块躯干四肢与 30 块重叠指节，使用 51 个骨点。`site/felt04-hands.js` 处理指节、平顺膝部和雕刻脚型。每只手可编辑 15 个指节。面数以 `tests/felt04-studio.mjs` 当次输出为准，该测试检查 39 个闭合部件和总面数低于 30 万的预算。
+- **材质与服装**　`site/felt04-materials.js` 定义人体材质、服装与配色。手工毛毡 `wool-felt` 为默认材质，身体绒毛随衣裤染色。麂皮植绒 `flocked-suede`、素烧陶泥 `sculpt-clay`、柔雾软蜡 `soft-wax` 不绘制身体长绒。发型单独使用毛毡材质。贴身短袖、长袖、短裤、长裤和功夫连体服仍可用。
+- **球鞋与表情**　球鞋有贝壳头、AJ1 低帮、PUMA Suede 和复古跑鞋，材质随人体切换。`--face smile` 等预设开启 03 同款豆豆眼表情，`--felt-face none` 恢复素面。可单独设置眼型、嘴型和眉型。
+- **Agent**　`apply`、`patch`、`animate` 和 `mocap run` 指定 `--char felt04`。先用 `node tools/pose-cli.mjs schema --section look --no-daemon` 查询当前可选值，参数和 JSON 示例见[造型目录](../skills/pose-studio/references/catalog.md)，动捕覆盖规则见[动捕指南](../skills/pose-studio/references/mocap.md)。回放老工程时保留角色、原始关键帧和锁定接触。
 
 ---
 

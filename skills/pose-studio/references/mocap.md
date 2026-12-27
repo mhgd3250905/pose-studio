@@ -59,11 +59,11 @@ node tools/pose-cli.mjs mocap run "F:/path/to/delivery" --out-dir out/mocap/clip
 | `--char <next03\|felt04>` | 指定渲染人物模型（默认 `next03`；传 `felt04` 切换到独立 Next 04 融接素体渲染动捕成片与质检拼图，推荐搭配 `--scene felt-stage`） |
 | `--felt-mat <ID>` | Next 04 专属 4 种零接缝融接材质（`wool-felt` 米白手工毛毡 / `flocked-suede` 麂皮植绒 / `sculpt-clay` 素烧陶泥 / `soft-wax` 柔雾软蜡，传此参数自动启用 `felt04`） |
 | `--felt-suit <ID>` | Next 04 快捷套装（`bare` 素体 / `bruce-lee` 李小龙功夫连体 / `short-set` 短袖短裤 / `long-set` 长袖长裤） |
-| `--felt-top` / `--felt-bottom` | Next 04 贴身纯色四件自由混搭：`--felt-top none\|short-sleeve\|long-sleeve`、`--felt-bottom none\|shorts\|long-pants` |
-| `--felt-top-color` / `--felt-bottom-color` | Next 04 纯色衣裤任意十六进制改色（如 `#c2483c`、`#282e38`），0 穿模且毛毡 3D 飞毛同步染色 |
+| `--felt-top` / `--felt-bottom` | Next 04 贴身款可用 `--felt-top none\|short-sleeve\|long-sleeve` 和 `--felt-bottom none\|shorts\|compression\|long-pants`，膝上压缩短裤用 `--char felt04 --felt-bottom compression`。腰胯纯色，装饰仅在大腿，裤口避开膝窝。其他款式见[造型目录](catalog.md) |
+| `--felt-top-color` / `--felt-bottom-color` | Next 04 衣裤主色用 `#RRGGBB`，毛毡绒毛同步染色。指定压缩裤原色用 `--felt-bottom-color "#112f34"` |
 | `--felt-shoes <on\|off\|ID>` / `--felt-shoe-style <ID>` / `--felt-shoe-color <ID\|#HEX>` | Next 04 经典 3D 球鞋（`shell-toe`/`aj1-low`/`puma-suede`/`retro-runner`）与配色（自动同步本体 4 种融接材质） |
 | `--felt-face <none\|bead>` | Next 04 五官开关（传 `--face` 会自动开启五官） |
-| `--felt-hair <none\|buzz>` / `--felt-hair-color <HEX\|ID>` | Next 04 光头或单色头皮染色圆寸（0 浮层、毛毡 3D 飞毛同步染色） |
+| `--felt-hair <none\|buzz\|spiky\|dreads\|quiff\|curls\|topknot\|twin-buns>` / `--felt-hair-color <HEX\|ID>` | Next 04 发型与发色，四种人体材质下均为毛毡质感。详见[造型目录](catalog.md) |
 | `--face <preset>` | 快捷设置 12 套漫画表情（Next 03 与 Next 04 通用，如 `smile`/`laugh`/`cool`/`effort`） |
 | `--hair <style>` / `--hair-color <ID>` / `--cap <ID\|#HEX>` | Next 03 12 款 3D 发型与帽子快捷设置 |
 | `--art` / `--scene` / `--outfit` / `--top` / `--bottom` / `--footwear` | 直接写入序列顶层 `look`（9 个实景通用，含 `suede-dohyo` 与 `felt-stage`；18 种画风与 Next 03 穿搭作用于 `next03`） |

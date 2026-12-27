@@ -7,7 +7,7 @@
 | ID | 名称 | 说明 |
 |---|---|---|
 | `next03` | Next 03（默认） | 默认可换装连续人体，支持 12 项参数化体型、全套穿搭、发型、表情与 18 种画风 |
-| `felt04` | Next 04 融接素体 | 独立轻量化融接素体（39 闭合部件：9 躯干四肢 + 30 重叠指节，51 骨点，~262k 面，含平滑零接痕膝部与雕刻解剖脚型），支持 4 种专属零接缝融接材质、躯体表皮纯色四件自由混搭与任意改色、零浮层单色头皮染色圆寸、李小龙功夫连体涂装、4 款材质随本体同步的经典 3D 球鞋（贝壳头/AJ1低帮/PUMA Suede/功夫跑鞋）及完整 03 豆豆眼漫画表情系统；完整复用 Studio 动作库、2 前脚掌、30 指节（含 15 关节聚焦编辑）、动捕运镜、9 个 3D 实景（推荐 `suede-dohyo` 与 `felt-stage`）与 `transparent` 透明抠图；自动隔离 Next 03 宽松穿搭/外置长发/体型/18 画风 |
+| `felt04` | Next 04 融接素体 | 39 个闭合部件、51 个骨点。使用独立的四种人体材质、贴身和修身服装、毛毡发型及球鞋。与 03 共用表情、场景和动作。 |
 
 ### Next 04 专属造型字段（`look.*` 与 CLI 快捷参数）
 
@@ -15,17 +15,28 @@
 |---|---|---|
 | `feltMaterial` | `--felt-mat` | `wool-felt`（默认，米白手工针毡羊毛 + 3 层 124 万根卷曲飞毛与暖色腮红）、`flocked-suede`（麂皮植绒）、`sculpt-clay`（素烧陶泥）、`soft-wax`（柔雾软蜡） |
 | `feltSuit` | `--felt-suit` | 快捷预设：`bare`（素体）、`bruce-lee`（李小龙功夫连体，默认配跑鞋与五官）、CLI 另有 `short-set`（短袖短裤）与 `long-set`（长袖长裤） |
-| `feltTop` | `--felt-top` | 贴身纯色上装：`none`、`short-sleeve`（圆领短袖）、`long-sleeve`（圆领长袖） |
-| `feltBottom` | `--felt-bottom` | 贴身纯色下装：`none`、`shorts`（膝上短裤）、`long-pants`（及踝长裤） |
-| `feltTopColor` / `feltBottomColor` | `--felt-top-color` / `--felt-bottom-color` | 任意 `#RRGGBB` 十六进制纯色（如 `#c2483c`、`#282e38`），0 穿模、0 跨部串色、毛毡 3D 飞毛同步染色 |
+| `feltTop` | `--felt-top` | `none`、`short-sleeve`（短袖）、`long-sleeve`（长袖）、`mock-neck`（无袖半高领）、`cropped-jacket`（立领短夹克）、`wrap-top`（斜襟长袖） |
+| `feltBottom` | `--felt-bottom` | `none`、`shorts`（短裤）、`compression`（膝上压缩短裤，默认深青黑）、`long-pants`（贴身长裤）、`cigarette`（烟管）、`tailored`（高腰直筒）、`bootcut`（微喇） |
+| `feltTopColor` / `feltBottomColor` | `--felt-top-color` / `--felt-bottom-color` | 主色用 `#RRGGBB`，毛毡绒毛随衣裤染色，金属扣和滚边保留设计配色 |
 | `feltShoes` | `--felt-shoes` | `true`/`false`（CLI 可传 `on`/`off` 或直接传鞋款 ID）：外置 3D 球鞋开关（含前掌弯折，自动同步本体 4 种融接材质与毛毡 3D 飞毛） |
 | `feltShoeStyle` | `--felt-shoe-style` | 4 款经典鞋型：`shell-toe`（贝壳头）、`aj1-low`（AJ1 低帮板鞋）、`puma-suede`（PUMA Suede B-Boy 宽鞋带）、`retro-runner`（功夫跑鞋） |
 | `feltShoeColor` | `--felt-shoe-color` | 各鞋款 4–6 套经典配色预设（贝壳头：`classic-wb`/`white-red`/`black-gold`/`cream-green`/`white-royal`/`triple-white`；AJ1 低帮：`chicago`/`panda`/`unc`/`bred`/`shadow`/`mocha`；PUMA Suede：`black-white`/`crimson-white`/`royal-white`/`forest-white`/`mocha-gum`/`sakura-cream`；功夫跑鞋：`bruce-yellow`/`classic-wr`/`navy-cream`/`stealth-black`）或任意 `#RRGGBB` 改色 |
 | `feltFace` | `--felt-face` | `none`（极简素面）或 `bead`（开启完整 03 漫画表情；传 `look.face` 或 `--face` 会自动开启） |
-| `feltHair` / `feltHairColor` | `--felt-hair` / `--felt-hair-color` | `none`（光头）或 `buzz`（单色头皮染色圆寸，0 浮层、毛毡飞毛同步染色、避让双耳）；颜色支持 8 预设名或任意 `#RRGGBB` |
+| `feltHair` / `feltHairColor` | `--felt-hair` / `--felt-hair-color` | `none`（光头）、`buzz`（圆寸）、`spiky`（03 移植刺猬头）、`dreads`（散开脏辫）、`quiff`（偏分）、`curls`（短卷）、`topknot`（高丸子头）、`twin-buns`（双丸子头），发色支持 8 个预设或 `#RRGGBB`。人体换材质时发型保留毛毡质感 |
 | `face` | `--face` | 与 Next 03 共用 12 套预设与 `eye`/`mouth`/`brow` 对象组合，见下方[表情 `look.face`](#表情-lookface) |
 
+**膝上压缩短裤**　`--char felt04 --felt-bottom compression` 贴合原有腿型，加高的宽腰头和胯部前后都不走装饰线。裤口刚好在膝盖上方，后侧略高，避开膝窝。每条裤腿各有一道银灰弧线，04 编号和三道斜纹分列两腿，图案都留在大腿上。
+
+新建造型时默认深青黑。沿用已有工程时，可用 `--felt-bottom-color "#112f34"` 指定原色。以下是可合入姿势或动画工程的造型片段，保留其余 `look` 字段。
+
+```json
+{"look":{"character":"felt04","feltBottom":"compression","feltBottomColor":"#112f34"}}
+```
+
 ```powershell
+# Next 04 膝上压缩短裤，使用默认深青黑
+node tools/pose-cli.mjs apply --recipe studio-stand --char felt04 --felt-mat soft-wax --felt-top none --felt-bottom compression --felt-hair spiky --face smile --ground --no-daemon --out out/felt04/compression.png --spec-out out/felt04/compression.json
+
 # Next 04 纯色贴身混搭 + 自由配色 + 漫画表情
 node tools/pose-cli.mjs apply --recipe stage-airchair --char felt04 --felt-mat wool-felt --felt-top short-sleeve --felt-top-color "#c2483c" --felt-bottom shorts --felt-bottom-color "#282e38" --face laugh --theme felt-stage --ground --no-daemon --out out/demo/felt04-solid.png
 # Next 04 麂皮植绒 + 李小龙功夫连体 + 3D 跑鞋
@@ -34,9 +45,14 @@ node tools/pose-cli.mjs apply --recipe stage-airchair --char felt04 --felt-mat f
 node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --char felt04 --felt-mat wool-felt --felt-suit long-set --felt-top-color "#2f598a" --felt-bottom-color "#1d222b" --face cool --theme felt-stage --strip out/demo/felt04-flip.png --no-daemon
 ```
 
+### Next 03 造型示例
+
+以下 `wardrobe` 和 `hair` 字段用于 Next 03。Next 04 使用上表的 `feltTop`、`feltBottom` 和 `feltHair`。
+
 ```json
 {
   "look": {
+    "character": "next03",
     "art": "court-ink",
     "bodyShape": { "preset": "petite", "headSize": -8 },
     "scene": "dancehall",
@@ -175,6 +191,8 @@ Next 03 全部专用单品（推荐街头叠穿可直接覆盖 `top` / `bottom`�
 | `impact` | 冲击 24mm | 56° | 人物锐利、四周径向冲刺感，适合定格与发力动作 |
 
 ## 发型与发色
+
+本节的 `look.hair` 用于 Next 03。Next 04 用 `look.feltHair` 和 `look.feltHairColor`，不提供 `afro`。
 
 - `look.hair.style` 可选 `spiky` 刺猬头、`buzz` 圆寸、`mid` 中分短发、`wolf` 狼尾碎发、`slick` 微分背头、`dreads` 散开脏辫、`afro` 爆炸头、`bun` 潮流丸子头、`curly` 蓬松微卷、`ekko` 侧扫脏辫、`cap` 街头棒球帽、`beanie` 毛线帽或 `none` 无发型。
 - `look.hair.color` 可选 `black` 酷黑、`brown` 暖棕、`blonde` 亚麻金、`silver` 银白、`navy` 深蓝、`wine` 酒红、`ashgreen` 雾灰绿、`pink` 樱花粉。

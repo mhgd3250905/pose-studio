@@ -125,15 +125,23 @@ export function weights(rig,geometry,pile=false){
       else bind(side.knee,side.heel,1-smooth(y-.15*z,35,129));
     }else if(owner)bind(owner);
     else if(segmented&&y>=1215){
-      // Start the turn low at the centre, leaving the shoulder tips
-      // on their own clavicles. Feather the last part into the jaw.
-      if(y>=1540)bind(neck,head,smooth(y+.16*z,1523,1610));
-      else{
+      // The chin projects well below the head pivot. Finish blending under
+      // the jaw so the face and its surface rotate together. Spread the bend
+      // down the throat and finish below the occiput. A higher cutoff
+      // pulls a dent into the skull when the head pitches or turns.
+      if(y>=1490){
+        const back=smooth(y,1505,1600);
+        const front=smooth(y,1490,1580-.58*z);
+        const skull=back+(front-back)*smooth(z,-70,55);
+        if(y>=1540)bind(neck,head,skull);
+        else{
+          const rise=smooth(y,1405,1523)*(1-smooth(x,52,114));
+          bind(chest,neck,rise*(1-skull),head,rise*skull);
+        }
+      }else{
         const collar=smooth(x,65,164)*smooth(y,1250,1410)*(1-smooth(y,1460,1490));
         const rise=smooth(y,1405,1523)*(1-smooth(x,52,114));
-        const skull=smooth(y+.16*z,1523,1610);
-        if(y>=1506)bind(chest,neck,rise*(1-skull),head,rise*skull);
-        else bind(chest,neck,rise*(1-collar),side.collar,collar);
+        bind(chest,neck,rise*(1-collar),side.collar,collar);
       }
     }else if(y>1490){
       if(y>=1520)bind(neck,head,smooth(y+.16*z,1523,1610));

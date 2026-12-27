@@ -6,7 +6,7 @@ import {createRig,weights} from './articulation.js';
 // One deformation for the surface, the shadow caster and each strand root.
 // Dual quaternions preserve cross sections under twist. Blend in a little
 // linear skinning where limbs fold so the inner side can compress.
-function shaderSource(rig,split,hips,segmented){
+function shaderSource(rig,split,hips,segmented,corrective){
   const count=rig.joints.length;
   return `${split?'#define SPLIT_SHOULDER':''}
     ${hips?'#define SPLIT_HIP':''}
@@ -112,11 +112,13 @@ function shaderSource(rig,split,hips,segmented){
       return normalize(mix(n,nap,weight*smoothstep(-.25,.26,dot(n,nap))));
     }
     #endif
+    ${corrective?.source ?? ''}
     void pose04(inout vec3 p,inout vec3 n){
       #ifdef SPLIT_SHOULDER
         vec3 rest=p;
       #endif
       ivec3 id=ivec3(joints04);
+      ${corrective?.apply ?? ''}
       vec3 w=vec3(1.-blend04.x-blend04.y,blend04);
       vec4 a=real04[id.x],b=real04[id.y],c=real04[id.z];
       vec4 u=dual04[id.x],v=dual04[id.y],h=dual04[id.z];
@@ -176,6 +178,7 @@ function shaderSource(rig,split,hips,segmented){
           float flank=low*(1.-.56*along);
           float slope=delta.y*(1.-(.94-.21*low)*along);
           vec3 nap=vec3(side*(.19+.005*delta.x+.56*flank),slope/58.,delta.z/64.);
+          ${corrective?.normal ?? ''}
           vec3 napNormal=turn04(collar,nap*inversesqrt(max(dot(nap,nap),.0001)));
           n=normalize(mix(n,napNormal,blend*smoothstep(-.4,.24,dot(n,napNormal))));
         }
@@ -184,12 +187,14 @@ function shaderSource(rig,split,hips,segmented){
   `;
 }
 
-export function bindStudy(model, makeLight = jointLight){
+export function bindStudy(model, makeLight = jointLight, makeCorrective){
   const rig=createRig();
   const {segmented}=model.userData;
-  const header=shaderSource(rig,model.userData.split,false,segmented);
-  const hipHeader=model.userData.hips?shaderSource(rig,true,true,segmented):null;
+  const corrective=makeCorrective?.(rig);
+  const header=shaderSource(rig,model.userData.split,false,segmented,corrective);
+  const hipHeader=model.userData.hips?shaderSource(rig,true,true,segmented,corrective):null;
   const uniforms={real04:{value:rig.rotations},dual04:{value:rig.duals}};
+  if(corrective)Object.assign(uniforms,corrective.uniforms);
   if(model.userData.hips){
     const left=new T.Vector3(),right=new T.Vector3();
     uniforms.seatLeft04={value:left};

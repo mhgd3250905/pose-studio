@@ -1,6 +1,6 @@
 # Pose Studio V4 · 姿势摆放
 
-**后续人体研发重点为 [Next 04 融接素体](docs/FELT04.md)。** 在「造型 → 人物角色」切换到 Next 04 毛毡，或打开 `/?studio=next&char=felt04`。日常默认人体仍为 Next 03。R89 独立调试页仍保留在[全身站姿](http://127.0.0.1:8994/felt04/standing.html?joints=split)和[深蹲侧面](http://127.0.0.1:8994/felt04/standing.html?joints=split&pose=squat)（`node tools/studio-server.mjs site 8994`）。
+**[R94 · Next 04 融接素体](docs/FELT04.md)**　从「造型 → 人物角色」切换到 Next 04 毛毡，或打开 `/?studio=next&char=felt04`。在「服装与发型」里选膝上压缩短裤、修身套装或毛毡发型。Agent 用 `--char felt04 --felt-bottom compression` 调用压缩裤，详见[造型字段与示例](skills/pose-studio/references/catalog.md)。
 
 **标准托马斯全旋**　打开 `/?studio=next&char=felt04&anim=flare-arm8legs`。制作视频时先看[标准 Flare 与透视取材](docs/FELT04.md#标准-flare-与透视取材)，避免把原始 R2 或试片当作定稿。
 
@@ -40,6 +40,7 @@ V4 的浏览器作品库、草稿、设置和备份与经典版分开存放。�
 
 日常制作使用 V4。为复查旧姿势保留 `/?studio=classic`，其默认人体是关节 r3（`body=v6j`）。`?body=v5` 供 V5 兼容核对。修改共享骨架或姿势格式时，复查旧分享码和导出。旧版仍可选炭笔素描、画风底图和祖安底城。
 
+- R89 独立调试页仍保留在[全身站姿](http://127.0.0.1:8994/felt04/standing.html?joints=split)和[深蹲侧面](http://127.0.0.1:8994/felt04/standing.html?joints=split&pose=squat)（`node tools/studio-server.mjs site 8994`）。这里用于几何对照，日常验收使用工作台。
 - [Next 01](docs/NEXT-BODY.md) 和 [Next 02](docs/NEXT-02.md) 是早期人体方案。[关节 r3 手册](docs/RUNBOOK.md) 与[大文件存档](docs/ARTIFACTS.md) 只记录当时的流程和资产。
 - [2026-12-07 交接快照](docs/handoff/hark-sk/README.md)、[早期工具版说明](docs/v4/RELEASE.md) 和 [v4r3 界面设计](docs/v4/UI-REDESIGN.md) 供回查。旧快照中的部署指示、默认模型和待办按当时版本理解。
 
@@ -52,7 +53,8 @@ site/            离线应用和在线编辑器共用资源。静态托管只用
   studio.js（V4 工作台） studio-state.js（新版状态与兼容入口） studio*.css（工作台布局） mocap-panel.js（本地动捕工程导入、优化、运镜切换与直出成片）
   index.html  app.js（主逻辑） lib.js（姿势库/草稿/本机目录同步） store.js（IndexedDB/本地目录存储） ui.js（界面组件） mobile.js（触屏模式）
   body-shape.js（Next 03 参数化体型与 Pin-Height） cloth-contact.js（可更新三角形 BVH 碰撞代理） garment-fit.js（22 mm 格网迁移与 40 mm 保褶防穿模） layer-ao.js（体素层间接触阴影 AO） vrm-character.js、vrm-store.js（VRoid VRM 1.0 导入与骨骼映射）
-  felt04-character.js、felt04-hands.js、felt04-materials.js、felt04-accessories.js（Next 04 独立融接素体：39 闭合部件、平滑膝部/雕刻脚型、4 零接缝材质、纯色贴身四件与李小龙涂装、3D 跑鞋与 03 漫画表情曲面投影） felt04/（Next 04 几何场、骨架与 R89 独立调试页）
+  felt04-character.js（Next 04 角色入口） felt04-shoulder.js、felt04-surface.js（肩部形变和表面接地）
+  felt04-materials.js、felt04-tailor.js、felt04-hair.js、felt04-accessories.js（材质、服装、毛毡发型、球鞋与表情） felt04/（Next 04 几何场、骨架与 R89 独立调试页）
   art-catalog.js（画风目录） art-primitives.js（共享风格化 GLSL 原语） art-media.js、art-summer.js、art-court.js、toon*.js（按固定 ART_STYLE 编号编译画风） face-expr.js（12×12×5 豆豆眼漫画表情 3D 构造与目录） ssoutline.js（HalfFloat/MSAA、屏幕空间描边/无外框内部墨线/G-Buffer 衣缝/景深与笔触后期） photo-scenes.js、photo-stages.js、stage-graffiti.js、stage-felt.js、stage-suede-dohyo.js（9 套 3D 实时场景、街舞/嘻哈涂鸦/毛毡展台、4K 棚拍与接触硬化投影） fx.js（特效） style.css  seed-assets.json（种子姿势）
   anim/          底版动画 JSON（基础姿态、托马斯全旋各版本、Breaking 定格）
   model/         人体模型 GLB（新版默认 wardrobe/body-next3，旧版默认 coach-v6j，coach-v3r3-wristfix 为 V5），独立换装在 wardrobe/，发型在 hair-v5.glb
@@ -105,7 +107,8 @@ node tools/pose-cli.mjs mocap inspect "F:/path/to/delivery"
 npm install
 npx playwright install chromium      # Linux 缺系统库时：npx playwright install --with-deps chromium
 node tests/workbench.mjs                  # V4 桌面和手机视口、作品库、导出与恢复
-node tests/felt04-studio.mjs              # Next 04 融接素体：39 闭合部件、4 材质、纯色穿搭、03 表情、15 关节手指编辑与 CLI 全链路
+npm run test:felt04                       # Next 04 运动版型、发型、肩部、接地、工作台与 CLI
+npm run test:fingers                      # 手指面板、CLI 手型编辑与指根撑地
 node tests/felt04-segments.mjs            # Next 04 R89 独立调试几何闭合、权重与落地回归
 node tests/next03-drafts.mjs              # 本地主线草稿隔离与旧草稿兼容
 node tests/body-shape-and-cloth-fit.mjs   # Next 03 参数化体型、锁定身高、BVH 防穿模与 Layer AO

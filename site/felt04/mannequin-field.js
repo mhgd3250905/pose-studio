@@ -188,6 +188,9 @@ export function makeSlices(part='whole'){
     const calf=bell((y-351)/78),patella=bell((y-492)/28);
     const quad=bell((y-672)/125),shin=bell((y-341)/129),inner=bell((y-558)/44);
     const triceps=bell((y-1260)/78),deltoid=bell((y-1375)/56);
+    // Ease the occiput into the nape in mm. Keep the existing jaw and ear profile.
+    const occiput=(11*bell((y-1578)/22)-2*bell((y-1639)/24))*ease(1690,1650,y);
+    const nape=32*ease(1520,1555,y)*ease(1632,1580,y);
     return (x,z)=>{
       let dist=200;
       if(!armOnly&&!freeHips&&y<1110&&x<225){
@@ -234,7 +237,10 @@ export function makeSlices(part='whole'){
         }
         dist=armOnly?side:join(dist,side,7+37*atShoulder);
       }
-      if(!armOnly&&y>=1510&&x<132)dist=join(dist,headField(x/1.055,y+23,z-5),20);
+      if(!armOnly&&y>=1510&&x<132){
+        const rear=ease(-18,-54,z)*ease(69,26,Math.abs(x));
+        dist=join(dist,headField(x/1.055,y+23,z-5+rear*occiput),20+rear*nape);
+      }
       return dist;
     };
   };

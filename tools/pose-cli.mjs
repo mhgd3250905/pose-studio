@@ -27,6 +27,8 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { readStudioFile, studioCode } from '../site/studio-files.js';
 
+import { FELT04_TOP_IDS, FELT04_BOTTOM_IDS, FELT04_BOTTOM_MAP, FELT04_HAIR_IDS } from '../site/felt04-materials.js';
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
@@ -438,7 +440,7 @@ function parseCliArgs(argv) {
     const ft = String(flags['felt-top']).toLowerCase();
     const tAlias = { short:'short-sleeve', tee:'short-sleeve', tshirt:'short-sleeve', 't-shirt':'short-sleeve', ss:'short-sleeve', long:'long-sleeve', ls:'long-sleeve', off:'none', bare:'none' };
     const norm = tAlias[ft] || ft;
-    if (!['none','short-sleeve','long-sleeve'].includes(norm)) throw new Error(`--felt-top 无效: ${flags['felt-top']}，可选 none、short-sleeve、long-sleeve`);
+    if (!FELT04_TOP_IDS.includes(norm)) throw new Error(`--felt-top 无效: ${flags['felt-top']}，可选 ${FELT04_TOP_IDS.join('、')}`);
     if (flags.char === 'next03') throw new Error('--felt-top 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
     flags['felt-top'] = norm;
     if (!flags.char && cmd !== 'patch') flags.char = 'felt04';
@@ -448,7 +450,7 @@ function parseCliArgs(argv) {
     const fb = String(flags['felt-bottom']).toLowerCase();
     const bAlias = { short:'shorts', half:'shorts', long:'long-pants', pants:'long-pants', trousers:'long-pants', off:'none', bare:'none' };
     const norm = bAlias[fb] || fb;
-    if (!['none','shorts','long-pants'].includes(norm)) throw new Error(`--felt-bottom 无效: ${flags['felt-bottom']}，可选 none、shorts、long-pants`);
+    if (!FELT04_BOTTOM_IDS.includes(norm)) throw new Error(`--felt-bottom 无效: ${flags['felt-bottom']}，可选 ${FELT04_BOTTOM_IDS.join('、')}`);
     if (flags.char === 'next03') throw new Error('--felt-bottom 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
     flags['felt-bottom'] = norm;
     if (!flags.char && cmd !== 'patch') flags.char = 'felt04';
@@ -519,7 +521,7 @@ function parseCliArgs(argv) {
     const fh = String(flags['felt-hair']).toLowerCase();
     const hAlias = { bald:'none', off:'none', '0':'none', false:'none', crew:'buzz', short:'buzz', on:'buzz', '1':'buzz', true:'buzz' };
     const norm = hAlias[fh] || fh;
-    if (!['none','buzz'].includes(norm)) throw new Error(`--felt-hair 无效: ${flags['felt-hair']}，可选 none（光头）、buzz（圆寸头皮染色）`);
+    if (!FELT04_HAIR_IDS.includes(norm)) throw new Error(`--felt-hair 无效: ${flags['felt-hair']}，可选 ${FELT04_HAIR_IDS.join('、')}`);
     if (flags.char === 'next03') throw new Error('--felt-hair 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
     flags['felt-hair'] = norm;
     if (!flags.char && cmd !== 'patch') flags.char = 'felt04';
@@ -733,7 +735,7 @@ function addBodyFlags(spec, flags) {
   }
   if (flags.hair || flags['hair-color'] || flags.cap) {
     if (flags.char === 'felt04') {
-      if (flags.hair === 'buzz' || flags.hair === 'none') out = mergeSpec(out, { look: { feltHair: flags.hair } });
+      if (FELT04_HAIR_IDS.includes(flags.hair)) out = mergeSpec(out, { look: { feltHair: flags.hair } });
       if (flags['hair-color']) out = mergeSpec(out, { look: { feltHairColor: flags['hair-color'] } });
     } else {
       out = mergeSpec(out, { look: { hair: {
@@ -929,6 +931,9 @@ function summarizeSchema(desc, section = 'summary') {
   };
 }
 
+const compression = FELT04_BOTTOM_MAP.compression;
+const compressionHelp = `${compression.name}，默认深青黑 ${compression.defaultColor}。${compression.sub}`;
+
 function printHelp() {
   console.log(`Pose Studio V4 · Next 03 / Next 04   node tools/pose-cli.mjs <命令> [选项]
 
@@ -945,9 +950,10 @@ function printHelp() {
   --char next03|felt04          切换人体模型（默认 next03；felt04 为独立 Next 04 融接素体，复用动作库/动捕/运镜/表情/9 个实景）
   --felt-mat <ID>               Next 04 专属 4 种零接缝融接材质：wool-felt（默认，米白针毡羊毛+卷曲飞毛）| flocked-suede | sculpt-clay | soft-wax
   --felt-suit <bare|bruce-lee|short-set|long-set>   Next 04 快捷套装（bare 素体，bruce-lee 功夫连体，short-set 短袖短裤，long-set 长袖长裤）
-  --felt-top <none|short-sleeve|long-sleeve> --felt-bottom <none|shorts|long-pants>   Next 04 纯色贴身四件自由混搭（0 穿模、毛丝同步染色）
-  --felt-top-color <#RRGGBB> --felt-bottom-color <#RRGGBB>   Next 04 纯色上装/下装任意十六进制改色
-  --felt-hair <none|buzz> [--felt-hair-color <#RRGGBB|颜色名>] Next 04 光头 / 单色头皮染色圆寸（0 浮层、毛毡飞毛同步染色）
+  --felt-top <none|short-sleeve|long-sleeve|mock-neck|cropped-jacket|wrap-top> --felt-bottom <${FELT04_BOTTOM_IDS.join('|')}>   Next 04 贴身及修身时装混搭
+  --felt-bottom compression     ${compressionHelp}
+  --felt-top-color <#RRGGBB> --felt-bottom-color <#RRGGBB>   Next 04 上装/下装主色
+  --felt-hair <none|buzz|spiky|dreads|quiff|curls|topknot|twin-buns> [--felt-hair-color <#RRGGBB|颜色名>] Next 04 光头、圆寸及立体发型，四种人体材质下发型均为毛毡
   --felt-shoes <on|off|鞋款ID>  Next 04 外置 3D 球鞋开关（也可直接传 shell-toe|aj1-low|puma-suede|retro-runner）
   --felt-shoe-style <ID>        Next 04 经典球鞋款式（材质随本体自动同步）：shell-toe（贝壳头）| aj1-low（AJ1低帮）| puma-suede（PUMA Suede）| retro-runner（功夫跑鞋）
   --felt-shoe-color <ID|#HEX>   Next 04 球鞋多配色预设（如 classic-wb/chicago/panda/unc/bred/black-white/crimson-white/mocha-gum）或任意 #RRGGBB 改色
@@ -991,6 +997,7 @@ function printHelp() {
 
   node tools/pose-cli.mjs apply --recipe studio-stand --head-size -8 --no-daemon --out out/stand.png --inspect out/check.png
   node tools/pose-cli.mjs apply --recipe vinyl-toy-puffer --art vinyl-toy --no-daemon --out out/toy.png
+  node tools/pose-cli.mjs apply --recipe studio-stand --char felt04 --felt-mat soft-wax --felt-top none --felt-bottom compression --felt-hair spiky --face smile --ground --no-daemon --out out/felt04/compression.png --spec-out out/felt04/compression.json
   node tools/pose-cli.mjs apply --recipe stage-airchair --char felt04 --felt-mat wool-felt --felt-top short-sleeve --felt-top-color "#c2483c" --felt-bottom shorts --felt-bottom-color "#282e38" --face laugh --theme felt-stage --ground --no-daemon --out out/felt04-solid.png
   node tools/pose-cli.mjs apply --recipe stage-airchair --char felt04 --felt-mat flocked-suede --felt-suit bruce-lee --face effort --theme felt-stage --ground --no-daemon --out out/felt04-bruce.png
   node tools/pose-cli.mjs animate skills/pose-studio/references/webster-flip.json --char felt04 --felt-mat wool-felt --felt-suit long-set --felt-top-color "#2f598a" --felt-bottom-color "#1d222b" --face cool --theme felt-stage --no-daemon --strip out/felt04-flip.png
@@ -1020,10 +1027,11 @@ function printMocapHelp() {
       --char <next03|felt04>  指定渲染人物模型（默认 next03；felt04 为独立 Next 04 融接素体）
       --felt-mat <ID>         Next 04 专属融接材质（wool-felt|flocked-suede|sculpt-clay|soft-wax）
       --felt-suit <ID>        Next 04 快捷套装（bare|bruce-lee|short-set|long-set）
-      --felt-top <ID>         Next 04 贴身纯色上装（none|short-sleeve|long-sleeve）
-      --felt-bottom <ID>      Next 04 贴身纯色下装（none|shorts|long-pants）
-      --felt-top-color <HEX> / --felt-bottom-color <HEX>   Next 04 纯色衣裤任意改色（如 #c2483c）
-      --felt-hair <none|buzz> / --felt-hair-color <HEX|ID> Next 04 光头或单色头皮染色圆寸（0 浮层）
+      --felt-top <ID>         Next 04 上装（none|short-sleeve|long-sleeve|mock-neck|cropped-jacket|wrap-top）
+      --felt-bottom <ID>      Next 04 下装（${FELT04_BOTTOM_IDS.join('|')}）
+      --felt-bottom compression  ${compressionHelp}
+      --felt-top-color <HEX> / --felt-bottom-color <HEX>   Next 04 上装/下装主色（如 #c2483c）
+      --felt-hair <none|buzz|spiky|dreads|quiff|curls|topknot|twin-buns> / --felt-hair-color <HEX|ID> Next 04 光头、圆寸及立体发型，四种人体材质下发型均为毛毡
       --felt-shoes <on|off|ID> Next 04 外置 3D 球鞋开关（或直接传 shell-toe|aj1-low|puma-suede|retro-runner）
       --felt-shoe-style <ID>  Next 04 经典球鞋款式（材质随本体自动同步）：shell-toe|aj1-low|puma-suede|retro-runner
       --felt-shoe-color <ID>  Next 04 球鞋配色预设（如 classic-wb/chicago/panda/crimson-white）或 #RRGGBB 改色
@@ -1130,7 +1138,7 @@ async function runMocapCommand(argv) {
     const ft = String(flags['felt-top']).toLowerCase();
     const tAlias = { short:'short-sleeve', tee:'short-sleeve', tshirt:'short-sleeve', 't-shirt':'short-sleeve', ss:'short-sleeve', long:'long-sleeve', ls:'long-sleeve', off:'none', bare:'none' };
     const norm = tAlias[ft] || ft;
-    if (!['none','short-sleeve','long-sleeve'].includes(norm)) throw new Error(`--felt-top 无效: ${flags['felt-top']}，可选 none、short-sleeve、long-sleeve`);
+    if (!FELT04_TOP_IDS.includes(norm)) throw new Error(`--felt-top 无效: ${flags['felt-top']}，可选 ${FELT04_TOP_IDS.join('、')}`);
     if (flags.char === 'next03') throw new Error('--felt-top 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
     flags['felt-top'] = norm;
     if (!flags.char) flags.char = 'felt04';
@@ -1139,7 +1147,7 @@ async function runMocapCommand(argv) {
     const fb = String(flags['felt-bottom']).toLowerCase();
     const bAlias = { short:'shorts', half:'shorts', long:'long-pants', pants:'long-pants', trousers:'long-pants', off:'none', bare:'none' };
     const norm = bAlias[fb] || fb;
-    if (!['none','shorts','long-pants'].includes(norm)) throw new Error(`--felt-bottom 无效: ${flags['felt-bottom']}，可选 none、shorts、long-pants`);
+    if (!FELT04_BOTTOM_IDS.includes(norm)) throw new Error(`--felt-bottom 无效: ${flags['felt-bottom']}，可选 ${FELT04_BOTTOM_IDS.join('、')}`);
     if (flags.char === 'next03') throw new Error('--felt-bottom 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
     flags['felt-bottom'] = norm;
     if (!flags.char) flags.char = 'felt04';
@@ -1205,7 +1213,7 @@ async function runMocapCommand(argv) {
     const fh = String(flags['felt-hair']).toLowerCase();
     const hAlias = { bald:'none', off:'none', '0':'none', false:'none', crew:'buzz', short:'buzz', on:'buzz', '1':'buzz', true:'buzz' };
     const norm = hAlias[fh] || fh;
-    if (!['none', 'buzz'].includes(norm)) throw new Error(`--felt-hair 无效: ${flags['felt-hair']}，可选 none、buzz`);
+    if (!FELT04_HAIR_IDS.includes(norm)) throw new Error(`--felt-hair 无效: ${flags['felt-hair']}，可选 ${FELT04_HAIR_IDS.join('、')}`);
     if (flags.char === 'next03') throw new Error('--felt-hair 仅用于 Next 04（--char felt04），不能与 --char next03 同用');
     flags['felt-hair'] = norm;
     if (!flags.char) flags.char = 'felt04';
@@ -1287,7 +1295,7 @@ async function runMocapCommand(argv) {
     if (flags.face) mergedLook.face = flags.face;
     if (flags.hair || flags['hair-color'] || flags.cap) {
       if (flags.char === 'felt04') {
-        if (flags.hair === 'buzz' || flags.hair === 'none') mergedLook.feltHair = flags.hair;
+        if (FELT04_HAIR_IDS.includes(flags.hair)) mergedLook.feltHair = flags.hair;
         if (flags['hair-color']) mergedLook.feltHairColor = flags['hair-color'];
       } else {
         mergedLook.hair = {
@@ -1393,6 +1401,7 @@ function summarizeReport(report, webBaseUrl) {
     moved: report.moved,
     hands: report.hands,
     fingers: report.fingers,
+    fingerTips: report.fingerTips,
     scapula03: report.scapula03,
     camera: report.camera,
     world: report.world,

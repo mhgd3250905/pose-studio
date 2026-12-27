@@ -41,19 +41,23 @@ const gripPalm = {
   thumb:[-5.34,-9,-4.48,21.39], index:[5,-5,-5,5.97], middle:[-3.58,-4.93,-1.67,-.33],
   ring:[-5.23,-7.87,1.7,-2.24], pinky:[6.66,-6.78,2.56,-1.62],
 };
-export function levels(pose) {
+export function levels(pose, closed=fist) {
   let grip=0, spread=0, sum=0;
   digits.forEach((d,i)=>{
-    if (i) grip+=pose[d][0]/fist[d][0]/4;
+    if (i) grip+=pose[d][0]/closed[d][0]/4;
     spread+=pose[d][3]*fan[i];
     sum+=fan[i]**2;
   });
   return {grip:MathUtils.clamp(grip,0,1),spread:MathUtils.clamp(spread/sum,0,1)};
 }
-export function adjust(pose, control, value) {
+export function adjust(pose, control, value, closed=fist) {
+  const previous = levels(pose,closed).grip;
   return angles(digits.map((d,i)=>pose[d].map((v,j)=>{
     if (control === 'spread') return j===3 ? Math.round(fan[i]*value) : v;
-    return j===3 ? v : Math.round(fist[d][j]*value);
+    // Only add the change in the calibrated fist's spread. Preserve any
+    // independent spread the user applied before changing the grip.
+    if (j===3) return MathUtils.clamp(v + closed[d][j]*(value-previous),...limits[d][j]);
+    return closed===fist ? Math.round(closed[d][j]*value) : closed[d][j]*value;
   })));
 }
 export function interpolate(a,b,t) {

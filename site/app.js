@@ -23,7 +23,7 @@ import { createCameraRig, LENS_CATALOG, LENS_MAP, DEFAULT_LENS_ID } from './came
 import { createAgentWorld, worldSchema } from './agent-world.js';
 import { createCameraTrack, cameraTrackSchema } from './camera-track.js';
 import {
-  FELT04_MATERIALS, FELT04_MAT_IDS, FELT04_MAT_MAP,
+  FELT04_MATERIALS, FELT04_MAT_IDS, FELT04_MAT_MAP, FELT04_LOOKS,
   FELT04_SUITS, FELT04_SUIT_IDS, FELT04_SUIT_MAP,
   FELT04_TOPS, FELT04_TOP_IDS, FELT04_TOP_MAP,
   FELT04_BOTTOMS, FELT04_BOTTOM_IDS, FELT04_BOTTOM_MAP,
@@ -926,7 +926,8 @@ const isHandPreset = preset => typeof preset === 'string' && Object.hasOwn(HAND_
 let fingerRig, fingerPanel, fingerFocus, customFingers = {};
 const currentHand = side => customFingers[side] ? 'custom' : handPose[side];
 const hasHandPose = () => HAND_SIDES.some(side => currentHand(side) !== 'open');
-const fingerAngles = side => customFingers[side] ?? Fingers.poses[handPose[side]];
+const fingerPreset = name => activeChar?.handPresets?.[name] ?? Fingers.poses[name];
+const fingerAngles = side => customFingers[side] ?? fingerPreset(handPose[side]);
 const fingerState = () => Object.keys(customFingers).length ? { fingers: structuredClone(customFingers) } : {};
 const readFingers = () => structuredClone({ left:fingerAngles('left'), right:fingerAngles('right') });
 
@@ -935,7 +936,7 @@ function restoreHandPose(values, fingers = {}) {
   handPose = Object.fromEntries(HAND_SIDES.map(side => [side, isHandPreset(values?.[side]) ? values[side] : 'open']));
   customFingers = {};
   if (fingerRig) for (const side of HAND_SIDES) {
-    const preset = Fingers.poses[handPose[side]];
+    const preset = fingerPreset(handPose[side]);
     if (fingers[side]) {
       const pose = { ...preset, ...fingers[side] };
       if (Fingers.digits.some(d => pose[d].some((v,i)=>v!==preset[d][i]))) customFingers[side] = structuredClone(pose);
@@ -986,9 +987,9 @@ function initFingerEditor() {
   };
   const api = {
     limits:Fingers.limits, presets:HAND_PRESETS, current:currentHand, get:fingerAngles,
-    levels:side=>Fingers.levels(fingerAngles(side)),
+    levels:side=>Fingers.levels(fingerAngles(side),fingerPreset('fist')),
     begin:pushUndo, update, preset:chooseHandPose,
-    grip:(side,v)=>update(side,Fingers.adjust(fingerAngles(side),'grip',v)),
+    grip:(side,v)=>update(side,Fingers.adjust(fingerAngles(side),'grip',v,fingerPreset('fist'))),
     spread:(side,v)=>update(side,Fingers.adjust(fingerAngles(side),'spread',v)),
     mirror(side) {
       pushUndo();
@@ -2485,6 +2486,7 @@ function sampleBody(drawn = false) {
     for (const f of preSkin) try { f(); } catch (e) { }
   }
   bones.pelvis.updateWorldMatrix(true, true);
+  if (activeChar?.sampleSurface04) return activeChar.sampleSurface04(drawn);
   // During a drag, sample the mesh we just drew for the balance overlay.
   // Grounding, export and the settled pose always use every sample.
   const stride = drawn ? 5 : 1;
@@ -2597,6 +2599,7 @@ $('tgHud').onclick = () => { const on = !$('tgHud').classList.contains('on'); $(
 const groundContact = createGroundContact({
   stage, cvs: renderer.domElement, helpers, bones,
   getSamples: () => samples,
+  sampleLimb: wanted => activeChar?.sampleSurface04?.(false, wanted),
   getJIDX: () => JIDX,
   getSelected: () => selected,
   getCamera: () => camera,
@@ -3965,6 +3968,7 @@ function getCharacterInfo() {
     feltBottom: c?.kind === 'felt04' ? (c.feltBottom || feltBottom) : 'none',
     feltTopColor: c?.kind === 'felt04' ? (c.feltTopColor || feltTopColor) : FELT04_DEFAULT_TOP_COLOR,
     feltBottomColor: c?.kind === 'felt04' ? (c.feltBottomColor || feltBottomColor) : FELT04_DEFAULT_BOTTOM_COLOR,
+    feltLooks: FELT04_LOOKS,
     feltTops: FELT04_TOPS,
     feltBottoms: FELT04_BOTTOMS,
     feltTopSwatches: FELT04_TOP_SWATCHES,
@@ -4406,7 +4410,8 @@ let feltSuit = normalizeFelt04Suit(QS.get('feltSuit') || 'bare');
 let feltTop = normalizeFelt04Top(QS.get('feltTop') || 'none');
 let feltBottom = normalizeFelt04Bottom(QS.get('feltBottom') || 'none');
 let feltTopColor = normalizeFelt04Hex(QS.get('feltTopColor'), FELT04_DEFAULT_TOP_COLOR);
-let feltBottomColor = normalizeFelt04Hex(QS.get('feltBottomColor'), FELT04_DEFAULT_BOTTOM_COLOR);
+let feltBottomColor = normalizeFelt04Hex(QS.get('feltBottomColor'),
+  FELT04_BOTTOM_MAP[feltBottom].defaultColor || FELT04_DEFAULT_BOTTOM_COLOR);
 let feltShoeStyle = normalizeFelt04ShoeStyle(QS.get('feltShoeStyle') || FELT04_DEFAULT_SHOE_STYLE);
 let feltShoeColor = resolveFelt04ShoePalette(feltShoeStyle, QS.get('feltShoeColor') || FELT04_SHOE_STYLE_MAP[feltShoeStyle]?.defaultColor).id;
 let feltShoes = QS.has('feltShoes')
@@ -4492,6 +4497,10 @@ function setFeltTop(id, { silent = false } = {}) {
 function setFeltBottom(id, { silent = false } = {}) {
   const next = normalizeFelt04Bottom(id);
   let changed = next !== feltBottom;
+  const previousColor = FELT04_BOTTOM_MAP[feltBottom].defaultColor || FELT04_DEFAULT_BOTTOM_COLOR;
+  if (changed && feltBottomColor === previousColor) {
+    feltBottomColor = FELT04_BOTTOM_MAP[next].defaultColor || FELT04_DEFAULT_BOTTOM_COLOR;
+  }
   feltBottom = next;
   if (next !== 'none' && feltSuit !== 'bare') { feltSuit = 'bare'; changed = true; }
   applyFelt04AppearanceToChar(activeChar);
@@ -4502,7 +4511,21 @@ function setFeltBottom(id, { silent = false } = {}) {
 }
 function setFeltOutfitPreset(presetId, { silent = false } = {}) {
   let changed = false;
-  if (presetId === 'short-set') {
+  const look = FELT04_LOOKS.find(item => item.id === presetId);
+  if (look) {
+    feltSuit = 'bare';
+    feltTop = look.top;
+    feltBottom = look.bottom;
+    feltTopColor = look.topColor;
+    feltBottomColor = look.bottomColor;
+    feltHair = look.hair;
+    feltHairColor = look.hairColor;
+    feltShoes = true;
+    feltShoeStyle = look.shoeStyle;
+    feltShoeColor = look.shoeColor;
+    feltMaterial = look.material;
+    changed = true;
+  } else if (presetId === 'short-set') {
     if (feltSuit !== 'bare') { feltSuit = 'bare'; changed = true; }
     if (feltTop !== 'short-sleeve') { feltTop = 'short-sleeve'; changed = true; }
     if (feltBottom !== 'shorts') { feltBottom = 'shorts'; changed = true; }
@@ -4606,8 +4629,8 @@ function setFeltFace(id, { silent = false } = {}) {
 function setFeltHair(id, { silent = false } = {}) {
   const next = normalizeFelt04Hair(id);
   const changed = next !== feltHair;
-  feltHair = next;
   if (activeChar?.kind === 'felt04') activeChar.setHair?.(next);
+  feltHair = next;
   dispatchEvent(new CustomEvent('ps-character', { detail: getCharacterInfo() }));
   invalidateStage();
   if (!silent && changed) onLookChange();
@@ -4650,7 +4673,11 @@ async function activateFelt04({ preservePose = true, persistActive = true, silen
   vrmBusy = true;
   try {
     const { loadFelt04Character } = await loadFelt04Mod();
-    const feltChar = await loadFelt04Character({ renderer, rawRender, nativePelvisRest });
+    // Use only the 03 locks. The cropped sides follow the 04 scalp.
+    const locks03 = style => toonCtrl?.hairGroup?.children.find(m =>
+      m.userData.hairStyle === style && m.userData.region === 'street')?.geometry;
+    const feltChar = await loadFelt04Character({ renderer, rawRender, nativePelvisRest,
+      spikes03: locks03('spiky'), dreads03: locks03('dreads') });
     applyFelt04AppearanceToChar(feltChar);
     const ref = { kind: 'felt04', id: 'felt04', name: feltChar.name, mappingVersion: feltChar.mappingVersion || 2 };
     await switchCharacter(feltChar, { ref, preservePose, persistActive, silent });
@@ -6018,12 +6045,12 @@ function agentDescribe() {
     ...(isNextStudio ? { studio: 'next', body: nextBody, character: activeChar?.kind === 'felt04' ? 'felt04' : 'next03',
       characters: [
         { id: 'next03', name: 'Next 03', default: true, note: '默认可换装人体，支持体型、发型、表情与 18 种画风' },
-        { id: 'felt04', name: 'Next 04 毛毡', independent: true, note: '独立融接素体（39 闭合部件：9 躯干四肢 + 30 重叠指节，51 骨点，~262k 轻量网格含平顺膝部与雕刻脚型），支持 4 种零接缝融接材质（wool-felt / flocked-suede / sculpt-clay / soft-wax）、纯色贴身四件自由混搭与任意调色（feltTop/feltBottom/feltTopColor/feltBottomColor）、零接缝头皮染色光头/圆寸与任意调色（feltHair/feltHairColor）、李小龙连体涂装（feltSuit）、4 款材质随本体自动同步的经典 3D 球鞋与多套配色/自由改色（shell-toe 贝壳头 / aj1-low AJ1 低帮 / puma-suede PUMA Suede / retro-runner 功夫跑鞋；feltShoes/feltShoeStyle/feltShoeColor）、完整 03 豆豆眼漫画表情系统（feltFace + look.face）、15 关节聚焦手指编辑、动作库、动捕、运镜、9 个 3D 实景与透明抠图；自动隔离 Next 03 宽松穿搭/外置长发/18 画风/体型' },
+        { id: 'felt04', name: 'Next 04 毛毡', independent: true, note: '独立融接素体（39 闭合部件：9 躯干四肢 + 30 重叠指节，51 骨点，含平顺膝部与雕刻脚型），支持 4 种零接缝融接材质（wool-felt / flocked-suede / sculpt-clay / soft-wax）、膝上压缩短裤 compression 与修身服装自由搭配（feltTop/feltBottom/feltTopColor/feltBottomColor）、光头、圆寸及毛毡立体发型调色（feltHair/feltHairColor）、李小龙连体涂装（feltSuit）、4 款材质随本体自动同步的经典 3D 球鞋与多套配色/自由改色（shell-toe 贝壳头 / aj1-low AJ1 低帮 / puma-suede PUMA Suede / retro-runner 功夫跑鞋；feltShoes/feltShoeStyle/feltShoeColor）、完整 03 豆豆眼漫画表情系统（feltFace + look.face）、15 关节聚焦手指编辑、动作库、动捕、运镜、9 个 3D 实景与透明抠图；自动隔离 Next 03 宽松穿搭/外置长发/18 画风/体型' },
       ],
       feltMaterials: FELT04_MATERIALS.map(({ id, name, short, usesPile, sub }) => ({ id, name, short, usesPile, sub })),
       feltSuits: FELT04_SUITS.map(({ id, name, short, defaultShoes, defaultFace, sub }) => ({ id, name, short, defaultShoes, defaultFace, sub })),
       feltTops: FELT04_TOPS.map(({ id, name, short }) => ({ id, name, short })),
-      feltBottoms: FELT04_BOTTOMS.map(({ id, name, short }) => ({ id, name, short })),
+      feltBottoms: FELT04_BOTTOMS.map(({ id, name, short, defaultColor, sub }) => ({ id, name, short, defaultColor, sub })),
       feltHairs: FELT04_HAIRS.map(({ id, name, short }) => ({ id, name, short })),
       feltShoeStyles: FELT04_SHOE_STYLES.map(({ id, name, short, defaultColor, sub }) => ({
         id, name, short, defaultColor, sub,
@@ -6048,7 +6075,7 @@ function agentDescribe() {
         floor: 'true|false or { active?, heightCm: 5..80, aim: "low"|"mid"|"high", spot?: [x,z] }',
         operations:['view','state','ortho','fit','orbit','pan','zoom','lens','roll','floor'],
       } } : {}),
-    ...(fingerRig ? { fingers:{limits:Fingers.limits, units:'degrees', axes:['base','middle','tip','spread','opposition (thumb only)']} } : {}),
+    ...(fingerRig ? { fingers:{limits:Fingers.limits, units:'degrees', axes:['base','middle','tip','spread','opposition (thumb only)'],felt04:'fingerTips[side][digit] 为末节网格尖端世界坐标（米），手型按角色解算'} } : {}),
     art: ART_CATALOG.map(({ id, short, name, sub }) => ({ id, short, name, sub })),
     scenes: LIVE_SCENE_CATALOG.map(({ id, short, name, sub }) => ({ id, short, name, sub })),
     photoThemes: PHOTO_SCENES.map(({ id, name, short, dark }) => ({ id, name, short, dark: !!dark })),
@@ -6118,6 +6145,7 @@ function agentInspect(keySamples = null, onlineKey = false) {
     ...(isNextStudio ? { world:agentWorld.inspect(),jointPositions:Object.fromEntries(JOINTS.map(j=>[j.id,wp(j.id).toArray().map(r4)])) } : {}),
     hands: { ...handPose },
     ...(fingerRig ? { fingers:readFingers() } : {}),
+    ...(activeChar?.fingerTips && !onlineKey ? { fingerTips:activeChar.fingerTips() } : {}),
     look,
     camera: camState(),
     spec: {
@@ -6384,7 +6412,7 @@ async function agentApplySpec(spec = {}, { reset = true, poseOnly = false } = {}
         if (!spec.look?.feltTop) setFeltTop('none', { silent: true });
         if (!spec.look?.feltBottom) setFeltBottom('none', { silent: true });
         if (!spec.look?.feltTopColor) setFeltTopColor(FELT04_DEFAULT_TOP_COLOR, { silent: true });
-        if (!spec.look?.feltBottomColor) setFeltBottomColor(FELT04_DEFAULT_BOTTOM_COLOR, { silent: true });
+        if (!spec.look?.feltBottomColor) setFeltBottomColor(FELT04_BOTTOM_MAP[spec.look?.feltBottom]?.defaultColor || FELT04_DEFAULT_BOTTOM_COLOR, { silent: true });
         if (!spec.look?.feltShoeStyle && !spec.look?.feltShoeColor) {
           setFeltShoeStyle(FELT04_DEFAULT_SHOE_STYLE, { autoEnable: false, silent: true });
         }
@@ -6847,7 +6875,7 @@ function restoredKey(spec,face,rom,report) {
   if (!spec.pelvisOffset || !spec.base || !Array.isArray(report?.over) || !report.analysis)
     throw Error('已保存的关键帧不完整');
   const hands={left:'open',right:'open',...spec.hands};
-  const fingers=Object.fromEntries(HAND_SIDES.map(side=>[side,spec.fingers?.[side]??Fingers.poses[hands[side]]]));
+  const fingers=Object.fromEntries(HAND_SIDES.map(side=>[side,{...fingerPreset(hands[side]),...spec.fingers?.[side]}]));
   return {base:spec.base,q,p:new V3().fromArray(spec.pelvisOffset).add(pelvisRest),
     scapula03:glideValue(spec.scapula03),hands,fingers:spec.fingers,face:normalizeFace(face),
     diag:{spec:{...spec,rom},fingers,rom:{over:report.over,overCount:report.over.length},analysis:report.analysis}};
@@ -7145,6 +7173,7 @@ function agentSampleSequenceFrames(start, count) {
         worldRotations[id] = wq(id).toArray();
       }
       rows.push({ frame, t, camera: camState(), positions, rotations, worldRotations,
+        ...(activeChar?.fingerTips ? { fingerTips:activeChar.fingerTips() } : {}),
         minY, surfaceMm, romOverCount: romOverList().length, contacts });
     }
     return rows;

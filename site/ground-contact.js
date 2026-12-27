@@ -281,6 +281,8 @@ export function createGroundContact(ctx) {
     const wanted = meta.joints.map(id => JIDX[id]).filter(Number.isInteger);
     if (!wanted.length) return new Float32Array(0);
 
+    const surface = ctx.sampleLimb?.(wanted);
+    if (surface) return surface;
     const samples = getSamples();
     const chunks = [];
     let total = 0;

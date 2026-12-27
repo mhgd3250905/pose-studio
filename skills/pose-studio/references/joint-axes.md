@@ -54,6 +54,8 @@
 
 ## 手型和手指
 
+Next 04 的 `inspect` 与 `sampleSequenceFrames` 提供 `fingerTips[side][digit]`。这是末节尖端的世界坐标 `[x,y,z]`（米），适合比较捏合距离和判断非目标手指是否被带动。指腹、掌面和道具的接触要另行检查。四指屈曲已去掉额外增益，回放手调旧动作时请核对指节角度。
+
 Next 04 的地板步支撑可在手指面板选「指根撑地」，点「侧看」检查拇指、食指根和掌根间隙，点「对准」恢复点位。普通「撑地」保留平掌。四指指根允许向后伸到 −60°，中节和末节仍以 0° 为下限。
 
 CLI 先在 `schema --section joints` 核对版本支持 `ik.footwork`。只要手型用 `{"hands":{"right":"footwork"}}`。Next 04 要同时调整肩、肘和腕，用 `{"ik":{"footwork":"right"},"ground":false}`，也可传 `left` 或 `both`。手腕需在可达范围内，失败会返回 warnings，保留手型和原手臂。支撑段以外不要强制贴地。导出时保留求解后的关节和手型，回放无需重复 IK。旧序列里的同侧自定义 fingers 会盖过 hands，替换预设时一并清除。

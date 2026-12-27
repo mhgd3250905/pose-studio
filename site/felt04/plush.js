@@ -111,7 +111,7 @@ function shader(section,uniforms,defines={}){
     uniforms:{...uniforms,section:{value:section}},
   });
 }
-function pile(g,section,uniforms,down,coverage,dyed){
+function pile(g,section,uniforms,down,coverage,dyed,trackRoots){
   const mesh=new T.InstancedBufferGeometry();
   const pts=[],idx=[],parts=down?4:5;
   for(let k=0;k<=parts;k++){
@@ -138,11 +138,15 @@ function pile(g,section,uniforms,down,coverage,dyed){
   const count=Math.ceil(area*density);
   const anchor=new Float32Array(3*count),axis=new Float32Array(3*count);
   const tint=new Float32Array(3*count),noise=new Float32Array(4*count);
+  // Optional CPU binding for the V4 sculpted garments. Store the source
+  // face and barycentric coordinates until the deterministic LOD shuffle.
+  const roots=trackRoots ? new Float32Array(count*3) : null;
   // Stratification by triangle area keeps the coverage even as the fingers bend.
   for(let i=0,j=0;i<count;i++){
     const target=(i+rnd())*area/count;
     while(areas[j]<target && j<areas.length-1)j++;
     const u=Math.sqrt(rnd()),v=u*rnd();
+    if(roots){roots[3*i]=j;roots[3*i+1]=u;roots[3*i+2]=v;}
     function interp(buffer,out,unit){
       const attr=buffer.array;
       const x=3*index[j*3],y=3*index[j*3+1],z=3*index[j*3+2];
@@ -154,13 +158,14 @@ function pile(g,section,uniforms,down,coverage,dyed){
   }
   for(const [key,array] of Object.entries({anchor,axis,tint,seed:noise}))
     mesh.setAttribute(key,new T.InstancedBufferAttribute(array,key==='seed'?4:3));
+  if(roots)mesh.setAttribute('roots04',new T.InstancedBufferAttribute(roots,3));
   mesh.instanceCount=count;
   const result=new T.Mesh(mesh,shader(section,uniforms,down?{PILE:1,DOWN:1}:{PILE:1}));
   result.frustumCulled=false;
   return result;
 }
 // The same fine curved filaments over a sewn garment with its own backing.
-export function surfacePile(m,length,density){
+export function surfacePile(m,length,density,trackRoots=false){
   const g=m.geometry,src=g.attributes.color;
   const dye=new T.Float32BufferAttribute(new Float32Array(3*g.attributes.position.count),3);
   const color=new T.Color();
@@ -170,7 +175,7 @@ export function surfacePile(m,length,density){
     color.multiply(m.material.color);
     dye.setXYZ(i,color.r,color.g,color.b);
   }
-  return pile(g,3,{bend:{value:0},clay:{value:false},covered:{value:false},fibreLength:{value:length/1.62}},false,density,dye);
+  return pile(g,3,{bend:{value:0},clay:{value:false},covered:{value:false},fibreLength:{value:length/1.62}},false,density,dye,trackRoots);
 }
 export function dress(g,section,uniforms){
   g.setAttribute('tint',g.attributes.color);

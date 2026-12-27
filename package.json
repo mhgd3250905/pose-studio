@@ -15,6 +15,7 @@
     "test:paint": "node tests/painted-faces.mjs",
     "test:edit": "node tests/tissue-edit.mjs && node tests/next03-pants.mjs --sweep && node tests/next03-hem.mjs && node tests/workbench-edit.mjs",
     "test:pose-cli": "node tests/animation-constraints.mjs && node tests/pose-cli.mjs && node tests/agent-sequence.mjs && node tests/animation-audit.mjs",
+    "test:felt04": "node tests/felt04-motion-fit.mjs && node tests/felt04-studio.mjs",
     "test:fingers": "node tests/finger-editor.mjs && node tests/finger-cli.mjs && node tests/footwork.mjs",
     "test:mocap-support": "node tests/mocap-leg-clearance.mjs && node tests/mocap-support.mjs && node tests/mocap-rig-routing.mjs",
     "test:world": "node tests/camera-track.mjs && node tests/agent-world.mjs",

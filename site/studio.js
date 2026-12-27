@@ -467,18 +467,25 @@ function mountEditor(s) {
       const triTxt = bs.triangleCount ? ` · ${(bs.triangleCount / 1000).toFixed(0)}k 面` : '';
       const matBtns = mats.map(m => `<button type="button" class="nx-felt-mat${activeMat === m.id ? ' on' : ''}" data-felt-mat="${escHtml(m.id)}" aria-pressed="${activeMat === m.id}" title="${escHtml(m.sub)}">
           <span class="nx-felt-sw" style="background:${m.sw}"></span>
-          <span class="nx-felt-tx"><b>${escHtml(m.name)}</b><small>${m.usesPile ? '真实微绒' : '0毛丝 · 60fps'}</small></span>
+          <span class="nx-felt-tx"><b>${escHtml(m.name)}</b><small>${m.usesPile ? '真实微绒' : '平滑表面'}</small></span>
         </button>`).join('');
       const isBare = activeSuit === 'bare' && activeTop === 'none' && activeBottom === 'none';
       const isShortSet = activeSuit === 'bare' && activeTop === 'short-sleeve' && activeBottom === 'shorts';
       const isLongSet = activeSuit === 'bare' && activeTop === 'long-sleeve' && activeBottom === 'long-pants';
       const isBruce = activeSuit === 'bruce-lee';
-      const topSegs = tops.map(t => `<button type="button" class="nx-felt-seg${activeTop === t.id ? ' on' : ''}" data-felt-top="${escHtml(t.id)}" aria-pressed="${activeTop === t.id}">${escHtml(t.short)}</button>`).join('');
-      const botSegs = bottoms.map(b => `<button type="button" class="nx-felt-seg${activeBottom === b.id ? ' on' : ''}" data-felt-bottom="${escHtml(b.id)}" aria-pressed="${activeBottom === b.id}">${escHtml(b.short)}</button>`).join('');
+      const coordinated = (info.feltLooks || []).map(l => {
+        const on = activeTop === l.top && activeBottom === l.bottom && topColor === l.topColor &&
+          bottomColor === l.bottomColor && activeHair === l.hair && hairColor === l.hairColor &&
+          shoesOn && activeShoeStyle === l.shoeStyle && activeShoeColor === l.shoeColor && activeMat === l.material;
+        return `<button type="button" class="nx-felt-chip${on ? ' on' : ''}" data-felt-preset="${l.id}" aria-pressed="${on}"
+          title="套用服装、配色、发型、鞋和材质"><i style="background:linear-gradient(135deg,${l.topColor} 50%,${l.bottomColor} 50%)"></i>${escHtml(l.name)}</button>`;
+      }).join('');
+      const topSegs = tops.map(t => `<button type="button" class="nx-felt-seg${activeTop === t.id ? ' on' : ''}" data-felt-top="${escHtml(t.id)}" title="${escHtml(t.name)}" aria-pressed="${activeTop === t.id}">${escHtml(t.short)}</button>`).join('');
+      const botSegs = bottoms.map(b => `<button type="button" class="nx-felt-seg${activeBottom === b.id ? ' on' : ''}" data-felt-bottom="${escHtml(b.id)}" title="${escHtml(b.name)}" aria-pressed="${activeBottom === b.id}">${escHtml(b.short)}</button>`).join('');
       const topDots = topSwatches.map(sw => `<button type="button" class="nx-felt-dot${topColor.toLowerCase() === sw.hex.toLowerCase() && activeTop !== 'none' ? ' on' : ''}" data-felt-top-color="${escHtml(sw.hex)}" style="--c:${escHtml(sw.hex)}" title="上装 · ${escHtml(sw.name)}" aria-label="上装颜色 ${escHtml(sw.name)}"></button>`).join('');
       const botDots = bottomSwatches.map(sw => `<button type="button" class="nx-felt-dot${bottomColor.toLowerCase() === sw.hex.toLowerCase() && activeBottom !== 'none' ? ' on' : ''}" data-felt-bottom-color="${escHtml(sw.hex)}" style="--c:${escHtml(sw.hex)}" title="下装 · ${escHtml(sw.name)}" aria-label="下装颜色 ${escHtml(sw.name)}"></button>`).join('');
-      const hairSegs = hairs.map(h => `<button type="button" class="nx-felt-seg${activeHair === h.id ? ' on' : ''}" data-felt-hair="${escHtml(h.id)}" aria-pressed="${activeHair === h.id}">${escHtml(h.short)}</button>`).join('');
-      const hairDots = hairSwatches.map(sw => `<button type="button" class="nx-felt-dot${hairColor.toLowerCase() === sw.hex.toLowerCase() && activeHair !== 'none' ? ' on' : ''}" data-felt-hair-color="${escHtml(sw.hex)}" style="--c:${escHtml(sw.hex)}" title="圆寸染色 · ${escHtml(sw.name)}" aria-label="发色 ${escHtml(sw.name)}"></button>`).join('');
+      const hairSegs = hairs.map(h => `<button type="button" class="nx-felt-seg${activeHair === h.id ? ' on' : ''}" data-felt-hair="${escHtml(h.id)}" title="${escHtml(h.name)}" aria-pressed="${activeHair === h.id}">${escHtml(h.short)}</button>`).join('');
+      const hairDots = hairSwatches.map(sw => `<button type="button" class="nx-felt-dot${hairColor.toLowerCase() === sw.hex.toLowerCase() && activeHair !== 'none' ? ' on' : ''}" data-felt-hair-color="${escHtml(sw.hex)}" style="--c:${escHtml(sw.hex)}" title="发色 · ${escHtml(sw.name)}" aria-label="发色 ${escHtml(sw.name)}"></button>`).join('');
       const shoeStyleBtns = shoeStyles.map(sh => {
         const on = shoesOn && activeShoeStyle === sh.id;
         return `<button type="button" class="nx-felt-seg${on ? ' on' : ''}" data-felt-shoe-style="${escHtml(sh.id)}" aria-pressed="${on}" title="${escHtml(sh.sub)}">${escHtml(sh.short)}</button>`;
@@ -493,31 +500,32 @@ function mountEditor(s) {
           <div><b>${escHtml(info.name)}</b><small>独立融接素体 · ${bs.partCount ?? 39} 闭合部件 · ${bs.feltJoints ?? 51} 骨点${triTxt}</small></div>
         </div>
         <div class="nx-vrm-meta">支持动作库、动捕管线、运镜、9 个 3D 实景、2 前脚掌与 30 重叠指节</div>
-        ${mats.length ? `<div class="nx-vrm-sub">零接缝融接材质（0 ms 实时切换）：</div><div class="nx-felt-mats">${matBtns}</div>` : ''}
-        <div class="nx-vrm-sub">贴身纯色穿搭（自由搭配与改色 · 0 穿模）：</div>
+        ${mats.length ? `<div class="nx-vrm-sub">人体材质 · 发型保持毛毡质感</div><div class="nx-felt-mats">${matBtns}</div>` : ''}
+        <div class="nx-vrm-sub">服装与发型 · 自由混搭</div>
         <div class="nx-felt-presets">
           <button type="button" class="nx-felt-chip${isBare ? ' on' : ''}" data-felt-suit="bare" aria-pressed="${isBare}">素体</button>
           <button type="button" class="nx-felt-chip${isShortSet ? ' on' : ''}" data-felt-preset="short-set" aria-pressed="${isShortSet}">短袖短裤</button>
           <button type="button" class="nx-felt-chip${isLongSet ? ' on' : ''}" data-felt-preset="long-set" aria-pressed="${isLongSet}">长袖长裤</button>
           <button type="button" class="nx-felt-chip${isBruce ? ' on' : ''}" data-felt-suit="bruce-lee" aria-pressed="${isBruce}">李小龙</button>
         </div>
+        <div class="nx-felt-presets nx-felt-looks">${coordinated}</div>
         <div class="nx-felt-garment">
           <div class="nx-felt-grow">
             <span class="nx-felt-glab">上装</span>
             <div class="nx-felt-segs">${topSegs}</div>
-            <label class="nx-felt-colpick" style="--c:${escHtml(topColor)}" title="自定义上装纯色"><input type="color" data-felt-color="top" value="${escHtml(topColor)}" aria-label="自定义上装纯色"></label>
+            <label class="nx-felt-colpick" style="--c:${escHtml(topColor)}" title="自定义上装主色"><input type="color" data-felt-color="top" value="${escHtml(topColor)}" aria-label="自定义上装主色"></label>
           </div>
           <div class="nx-felt-dots">${topDots}</div>
           <div class="nx-felt-grow">
             <span class="nx-felt-glab">下装</span>
             <div class="nx-felt-segs">${botSegs}</div>
-            <label class="nx-felt-colpick" style="--c:${escHtml(bottomColor)}" title="自定义下装纯色"><input type="color" data-felt-color="bottom" value="${escHtml(bottomColor)}" aria-label="自定义下装纯色"></label>
+            <label class="nx-felt-colpick" style="--c:${escHtml(bottomColor)}" title="自定义下装主色"><input type="color" data-felt-color="bottom" value="${escHtml(bottomColor)}" aria-label="自定义下装主色"></label>
           </div>
           <div class="nx-felt-dots">${botDots}</div>
           <div class="nx-felt-grow">
             <span class="nx-felt-glab">发型</span>
-            <div class="nx-felt-segs nx-felt-segs2">${hairSegs}</div>
-            <label class="nx-felt-colpick" style="--c:${escHtml(hairColor)}" title="自定义圆寸头皮染色"><input type="color" data-felt-color="hair" value="${escHtml(hairColor)}" aria-label="自定义圆寸头皮染色"></label>
+            <div class="nx-felt-segs">${hairSegs}</div>
+            <label class="nx-felt-colpick" style="--c:${escHtml(hairColor)}" title="自定义发色"><input type="color" data-felt-color="hair" value="${escHtml(hairColor)}" aria-label="自定义发色"></label>
           </div>
           <div class="nx-felt-dots">${hairDots}</div>
         </div>
