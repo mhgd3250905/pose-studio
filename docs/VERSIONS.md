@@ -10,6 +10,7 @@
 
 | 轮次 | 日期 | 用途 | 本地定位 |
 |---|---|---|---|
+| R95 后续 | 2026-12-28 | [运动员 01 V4 三动作试验](#运动员-01-v4-三动作试验) · 本机对照，待确认 | `git log -1 --oneline --fixed-strings --grep="(athlete01 v4 motion trials)"`（仅查记录，基线 `ed151102`） |
 | R95 | 2026-12-27 | [Next 06 运动展示](NEXT-06.md) · [CLI 与 Skill](../skills/pose-studio/references/next06.md) · [建模手册](ONE-DRAWING.md) | `git log -1 --oneline --fixed-strings --grep="(round 95)"`（基线 `33e4070`） |
 | R94 | 2026-12-27 | [Next 04 头肩与手指、表面接地、毛毡发型、修身版型和膝上压缩短裤](FELT04.md#运动版型与姿态检查) · [CLI 与技能](../skills/pose-studio/references/catalog.md) | `git log -1 --oneline --fixed-strings --grep="(round 94)"`（基线 `5814021`） |
 | R93 后续 | 2026-12-27 | [CLI 与 Skill 动画自检、参考补帧及复检](../skills/pose-studio/references/animation-audit.md) | `735c342`，台账与验证 `5814021` |
@@ -29,6 +30,24 @@
 | R72 | 2026-12-19 | [Next 03](NEXT-03.md) 体型、防穿模、肘腕修形、VRM 1.0 和跨浏览器姿势库 | `pose-studio-v4.7.0-r72-next03` · `c9898c8` |
 
 本表记录本地源码，未登记这些轮次的新安装包或站点部署。复现时先用 `git rev-parse HEAD` 确认提交。运行 `node tools/pose-cli.mjs --version` 只能查到包版本。项目、CLI 和 Skill 共用 `4.7.0`，Agent 接口为 `pose-agent@4`。不带轮次的标签 `pose-studio-v4.7.0` 固定在 R66，Hub 个人预览 02 固定在 R67。
+
+## 运动员 01 V4 三动作试验
+
+2026-12-28，基于 R95（`ed151102aa405110c6342183b4d65d812ef70ccf`）登记的本机试验，待确认。运动员 01 独立于早期 Next 01 和 Next 06 的两个角色。工作台、CLI、Skill 与包版本均未改变。
+
+- **对照基准**　`out/athlete-study01-v4-flare-motion-light/release/` 保留标准托马斯 `Flare.html`、`Flare.glb` 和 `blender/Athlete01-Rig.blend`。试验脚本要求该 GLB 的 SHA-256 为 `62ca8eb568142a0f4393e79f823aeff8890d6708e96ca54161d0f8a7c2e00cba`。
+- **本机回看**　打开 `out/athlete-study01-v4-motion-trials/release/Motion.html`，暂停后切换「直接驱动」和「减少扭转」。同目录的 `Athlete01.glb` 保留原托马斯和三组对照，共七条轨道。`Overview.jpg` 看全身与胸腹，`Hip.jpg` 看同帧髋部，三段 MP4 为直接驱动。
+- **保存范围**　Git 只保存本记录和[迭代台账](CHANGELOG.md)。`out/` 中的模型、脚本、工程、视频和检测结果需单独保留。仅恢复本提交无法重建本机预览。
+
+| 动作来源 | 帧数与采样率 | 优先回看 | 直接驱动相交帧 | 减少扭转相交帧 |
+|---|---|---|---:|---:|
+| 六步 Mario V14 | 75 帧，30 fps | F008、F065 收膝贴腹，F046 换撑 | 7 | 7 |
+| Air Flare R3 全程 | 661 帧，120 fps | F073 右裤腿，F188 换手，F241 腾空 | 133 | 49 |
+| 推手风车 V3 | 457 帧，60 fps | F170 开髋，F225 肩撑，F421 收腿 | 104 | 2 |
+
+数据来自本次本机试验的 `qa/verified.json`。从髋向膝取股骨轴前 200 毫米，与主裤片或裤腰相交时按帧计一次，两侧不重复计数。帧号从零开始，六步另检的闭环端点与首帧相同，未相交。相交帧数不能直接代表画面可见的缺陷数。
+
+减扭试验保持髋、膝、踝位置和小腿朝向，将部分转角转移到膝部。复核时还要看膝部形变、六步深屈髋的裤面挤压和风车收势时裤片与对侧腿的穿插。两种驱动均未定稿。
 
 ## Humanoit 归档
 
